@@ -39,6 +39,8 @@
   <a href="#connect-in-one-minute">Connect</a> · <a href="#what-your-agent-can-do">Tools</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#configure-it-by-hand">Manual setup</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a>
 </p>
 
+https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
 ---
 
 ## Connect in one minute

@@ -39,6 +39,8 @@
   <a href="#conecte-em-um-minuto">Conectar</a> · <a href="#o-que-seu-agente-pode-fazer">Ferramentas</a> · <a href="#fique-com-o-que-é-seu">Cursos</a> · <a href="#configure-à-mão">Configuração manual</a> · <a href="#você-continua-no-controle">Segurança</a> · <a href="#o-canvas">Canvas</a> · <a href="#o-downloader">Downloader</a> · <a href="#instalar">Instalar</a> · <a href="#perguntas-frequentes">FAQ</a>
 </p>
 
+https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
 ---
 
 ## Conecte em um minuto

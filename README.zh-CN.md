@@ -39,6 +39,8 @@
   <a href="#一分钟完成连接">连接</a> · <a href="#你的智能体能做什么">工具</a> · <a href="#属于你的就留在你手里">课程</a> · <a href="#手动配置">手动配置</a> · <a href="#控制权在你手里">安全</a> · <a href="#canvas">Canvas</a> · <a href="#下载器">下载器</a> · <a href="#安装">安装</a> · <a href="#常见问题">FAQ</a>
 </p>
 
+https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
 ---
 
 ## 一分钟完成连接
