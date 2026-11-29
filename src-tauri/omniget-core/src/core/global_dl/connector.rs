@@ -596,7 +596,10 @@ pub async fn resolve(
             dir: d,
             dev: true,
         }),
-        None => find_for(url),
+        None => {
+            super::market::auto_update_for(url).await;
+            find_for(url)
+        }
     };
     let tab_id = tab_id.or_else(|| {
         browser::current().and_then(|b| {

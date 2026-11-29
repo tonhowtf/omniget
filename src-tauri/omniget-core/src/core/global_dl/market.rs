@@ -448,6 +448,33 @@ pub fn merge(catalog: &[CatalogEntry], installed: &[Connector]) -> Vec<MarketEnt
     out
 }
 
+pub fn auto_update_target(catalog: &[CatalogEntry], installed: &Connector) -> Option<String> {
+    if installed.dev {
+        return None;
+    }
+    let entry = catalog.iter().find(|e| e.id == installed.manifest.id)?;
+    let merged = merge(std::slice::from_ref(entry), std::slice::from_ref(installed));
+    let m = merged.into_iter().next()?;
+    (m.state == "update_available" && m.compatible).then_some(m.entry.id)
+}
+
+pub async fn auto_update_for(url: &str) {
+    let Some(installed) = connector::find_for(url) else {
+        return;
+    };
+    if installed.dev {
+        return;
+    }
+    let (catalog, _, _, _, _) = current_catalog(false).await;
+    let Some(id) = catalog.and_then(|c| auto_update_target(&c.connectors, &installed)) else {
+        return;
+    };
+    match update_from_catalog(&id).await {
+        Ok(m) => tracing::info!("[market] auto-updated {} to {}", m.id, m.version),
+        Err(e) => tracing::warn!("[market] auto-update of {id} failed: {e}"),
+    }
+}
+
 pub fn catalog_match(catalog: &[CatalogEntry], url: &str) -> Option<CatalogEntry> {
     let candidates = catalog
         .iter()
@@ -1122,6 +1149,36 @@ mod tests {
         let bytes = package("../up", "1.0.0", &["example.com"]);
         assert!(install_package_into(tmp.path(), &bytes, None).is_err());
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn auto_update_picks_only_newer_store_connectors() {
+        let installed_at = |id: &str, v: &str, dev: bool| Connector {
+            manifest: serde_json::from_str(&manifest_json(id, v, &["example.com"])).unwrap(),
+            dir: PathBuf::from("/x"),
+            dev,
+        };
+        let catalog = [
+            entry_for("b", "1.1.0", &["example.com"], b"x"),
+            entry_for("c", "2.0.0", &["example.com"], b"x"),
+            entry_for("d", "2.0.0", &["example.com"], b"x"),
+        ];
+        assert_eq!(
+            auto_update_target(&catalog, &installed_at("b", "1.1.0", false)),
+            None
+        );
+        assert_eq!(
+            auto_update_target(&catalog, &installed_at("c", "1.9.0", false)),
+            Some("c".to_string())
+        );
+        assert_eq!(
+            auto_update_target(&catalog, &installed_at("d", "1.0.0", true)),
+            None
+        );
+        assert_eq!(
+            auto_update_target(&catalog, &installed_at("z", "0.1.0", false)),
+            None
+        );
     }
 
     #[test]
