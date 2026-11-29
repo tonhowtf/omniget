@@ -3037,7 +3037,16 @@
     "folder_change": "Change folder",
     "folder_title": "Where to save your downloads?",
     "more_later": "The global hotkey, the browser extension and Discord presence live in Settings whenever you want them.",
-    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents."
+    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents.",
+    "intent_title": "What are you here for today?",
+    "intent_desc": "Pick one. OmniGet shows what fits and keeps the rest out of the way.",
+    "intent_agent": "Connect my coding agent",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code or Gemini CLI gets tools to download, transcribe, read pages and use your own accounts on this computer.",
+    "intent_downloads": "Just download videos and courses",
+    "intent_downloads_desc": "Paste a link and get the file. Tools and Canvas stay hidden from the sidebar.",
+    "intent_note": "You can change this anytime in Settings › Appearance › Downloads only.",
+    "done_desc_agent": "Next, create a connection and paste the snippet into your coding agent. It takes about a minute.",
+    "finish_agent": "Connect my agent"
   },
   "hints": {
     "hotkey": "Global hotkey: automatically downloads the URL currently in your clipboard.",

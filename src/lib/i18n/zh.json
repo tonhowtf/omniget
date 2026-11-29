@@ -3037,7 +3037,16 @@
     "folder_change": "更改文件夹",
     "folder_title": "下载保存到哪里？",
     "more_later": "全局快捷键、浏览器扩展和 Discord 状态都在设置中，随时可以开启。",
-    "ai_skip_note": "可选。你可以跳过，稍后在 设置 › AI 与智能体 中完成。"
+    "ai_skip_note": "可选。你可以跳过，稍后在 设置 › AI 与智能体 中完成。",
+    "intent_title": "你今天想用 OmniGet 做什么？",
+    "intent_desc": "选一个。OmniGet 只显示合适的功能，其余的不打扰你。",
+    "intent_agent": "连接我的编程智能体",
+    "intent_agent_desc": "让 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI 获得在这台电脑上下载、转写、读取网页并使用你自己账号的工具。",
+    "intent_downloads": "只下载视频和课程",
+    "intent_downloads_desc": "粘贴链接，拿到文件。工具和 Canvas 会从侧边栏隐藏。",
+    "intent_note": "随时可以在 设置 › 外观 › 仅下载 中更改。",
+    "done_desc_agent": "接下来创建一个连接，把代码片段粘贴到你的编程智能体中，大约一分钟。",
+    "finish_agent": "连接我的智能体"
   },
   "hints": {
     "hotkey": "全局快捷键：自动下载当前剪贴板中的链接。",

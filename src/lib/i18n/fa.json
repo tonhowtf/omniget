@@ -3037,7 +3037,16 @@
     "folder_change": "تغییر پوشه",
     "folder_title": "دانلودها کجا ذخیره شوند؟",
     "more_later": "کلید میان‌بر سراسری، افزونهٔ مرورگر و حضور در Discord هر وقت بخواهید در تنظیمات هستند.",
-    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents."
+    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents.",
+    "intent_title": "امروز برای چه آمده‌اید؟",
+    "intent_desc": "یکی را انتخاب کنید. OmniGet آنچه به کارتان می‌آید را نشان می‌دهد و بقیه را کنار می‌گذارد.",
+    "intent_agent": "اتصال دستیار برنامه‌نویسی من",
+    "intent_agent_desc": "Claude Code، Codex، Cursor، VS Code یا Gemini CLI ابزارهایی برای دانلود، رونویسی، خواندن صفحه‌ها و استفاده از حساب‌های خودتان روی این رایانه می‌گیرند.",
+    "intent_downloads": "فقط دانلود ویدیو و دوره",
+    "intent_downloads_desc": "پیوند را بچسبانید و فایل را بگیرید. ابزارها و Canvas از نوار کناری پنهان می‌شوند.",
+    "intent_note": "هر زمان خواستید می‌توانید این را در تنظیمات › ظاهر › فقط دانلودها تغییر دهید.",
+    "done_desc_agent": "حالا یک اتصال بسازید و قطعه‌کد را در دستیار برنامه‌نویسی‌تان بچسبانید. حدود یک دقیقه طول می‌کشد.",
+    "finish_agent": "اتصال دستیار"
   },
   "hints": {
     "hotkey": "کلید میان‌بر سراسری: URL موجود در کلیپ‌بورد را خودکار دانلود می‌کند.",

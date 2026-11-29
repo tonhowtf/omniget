@@ -3037,7 +3037,16 @@
     "folder_change": "Cambiar carpeta",
     "folder_title": "¿Dónde guardar tus descargas?",
     "more_later": "El atajo global, la extensión del navegador y la presencia en Discord están en Ajustes cuando los quieras.",
-    "ai_skip_note": "Opcional. Puedes saltarlo y hacerlo más tarde en Configuración › IA y agentes."
+    "ai_skip_note": "Opcional. Puedes saltarlo y hacerlo más tarde en Configuración › IA y agentes.",
+    "intent_title": "¿Qué vienes a hacer hoy?",
+    "intent_desc": "Elige una opción. OmniGet muestra lo que encaja y aparta el resto.",
+    "intent_agent": "Conectar mi agente de código",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code o Gemini CLI obtienen herramientas para descargar, transcribir, leer páginas y usar tus propias cuentas en este equipo.",
+    "intent_downloads": "Solo descargar vídeos y cursos",
+    "intent_downloads_desc": "Pega un enlace y obtén el archivo. Herramientas y Canvas quedan ocultos en la barra lateral.",
+    "intent_note": "Puedes cambiarlo cuando quieras en Ajustes › Apariencia › Solo descargas.",
+    "done_desc_agent": "Ahora crea una conexión y pega el fragmento en tu agente de código. Tarda alrededor de un minuto.",
+    "finish_agent": "Conectar mi agente"
   },
   "hints": {
     "hotkey": "Atajo global: descarga automáticamente la URL del portapapeles.",

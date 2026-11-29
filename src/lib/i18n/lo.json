@@ -3037,7 +3037,16 @@
     "folder_change": "ປ່ຽນໂຟລເດີ",
     "folder_title": "ບັນທຶກການດາວໂຫຼດຂອງທ່ານໄວ້ໃສ?",
     "more_later": "ປຸ່ມລັດທົ່ວລະບົບ, ສ່ວນຂະຫຍາຍບຣາວເຊີ ແລະ ສະຖານະ Discord ຢູ່ໃນການຕັ້ງຄ່າ ເມື່ອໃດທີ່ທ່ານຕ້ອງການ.",
-    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents."
+    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents.",
+    "intent_title": "ມື້ນີ້ທ່ານມາເພື່ອເຮັດຫຍັງ?",
+    "intent_desc": "ເລືອກໜຶ່ງຢ່າງ. OmniGet ຈະສະແດງສິ່ງທີ່ເໝາະ ແລະ ເກັບສ່ວນທີ່ເຫຼືອໄວ້.",
+    "intent_agent": "ເຊື່ອມຕໍ່ເອເຈນຂຽນໂຄດຂອງຂ້ອຍ",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code ຫຼື Gemini CLI ຈະໄດ້ເຄື່ອງມືເພື່ອດາວໂຫຼດ, ຖອດຂໍ້ຄວາມ, ອ່ານໜ້າເວັບ ແລະ ໃຊ້ບັນຊີຂອງທ່ານເອງໃນຄອມພິວເຕີນີ້.",
+    "intent_downloads": "ດາວໂຫຼດວິດີໂອ ແລະ ຄອສເທົ່ານັ້ນ",
+    "intent_downloads_desc": "ວາງລິ້ງແລ້ວຮັບໄຟລ໌. ເຄື່ອງມື ແລະ Canvas ຈະຖືກເຊື່ອງຈາກແຖບຂ້າງ.",
+    "intent_note": "ປ່ຽນໄດ້ທຸກເວລາທີ່ ການຕັ້ງຄ່າ › ຮູບລັກສະນະ › ດາວໂຫຼດເທົ່ານັ້ນ.",
+    "done_desc_agent": "ຕໍ່ໄປ ສ້າງການເຊື່ອມຕໍ່ ແລະ ວາງສ່ວນໂຄດໃສ່ເອເຈນຂຽນໂຄດຂອງທ່ານ. ໃຊ້ເວລາປະມານໜຶ່ງນາທີ.",
+    "finish_agent": "ເຊື່ອມຕໍ່ເອເຈນ"
   },
   "hints": {
     "hotkey": "ປຸ່ມລັດທົ່ວລະບົບ: ດາວໂຫຼດ URL ທີ່ຢູ່ໃນຄລິບບອດອັດຕະໂນມັດ.",

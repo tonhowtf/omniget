@@ -5,6 +5,7 @@
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
+  import { goto } from "$app/navigation";
   import Mascot from "#components/mascot/Mascot.svelte";
   import StepAiTools from "#components/central/onboarding/StepAiTools.svelte";
 
@@ -14,7 +15,9 @@
     version: string | null;
   };
 
-  const TOTAL_STEPS = 4;
+  type Intent = "agent" | "downloads";
+
+  const TOTAL_STEPS = 5;
   const ENGINE_DEPS = new Set(["yt-dlp", "ffmpeg"]);
 
   const LANGUAGES: [string, string][] = [
@@ -33,6 +36,7 @@
   ];
 
   let step = $state(1);
+  let intent = $state<Intent | null>(null);
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let deps = $state<DependencyStatus[]>([]);
   let depsLoaded = $state(false);
@@ -50,7 +54,7 @@
   });
 
   $effect(() => {
-    if (step === 2) {
+    if (step === 3) {
       loadDeps();
     }
   });
@@ -97,16 +101,25 @@
     }
   }
 
+  async function chooseIntent(value: Intent) {
+    intent = value;
+    await updateSettings({ appearance: { downloads_only: value === "downloads" } });
+  }
+
   function next() {
-    if (step < TOTAL_STEPS) step++;
+    if (step === 2 && !intent) return;
+    if (step === 3 && intent === "downloads") step = 5;
+    else if (step < TOTAL_STEPS) step++;
   }
 
   function back() {
-    if (step > 1) step--;
+    if (step === 5 && intent === "downloads") step = 3;
+    else if (step > 1) step--;
   }
 
   async function finish() {
     await completeOnboarding();
+    if (intent === "agent") await goto("/settings?tab=ai&section=connect");
   }
 
   async function skip() {
@@ -170,6 +183,27 @@
           </div>
         </div>
       {:else if step === 2}
+        <div class="step step-intent">
+          <h2>{$t("onboarding.intent_title")}</h2>
+          <p class="step-desc">{$t("onboarding.intent_desc")}</p>
+          <div class="intent-list" role="radiogroup" aria-label={$t("onboarding.intent_title")}>
+            {#each [["agent", "onboarding.intent_agent", "onboarding.intent_agent_desc"], ["downloads", "onboarding.intent_downloads", "onboarding.intent_downloads_desc"]] as [id, label, desc] (id)}
+              <button
+                type="button"
+                class="intent-card"
+                class:active={intent === id}
+                role="radio"
+                aria-checked={intent === id}
+                onclick={() => chooseIntent(id as Intent)}
+              >
+                <span class="intent-label">{$t(label)}</span>
+                <span class="intent-desc">{$t(desc)}</span>
+              </button>
+            {/each}
+          </div>
+          <p class="step-note">{$t("onboarding.intent_note")}</p>
+        </div>
+      {:else if step === 3}
         <div class="step step-deps">
           <h2>{$t("onboarding.deps_title")}</h2>
           <p class="step-desc">{$t("onboarding.deps_desc")}</p>
@@ -210,7 +244,7 @@
             </div>
           {/if}
         </div>
-      {:else if step === 3}
+      {:else if step === 4}
         <div class="step step-ai-tools">
           <StepAiTools />
           <p class="step-note">{$t("onboarding.ai_skip_note")}</p>
@@ -219,7 +253,7 @@
         <div class="step step-done">
           <Mascot emotion="complete" />
           <h2>{$t("onboarding.done_title")}</h2>
-          <p class="step-desc">{$t("onboarding.done_desc")}</p>
+          <p class="step-desc">{$t(intent === "agent" ? "onboarding.done_desc_agent" : "onboarding.done_desc")}</p>
           <p class="step-note">{$t("onboarding.more_later")}</p>
         </div>
       {/if}
@@ -234,12 +268,12 @@
         <span></span>
       {/if}
       {#if step < TOTAL_STEPS}
-        <button class="btn btn-lg" class:btn-primary={!(step === 2 && missingDeps.length > 0)} class:btn-secondary={step === 2 && missingDeps.length > 0} onclick={next}>
+        <button class="btn btn-lg" class:btn-primary={!(step === 3 && missingDeps.length > 0)} class:btn-secondary={step === 3 && missingDeps.length > 0} disabled={step === 2 && !intent} onclick={next}>
           {$t("onboarding.next")}
         </button>
       {:else}
         <button class="btn btn-primary btn-lg" onclick={finish}>
-          {$t("onboarding.finish")}
+          {$t(intent === "agent" ? "onboarding.finish_agent" : "onboarding.finish")}
         </button>
       {/if}
     </div>
@@ -388,6 +422,49 @@
     line-height: var(--leading-sm);
     max-width: 340px;
     margin: var(--space-2) 0 0;
+  }
+
+  .intent-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    margin-top: var(--space-4);
+  }
+
+  .intent-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    width: 100%;
+    padding: var(--space-3);
+    text-align: start;
+    background: var(--surface);
+    border: none;
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
+    cursor: pointer;
+  }
+
+  .intent-card.active {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  .intent-card:focus-visible {
+    outline: var(--focus-ring);
+  }
+
+  .intent-label {
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .intent-desc {
+    font-size: var(--text-sm);
+    color: var(--text-dim);
+    line-height: var(--leading-sm);
   }
 
   .pref-list {

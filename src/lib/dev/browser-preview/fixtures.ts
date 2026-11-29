@@ -156,6 +156,11 @@ export const fixtures: Record<string, Fixture> = {
   },
 
   settings_import_appearance_v3: () => ({ outcome: "already_imported", snapshot: snapshot() }),
+  mark_onboarding_complete: () => {
+    settings.onboarding_completed = true;
+    commit();
+    return null;
+  },
 
   sync_tray_strings: empty,
   usage_tray_sync_strings: empty,

@@ -3037,7 +3037,16 @@
     "folder_change": "Cambia cartella",
     "folder_title": "Dove salvare i download?",
     "more_later": "La scorciatoia globale, l'estensione del browser e la presenza su Discord sono nelle Impostazioni quando vuoi.",
-    "ai_skip_note": "Facoltativo. Puoi saltarlo e farlo più tardi in Impostazioni › IA e agenti."
+    "ai_skip_note": "Facoltativo. Puoi saltarlo e farlo più tardi in Impostazioni › IA e agenti.",
+    "intent_title": "Cosa sei venuto a fare oggi?",
+    "intent_desc": "Scegline una. OmniGet mostra ciò che serve e toglie di mezzo il resto.",
+    "intent_agent": "Collega il mio agente di programmazione",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code o Gemini CLI ottengono strumenti per scaricare, trascrivere, leggere pagine e usare i tuoi account su questo computer.",
+    "intent_downloads": "Scaricare solo video e corsi",
+    "intent_downloads_desc": "Incolla un link e ottieni il file. Strumenti e Canvas restano nascosti dalla barra laterale.",
+    "intent_note": "Puoi cambiarlo quando vuoi in Impostazioni › Aspetto › Solo download.",
+    "done_desc_agent": "Ora crea una connessione e incolla lo snippet nel tuo agente. Ci vuole circa un minuto.",
+    "finish_agent": "Collega il mio agente"
   },
   "hints": {
     "hotkey": "Scorciatoia globale: scarica automaticamente l'URL presente negli appunti.",

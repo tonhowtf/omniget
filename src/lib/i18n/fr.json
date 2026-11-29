@@ -3037,7 +3037,16 @@
     "folder_change": "Changer de dossier",
     "folder_title": "Ou enregistrer vos telechargements ?",
     "more_later": "Le raccourci global, l'extension de navigateur et la présence Discord se trouvent dans les Réglages, quand vous voulez.",
-    "ai_skip_note": "Facultatif. Vous pouvez passer cette étape et la faire plus tard dans Paramètres › IA et agents."
+    "ai_skip_note": "Facultatif. Vous pouvez passer cette étape et la faire plus tard dans Paramètres › IA et agents.",
+    "intent_title": "Que venez-vous faire aujourd’hui ?",
+    "intent_desc": "Choisissez-en un. OmniGet affiche ce qui convient et écarte le reste.",
+    "intent_agent": "Connecter mon agent de code",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code ou Gemini CLI obtiennent des outils pour télécharger, transcrire, lire des pages et utiliser vos propres comptes sur cet ordinateur.",
+    "intent_downloads": "Télécharger seulement des vidéos et des cours",
+    "intent_downloads_desc": "Collez un lien et récupérez le fichier. Les outils et Canvas restent masqués dans la barre latérale.",
+    "intent_note": "Vous pouvez changer cela à tout moment dans Réglages › Apparence › Téléchargements uniquement.",
+    "done_desc_agent": "Créez maintenant une connexion et collez l’extrait dans votre agent de code. Cela prend environ une minute.",
+    "finish_agent": "Connecter mon agent"
   },
   "hints": {
     "hotkey": "Raccourci global : télécharge automatiquement l'URL actuellement dans votre presse-papiers.",

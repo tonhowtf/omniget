@@ -3037,7 +3037,16 @@
     "folder_change": "Alterar pasta",
     "folder_title": "Onde guardar seus downloads?",
     "more_later": "O atalho global, a extensão do navegador e o status no Discord ficam em Configurações quando você quiser.",
-    "ai_skip_note": "Opcional. Você pode pular e fazer isso depois em Configurações › IA e agentes."
+    "ai_skip_note": "Opcional. Você pode pular e fazer isso depois em Configurações › IA e agentes.",
+    "intent_title": "O que você veio fazer hoje?",
+    "intent_desc": "Escolha um. O OmniGet mostra o que serve e tira o resto do caminho.",
+    "intent_agent": "Conectar meu agente de código",
+    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code ou Gemini CLI ganham ferramentas para baixar, transcrever, ler páginas e usar suas próprias contas neste computador.",
+    "intent_downloads": "Só baixar vídeos e cursos",
+    "intent_downloads_desc": "Cole um link e receba o arquivo. Ferramentas e Canvas ficam escondidos da barra lateral.",
+    "intent_note": "Dá para mudar quando quiser em Configurações › Aparência › Só downloads.",
+    "done_desc_agent": "Agora crie uma conexão e cole o trecho no seu agente de código. Leva cerca de um minuto.",
+    "finish_agent": "Conectar meu agente"
   },
   "hints": {
     "hotkey": "Atalho global: baixa automaticamente a URL que está no seu clipboard.",

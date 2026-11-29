@@ -3037,7 +3037,16 @@
     "folder_change": "變更資料夾",
     "folder_title": "下載資料夾",
     "more_later": "全域快速鍵、瀏覽器擴充功能與 Discord 狀態顯示都在設定中，隨時可以啟用。",
-    "ai_skip_note": "選用。你可以略過，稍後在 設定 › AI 與代理 中完成。"
+    "ai_skip_note": "選用。你可以略過，稍後在 設定 › AI 與代理 中完成。",
+    "intent_title": "你今天想用 OmniGet 做什麼？",
+    "intent_desc": "選一個。OmniGet 只顯示合適的功能，其餘的不打擾你。",
+    "intent_agent": "連接我的程式設計代理",
+    "intent_agent_desc": "讓 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI 取得在這台電腦上下載、轉錄、讀取網頁並使用你自己帳號的工具。",
+    "intent_downloads": "只下載影片和課程",
+    "intent_downloads_desc": "貼上連結，取得檔案。工具和 Canvas 會從側邊欄隱藏。",
+    "intent_note": "隨時可以在 設定 › 外觀 › 僅下載 中變更。",
+    "done_desc_agent": "接下來建立一個連線，把程式碼片段貼到你的程式設計代理中，大約一分鐘。",
+    "finish_agent": "連接我的代理"
   },
   "hints": {
     "hotkey": "全域快捷鍵: 會自動下載目前剪貼簿中的 URL。",
