@@ -314,6 +314,12 @@ Loop 常驻菜单栏或系统托盘。点一下图标就会打开一个小面板
 
 在 macOS 上也可以用 Homebrew 安装：先运行 `brew tap tonhowtf/tap`，再运行 `brew install --cask omniget`。
 
+在 Linux 上，一行命令会为你的系统选择 `.deb`、`.rpm` 或 AppImage，并在安装前核对 SHA-256：
+
+```bash
+curl -fsSL https://getomniget.com/install.sh | sh
+```
+
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
@@ -422,6 +428,19 @@ OmniGet 只下载你自己的会话本来就能打开的内容。它不绕过 DR
 [贡献指南](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [治理](GOVERNANCE.md) · [获取帮助](SUPPORT.md) · [安全策略](SECURITY.md)
 
 [报告问题](https://getomniget.com/contact) · [翻译](https://hosted.weblate.org/engage/omniget/) · [社区](https://getomniget.com/community) · [媒体资料包](MEDIA-KIT.md)
+
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="为 OmniGet 做出贡献的人" /></a>
+</p>
+
+<p align="center">
+  <a href="https://star-history.com/#tonhowtf/omniget&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
+      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="OmniGet 的 GitHub 星标增长曲线" width="640" />
+    </picture>
+  </a>
+</p>
 
 ## Code signing policy
 

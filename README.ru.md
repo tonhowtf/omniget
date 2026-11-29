@@ -314,6 +314,12 @@ Loop живёт в строке меню или в трее. Один клик �
 
 На macOS можно установить и через Homebrew: `brew tap tonhowtf/tap`, затем `brew install --cask omniget`.
 
+На Linux одна строка выбирает `.deb`, `.rpm` или AppImage для вашей системы и проверяет SHA-256 перед установкой:
+
+```bash
+curl -fsSL https://getomniget.com/install.sh | sh
+```
+
 <details>
 <summary>Предупреждения при первом запуске и антивирус</summary>
 
@@ -422,6 +428,19 @@ OmniGet скачивает то, что ваша собственная сесс
 [Руководство для участников](CONTRIBUTING.md) · [Архитектура](ARCHITECTURE.md) · [Управление проектом](GOVERNANCE.md) · [Получить помощь](SUPPORT.md) · [Политика безопасности](SECURITY.md)
 
 [Сообщить о проблеме](https://getomniget.com/contact) · [Перевести](https://hosted.weblate.org/engage/omniget/) · [Сообщество](https://getomniget.com/community) · [Медиа-кит](MEDIA-KIT.md)
+
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="Люди, которые внесли вклад в OmniGet" /></a>
+</p>
+
+<p align="center">
+  <a href="https://star-history.com/#tonhowtf/omniget&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
+      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="Рост звёзд OmniGet на GitHub" width="640" />
+    </picture>
+  </a>
+</p>
 
 ## Code signing policy
 

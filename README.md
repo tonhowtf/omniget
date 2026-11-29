@@ -314,6 +314,12 @@ Loop sits in your menu bar or tray. One click on the icon opens a small panel: k
 
 On macOS you can also install with Homebrew: `brew tap tonhowtf/tap`, then `brew install --cask omniget`.
 
+On Linux, one line picks the `.deb`, `.rpm` or AppImage for your system and checks its SHA-256 before installing:
+
+```bash
+curl -fsSL https://getomniget.com/install.sh | sh
+```
+
 <details>
 <summary>First launch warnings and antivirus</summary>
 
@@ -422,6 +428,19 @@ OmniGet downloads what your own session can already open. It does not bypass DRM
 [Contributing guide](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Governance](GOVERNANCE.md) · [Get help](SUPPORT.md) · [Security policy](SECURITY.md)
 
 [Report a problem](https://getomniget.com/contact) · [Translate](https://hosted.weblate.org/engage/omniget/) · [Community](https://getomniget.com/community) · [Media kit](MEDIA-KIT.md)
+
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="People who contributed to OmniGet" /></a>
+</p>
+
+<p align="center">
+  <a href="https://star-history.com/#tonhowtf/omniget&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
+      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="OmniGet GitHub stars over time" width="640" />
+    </picture>
+  </a>
+</p>
 
 ## Code signing policy
 
