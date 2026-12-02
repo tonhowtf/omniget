@@ -25,7 +25,8 @@ pub fn permissions() -> PermissionsStatus {
 }
 
 pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
         GetWindowThreadProcessId, IsWindowVisible,
@@ -463,7 +464,8 @@ pub fn act(req: &ActRequest, reg: &SnapshotRegistry) -> Result<ActResult, Deskto
                 .key
                 .as_deref()
                 .ok_or_else(|| DesktopError::InvalidInput("key is required".into()))?;
-            let mapped = match key.to_ascii_lowercase().as_str() {
+            let lowered = key.to_ascii_lowercase();
+            let mapped = match lowered.as_str() {
                 "return" | "enter" => "{ENTER}",
                 "escape" | "esc" => "{ESC}",
                 "tab" => "{TAB}",

@@ -21,15 +21,19 @@ impl Bridge {
     pub(crate) fn open() -> anyhow::Result<Self> {
         let dir =
             omniget_core::core::paths::app_data_dir().ok_or_else(|| anyhow!("no app data dir"))?;
-        let raw = std::fs::read_to_string(dir.join("settings.json"))
-            .context("settings.json not found: open the OmniGet app once")?;
-        let json: Value = serde_json::from_str(&raw)?;
+        let url_override = std::env::var("OMNIGET_BRIDGE_URL")
+            .ok()
+            .filter(|u| u.starts_with("http://127.0.0.1:"));
+        let json: Value = match std::fs::read_to_string(dir.join("settings.json")) {
+            Ok(raw) => serde_json::from_str(&raw)?,
+            Err(_) if url_override.is_some() => Value::Null,
+            Err(e) => {
+                return Err(e).context("settings.json not found: open the OmniGet app once");
+            }
+        };
         let bridge = &json["app_settings"]["bridge"];
         let job = job_context();
-        let base = match std::env::var("OMNIGET_BRIDGE_URL")
-            .ok()
-            .filter(|u| u.starts_with("http://127.0.0.1:"))
-        {
+        let base = match url_override {
             Some(url) => url.trim_end_matches('/').to_string(),
             None => {
                 let port = bridge["port"]
