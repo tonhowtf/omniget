@@ -11,11 +11,11 @@
   <a href="https://getomniget.com"><img src="assets/readme/loop-mcp-hero.gif" alt="Loop, o mascote do OmniGet, voa montado em um plugue laranja enquanto os cabos chegam a três janelas de terminal" width="820" /></a>
 </p>
 
-<h3 align="center">Um downloader para qualquer link. Um servidor MCP local para o seu agente de código. Um app só, gratuito.</h3>
+<h3 align="center">Um servidor MCP local para o seu agente de código. Um downloader para qualquer link. Um app só, gratuito.</h3>
 
 <p align="center">
-  Cole um link e fique com o vídeo, a música, o torrent ou o curso que você comprou.<br/>
-  Ou conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e deixe o seu agente fazer isso, no seu computador e com as suas contas já logadas.
+  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas.<br/>
+  Também é um downloader por conta própria: cole um link e fique com o vídeo, a música, o torrent ou o curso que você comprou.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 </p>
 
 <p align="center">
-  <a href="#o-downloader">Downloader</a> · <a href="#fique-com-o-que-é-seu">Cursos</a> · <a href="#conecte-em-um-minuto">Conectar um agente</a> · <a href="#o-que-seu-agente-pode-fazer">Ferramentas do agente</a> · <a href="#você-continua-no-controle">Segurança</a> · <a href="#o-canvas">Canvas</a> · <a href="#ferramentas">Ferramentas</a> · <a href="#instalar">Instalar</a> · <a href="#perguntas-frequentes">FAQ</a> · <a href="#canais-oficiais">Canais oficiais</a>
+  <a href="#conecte-em-um-minuto">Conectar um agente</a> · <a href="#o-que-seu-agente-pode-fazer">Ferramentas do agente</a> · <a href="#você-continua-no-controle">Segurança</a> · <a href="#o-canvas">Canvas</a> · <a href="#o-downloader">Downloader</a> · <a href="#fique-com-o-que-é-seu">Cursos</a> · <a href="#ferramentas">Ferramentas</a> · <a href="#instalar">Instalar</a> · <a href="#perguntas-frequentes">FAQ</a> · <a href="#canais-oficiais">Canais oficiais</a>
 </p>
 
 ---
@@ -51,73 +51,22 @@
 
 <table>
   <tr>
-    <th width="50%">Só baixar</th>
     <th width="50%">Conectar o seu agente</th>
+    <th width="50%">Só baixar</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/paste-link.gif" alt="Um link é colado na tela inicial, o cartão do vídeo aparece, Baixar vídeo é clicado e a tela Downloads mostra o download terminar" /></td>
     <td><img src="assets/readme/agent-download.gif" alt="Um agente pede ao OmniGet dois filmes do Internet Archive; a tela de Downloads mostra cada um indo da fila até concluído" /></td>
+    <td><img src="assets/readme/paste-link.gif" alt="Um link é colado na tela inicial, o cartão do vídeo aparece, Baixar vídeo é clicado e a tela Downloads mostra o download terminar" /></td>
   </tr>
   <tr>
-    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Vídeo, áudio, galerias, torrents e os cursos que você comprou. Sem terminal, sem Python, nada mais para instalar.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
     <td valign="top">Uma linha colada conecta o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI. O agente baixa, transcreve, lê páginas logadas e as suas conversas, e espera o seu clique antes de qualquer ação destrutiva.<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
+    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Vídeo, áudio, galerias, torrents e os cursos que você comprou. Sem terminal, sem Python, nada mais para instalar.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
   </tr>
 </table>
 
 O app inteiro em 84 segundos:
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
-
----
-
-## O downloader
-
-<p align="center">
-  <img src="assets/readme/loop-downloader.webp" alt="Um elo de corrente se quebra e uma claquete, uma nota musical, uma foto e livros voam até o Loop, que os pega" width="820" />
-</p>
-
-Cole um link, escolha a qualidade, aperte Enter. Ainda sem link? Digite algumas palavras na mesma barra para buscar vídeos.
-
-<p align="center">
-  <img src="assets/readme/link-card.webp" alt="A tela inicial depois de colar um link: o título e a duração do vídeo, o botão Baixar vídeo e a escolha entre Automático, Só áudio e Vídeo sem som" width="860" />
-</p>
-
-**Qualidade e mais** abre o resto: só áudio ou vídeo sem som, o idioma do áudio quando o vídeo tem mais de um, a pasta, só um trecho do vídeo ou um horário para começar depois.
-
-<p align="center">
-  <img src="assets/readme/downloads.webp" alt="A tela Downloads com três downloads concluídos, cada um com Abrir e Mostrar na pasta" width="860" />
-</p>
-
-| | |
-|---|---|
-| **Vídeo e áudio** | Extratores próprios para YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo e outros, mais todos os sites que o [yt-dlp](https://github.com/yt-dlp/yt-dlp) suporta. Até 4K, com o formato de vídeo **Mais compatível** nas Configurações para players que não abrem codecs novos, ou áudio em M4A, MP3, Opus, FLAC, WAV |
-| **Galerias** | Galerias e perfis inteiros pelo [gallery-dl](https://github.com/mikf/gallery-dl) |
-| **Arquivos** | Links magnet e `.torrent`, links diretos em partes paralelas, streams HLS, gravação de lives |
-| **Telegram** | Mensagens, álbuns, intervalos e conversas inteiras com a sua própria conta |
-| **A fila** | Retoma, tenta de novo com espera crescente, regras por site, canais seguidos, limite de velocidade, pool de proxies, sobrevive a um reinício |
-| **Extensão de navegador** | Chrome, Edge, Brave e Firefox: mande uma página ou a mídia dela para o OmniGet com o seu login |
-
-yt-dlp, FFmpeg, aria2 e gallery-dl se instalam e se atualizam sozinhos. Sem Python, sem PATH, sem terminal.
-
-Só quer esta parte? **Configurações → Aparência → Só downloads** esconde as Ferramentas e o Canvas.
-
----
-
-## Fique com o que é seu
-
-<p align="center">
-  <img src="assets/readme/loop-courses.webp" alt="Loop carrega uma pilha de aulas numeradas, livros e um PDF em direção a um notebook com uma pasta na tela" width="820" />
-</p>
-
-O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado, e continua fazendo isso.
-
-- **Cursos que você comprou.** Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos. Rode de novo depois e só o que falta é baixado.
-- **Assista offline.** O Video Player transforma a pasta em curso: subpastas viram módulos, PDFs e código ficam junto da aula, e ele lembra em que aula você parou.
-- **Ou peça ao seu agente.** O mesmo downloader é um conjunto de ferramentas MCP, então `baixe este curso em ordem` é uma frase.
-- **Seus arquivos, seu disco.** Tudo cai numa pasta que você escolhe, em formatos que qualquer player abre. Sem conta, sem cópia na nuvem, nada para renovar.
-- **A sua própria sessão.** O OmniGet abre só o que o seu login já abre. Aulas com proteção contra cópia ficam na lista, marcadas como **Protegido**, e são puladas.
-
-O passo a passo está no [guia do Global Downloader](https://getomniget.com/docs/global-downloader).
 
 ---
 
@@ -303,6 +252,57 @@ Um quadro onde Claude Code, Codex, Gemini CLI, OpenCode ou um modelo local rodam
 
 ---
 
+## O downloader
+
+<p align="center">
+  <img src="assets/readme/loop-downloader.webp" alt="Um elo de corrente se quebra e uma claquete, uma nota musical, uma foto e livros voam até o Loop, que os pega" width="820" />
+</p>
+
+Cole um link, escolha a qualidade, aperte Enter. Ainda sem link? Digite algumas palavras na mesma barra para buscar vídeos.
+
+<p align="center">
+  <img src="assets/readme/link-card.webp" alt="A tela inicial depois de colar um link: o título e a duração do vídeo, o botão Baixar vídeo e a escolha entre Automático, Só áudio e Vídeo sem som" width="860" />
+</p>
+
+**Qualidade e mais** abre o resto: só áudio ou vídeo sem som, o idioma do áudio quando o vídeo tem mais de um, a pasta, só um trecho do vídeo ou um horário para começar depois.
+
+<p align="center">
+  <img src="assets/readme/downloads.webp" alt="A tela Downloads com três downloads concluídos, cada um com Abrir e Mostrar na pasta" width="860" />
+</p>
+
+| | |
+|---|---|
+| **Vídeo e áudio** | Extratores próprios para YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo e outros, mais todos os sites que o [yt-dlp](https://github.com/yt-dlp/yt-dlp) suporta. Até 4K, com o formato de vídeo **Mais compatível** nas Configurações para players que não abrem codecs novos, ou áudio em M4A, MP3, Opus, FLAC, WAV |
+| **Galerias** | Galerias e perfis inteiros pelo [gallery-dl](https://github.com/mikf/gallery-dl) |
+| **Arquivos** | Links magnet e `.torrent`, links diretos em partes paralelas, streams HLS, gravação de lives |
+| **Telegram** | Mensagens, álbuns, intervalos e conversas inteiras com a sua própria conta |
+| **A fila** | Retoma, tenta de novo com espera crescente, regras por site, canais seguidos, limite de velocidade, pool de proxies, sobrevive a um reinício |
+| **Extensão de navegador** | Chrome, Edge, Brave e Firefox: mande uma página ou a mídia dela para o OmniGet com o seu login |
+
+yt-dlp, FFmpeg, aria2 e gallery-dl se instalam e se atualizam sozinhos. Sem Python, sem PATH, sem terminal.
+
+Só quer esta parte? **Configurações → Aparência → Só downloads** esconde as Ferramentas e o Canvas.
+
+---
+
+## Fique com o que é seu
+
+<p align="center">
+  <img src="assets/readme/loop-courses.webp" alt="Loop carrega uma pilha de aulas numeradas, livros e um PDF em direção a um notebook com uma pasta na tela" width="820" />
+</p>
+
+O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado, e continua fazendo isso.
+
+- **Cursos que você comprou.** Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos. Rode de novo depois e só o que falta é baixado.
+- **Assista offline.** O Video Player transforma a pasta em curso: subpastas viram módulos, PDFs e código ficam junto da aula, e ele lembra em que aula você parou.
+- **Ou peça ao seu agente.** O mesmo downloader é um conjunto de ferramentas MCP, então `baixe este curso em ordem` é uma frase.
+- **Seus arquivos, seu disco.** Tudo cai numa pasta que você escolhe, em formatos que qualquer player abre. Sem conta, sem cópia na nuvem, nada para renovar.
+- **A sua própria sessão.** O OmniGet abre só o que o seu login já abre. Aulas com proteção contra cópia ficam na lista, marcadas como **Protegido**, e são puladas.
+
+O passo a passo está no [guia do Global Downloader](https://getomniget.com/docs/global-downloader).
+
+---
+
 ## Ferramentas
 
 <p align="center">
@@ -417,7 +417,7 @@ O `pnpm tauri dev` usa um perfil próprio, então nunca mexe em um OmniGet insta
 
 ### O que é o OmniGet?
 
-Um app de desktop gratuito e de código aberto para Windows, macOS e Linux, com duas partes. Um downloader: cole um link e receba o arquivo, ou guarde uma cópia offline de um curso que você comprou. E um servidor MCP local, que dá ao seu agente de código o mesmo downloader e mais uma caixa de ferramentas para mídia, arquivos, suas conversas e o seu computador.
+Um app de desktop gratuito e de código aberto para Windows, macOS e Linux. A parte principal é um servidor MCP local, que dá ao seu agente de código uma caixa de ferramentas para downloads, mídia, arquivos, suas conversas e o seu computador. Ele também é um downloader sozinho: cole um link e receba o arquivo, ou guarde uma cópia offline de um curso que você comprou.
 
 ### O OmniGet é gratuito?
 
@@ -431,13 +431,25 @@ Não. Cole um link na tela inicial e o arquivo desce; não precisa configurar ma
 
 Não. Os downloads, as ferramentas e o servidor MCP funcionam sem chave e sem assinatura. Um agente que você conecta roda na conta dele, a que você já usa no Claude Code, no Codex ou no Cursor. Uma chave só é pedida nas partes opcionais que chamam um modelo ou um serviço pago por conta própria, como os resumos, e você escolhe o provedor.
 
-### De quais sites o OmniGet baixa?
+### Quais agentes de IA funcionam com o OmniGet?
 
-YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch e Vimeo têm extratores próprios, e todo site que o yt-dlp suporta também funciona. Ele ainda baixa galerias pelo gallery-dl, links magnet e arquivos `.torrent`, e links diretos.
+Claude Code, Codex, Gemini CLI, Cursor e VS Code se conectam ao servidor MCP por HTTP. O Claude Desktop e outros clientes que só falam stdio usam o adaptador `omniget-mcp`, que vem em toda release. Veja [Conecte em um minuto](#conecte-em-um-minuto).
+
+### O ChatGPT, o Claude na web ou o Grok conseguem usar?
+
+Sim. Em **Configurações → IA e agentes → Conectar a outros apps**, escolha **Na nuvem** ao criar o acesso e depois cole o prompt nessa IA.
+
+### Um agente pode agir no meu computador sem me perguntar?
+
+Só dentro das permissões que você marcou para aquela conexão. O servidor escuta só em `127.0.0.1` e cada conexão tem o próprio token. Uma conexão nova, uma limpeza e tudo que é escrito na sua conta do Telegram sempre esperam o seu clique na janela do OmniGet. As outras mensagens e publicações nas suas contas também esperam quando **Perguntar antes** está ligado nas configurações de conexão; a opção vem desligada, então ligue se der essas permissões. Um agente nunca aprova o próprio pedido. Veja [Você continua no controle](#você-continua-no-controle).
 
 ### Preciso instalar yt-dlp, FFmpeg ou Python?
 
 Não. O OmniGet instala e atualiza o yt-dlp, o FFmpeg e o gallery-dl sozinho, e confere o hash de cada ferramenta antes de usar.
+
+### De quais sites o OmniGet baixa?
+
+YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch e Vimeo têm extratores próprios, e todo site que o yt-dlp suporta também funciona. Ele ainda baixa galerias pelo gallery-dl, links magnet e arquivos `.torrent`, e links diretos.
 
 ### Para onde vão os meus arquivos?
 
@@ -454,18 +466,6 @@ Sim, os que a sua própria conta consegue abrir. Abra o curso no navegador embut
 ### O OmniGet quebra DRM ou fura paywall?
 
 Não. Ele baixa o que a sua própria sessão já consegue abrir. Veja [Uso justo](#uso-justo).
-
-### Quais agentes de IA funcionam com o OmniGet?
-
-Claude Code, Codex, Gemini CLI, Cursor e VS Code se conectam ao servidor MCP por HTTP. O Claude Desktop e outros clientes que só falam stdio usam o adaptador `omniget-mcp`, que vem em toda release. Veja [Conecte em um minuto](#conecte-em-um-minuto).
-
-### O ChatGPT, o Claude na web ou o Grok conseguem usar?
-
-Sim. Em **Configurações → IA e agentes → Conectar a outros apps**, escolha **Na nuvem** ao criar o acesso e depois cole o prompt nessa IA.
-
-### Um agente pode agir no meu computador sem me perguntar?
-
-Só dentro das permissões que você marcou para aquela conexão. O servidor escuta só em `127.0.0.1` e cada conexão tem o próprio token. Uma conexão nova, uma limpeza e tudo que é escrito na sua conta do Telegram sempre esperam o seu clique na janela do OmniGet. As outras mensagens e publicações nas suas contas também esperam quando **Perguntar antes** está ligado nas configurações de conexão; a opção vem desligada, então ligue se der essas permissões. Um agente nunca aprova o próprio pedido. Veja [Você continua no controle](#você-continua-no-controle).
 
 ### Por que o Windows mostra um aviso na primeira vez?
 

@@ -11,11 +11,11 @@
   <a href="https://getomniget.com"><img src="assets/readme/loop-mcp-hero.gif" alt="OmniGet 的吉祥物 Loop 骑着一个橙色插头飞行，线缆连到三个终端窗口" width="820" /></a>
 </p>
 
-<h3 align="center">任何链接都能下的下载器。给编程智能体用的本地 MCP 服务器。一个免费应用。</h3>
+<h3 align="center">给编程智能体用的本地 MCP 服务器。任何链接都能下的下载器。一个免费应用。</h3>
 
 <p align="center">
-  把链接粘贴进下载器，视频、音乐、种子或你买过的课程就保存下来了。<br/>
-  也可以连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，让你的智能体来做，用的是你自己的电脑和你自己已登录的账号。
+  连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，你的智能体就在你自己的电脑上、用你自己已登录的账号工作。<br/>
+  它本身也是一个下载器：粘贴链接，视频、音乐、种子或你买过的课程就保存下来了。
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载器">下载器</a> · <a href="#属于你的就留在你手里">课程</a> · <a href="#一分钟完成连接">连接智能体</a> · <a href="#你的智能体能做什么">智能体工具</a> · <a href="#控制权在你手里">安全</a> · <a href="#canvas">Canvas</a> · <a href="#工具">工具</a> · <a href="#安装">安装</a> · <a href="#常见问题">FAQ</a> · <a href="#官方渠道">官方渠道</a>
+  <a href="#一分钟完成连接">连接智能体</a> · <a href="#你的智能体能做什么">智能体工具</a> · <a href="#控制权在你手里">安全</a> · <a href="#canvas">Canvas</a> · <a href="#下载器">下载器</a> · <a href="#属于你的就留在你手里">课程</a> · <a href="#工具">工具</a> · <a href="#安装">安装</a> · <a href="#常见问题">FAQ</a> · <a href="#官方渠道">官方渠道</a>
 </p>
 
 ---
@@ -51,73 +51,22 @@
 
 <table>
   <tr>
-    <th width="50%">只想下载</th>
     <th width="50%">连接你的智能体</th>
+    <th width="50%">只想下载</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/paste-link.gif" alt="在主页粘贴一个链接，视频卡片出现，点击“下载视频”，“下载”页面显示它下载完成" /></td>
     <td><img src="assets/readme/agent-download.gif" alt="智能体让 OmniGet 下载 Internet Archive 上的两部影片；下载页面显示它们从排队到完成" /></td>
+    <td><img src="assets/readme/paste-link.gif" alt="在主页粘贴一个链接，视频卡片出现，点击“下载视频”，“下载”页面显示它下载完成" /></td>
   </tr>
   <tr>
-    <td valign="top">粘贴链接，选好画质，按回车。视频、音频、图集、种子和你买过的课程都能下。不用开终端，不用装 Python，也不用再装别的。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
     <td valign="top">粘贴一行就能连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI。智能体可以下载、转写、读取需要登录的页面和你的聊天，任何破坏性操作之前都会等你点击确认。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
+    <td valign="top">粘贴链接，选好画质，按回车。视频、音频、图集、种子和你买过的课程都能下。不用开终端，不用装 Python，也不用再装别的。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
   </tr>
 </table>
 
 84 秒看完整个应用：
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
-
----
-
-## 下载器
-
-<p align="center">
-  <img src="assets/readme/loop-downloader.webp" alt="一节链条断开，场记板、音符、照片和书飞向 Loop，被它接住" width="820" />
-</p>
-
-粘贴链接，选好画质，按回车。还没有链接？在同一个输入栏里输入几个词就能搜索视频。
-
-<p align="center">
-  <img src="assets/readme/link-card.webp" alt="粘贴链接后的主页：视频标题和时长、“下载视频”按钮，以及“自动”“仅音频”和“无声视频”三个选项" width="860" />
-</p>
-
-**画质及更多**里是其余选项：仅音频或无声视频、视频有多条音轨时的音频语言、保存文件夹、只下载视频的一段，或者设定稍后开始的时间。
-
-<p align="center">
-  <img src="assets/readme/downloads.webp" alt="“下载”页面，三个已完成的下载，每个都有“打开”和“在文件夹中显示”" width="860" />
-</p>
-
-| | |
-|---|---|
-| **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，播放器打不开新编码时可在设置里把视频格式选为**兼容性最佳**，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
-| **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集和主页 |
-| **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
-| **Telegram** | 用你自己的账号下载消息、相册、指定范围和整个聊天 |
-| **队列** | 断点续传，退避重试，按网站设置规则，关注频道，限速，代理池，重启后队列还在 |
-| **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：带着你的登录状态，把页面或其中的媒体发给 OmniGet |
-
-yt-dlp、FFmpeg、aria2 和 gallery-dl 会自动安装和更新。不用装 Python，不用配 PATH，不用开终端。
-
-只想用这一部分？**设置 → 外观 → 仅下载**会隐藏“工具”和 Canvas。
-
----
-
-## 属于你的就留在你手里
-
-<p align="center">
-  <img src="assets/readme/loop-courses.webp" alt="Loop 抱着一摞带编号的课时、几本书和一份 PDF，走向一台屏幕上显示着文件夹的笔记本电脑" width="820" />
-</p>
-
-OmniGet 最初就是为了让大家保存自己付费购买的课程，现在依然如此。
-
-- **你买过的课程。** 在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档。以后再运行一次，只会下载缺少的部分。
-- **离线观看。** Video Player 会把文件夹变成一门课程：子文件夹成为章节，PDF 和代码跟随各自的课时，它还会记住你看到哪一课。
-- **或者交给你的智能体。** 同一个下载器就是一组 MCP 工具，所以 `按顺序下载这门课程` 只是一句话。
-- **你的文件，你的硬盘。** 所有内容都存进你选择的文件夹，用任何播放器都能打开。不需要账号，没有云端副本，也不用续费。
-- **你自己的会话。** OmniGet 只打开你的登录本来就能打开的内容。带复制保护的课时会留在列表里，标记为 **Protected**，并被跳过。
-
-详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
 
 ---
 
@@ -303,6 +252,57 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 
 ---
 
+## 下载器
+
+<p align="center">
+  <img src="assets/readme/loop-downloader.webp" alt="一节链条断开，场记板、音符、照片和书飞向 Loop，被它接住" width="820" />
+</p>
+
+粘贴链接，选好画质，按回车。还没有链接？在同一个输入栏里输入几个词就能搜索视频。
+
+<p align="center">
+  <img src="assets/readme/link-card.webp" alt="粘贴链接后的主页：视频标题和时长、“下载视频”按钮，以及“自动”“仅音频”和“无声视频”三个选项" width="860" />
+</p>
+
+**画质及更多**里是其余选项：仅音频或无声视频、视频有多条音轨时的音频语言、保存文件夹、只下载视频的一段，或者设定稍后开始的时间。
+
+<p align="center">
+  <img src="assets/readme/downloads.webp" alt="“下载”页面，三个已完成的下载，每个都有“打开”和“在文件夹中显示”" width="860" />
+</p>
+
+| | |
+|---|---|
+| **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，播放器打不开新编码时可在设置里把视频格式选为**兼容性最佳**，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
+| **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集和主页 |
+| **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
+| **Telegram** | 用你自己的账号下载消息、相册、指定范围和整个聊天 |
+| **队列** | 断点续传，退避重试，按网站设置规则，关注频道，限速，代理池，重启后队列还在 |
+| **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：带着你的登录状态，把页面或其中的媒体发给 OmniGet |
+
+yt-dlp、FFmpeg、aria2 和 gallery-dl 会自动安装和更新。不用装 Python，不用配 PATH，不用开终端。
+
+只想用这一部分？**设置 → 外观 → 仅下载**会隐藏“工具”和 Canvas。
+
+---
+
+## 属于你的就留在你手里
+
+<p align="center">
+  <img src="assets/readme/loop-courses.webp" alt="Loop 抱着一摞带编号的课时、几本书和一份 PDF，走向一台屏幕上显示着文件夹的笔记本电脑" width="820" />
+</p>
+
+OmniGet 最初就是为了让大家保存自己付费购买的课程，现在依然如此。
+
+- **你买过的课程。** 在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档。以后再运行一次，只会下载缺少的部分。
+- **离线观看。** Video Player 会把文件夹变成一门课程：子文件夹成为章节，PDF 和代码跟随各自的课时，它还会记住你看到哪一课。
+- **或者交给你的智能体。** 同一个下载器就是一组 MCP 工具，所以 `按顺序下载这门课程` 只是一句话。
+- **你的文件，你的硬盘。** 所有内容都存进你选择的文件夹，用任何播放器都能打开。不需要账号，没有云端副本，也不用续费。
+- **你自己的会话。** OmniGet 只打开你的登录本来就能打开的内容。带复制保护的课时会留在列表里，标记为 **Protected**，并被跳过。
+
+详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
+
+---
+
 ## 工具
 
 <p align="center">
@@ -417,7 +417,7 @@ pnpm tauri dev
 
 ### OmniGet 是什么？
 
-一款免费、开源的桌面应用，支持 Windows、macOS 和 Linux，由两部分组成。一个下载器：粘贴链接，拿到文件，或者为你买过的课程留一份离线副本。还有一个本地 MCP 服务器，让你的编程智能体用上同一个下载器，外加一套处理媒体、文件、聊天和电脑的工具。
+一款免费、开源的桌面应用，支持 Windows、macOS 和 Linux。它的核心是一个本地 MCP 服务器，为你的编程智能体提供下载、媒体、文件、聊天和电脑管理等工具。它本身也是一个下载器：粘贴链接，拿到文件，或者为你买过的课程留一份离线副本。
 
 ### OmniGet 免费吗？
 
@@ -431,13 +431,25 @@ pnpm tauri dev
 
 不需要。下载、工具和 MCP 服务器都不需要密钥，也不需要订阅。你连接的智能体用的是它自己的账号，也就是你已经在 Claude Code、Codex 或 Cursor 里使用的那个。只有那些自己调用模型或付费服务的可选功能（比如摘要）才会要求密钥，提供商由你选择。
 
-### OmniGet 可以从哪些网站下载？
+### 哪些 AI 智能体可以配合 OmniGet 使用？
 
-YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch 和 Vimeo 有专用提取器，yt-dlp 支持的所有网站也都可用。它还能通过 gallery-dl 下载图集，支持磁力链接、`.torrent` 文件和直链。
+Claude Code、Codex、Gemini CLI、Cursor 和 VS Code 通过 HTTP 连接 MCP 服务器。Claude Desktop 等只支持 stdio 的客户端使用随每个版本发布的 `omniget-mcp` 适配器。参见[一分钟完成连接](#一分钟完成连接)。
+
+### ChatGPT、网页版 Claude 或 Grok 能用吗？
+
+可以。在**设置 → AI 与智能体 → 连接到其他应用**里创建访问时选择**在云端**，然后把提示词粘贴给那个 AI。
+
+### 智能体会不经我同意就在我的电脑上操作吗？
+
+只能在你为该连接勾选的权限范围内操作。服务器只监听 `127.0.0.1`，每个连接都有自己的令牌。新连接、清理以及写入你 Telegram 账号的任何操作，始终要等你在 OmniGet 窗口中点击确认。在连接设置中开启**先询问我**后，在你其他账号上发送消息和发布内容也要等你确认；该选项默认关闭，如果你授予了这些权限，请将其打开。智能体永远不能批准自己的请求。参见[控制权在你手里](#控制权在你手里)。
 
 ### 我需要自己安装 yt-dlp、FFmpeg 或 Python 吗？
 
 不需要。OmniGet 会自行安装并更新 yt-dlp、FFmpeg 和 gallery-dl，并在使用前校验每个工具的哈希值。
+
+### OmniGet 可以从哪些网站下载？
+
+YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch 和 Vimeo 有专用提取器，yt-dlp 支持的所有网站也都可用。它还能通过 gallery-dl 下载图集，支持磁力链接、`.torrent` 文件和直链。
 
 ### 我的文件保存到哪里？
 
@@ -454,18 +466,6 @@ YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch 和 Vimeo 有专�
 ### OmniGet 会绕过 DRM 或付费墙吗？
 
 不会。它只下载你自己的会话本来就能打开的内容。参见[合理使用](#合理使用)。
-
-### 哪些 AI 智能体可以配合 OmniGet 使用？
-
-Claude Code、Codex、Gemini CLI、Cursor 和 VS Code 通过 HTTP 连接 MCP 服务器。Claude Desktop 等只支持 stdio 的客户端使用随每个版本发布的 `omniget-mcp` 适配器。参见[一分钟完成连接](#一分钟完成连接)。
-
-### ChatGPT、网页版 Claude 或 Grok 能用吗？
-
-可以。在**设置 → AI 与智能体 → 连接到其他应用**里创建访问时选择**在云端**，然后把提示词粘贴给那个 AI。
-
-### 智能体会不经我同意就在我的电脑上操作吗？
-
-只能在你为该连接勾选的权限范围内操作。服务器只监听 `127.0.0.1`，每个连接都有自己的令牌。新连接、清理以及写入你 Telegram 账号的任何操作，始终要等你在 OmniGet 窗口中点击确认。在连接设置中开启**先询问我**后，在你其他账号上发送消息和发布内容也要等你确认；该选项默认关闭，如果你授予了这些权限，请将其打开。智能体永远不能批准自己的请求。参见[控制权在你手里](#控制权在你手里)。
 
 ### 为什么 Windows 首次启动时会弹出警告？
 

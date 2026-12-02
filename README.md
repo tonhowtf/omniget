@@ -11,11 +11,11 @@
   <a href="https://getomniget.com"><img src="assets/readme/loop-mcp-hero.gif" alt="Loop, the OmniGet mascot, rides an orange plug like a rocket while its cables reach three terminal windows" width="820" /></a>
 </p>
 
-<h3 align="center">A downloader for any link. A local MCP server for your coding agent. One free app.</h3>
+<h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
 
 <p align="center">
-  Paste a link and keep the video, the music, the torrent or the course you bought.<br/>
-  Or connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and let your agent do it, on your own computer and with your own logged-in accounts.
+  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts.<br/>
+  It is also a downloader on its own: paste a link and keep the video, the music, the torrent or the course you bought.
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 </p>
 
 <p align="center">
-  <a href="#the-downloader">Downloader</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#connect-in-one-minute">Connect an agent</a> · <a href="#what-your-agent-can-do">Agent tools</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#tools">Tools</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a> · <a href="#official-channels">Official channels</a>
+  <a href="#connect-in-one-minute">Connect an agent</a> · <a href="#what-your-agent-can-do">Agent tools</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#tools">Tools</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a> · <a href="#official-channels">Official channels</a>
 </p>
 
 ---
@@ -51,73 +51,22 @@
 
 <table>
   <tr>
-    <th width="50%">Just download</th>
     <th width="50%">Connect your agent</th>
+    <th width="50%">Just download</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, the video card appears, Download video is clicked and the Downloads page shows it finish" /></td>
     <td><img src="assets/readme/agent-download.gif" alt="An agent asks OmniGet for two films from the Internet Archive; the Downloads screen shows each one go from queued to complete" /></td>
+    <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, the video card appears, Download video is clicked and the Downloads page shows it finish" /></td>
   </tr>
   <tr>
-    <td valign="top">Paste a link, pick a quality, press Enter. Video, audio, galleries, torrents and the courses you bought. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
     <td valign="top">One pasted line connects Claude Code, Codex, Cursor, VS Code or Gemini CLI. The agent downloads, transcribes, reads logged-in pages and your chats, and waits for your click before anything destructive.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. Video, audio, galleries, torrents and the courses you bought. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
   </tr>
 </table>
 
 The whole app in 84 seconds:
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
-
----
-
-## The downloader
-
-<p align="center">
-  <img src="assets/readme/loop-downloader.webp" alt="A chain link breaks and a clapperboard, a music note, a photo and books fly toward Loop, who catches them" width="820" />
-</p>
-
-Paste a link, pick a quality, press Enter. No link yet? Type a few words in the same bar to search videos.
-
-<p align="center">
-  <img src="assets/readme/link-card.webp" alt="The Home screen after a link is pasted: the video title and length, a Download video button and the choice between Auto, Audio only and Video without sound" width="860" />
-</p>
-
-**Quality and more** opens the rest: audio only or video without sound, the audio language when the video has more than one, the folder, only a section of the video, or a time to start later.
-
-<p align="center">
-  <img src="assets/readme/downloads.webp" alt="The Downloads page with three finished downloads, each with Open and Show in folder" width="860" />
-</p>
-
-| | |
-|---|---|
-| **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, with a **Most compatible** video format in Settings for players that cannot open newer codecs, or audio as M4A, MP3, Opus, FLAC, WAV |
-| **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
-| **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
-| **Telegram** | Messages, albums, ranges and whole chats with your own account |
-| **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, a pool of proxies, survives a restart |
-| **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
-
-yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, no PATH, no terminal.
-
-Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
-
----
-
-## Keep what is yours
-
-<p align="center">
-  <img src="assets/readme/loop-courses.webp" alt="Loop carries a stack of numbered lessons, books and a PDF toward a laptop with a folder on its screen" width="820" />
-</p>
-
-OmniGet started as a way to keep the courses people had paid for, and it still does that.
-
-- **Courses you bought.** Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with their subtitles and documents. Run it again later and only what is missing is downloaded.
-- **Watch them offline.** Video Player turns the folder into a course: subfolders become modules, PDFs and code stay attached to their lesson, and it remembers the lesson you stopped on.
-- **Or ask your agent.** The same downloader is a set of MCP tools, so `download this course in order` is one sentence.
-- **Your files, your disk.** Everything lands in a folder you choose, in formats any player opens. No account, no cloud copy, nothing to renew.
-- **Your own session.** OmniGet opens only what your login already opens. Lessons with copy protection stay in the list, marked **Protected**, and are skipped.
-
-Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
 
 ---
 
@@ -303,6 +252,57 @@ A board where Claude Code, Codex, Gemini CLI, OpenCode or a local model run side
 
 ---
 
+## The downloader
+
+<p align="center">
+  <img src="assets/readme/loop-downloader.webp" alt="A chain link breaks and a clapperboard, a music note, a photo and books fly toward Loop, who catches them" width="820" />
+</p>
+
+Paste a link, pick a quality, press Enter. No link yet? Type a few words in the same bar to search videos.
+
+<p align="center">
+  <img src="assets/readme/link-card.webp" alt="The Home screen after a link is pasted: the video title and length, a Download video button and the choice between Auto, Audio only and Video without sound" width="860" />
+</p>
+
+**Quality and more** opens the rest: audio only or video without sound, the audio language when the video has more than one, the folder, only a section of the video, or a time to start later.
+
+<p align="center">
+  <img src="assets/readme/downloads.webp" alt="The Downloads page with three finished downloads, each with Open and Show in folder" width="860" />
+</p>
+
+| | |
+|---|---|
+| **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, with a **Most compatible** video format in Settings for players that cannot open newer codecs, or audio as M4A, MP3, Opus, FLAC, WAV |
+| **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
+| **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
+| **Telegram** | Messages, albums, ranges and whole chats with your own account |
+| **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, a pool of proxies, survives a restart |
+| **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
+
+yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, no PATH, no terminal.
+
+Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
+
+---
+
+## Keep what is yours
+
+<p align="center">
+  <img src="assets/readme/loop-courses.webp" alt="Loop carries a stack of numbered lessons, books and a PDF toward a laptop with a folder on its screen" width="820" />
+</p>
+
+OmniGet started as a way to keep the courses people had paid for, and it still does that.
+
+- **Courses you bought.** Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with their subtitles and documents. Run it again later and only what is missing is downloaded.
+- **Watch them offline.** Video Player turns the folder into a course: subfolders become modules, PDFs and code stay attached to their lesson, and it remembers the lesson you stopped on.
+- **Or ask your agent.** The same downloader is a set of MCP tools, so `download this course in order` is one sentence.
+- **Your files, your disk.** Everything lands in a folder you choose, in formats any player opens. No account, no cloud copy, nothing to renew.
+- **Your own session.** OmniGet opens only what your login already opens. Lessons with copy protection stay in the list, marked **Protected**, and are skipped.
+
+Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+
+---
+
 ## Tools
 
 <p align="center">
@@ -417,7 +417,7 @@ pnpm tauri dev
 
 ### What is OmniGet?
 
-A free, open source desktop app for Windows, macOS and Linux with two parts. A downloader: paste a link, get the file, or keep an offline copy of a course you bought. And a local MCP server that gives your coding agent the same downloader plus a toolbox for media, files, your chats and your computer.
+A free, open source desktop app for Windows, macOS and Linux. Its main part is a local MCP server that gives your coding agent a toolbox for downloads, media, files, your chats and your computer. It is also a downloader on its own: paste a link, get the file, or keep an offline copy of a course you bought.
 
 ### Is OmniGet free?
 
@@ -431,13 +431,25 @@ No. Paste a link on the Home screen and the file comes down; nothing else has to
 
 No. Downloads, the tools and the MCP server work with no key and no subscription. An agent you connect runs on its own account, the one you already use in Claude Code, Codex or Cursor. A key is only asked for the optional parts that call a model or a paid service themselves, such as summaries, and you choose the provider.
 
-### Which sites can OmniGet download from?
+### Which AI agents work with OmniGet?
 
-YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch and Vimeo have their own extractors, and every site yt-dlp supports works too. It also takes galleries through gallery-dl, magnet links and `.torrent` files, and direct links.
+Claude Code, Codex, Gemini CLI, Cursor and VS Code connect to the MCP server over HTTP. Claude Desktop and other stdio-only clients use the `omniget-mcp` adapter that ships with every release. See [Connect in one minute](#connect-in-one-minute).
+
+### Can ChatGPT, Claude on the web or Grok use it?
+
+Yes. In **Settings → AI & agents → Connect to other apps**, pick **In the cloud** when you create the access, then paste the prompt into that AI.
+
+### Can an agent act on my computer without asking me?
+
+Only inside the permissions you ticked for that connection. The server listens on `127.0.0.1` only and each connection has its own token. A new connection, a cleanup and anything written to your Telegram account always wait for your click in the OmniGet window. Other messages and posts on your accounts wait too when **Ask me first** is on in the connection settings; it is off by default, so turn it on if you grant those permissions. An agent can never approve its own request. See [You stay in control](#you-stay-in-control).
 
 ### Do I need to install yt-dlp, FFmpeg or Python?
 
 No. OmniGet installs and updates yt-dlp, FFmpeg and gallery-dl by itself, and checks the hash of each tool before using it.
+
+### Which sites can OmniGet download from?
+
+YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch and Vimeo have their own extractors, and every site yt-dlp supports works too. It also takes galleries through gallery-dl, magnet links and `.torrent` files, and direct links.
 
 ### Where do my files go?
 
@@ -454,18 +466,6 @@ Yes, the ones your own account can open. Open the course in the built-in browser
 ### Does OmniGet bypass DRM or paywalls?
 
 No. It downloads what your own session can already open. See [Fair use](#fair-use).
-
-### Which AI agents work with OmniGet?
-
-Claude Code, Codex, Gemini CLI, Cursor and VS Code connect to the MCP server over HTTP. Claude Desktop and other stdio-only clients use the `omniget-mcp` adapter that ships with every release. See [Connect in one minute](#connect-in-one-minute).
-
-### Can ChatGPT, Claude on the web or Grok use it?
-
-Yes. In **Settings → AI & agents → Connect to other apps**, pick **In the cloud** when you create the access, then paste the prompt into that AI.
-
-### Can an agent act on my computer without asking me?
-
-Only inside the permissions you ticked for that connection. The server listens on `127.0.0.1` only and each connection has its own token. A new connection, a cleanup and anything written to your Telegram account always wait for your click in the OmniGet window. Other messages and posts on your accounts wait too when **Ask me first** is on in the connection settings; it is off by default, so turn it on if you grant those permissions. An agent can never approve its own request. See [You stay in control](#you-stay-in-control).
 
 ### Why does Windows show a warning on first launch?
 
