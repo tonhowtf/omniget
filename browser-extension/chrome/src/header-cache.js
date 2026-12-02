@@ -4,14 +4,19 @@ const TTL_MS = 2 * 60 * 1000;
 const MAX_ENTRIES = 256;
 
 const byUrl = new Map();
-const byHost = new Map();
+const byOrigin = new Map();
 
-function hostOf(url) {
+function originOf(url) {
   try {
-    return new URL(url).hostname.toLowerCase();
+    const origin = new URL(url).origin;
+    return origin === "null" ? "" : origin;
   } catch {
     return "";
   }
+}
+
+function isCookieName(name) {
+  return name.toLowerCase() === "cookie";
 }
 
 function pruneMap(map, now) {
@@ -68,30 +73,39 @@ export function recordRequestHeaders(url, requestHeaders, responseHeaders = null
   byUrl.set(url, { headers: extracted, ts: now });
   pruneMap(byUrl, now);
 
-  const host = hostOf(url);
-  if (host) {
-    byHost.set(host, { headers: extracted, ts: now });
-    pruneMap(byHost, now);
+  const origin = originOf(url);
+  if (origin) {
+    byOrigin.set(origin, { headers: extracted, ts: now });
+    pruneMap(byOrigin, now);
   }
 }
 
-export function lookupHeadersForUrl(url, now = Date.now()) {
+export async function resolveHeadersForUrl(url, cookieHeaderFor, now = Date.now()) {
   if (typeof url !== "string" || !url) return null;
   const exact = byUrl.get(url);
   if (exact && now - exact.ts <= TTL_MS) {
     return { ...exact.headers };
   }
-  const host = hostOf(url);
-  if (host) {
-    const fallback = byHost.get(host);
-    if (fallback && now - fallback.ts <= TTL_MS) {
-      return { ...fallback.headers };
-    }
+  const origin = originOf(url);
+  const fallback = origin ? byOrigin.get(origin) : null;
+  if (!fallback || now - fallback.ts > TTL_MS) return null;
+
+  const headers = {};
+  let sawCookie = false;
+  for (const [name, value] of Object.entries(fallback.headers)) {
+    if (isCookieName(name)) sawCookie = true;
+    else headers[name] = value;
   }
-  return null;
+  if (sawCookie && typeof cookieHeaderFor === "function") {
+    const cookie = await Promise.resolve()
+      .then(() => cookieHeaderFor(url))
+      .catch(() => "");
+    if (cookie) headers.Cookie = cookie;
+  }
+  return Object.keys(headers).length > 0 ? headers : null;
 }
 
 export function clearHeaderCache() {
   byUrl.clear();
-  byHost.clear();
+  byOrigin.clear();
 }

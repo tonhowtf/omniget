@@ -31,7 +31,8 @@ import {
 import { isSiteSignInEnabled } from "./site-signin-prefs.js";
 import { openOmnigetScheme } from "./send-via-scheme.js";
 import { isSyntheticManifestUrl } from "./synthetic-manifest.js";
-import { lookupHeadersForUrl } from "./header-cache.js";
+import { resolveHeadersForUrl } from "./header-cache.js";
+import { stripCredentialHeaders } from "./header-allowlist.js";
 import {
   loadTakeoverConfig,
   getTakeoverConfig,
@@ -118,7 +119,7 @@ function ensureTakeoverListener() {
     const config = getTakeoverConfig();
     const verdict = shouldInterceptDownload(item, config);
     if (!verdict.intercept) return;
-    const cachedHeaders = lookupHeadersForUrl(verdict.url);
+    const cachedHeaders = await resolveHeadersForUrl(verdict.url, cookieHeaderForUrl);
     const res = await handleSendToApp({
       type: "sendToOmniGet",
       url: verdict.url,
@@ -271,7 +272,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const draft = isDraftMenuId(info.menuItemId);
   for (const url of urls) {
     const detected = detectSupportedMediaUrl(url);
-    const cachedHeaders = lookupHeadersForUrl(url);
+    const cachedHeaders = await resolveHeadersForUrl(url, cookieHeaderForUrl);
     const result = await handleSendToApp({
       type: "sendToOmniGet",
       url,
@@ -656,6 +657,11 @@ function updateBadge(tabId) {
   }).catch(() => {});
 }
 
+async function cookieHeaderForUrl(url) {
+  const list = await chrome.cookies.getAll({ url });
+  return list.map((c) => `${c.name}=${c.value}`).join("; ");
+}
+
 async function handleSendToApp(msg) {
   const url = msg.url;
   const platform = msg.platform || "generic";
@@ -676,6 +682,8 @@ async function handleSendToApp(msg) {
 
   let cookies = null;
   const allowSignIn = await isSiteSignInEnabled(msg.referer || url).catch(() => true);
+  const headers = allowSignIn ? msg.headers : stripCredentialHeaders(msg.headers);
+  const audioHeaders = allowSignIn ? msg.audioHeaders : stripCredentialHeaders(msg.audioHeaders);
   if (allowSignIn) try {
     const platformCookies = await extractCookiesForPlatform(platform);
     if (platformCookies && platformCookies.length > 0) {
@@ -737,9 +745,9 @@ async function handleSendToApp(msg) {
     }
   }
   if (msg.contentType) message.contentType = msg.contentType;
-  if (msg.headers) message.headers = msg.headers;
+  if (headers) message.headers = headers;
   if (msg.audioUrl) message.audioUrl = msg.audioUrl;
-  if (msg.audioHeaders) message.audioHeaders = msg.audioHeaders;
+  if (audioHeaders) message.audioHeaders = audioHeaders;
   if (typeof msg.draft === "boolean") message.draft = msg.draft;
   if (msg.filename) message.filename = msg.filename;
   if (typeof msg.size === "number" && msg.size > 0) message.size = msg.size;
@@ -755,7 +763,7 @@ async function handleSendToApp(msg) {
       last_download_metadata: {
         url,
         referer: msg.referer || "",
-        headers: msg.headers || {},
+        headers: headers || {},
         cookies: cookies || [],
         userAgent: navigator.userAgent,
         timestamp: Date.now(),
