@@ -3633,7 +3633,7 @@
     "research_desc": "Dati pubblici da TikTok, Instagram, YouTube, Reddit, librerie di annunci e altro con la tua chiave ScrapeCreators, più ricerca di creator, brief di contenuto, annunci e Reels.",
     "turn_on": "Attiva",
     "tag_mcp": "Funziona con gli agenti",
-    "branding_desc": "Kit di brand con colori, font, logo e voce, sincronizzati con blueperiod.",
+    "branding_desc": "Kit di brand con colori, font, logo e voce.",
     "gallery_desc": "Libreria multimediale unificata con categorie IA, ricerca nelle trascrizioni, pagine offline e Invia all’IA."
   },
   "devtools": {
@@ -14149,14 +14149,14 @@
   },
   "branding": {
     "title": "Branding",
-    "subtitle": "I tuoi brand in un unico posto: colori, font, logo, voce e strategia, sincronizzati con blueperiod.",
+    "subtitle": "I tuoi brand in un unico posto: colori, font, logo, voce e strategia.",
     "loading": "Apertura dei tuoi brand…",
     "load_error_title": "I tuoi brand non si sono aperti",
     "retry": "Riprova",
     "moved_aside": "Il file dei brand era danneggiato, quindi è stato spostato in {{path}} e ne è stato creato uno nuovo.",
     "dismiss": "Chiudi",
     "first_title": "Crea il tuo primo brand",
-    "first_body": "Un brand contiene colori, font, logo, voce e strategia. blueperiod usa lo stesso brand per caroselli e reel.",
+    "first_body": "Un brand contiene colori, font, logo, voce e strategia.",
     "first_create": "Crea brand",
     "new": "Nuovo brand",
     "new_name": "Nuovo brand",
@@ -14201,7 +14201,6 @@
     "choose_image": "Scegli immagine",
     "remove_image": "Rimuovi",
     "image_too_big": "L'immagine supera i 600 KB. Usa un PNG, SVG o WebP più leggero.",
-    "image_local": "Questa immagine esiste solo nel browser che l'ha aggiunta su blueperiod. Sceglila di nuovo qui per portarla con te.",
     "art_direction": "Direzione artistica",
     "voice": {
       "tagline": "Tagline",
@@ -14226,25 +14225,7 @@
       "concorrentes": "Concorrenti"
     },
     "preview_label": "Anteprima di una copertina di carosello",
-    "mcp_key": "Chiave MCP su blueperiod:",
-    "cancel": "Annulla",
-    "sync": {
-      "title": "blueperiod",
-      "off": "Collega il tuo account blueperiod per inviare lì questi brand e portare qui i suoi.",
-      "connect": "Collega",
-      "url": "Indirizzo di blueperiod",
-      "user": "Utente",
-      "password": "Password",
-      "password_hint": "OmniGet conserva solo la sessione, mai la password.",
-      "connecting": "Connessione…",
-      "on": "Connesso come {{user}}",
-      "last": "sincronizzato {{time}}",
-      "never": "non ancora sincronizzato",
-      "now": "Sincronizza ora",
-      "syncing": "Sincronizzazione…",
-      "disconnect": "Disconnetti",
-      "error": "Sincronizzazione non riuscita: {{error}}"
-    }
+    "cancel": "Annulla"
   },
   "peerRemote": {
     "title": "Controllo remoto LAN (Peer)",

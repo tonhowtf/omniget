@@ -3633,7 +3633,7 @@
     "research_desc": "Public data from TikTok, Instagram, YouTube, Reddit, ad libraries and more through your ScrapeCreators key, plus creator, content brief, ad and Reels research.",
     "turn_on": "Turn on",
     "tag_mcp": "Works with agents",
-    "branding_desc": "Brand kits with colors, type, logo and voice, synced with blueperiod.",
+    "branding_desc": "Brand kits with colors, type, logo and voice.",
     "gallery_desc": "Unified media library with AI categories, transcript search, offline web archives, and Send to AI."
   },
   "devtools": {
@@ -14149,14 +14149,14 @@
   },
   "branding": {
     "title": "Branding",
-    "subtitle": "Your brands in one place: colors, type, logo, voice and strategy, synced with blueperiod.",
+    "subtitle": "Your brands in one place: colors, type, logo, voice and strategy.",
     "loading": "Opening your brands…",
     "load_error_title": "Your brands didn't open",
     "retry": "Try again",
     "moved_aside": "The saved brands file was damaged, so it was moved to {{path}} and a fresh one was started.",
     "dismiss": "Dismiss",
     "first_title": "Create your first brand",
-    "first_body": "A brand holds its colors, fonts, logo, voice and strategy. blueperiod uses the same brand for carousels and reels.",
+    "first_body": "A brand holds its colors, fonts, logo, voice and strategy.",
     "first_create": "Create brand",
     "new": "New brand",
     "new_name": "New brand",
@@ -14201,7 +14201,6 @@
     "choose_image": "Choose image",
     "remove_image": "Remove",
     "image_too_big": "The image is larger than 600 KB. Use a smaller PNG, SVG or WebP.",
-    "image_local": "This image lives only in the browser that added it on blueperiod. Choose it again here to bring it along.",
     "art_direction": "Art direction",
     "voice": {
       "tagline": "Tagline",
@@ -14226,25 +14225,7 @@
       "concorrentes": "Competitors"
     },
     "preview_label": "Preview of a carousel cover",
-    "mcp_key": "MCP key on blueperiod:",
-    "cancel": "Cancel",
-    "sync": {
-      "title": "blueperiod",
-      "off": "Connect your blueperiod account to send these brands there and bring its brands here.",
-      "connect": "Connect",
-      "url": "blueperiod address",
-      "user": "User",
-      "password": "Password",
-      "password_hint": "OmniGet keeps only the session, never the password.",
-      "connecting": "Connecting…",
-      "on": "Connected as {{user}}",
-      "last": "synced {{time}}",
-      "never": "not synced yet",
-      "now": "Sync now",
-      "syncing": "Syncing…",
-      "disconnect": "Disconnect",
-      "error": "Sync failed: {{error}}"
-    }
+    "cancel": "Cancel"
   },
   "peerRemote": {
     "title": "LAN remote control (Peer)",

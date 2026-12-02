@@ -186,7 +186,7 @@ export const SUPERPOWERS: Superpower[] = [
     icon: "branding",
     titleKey: "branding.title",
     descKey: "superpowers.branding_desc",
-    keywords: "branding brand marca marcas brand kit kit de marca identidade identity logo logotipo voz voice tom tagline cores fontes blueperiod carrossel carousel",
+    keywords: "branding brand marca marcas brand kit kit de marca identidade identity logo logotipo voz voice tom tagline cores fontes",
     href: "/branding",
     category: "design",
     tags: ["account"],

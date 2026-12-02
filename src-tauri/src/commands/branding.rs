@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use omniget_core::core::branding::{self, store, sync, LoadOutcome, Report, Status};
+use omniget_core::core::branding::{self, store, LoadOutcome};
 
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -23,7 +23,7 @@ pub async fn branding_list() -> Result<Value, String> {
             .as_array()
             .map(|a| a.iter().map(branding::brand_summary).collect())
             .unwrap_or_default();
-        Ok(json!({"brands": list, "sync": sync::status()}))
+        Ok(json!({"brands": list}))
     })
     .await
 }
@@ -49,35 +49,10 @@ pub async fn branding_delete(id: String) -> Result<(), String> {
     blocking(move || {
         branding::update(|f| {
             branding::remove(f, &id).ok_or_else(|| "That brand is already gone.".to_string())?;
-            sync::mark_deleted(f, &id);
             Ok(())
         })
     })
     .await
-}
-
-#[tauri::command(root = "omniget_ipc")]
-pub async fn branding_status() -> Result<Status, String> {
-    Ok(sync::status())
-}
-
-#[tauri::command(root = "omniget_ipc")]
-pub async fn branding_connect(
-    url: String,
-    user: String,
-    password: String,
-) -> Result<Status, String> {
-    sync::connect(&url, &user, &password).await
-}
-
-#[tauri::command(root = "omniget_ipc")]
-pub async fn branding_disconnect() -> Result<Status, String> {
-    blocking(sync::disconnect).await
-}
-
-#[tauri::command(root = "omniget_ipc")]
-pub async fn branding_sync() -> Result<Report, String> {
-    sync::sync().await
 }
 
 #[tauri::command(root = "omniget_ipc")]

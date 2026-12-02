@@ -5,7 +5,6 @@
   import { COLOR_ROLES } from "$lib/branding/api";
   import NavIcon from "#components/shell/NavIcon.svelte";
   import StatusIcon from "#components/converter/StatusIcon.svelte";
-  import SyncBar from "#components/branding/SyncBar.svelte";
   import BrandEditor from "#components/branding/BrandEditor.svelte";
 
   function create() {
@@ -72,8 +71,6 @@
       <button type="button" class="btn btn-primary" onclick={() => branding.load()}>{$t("branding.retry")}</button>
     </div>
   {:else}
-    <SyncBar />
-
     {#if !branding.active}
       <div class="br-state">
         <div class="br-first-art" aria-hidden="true">

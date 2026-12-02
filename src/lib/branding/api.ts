@@ -12,7 +12,6 @@ export type Brand = {
   subtitulo: string;
   grupo: string;
   padrao: boolean;
-  chaveMcp?: string;
   estrategia: {
     proposito: string;
     visao: string;
@@ -52,16 +51,10 @@ export type Brand = {
 
 export type BrandFile = { version: number; brands: Brand[] };
 export type LoadOutcome = { data: BrandFile; moved_aside: string | null };
-export type SyncStatus = { connected: boolean; url: string; user: string; lastSync: string | null; lastError: string | null };
-export type SyncReport = { pulled: number; pushed: number; deletedRemote: number; droppedLocal: number; failed: string[]; at: string };
 
 export const load = () => invoke<LoadOutcome>("branding_load");
 export const save = (brand: Partial<Brand>) => invoke<Brand>("branding_save", { brand });
 export const remove = (id: string) => invoke<void>("branding_delete", { id });
-export const status = () => invoke<SyncStatus>("branding_status");
-export const connect = (url: string, user: string, password: string) => invoke<SyncStatus>("branding_connect", { url, user, password });
-export const disconnect = () => invoke<SyncStatus>("branding_disconnect");
-export const sync = () => invoke<SyncReport>("branding_sync");
 
 export function errorText(error: unknown): string {
   if (typeof error === "string") return error;
@@ -72,7 +65,6 @@ export function errorText(error: unknown): string {
 
 export const MAX_IMAGE_BYTES = 600 * 1024;
 
-// blueperiod renders data: URLs as they are, so the logo travels inside the brand.
 export function readImage(file: File): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) return Promise.reject(new Error("too_big"));
   return new Promise((resolve, reject) => {
@@ -91,7 +83,6 @@ export function splitList(text: string): string[] {
     .slice(0, 40);
 }
 
-// Local images only show up in the browser that holds them, so they are shown as empty here.
 export function imageSrc(ref: string | undefined): string | null {
   if (!ref || ref.startsWith("midia:")) return null;
   return ref;

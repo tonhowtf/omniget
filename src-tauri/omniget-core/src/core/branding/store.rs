@@ -31,7 +31,7 @@ fn no_dir() -> String {
 }
 
 pub fn empty() -> Value {
-    json!({"version": 1, "brands": [], "synced": {}, "tombstones": []})
+    json!({"version": 1, "brands": []})
 }
 
 fn valid_shape(data: &Value) -> bool {
@@ -39,12 +39,6 @@ fn valid_shape(data: &Value) -> bool {
 }
 
 fn normalize(mut data: Value) -> Value {
-    if !data["synced"].is_object() {
-        data["synced"] = json!({});
-    }
-    if !data["tombstones"].is_array() {
-        data["tombstones"] = json!([]);
-    }
     data["version"] = json!(1);
     data
 }

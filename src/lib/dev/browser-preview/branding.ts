@@ -26,13 +26,11 @@ function make(nome: string, cores: Record<string, string>, extra: Brand = {}): B
 let brands: Brand[] = [
   make("Padaria Aurora", { fundo: "#f4f1ea", texto: "#1d2b22", destaque: "#2f7d4f", secundaria: "#c9a227", neutra: "#6b7a70" }, {
     padrao: true,
-    chaveMcp: "bkb_3f9a0c1d2e4b5a6978c0d1e2",
     subtitulo: "Padaria de bairro",
     verbal: { tagline: "Pão quente toda manhã", pitch: "Assamos todo dia e entregamos no bairro antes das oito.", bio: "", tomDeVoz: "Próximo e direto", pilares: ["Fornada do dia", "Entrega"], palavrasUsar: [], palavrasEvitar: [], manifesto: "" },
   }),
   make("Studio Norte", { fundo: "#111111", texto: "#f5f5f5", destaque: "#ff7a1a", secundaria: "#3b7ff0", neutra: "#8a8a8a" }, { visual: { arroba: "@studionorte", direitos: "© 2026", cores: { fundo: "#111111", texto: "#f5f5f5", destaque: "#ff7a1a", secundaria: "#3b7ff0", neutra: "#8a8a8a" }, fontes: { titulo: "Anton", corpo: "Inter Tight", detalhe: "Geist Mono" }, verificado: false, direcaoArte: "" } }),
 ];
-let status = { connected: false, url: "", user: "", lastSync: null as string | null, lastError: null as string | null };
 
 export const brandingFixtures: Record<string, (args: Args) => unknown> = {
   branding_load: async () => {
@@ -52,21 +50,5 @@ export const brandingFixtures: Record<string, (args: Args) => unknown> = {
   branding_delete: async ({ id }) => {
     brands = brands.filter((b) => b.id !== id);
     return null;
-  },
-  branding_status: async () => status,
-  branding_connect: async ({ url, user, password }) => {
-    await sleep(500);
-    if (password !== "preview") throw "Usuário ou senha incorretos.";
-    status = { connected: true, url: String(url), user: String(user), lastSync: null, lastError: null };
-    return status;
-  },
-  branding_disconnect: async () => {
-    status = { ...status, connected: false };
-    return status;
-  },
-  branding_sync: async () => {
-    await sleep(700);
-    status = { ...status, lastSync: now() };
-    return { pulled: 1, pushed: 1, deletedRemote: 0, droppedLocal: 0, failed: [], at: now() };
   },
 };

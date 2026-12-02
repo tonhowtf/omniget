@@ -171,7 +171,6 @@
                   <button type="button" class="btn btn-secondary btn-sm" onclick={() => pickers[field]?.click()}>{$t("branding.choose_image")}</button>
                   {#if brand.visual[field]}<button type="button" class="btn btn-ghost btn-sm" onclick={() => clearImage(field)}>{$t("branding.remove_image")}</button>{/if}
                 </div>
-                {#if brand.visual[field]?.startsWith("midia:")}<span class="field-hint">{$t("branding.image_local")}</span>{/if}
               </div>
             {/each}
           </div>
@@ -227,9 +226,6 @@
 
   <aside class="be-side">
     <BrandPreview {brand} />
-    {#if brand.chaveMcp}
-      <p class="be-key">{$t("branding.mcp_key")} <code>{brand.chaveMcp}</code></p>
-    {/if}
     <div class="be-side-actions">
       {#if !brand.padrao}
         <button type="button" class="btn btn-secondary btn-sm" onclick={() => branding.makeDefault(brand.id)}>{$t("branding.make_default")}</button>
@@ -358,13 +354,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-  }
-
-  .be-key {
-    margin: 0;
-    font-size: var(--text-caption);
-    color: var(--text-dim);
-    overflow-wrap: anywhere;
   }
 
   .be-side-actions {
