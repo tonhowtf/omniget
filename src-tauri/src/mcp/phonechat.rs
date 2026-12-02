@@ -544,16 +544,21 @@ mod tests {
 
     #[test]
     fn a_file_must_be_absolute_and_cannot_be_timed_or_quoted() {
+        let photo = if cfg!(windows) {
+            "C:\\tmp\\foto.png"
+        } else {
+            "/tmp/foto.png"
+        };
         assert_eq!(file_arg(&json!({ "text": "oi" })), Ok(None));
         assert_eq!(
-            file_arg(&json!({ "file": "/tmp/foto.png" })),
-            Ok(Some(std::path::PathBuf::from("/tmp/foto.png")))
+            file_arg(&json!({ "file": photo })),
+            Ok(Some(std::path::PathBuf::from(photo)))
         );
         assert!(file_arg(&json!({ "file": "foto.png" })).is_err());
         assert!(file_arg(&json!({ "file": 3 })).is_err());
-        assert!(file_arg(&json!({ "file": "/tmp/a.png", "delay_seconds": 60 })).is_err());
-        assert!(file_arg(&json!({ "file": "/tmp/a.png", "at": 1 })).is_err());
-        assert!(file_arg(&json!({ "file": "/tmp/a.png", "reply_to": "X" })).is_err());
+        assert!(file_arg(&json!({ "file": photo, "delay_seconds": 60 })).is_err());
+        assert!(file_arg(&json!({ "file": photo, "at": 1 })).is_err());
+        assert!(file_arg(&json!({ "file": photo, "reply_to": "X" })).is_err());
     }
 
     #[test]
