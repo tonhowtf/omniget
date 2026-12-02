@@ -24,11 +24,11 @@ function make(nome: string, cores: Record<string, string>, extra: Brand = {}): B
 }
 
 let brands: Brand[] = [
-  make("Verde Norte", { fundo: "#f4f1ea", texto: "#1d2b22", destaque: "#2f7d4f", secundaria: "#c9a227", neutra: "#6b7a70" }, {
+  make("Padaria Aurora", { fundo: "#f4f1ea", texto: "#1d2b22", destaque: "#2f7d4f", secundaria: "#c9a227", neutra: "#6b7a70" }, {
     padrao: true,
     chaveMcp: "bkb_3f9a0c1d2e4b5a6978c0d1e2",
-    subtitulo: "Consultoria ambiental",
-    verbal: { tagline: "Licença ambiental sem susto", pitch: "Cuidamos do licenciamento do começo ao fim, com prazo claro.", bio: "", tomDeVoz: "Técnico e direto", pilares: ["Licenciamento", "Prazos"], palavrasUsar: [], palavrasEvitar: [], manifesto: "" },
+    subtitulo: "Padaria de bairro",
+    verbal: { tagline: "Pão quente toda manhã", pitch: "Assamos todo dia e entregamos no bairro antes das oito.", bio: "", tomDeVoz: "Próximo e direto", pilares: ["Fornada do dia", "Entrega"], palavrasUsar: [], palavrasEvitar: [], manifesto: "" },
   }),
   make("Studio Norte", { fundo: "#111111", texto: "#f5f5f5", destaque: "#ff7a1a", secundaria: "#3b7ff0", neutra: "#8a8a8a" }, { visual: { arroba: "@studionorte", direitos: "© 2026", cores: { fundo: "#111111", texto: "#f5f5f5", destaque: "#ff7a1a", secundaria: "#3b7ff0", neutra: "#8a8a8a" }, fontes: { titulo: "Anton", corpo: "Inter Tight", detalhe: "Geist Mono" }, verificado: false, direcaoArte: "" } }),
 ];
