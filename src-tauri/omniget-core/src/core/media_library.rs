@@ -926,7 +926,7 @@ pub fn sanitize_archive_relpath(rel: &str) -> Result<PathBuf, LibraryError> {
                 "path traversal not allowed: {rel}"
             )));
         }
-        let cleaned = sanitize_filename::sanitize(p);
+        let cleaned = crate::core::conflict::sanitize_portable(p);
         let stem = Path::new(&cleaned)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -936,7 +936,7 @@ pub fn sanitize_archive_relpath(rel: &str) -> Result<PathBuf, LibraryError> {
         } else {
             cleaned
         };
-        out.push(safe_part);
+        out.push(sanitize_filename::sanitize(safe_part));
     }
     if out.as_os_str().is_empty() {
         out.push("index.html");

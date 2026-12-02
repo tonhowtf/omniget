@@ -104,8 +104,18 @@ pub fn resolve_output_path(wanted: PathBuf, policy: ConflictPolicy) -> ConflictR
     }
 }
 
+pub(crate) fn sanitize_portable(name: &str) -> String {
+    sanitize_filename::sanitize_with_options(
+        name,
+        sanitize_filename::Options {
+            windows: false,
+            ..Default::default()
+        },
+    )
+}
+
 pub fn sanitize_windows_reserved(name: &str) -> String {
-    let sanitized = sanitize_filename::sanitize(name);
+    let sanitized = sanitize_portable(name);
     let (stem, _) = split_stem_ext(&sanitized);
     let upper = stem.to_ascii_uppercase();
     let is_reserved = matches!(
@@ -133,11 +143,12 @@ pub fn sanitize_windows_reserved(name: &str) -> String {
             | "LPT8"
             | "LPT9"
     );
-    if is_reserved {
+    let named = if is_reserved {
         format!("_{}", sanitized)
     } else {
         sanitized
-    }
+    };
+    sanitize_filename::sanitize(named)
 }
 
 #[cfg(test)]
