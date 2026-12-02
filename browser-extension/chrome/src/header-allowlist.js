@@ -56,6 +56,37 @@ export function isAllowedHeader(name) {
   return lower.startsWith("x-") && ALLOWED_X_HEADER.test(lower);
 }
 
+const CREDENTIAL_HEADERS = new Set([
+  "cookie",
+  "authorization",
+  "auth",
+  "token",
+  "key",
+  "access-token",
+  "api-key",
+  "app-token",
+  "authtoken",
+  "session-id",
+]);
+
+const CREDENTIAL_X_HEADER = /(auth|token|session|csrf|xsrf|api-?key)/i;
+
+export function isCredentialHeader(name) {
+  if (typeof name !== "string") return false;
+  const lower = name.trim().toLowerCase();
+  if (CREDENTIAL_HEADERS.has(lower)) return true;
+  return lower.startsWith("x-") && CREDENTIAL_X_HEADER.test(lower);
+}
+
+export function stripCredentialHeaders(headers) {
+  if (!headers || typeof headers !== "object") return null;
+  const out = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (!isCredentialHeader(name)) out[name] = value;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function extractSendableHeaders(requestHeaders) {
   if (!Array.isArray(requestHeaders)) return null;
   const out = {};
