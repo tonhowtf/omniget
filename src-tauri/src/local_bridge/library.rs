@@ -338,21 +338,30 @@ async fn login_cookies_post(
         )
             .into_response();
     };
-    if body.cookies.is_empty() {
+    let sent_domains: Vec<String> = body.cookies.iter().map(|c| c.domain.clone()).collect();
+    let scope = login_handoff::cookie_scope(&session.url, &session.domains, &sent_domains);
+    let cookies: Vec<ExtensionCookie> = body
+        .cookies
+        .into_iter()
+        .filter(|c| login_handoff::cookie_in_scope(&c.domain, &scope))
+        .collect();
+    if cookies.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "ok": false, "message": "no cookies supplied" })),
+            Json(
+                serde_json::json!({ "ok": false, "message": "no cookies supplied for this site" }),
+            ),
         )
             .into_response();
     }
 
-    let cookie_count = body.cookies.len();
+    let cookie_count = cookies.len();
     let source_url = body
         .source_url
         .clone()
         .or_else(|| Some(session.url.clone()));
     if let Err(e) = crate::cookies::ingest_batch(
-        &body.cookies,
+        &cookies,
         crate::cookies::IngestSource {
             source_url,
             source_label: "Browser login handoff".to_string(),
