@@ -884,35 +884,6 @@ pub fn update_transcript(
     Ok(())
 }
 
-fn is_windows_reserved_stem(stem: &str) -> bool {
-    let lower = stem.to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "con"
-            | "prn"
-            | "aux"
-            | "nul"
-            | "com1"
-            | "com2"
-            | "com3"
-            | "com4"
-            | "com5"
-            | "com6"
-            | "com7"
-            | "com8"
-            | "com9"
-            | "lpt1"
-            | "lpt2"
-            | "lpt3"
-            | "lpt4"
-            | "lpt5"
-            | "lpt6"
-            | "lpt7"
-            | "lpt8"
-            | "lpt9"
-    )
-}
-
 pub fn sanitize_archive_relpath(rel: &str) -> Result<PathBuf, LibraryError> {
     let normalized = rel.replace('\\', "/");
     let mut out = PathBuf::new();
@@ -926,17 +897,7 @@ pub fn sanitize_archive_relpath(rel: &str) -> Result<PathBuf, LibraryError> {
                 "path traversal not allowed: {rel}"
             )));
         }
-        let cleaned = crate::core::conflict::sanitize_portable(p);
-        let stem = Path::new(&cleaned)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        let safe_part = if is_windows_reserved_stem(stem) {
-            format!("_{cleaned}")
-        } else {
-            cleaned
-        };
-        out.push(sanitize_filename::sanitize(safe_part));
+        out.push(crate::core::conflict::sanitize_windows_reserved(p));
     }
     if out.as_os_str().is_empty() {
         out.push("index.html");
@@ -1485,6 +1446,14 @@ mod tests {
             .join("files/assets/_nul.js")
             .is_file());
         assert!(sanitize_archive_relpath("../secret.txt").is_err());
+        assert_eq!(
+            sanitize_archive_relpath("assets/nul.tar.gz").unwrap(),
+            Path::new("assets").join("_nul.tar.gz")
+        );
+        assert_eq!(
+            sanitize_archive_relpath("CON.min.js").unwrap(),
+            Path::new("_CON.min.js")
+        );
 
         let web_only = query_items(
             &conn,
