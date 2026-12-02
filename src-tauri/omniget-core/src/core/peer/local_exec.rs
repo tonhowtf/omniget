@@ -839,17 +839,15 @@ mod tests {
     async fn shell_supports_env_and_cancels_inflight_command_quickly() {
         let mut env = HashMap::new();
         env.insert("OMNIGET_TEST_VAR".into(), "lan-99".into());
-        let res = run_shell_with_cancel(
-            "printf %s \"$OMNIGET_TEST_VAR\"",
-            None,
-            Some(&env),
-            Some(5),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-        assert_eq!(res["stdout"].as_str().unwrap(), "lan-99");
+        let print_var = if cfg!(windows) {
+            "echo %OMNIGET_TEST_VAR%"
+        } else {
+            "printf %s \"$OMNIGET_TEST_VAR\""
+        };
+        let res = run_shell_with_cancel(print_var, None, Some(&env), Some(5), None, None)
+            .await
+            .unwrap();
+        assert_eq!(res["stdout"].as_str().unwrap().trim(), "lan-99");
 
         let token = CancellationToken::new();
         let stopper = token.clone();

@@ -787,6 +787,7 @@ mod tests {
             .iter()
             .all(|r| r.client != "B"));
         assert!(create_request(&b, &extra, "r", 10_300).is_err());
+        policy::close_test_db();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

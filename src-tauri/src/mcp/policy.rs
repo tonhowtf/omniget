@@ -28,6 +28,10 @@ thread_local! {
 pub(crate) fn set_test_dir(dir: std::path::PathBuf) {
     TEST_DIR.with(|p| *p.borrow_mut() = Some(dir));
 }
+#[cfg(test)]
+pub(crate) fn close_test_db() {
+    TEST_DB.with(|slot| *slot.borrow_mut() = None);
+}
 
 fn init_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
     ensure_user_version(conn, POLICY_SCHEMA_VERSION, |c, _| {
@@ -854,6 +858,7 @@ mod persistence_tests {
         assert!(authenticate(&a.token).is_err());
         assert!(active(&a.principal).is_err());
         assert!(authenticate(&b.token).is_ok());
+        close_test_db();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -890,6 +895,7 @@ mod persistence_tests {
         revoke_in(&a.principal.id, Ok(Some(&assist))).unwrap();
         assert!(authority::get(&assist, &grant, &a.principal.id).is_err());
         assert!(active(&a.principal).is_err());
+        close_test_db();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
