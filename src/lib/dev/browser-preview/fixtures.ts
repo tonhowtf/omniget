@@ -61,6 +61,7 @@ const previewChatMessages = [
 
 function merge(target: Json, patch: Json) {
   for (const [key, value] of Object.entries(patch)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const current = target[key];
     if (value && typeof value === "object" && !Array.isArray(value) && current && typeof current === "object") {
       merge(current as Json, value as Json);
