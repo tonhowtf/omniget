@@ -512,10 +512,25 @@ fn dispatch(cli: Cli) -> anyhow::Result<()> {
     }
 }
 
+const MAIN_STACK_BYTES: usize = 16 << 20;
+
+// WHY: the command tree needs more than the 1 MB main-thread stack Windows gives a process.
 fn main() {
     if let Some(code) = omniget_convert::convert::cad::worker_entry() {
         std::process::exit(code);
     }
+    let run = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(MAIN_STACK_BYTES)
+        .spawn(run_cli);
+    match run.map(|handle| handle.join()) {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => std::process::exit(101),
+        Err(_) => run_cli(),
+    }
+}
+
+fn run_cli() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
