@@ -11,11 +11,11 @@
   <a href="https://getomniget.com"><img src="assets/readme/loop-mcp-hero.gif" alt="Loop, the OmniGet mascot, rides an orange plug like a rocket while its cables reach three terminal windows" width="820" /></a>
 </p>
 
-<h3 align="center">Your coding agent, on your own computer and your own accounts.</h3>
+<h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
 
 <p align="center">
-  A local MCP server that lets Claude Code, Codex, Cursor or Gemini CLI download, convert, read your chats and feeds, and tidy your computer.<br/>
-  Also a downloader for video, music and the courses you bought. Free, open source, and everything stays on your machine.
+  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts.<br/>
+  It is also a downloader on its own: paste a link and keep the video, the music, the torrent or the course you bought.
 </p>
 
 <p align="center">
@@ -27,22 +27,46 @@
 </p>
 
 <p align="center">
-  <a href="https://getomniget.com"><img src="https://img.shields.io/badge/website-getomniget.com-F28500?style=flat-square" alt="getomniget.com" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub stars" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
-  <a href="https://www.instagram.com/tonhowtf/"><img src="https://img.shields.io/badge/Instagram-@tonhowtf-E4405F?style=flat-square&logo=instagram&logoColor=white" alt="Follow @tonhowtf on Instagram" /></a>
-  <a href="https://hosted.weblate.org/engage/omniget/"><img src="https://hosted.weblate.org/widget/omniget/frontend-json/svg-badge.svg" alt="Translation status" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
+  <a href="https://hosted.weblate.org/engage/omniget/"><img src="https://hosted.weblate.org/widget/omniget/frontend-json/svg-badge.svg" alt="Translation status" /></a>
   <a href="https://glama.ai/mcp/servers/tonhowtf/omniget"><img src="https://glama.ai/mcp/servers/tonhowtf/omniget/badges/score.svg" alt="OmniGet MCP server on Glama" height="20" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
 </p>
 
 <p align="center">
-  This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>; <a href="https://getomniget.com/forks">forks with similar names</a> are separate projects.
+  This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
 <p align="center">
-  <a href="#connect-in-one-minute">Connect</a> · <a href="#what-your-agent-can-do">Tools</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#configure-it-by-hand">Manual setup</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a>
+  <a href="#connect-in-one-minute">Connect an agent</a> · <a href="#what-your-agent-can-do">Agent tools</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#tools">Tools</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a> · <a href="#official-channels">Official channels</a>
 </p>
+
+---
+
+## Two ways to use it
+
+<table>
+  <tr>
+    <th width="50%">Connect your agent</th>
+    <th width="50%">Just download</th>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/agent-download.gif" alt="An agent asks OmniGet for two films from the Internet Archive; the Downloads screen shows each one go from queued to complete" /></td>
+    <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, the video card appears, Download video is clicked and the Downloads page shows it finish" /></td>
+  </tr>
+  <tr>
+    <td valign="top">One pasted line connects Claude Code, Codex, Cursor, VS Code or Gemini CLI. The agent downloads, transcribes, reads logged-in pages and your chats. New connections and cleanups wait for your click in the OmniGet window.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. Video, audio, galleries, torrents and the courses you bought. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+  </tr>
+</table>
+
+The whole app in 84 seconds:
+
+https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
 
 ---
 
@@ -87,52 +111,7 @@ Read today's messages in my study group chat and list what I still have to answe
 Download every lesson of this course in order and tell me which ones were skipped: <url>
 ```
 
-<p align="center">
-  <img src="assets/readme/agent-download.gif" alt="An agent asks OmniGet for two films from the Internet Archive; the Downloads screen shows each one go from queued to complete" width="800" />
-</p>
-
----
-
-## What your agent can do
-
-<p align="center">
-  <img src="assets/readme/loop-tools.webp" alt="Loop opens a red toolbox and a wrench, film, music note, magnifier, broom, camera and microphone fly out toward a terminal" width="820" />
-</p>
-
-| | |
-|---|---|
-| **Downloads** | Queue one link or twenty, list formats, wait, pause, retry, read the diagnosis when one fails |
-| **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
-| **Files and media** | Convert, read finished files, search your book library |
-| **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, a pool of rotating proxies, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **Chats and feeds** | Read and reply in your linked chats and social feeds, with your own session |
-| **Agents** | List workspaces, start and follow jobs, read diffs, see pending approvals, drive the Canvas |
-| **Memory** | Recall and teach what the app remembers between sessions |
-| **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
-
-Results come back as structured data, long ones are cut to a limit and saved to a file, and every error says what to do next.
-
----
-
-## Keep what is yours
-
-<p align="center">
-  <img src="assets/readme/loop-courses.webp" alt="Loop carries a stack of numbered lessons, books and a PDF toward a laptop with a folder on its screen" width="820" />
-</p>
-
-OmniGet started as a way to keep the courses people had paid for, and it still does that.
-
-- **Courses you bought.** Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with their subtitles and documents. Run it again later and only what is missing is downloaded.
-- **Watch them offline.** Video Player turns the folder into a course: subfolders become modules, PDFs and code stay attached to their lesson, and it remembers the lesson you stopped on.
-- **Or ask your agent.** The same downloader is a set of MCP tools, so `download this course in order` is one sentence.
-- **Your files, your disk.** Everything lands in a folder you choose, in formats any player opens. No account, no cloud copy, nothing to renew.
-- **Your own session.** OmniGet opens only what your login already opens. Lessons with copy protection stay in the list, marked **Protected**, and are skipped.
-
-Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
-
----
-
-## Configure it by hand
+### Configure it by hand
 
 The server speaks MCP over HTTP at `http://127.0.0.1:47720/mcp`. Create a connection in **Settings → AI & agents → Connect to other apps → More options** to get a token and a ready-made snippet for your tool.
 
@@ -224,6 +203,27 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 
 ---
 
+## What your agent can do
+
+<p align="center">
+  <img src="assets/readme/loop-tools.webp" alt="Loop opens a red toolbox and a wrench, film, music note, magnifier, broom, camera and microphone fly out toward a terminal" width="820" />
+</p>
+
+| | |
+|---|---|
+| **Downloads** | Queue one link or twenty, list formats, wait, pause, retry, read the diagnosis when one fails |
+| **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
+| **Files and media** | Convert, read finished files, search your book library |
+| **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, a pool of rotating proxies, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
+| **Chats and feeds** | Read and reply in your linked chats and social feeds, with your own session |
+| **Agents** | List workspaces, start and follow jobs, read diffs, see pending approvals, drive the Canvas |
+| **Memory** | Recall and teach what the app remembers between sessions |
+| **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
+
+Results come back as structured data, long ones are cut to a limit and saved to a file, and every error says what to do next.
+
+---
+
 ## You stay in control
 
 <p align="center">
@@ -258,13 +258,7 @@ A board where Claude Code, Codex, Gemini CLI, OpenCode or a local model run side
   <img src="assets/readme/loop-downloader.webp" alt="A chain link breaks and a clapperboard, a music note, a photo and books fly toward Loop, who catches them" width="820" />
 </p>
 
-Paste a link, pick a quality, press Enter.
-
-<p align="center">
-  <img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, the video card appears, Download video is clicked and the Downloads page shows it finish" width="860" />
-</p>
-
-No link yet? Type a few words in the same bar to search videos.
+Paste a link, pick a quality, press Enter. No link yet? Type a few words in the same bar to search videos.
 
 <p align="center">
   <img src="assets/readme/link-card.webp" alt="The Home screen after a link is pasted: the video title and length, a Download video button and the choice between Auto, Audio only and Video without sound" width="860" />
@@ -286,6 +280,26 @@ No link yet? Type a few words in the same bar to search videos.
 | **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
 
 yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, no PATH, no terminal.
+
+Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
+
+---
+
+## Keep what is yours
+
+<p align="center">
+  <img src="assets/readme/loop-courses.webp" alt="Loop carries a stack of numbered lessons, books and a PDF toward a laptop with a folder on its screen" width="820" />
+</p>
+
+OmniGet started as a way to keep the courses people had paid for, and it still does that.
+
+- **Courses you bought.** Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with their subtitles and documents. Run it again later and only what is missing is downloaded.
+- **Watch them offline.** Video Player turns the folder into a course: subfolders become modules, PDFs and code stay attached to their lesson, and it remembers the lesson you stopped on.
+- **Or ask your agent.** The same downloader is a set of MCP tools, so `download this course in order` is one sentence.
+- **Your files, your disk.** Everything lands in a folder you choose, in formats any player opens. No account, no cloud copy, nothing to renew.
+- **Your own session.** OmniGet opens only what your login already opens. Lessons with copy protection stay in the list, marked **Protected**, and are skipped.
+
+Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
 
 ---
 
@@ -311,9 +325,7 @@ yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, n
 
 System Cleaner scans, shows a plan, and runs only after you approve. Files go to a quarantine or the Trash, and **History** undoes it.
 
----
-
-## Quick tools
+### Quick tools
 
 <p align="center">
   <img src="assets/readme/loop-quick-tools.webp" alt="Loop hangs upside down from a menu bar and holds open a small panel with six round buttons" width="820" />
@@ -341,14 +353,24 @@ Loop sits in your menu bar or tray. One click on the icon opens a small panel: p
 | **macOS 10.15+** | `.dmg` for Apple Silicon and Intel |
 | **Linux** | `.deb`, `.rpm`, `.AppImage` for x86_64 |
 
-On macOS you can also install with Homebrew: `brew tap tonhowtf/tap`, then `brew install --cask omniget`.
+On macOS you can also install with Homebrew:
+
+```bash
+brew tap tonhowtf/tap
+brew install --cask omniget
+```
+
+On Linux, one line picks the `.deb`, `.rpm` or AppImage for your system and checks its SHA-256 before installing:
+
+```bash
+curl -fsSL https://getomniget.com/install.sh | sh
+```
 
 <details>
 <summary>First launch warnings and antivirus</summary>
 
 - **macOS:** the app is signed with a Developer ID and notarized by Apple, so it opens like any other app. A copy older than 1.0.2 was not: if Gatekeeper calls that one "damaged", install the current version.
 - **Windows:** the installer is not signed yet, so SmartScreen shows a blue box once. Click **More info**, then **Run anyway**.
-
 - **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
 - **Antivirus:** a few engines flag new unsigned Windows builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
 
@@ -425,6 +447,10 @@ Only inside the permissions you ticked for that connection. The server listens o
 
 No. OmniGet installs and updates yt-dlp, FFmpeg and gallery-dl by itself, and checks the hash of each tool before using it.
 
+### Which sites can OmniGet download from?
+
+YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch and Vimeo have their own extractors, and every site yt-dlp supports works too. It also takes galleries through gallery-dl, magnet links and `.torrent` files, and direct links.
+
 ### Where do my files go?
 
 To the folder set in **Settings → Downloads → Where files go**. You can also be asked for a folder on every download, and have files sorted into one folder per site.
@@ -432,10 +458,6 @@ To the folder set in **Settings → Downloads → Where files go**. You can also
 ### Can I get only the audio, or only a part of a video?
 
 Yes. After you paste a link, **Quality and more** has audio only, video without sound, the audio language when the video has more than one, and a start and end time to keep only a section.
-
-### Which sites can OmniGet download from?
-
-YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch and Vimeo have their own extractors, and every site yt-dlp supports works too. It also takes galleries through gallery-dl, magnet links and `.torrent` files, and direct links.
 
 ### Does OmniGet download online courses?
 
@@ -455,7 +477,7 @@ Updates arrive inside the app. The `.deb`, `.rpm`, Flatpak and portable copies d
 
 ### Which OmniGet is the original?
 
-This repository, `tonhowtf/omniget`, and [getomniget.com](https://getomniget.com). Forks are legal under GPL-3.0 and some use similar names; [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
+This one. See [Official channels](#official-channels).
 
 ### How can I help?
 
@@ -463,15 +485,46 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md), 
 
 More answers in the [docs FAQ](https://getomniget.com/docs/faq).
 
+---
+
+## Official channels
+
+OmniGet is published in these places and nowhere else:
+
+| | |
+|---|---|
+| **Source code and releases** | [github.com/tonhowtf/omniget](https://github.com/tonhowtf/omniget) |
+| **Website and downloads** | [getomniget.com](https://getomniget.com) |
+| **Homebrew** | `tonhowtf/tap` |
+| **Community** | [getomniget.com/community](https://getomniget.com/community) |
+| **Author** | [@tonhowtf](https://github.com/tonhowtf) |
+
+The application identifier of the original is `wtf.tonho.omniget`, and every official file matches the SHA-256 list on the [download page](https://getomniget.com/download).
+
+Forks are legal under GPL-3.0 and welcome. They are separate projects, with their own builds and their own updates, and the author of OmniGet cannot fix or answer for them. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a fork called LibreGet. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
+
 ## Fair use
 
 OmniGet downloads what your own session can already open. It does not bypass DRM, break paywalls or share credentials. It is meant for personal copies and content you have the right to keep; you are responsible for copyright and each platform's terms. Platform owners: see [PLATFORM-OWNERS.md](PLATFORM-OWNERS.md).
 
 ## Contributing
 
-[Contributing guide](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Governance](GOVERNANCE.md) · [Get help](SUPPORT.md) · [Security policy](SECURITY.md)
+[Contributing guide](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Governance](GOVERNANCE.md) · [Get help](SUPPORT.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-[Report a problem](https://getomniget.com/contact) · [Translate](https://hosted.weblate.org/engage/omniget/) · [Community](https://getomniget.com/community) · [Media kit](MEDIA-KIT.md)
+[Report a problem](https://getomniget.com/contact) · [Translate](https://hosted.weblate.org/engage/omniget/) · [Community](https://getomniget.com/community) · [Changelog](CHANGELOG.md) · [Media kit](MEDIA-KIT.md)
+
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="People who contributed to OmniGet" /></a>
+</p>
+
+<p align="center">
+  <a href="https://star-history.com/#tonhowtf/omniget&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
+      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="OmniGet GitHub stars over time" width="640" />
+    </picture>
+  </a>
+</p>
 
 ## Code signing policy
 
