@@ -42,7 +42,7 @@ export function detectSiteAdapter(urlStr) {
     return null;
   }
 
-  if (host === "youtu.be" || host.endsWith("youtube.com")) {
+  if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) {
     return {
       id: "youtube",
       label: "YouTube",

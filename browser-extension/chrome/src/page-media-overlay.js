@@ -10,7 +10,7 @@
 
   function siteConfig() {
     const host = location.hostname.toLowerCase();
-    if (host === "youtu.be" || host.endsWith("youtube.com")) {
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) {
       return {
         id: "youtube",
         supportsSubtitles: true,
