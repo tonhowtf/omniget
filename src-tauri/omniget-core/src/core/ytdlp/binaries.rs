@@ -41,7 +41,7 @@ pub async fn find_ytdlp() -> Option<PathBuf> {
     }
 
     let bin_name_owned = bin_name.to_string();
-    let found = tokio::task::spawn_blocking(move || {
+    let found = crate::core::blocking::spawn_blocking(move || {
         crate::core::process::std_command(&bin_name_owned)
             .arg("--version")
             .stdout(Stdio::null())
@@ -225,7 +225,7 @@ pub async fn find_python() -> Option<PathBuf> {
     if let Some(cached) = PYTHON_CACHE.get() {
         return cached.clone();
     }
-    tokio::task::spawn_blocking(python_cached)
+    crate::core::blocking::spawn_blocking(python_cached)
         .await
         .ok()
         .flatten()
@@ -353,7 +353,7 @@ pub(super) async fn zipapp_impersonates(zip: &Path) -> bool {
         return *v;
     }
     let zip = zip.to_path_buf();
-    let found = tokio::task::spawn_blocking(move || {
+    let found = crate::core::blocking::spawn_blocking(move || {
         ytdlp_std_command(&zip)
             .arg("--list-impersonate-targets")
             .stdout(Stdio::piped())
@@ -639,7 +639,7 @@ pub(super) async fn download_ytdlp_onedir() -> anyhow::Result<PathBuf> {
         std::fs::create_dir_all(parent)?;
     }
     let bytes = fetch_verified_ytdlp_asset(asset, 300).await?;
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         crate::core::dependencies::ytdlp_onedir::install_from_zip(&bytes, &dir, warm_ytdlp_onedir)
     })
     .await
@@ -722,7 +722,7 @@ pub(super) async fn download_ytdlp_asset(asset: &str, target: PathBuf) -> anyhow
             .unwrap_or("yt-dlp")
     ));
     let temp_clone = temp.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&temp_clone, &bytes))
+    crate::core::blocking::spawn_blocking(move || std::fs::write(&temp_clone, &bytes))
         .await
         .map_err(|e| anyhow!("spawn_blocking failed: {}", e))??;
 
@@ -738,7 +738,7 @@ pub(super) async fn download_ytdlp_asset(asset: &str, target: PathBuf) -> anyhow
     #[cfg(target_os = "macos")]
     {
         let target_mac = target.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let _ = crate::core::blocking::spawn_blocking(move || {
             crate::core::process::std_command("xattr")
                 .args(["-d", "com.apple.quarantine"])
                 .arg(&target_mac)
@@ -771,7 +771,7 @@ pub(super) async fn latest_channel_version(channel: YtdlpChannel) -> Option<(u32
 pub(super) async fn local_ytdlp_version(path: &Path) -> Option<(u32, u32, u32)> {
     let p = path.to_path_buf();
     let _slot = acquire_ytdlp_slot("local version").await;
-    let out = tokio::task::spawn_blocking(move || {
+    let out = crate::core::blocking::spawn_blocking(move || {
         ytdlp_std_command(&p)
             .arg("--version")
             .stdout(Stdio::piped())

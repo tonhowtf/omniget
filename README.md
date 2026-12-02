@@ -14,8 +14,8 @@
 <h3 align="center">Your coding agent, on your own computer and your own accounts.</h3>
 
 <p align="center">
-  A local MCP server that lets Claude Code, Codex, Cursor or Gemini CLI download, convert, read your chats and feeds, and tidy your computer.<br/>
-  Also a downloader for video, music and the courses you bought. Free, open source, and everything stays on your machine.
+  A local MCP server for Claude Code, Codex, Cursor, VS Code and Gemini CLI — download media, transcribe, scrape logged-in pages, read your chats and tidy your machine.<br/>
+  Also a fast native downloader for video, audio, torrents and the courses you bought. Free, open source, and everything stays on your machine.
 </p>
 
 <p align="center">
@@ -23,12 +23,18 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub Stars" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
   <a href="https://getomniget.com"><img src="https://img.shields.io/badge/website-getomniget.com-F28500?style=flat-square" alt="getomniget.com" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
   <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
   <a href="https://www.instagram.com/tonhowtf/"><img src="https://img.shields.io/badge/Instagram-@tonhowtf-E4405F?style=flat-square&logo=instagram&logoColor=white" alt="Follow @tonhowtf on Instagram" /></a>
   <a href="https://hosted.weblate.org/engage/omniget/"><img src="https://hosted.weblate.org/widget/omniget/frontend-json/svg-badge.svg" alt="Translation status" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
+</p>
+
+<p align="center">
+  Supported by <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
 </p>
 
 <p align="center">
@@ -40,6 +46,13 @@
 </p>
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
+---
+
+- **One local MCP server instead of ten.** Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI with one pasted line and one click.
+- **Your own sessions, never the cloud.** Everything runs locally on `127.0.0.1` in a lightweight Rust/Tauri app — your cookies, tokens and files stay on your disk.
+- **You stay in control.** Per-tool tokens, scoped permissions and explicit approval in the OmniGet window before destructive actions.
+- **A full native downloader built in.** Paste any link or use the browser extension for video, audio, galleries, torrents and the courses you bought — toggle **Downloads only** when you just want the downloader.
 
 ---
 
@@ -262,6 +275,7 @@ Paste a link, pick a quality, press Enter.
 | **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, or audio as M4A, MP3, Opus, FLAC, WAV |
 | **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
 | **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
+| **Papers and models** | arXiv links save the PDF plus a Markdown copy with the formulas as LaTeX, ready for your agent. Hugging Face model and dataset files and GitHub release assets, with resume |
 | **Telegram** | Messages, albums, ranges and whole chats with your own account |
 | **The queue** | Resume, retry with backoff, rules per site, followed channels, survives a restart |
 | **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
@@ -325,18 +339,10 @@ curl -fsSL https://getomniget.com/install.sh | sh
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-OmniGet ships without a paid code-signing certificate, so each system asks once.
-
-- **Windows:** SmartScreen shows a blue box. Click **More info**, then **Run anyway**.
-- **macOS:** if Gatekeeper says the app is "damaged", move it to Applications and run:
-
-  ```bash
-  xattr -cr /Applications/omniget.app
-  codesign --force --deep --sign - /Applications/omniget.app
-  ```
-
-- **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
-- **Antivirus:** a few engines flag new unsigned builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
+- **macOS:** Official builds are signed with a Developer ID and notarized by Apple. macOS asks once whether to open an app downloaded from the internet — no Terminal workaround needed.
+- **Windows:** The Windows build is not code-signed yet, so SmartScreen shows a blue box on first launch. Click **More info**, then **Run anyway**, and compare the SHA-256 with `SHA256SUMS` on [getomniget.com/download](https://getomniget.com/download).
+- **Linux AppImage:** on a `libfuse` error, run `sudo apt install libfuse2` or use the `.deb`.
+- **Antivirus:** a few engines flag new builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
 
 </details>
 
@@ -409,7 +415,7 @@ No. It downloads what your own session can already open. See [Fair use](#fair-us
 
 ### Why does Windows or macOS show a warning on first launch?
 
-Each system asks once about an app it has not seen before. [Install](#install) says what to click, and the [download page](https://getomniget.com/download) lists the SHA-256 of every file so you can check yours.
+macOS builds are signed with a Developer ID and notarized by Apple, so macOS only asks once whether to open an app downloaded from the internet. The Windows build is not code-signed yet, so SmartScreen asks once on first launch. [Install](#install) explains what to click, and the [download page](https://getomniget.com/download) lists the SHA-256 of every file so you can verify yours.
 
 ### Which OmniGet is the original?
 

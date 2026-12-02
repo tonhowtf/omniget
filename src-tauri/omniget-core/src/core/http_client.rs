@@ -7,10 +7,28 @@ static GLOBAL_PROXY: LazyLock<RwLock<ProxySettings>> =
     LazyLock::new(|| RwLock::new(ProxySettings::default()));
 
 static PINNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static INSECURE_TLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CLIENT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub fn client_epoch() -> u64 {
+    CLIENT_EPOCH.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub fn set_insecure_tls(insecure: bool) {
+    let prev = INSECURE_TLS.swap(insecure, std::sync::atomic::Ordering::Relaxed);
+    if prev != insecure {
+        CLIENT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+}
+
+pub fn is_insecure_tls() -> bool {
+    INSECURE_TLS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn init_proxy(proxy: ProxySettings) {
     if let Ok(mut guard) = GLOBAL_PROXY.write() {
         *guard = proxy;
+        CLIENT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -57,6 +75,9 @@ pub fn apply_proxy(
     proxy: &ProxySettings,
 ) -> reqwest::ClientBuilder {
     if !proxy.enabled || proxy.host.is_empty() {
+        if proxy.bypass_system_proxy {
+            return builder.no_proxy();
+        }
         return builder;
     }
     let scheme = match proxy.proxy_type.as_str() {
@@ -98,7 +119,13 @@ fn pool_route(target: &reqwest::Url) -> Option<reqwest::Url> {
 }
 
 pub fn apply_global_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    let builder = builder.use_rustls_tls();
+    let mut builder = builder
+        .use_rustls_tls()
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(std::time::Duration::from_secs(30)));
+    if is_insecure_tls() {
+        builder = builder.danger_accept_invalid_certs(true);
+    }
     if pool_in_use() {
         return builder.proxy(reqwest::Proxy::custom(pool_route));
     }

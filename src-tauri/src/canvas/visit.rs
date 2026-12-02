@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
-use omniget_core::core::canvas::model::{CanvasNode, NodeKind, TerminalData};
+use omniget_canvas_core::canvas::model::{CanvasNode, NodeKind, TerminalData};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
@@ -315,7 +315,7 @@ fn spawn_pump(app: AppHandle, cancel: CancellationToken, force: Arc<AtomicBool>)
                 .get()
                 .map(|p| p.nickname)
                 .unwrap_or_default();
-            let scene = match tauri::async_runtime::spawn_blocking(move || {
+            let scene = match crate::omniget_ipc::spawn_blocking(move || {
                 build_scene(&ws, &floor, &shared, &reactions, &host)
             })
             .await

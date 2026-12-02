@@ -23,6 +23,9 @@ pub enum ParsedContentType {
 }
 
 pub fn parse_url(url_str: &str) -> Option<ParsedUrl> {
+    let unwrapped = omniget_core::core::wrapped_links::unwrap_link(url_str)
+        .unwrap_or_else(|| url_str.to_string());
+    let url_str = unwrapped.as_str();
     if omniget_core::core::platform_optout::is_opted_out(url_str) {
         return None;
     }
@@ -48,6 +51,10 @@ pub fn parse_url(url_str: &str) -> Option<ParsedUrl> {
             "douyin" => parse_douyin(&segments),
             "tencentvideo" => parse_tencent(&segments),
             "xiaohongshu" => parse_xiaohongshu(&segments),
+            "arxiv" => (
+                omniget_core::platforms::arxiv::parse_arxiv_url(url_str).map(|p| p.canonical()),
+                ParsedContentType::Unknown,
+            ),
             _ => (None, ParsedContentType::Unknown),
         },
     };

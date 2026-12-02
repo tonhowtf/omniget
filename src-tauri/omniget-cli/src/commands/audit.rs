@@ -46,7 +46,7 @@ pub async fn execute(
     json_out: bool,
 ) -> anyhow::Result<()> {
     let path = path_of(&since, action.as_deref(), limit)?;
-    let bridge = super::agent::Bridge::open()?;
+    let bridge = super::launch::connect().await?;
     let rows = bridge.get(&path).await?;
     if json_out {
         println!("{}", serde_json::to_string_pretty(&rows)?);

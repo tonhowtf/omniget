@@ -263,6 +263,100 @@ pub fn preset(action: &str, start: Option<&str>, end: Option<&str>) -> Result<Pr
             args: vec![s("-vf"), s("fps=12,scale=480:-1:flags=lanczos"), s("-an")],
             out_ext: "gif",
         }),
+        "to_prores" => Ok(Preset {
+            args: vec![
+                s("-c:v"),
+                s("prores_ks"),
+                s("-profile:v"),
+                s("2"),
+                s("-pix_fmt"),
+                s("yuv422p10le"),
+                s("-c:a"),
+                s("pcm_s16le"),
+            ],
+            out_ext: "mov",
+        }),
+        "to_webm" => Ok(Preset {
+            args: vec![
+                s("-c:v"),
+                s("libvpx-vp9"),
+                s("-crf"),
+                s("30"),
+                s("-b:v"),
+                s("0"),
+                s("-c:a"),
+                s("libopus"),
+                s("-b:a"),
+                s("128k"),
+            ],
+            out_ext: "webm",
+        }),
+        "to_flac" => Ok(Preset {
+            args: vec![s("-vn"), s("-c:a"), s("flac")],
+            out_ext: "flac",
+        }),
+        "to_mp3" => Ok(Preset {
+            args: vec![s("-vn"), s("-c:a"), s("libmp3lame"), s("-q:a"), s("2")],
+            out_ext: "mp3",
+        }),
+        "to_mov" => Ok(Preset {
+            args: vec![
+                s("-c:v"),
+                s("libx264"),
+                s("-crf"),
+                s("18"),
+                s("-c:a"),
+                s("aac"),
+                s("-b:a"),
+                s("192k"),
+                s("-movflags"),
+                s("+faststart"),
+            ],
+            out_ext: "mov",
+        }),
+        "trim_precise" => {
+            let st = start.unwrap_or("").trim();
+            let en = end.unwrap_or("").trim();
+            if st.is_empty() && en.is_empty() {
+                return Err("Trim needs a start or end".to_string());
+            }
+            let valid = |v: &str| {
+                !v.is_empty()
+                    && v.chars()
+                        .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
+            };
+            let mut args = Vec::new();
+            if !st.is_empty() {
+                if !valid(st) {
+                    return Err("Invalid start time".to_string());
+                }
+                args.push(s("-ss"));
+                args.push(st.to_string());
+            }
+            if !en.is_empty() {
+                if !valid(en) {
+                    return Err("Invalid end time".to_string());
+                }
+                args.push(s("-to"));
+                args.push(en.to_string());
+            }
+            args.extend([
+                s("-c:v"),
+                s("libx264"),
+                s("-crf"),
+                s("18"),
+                s("-c:a"),
+                s("aac"),
+                s("-b:a"),
+                s("192k"),
+                s("-movflags"),
+                s("+faststart"),
+            ]);
+            Ok(Preset {
+                args,
+                out_ext: "mp4",
+            })
+        }
         "trim" => {
             let st = start.unwrap_or("").trim();
             let en = end.unwrap_or("").trim();

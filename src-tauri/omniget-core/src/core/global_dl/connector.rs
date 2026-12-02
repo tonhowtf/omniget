@@ -1371,9 +1371,11 @@ async fn run_script(
         .replace("export function", "function")
         .replace("export default ", "");
     let handle = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || run_blocking(handle, c, source, url, tab_id, call, options))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::core::blocking::spawn_blocking(move || {
+        run_blocking(handle, c, source, url, tab_id, call, options)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn run_blocking(

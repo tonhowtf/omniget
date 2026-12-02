@@ -22,6 +22,7 @@
   import HomeInspector from "#components/home/HomeInspector.svelte";
   import HomeDropOverlay from "#components/home/HomeDropOverlay.svelte";
   import ConnectorHint from "#components/home/ConnectorHint.svelte";
+  import FileTreePicker, { type FileTreeEntry } from "#components/download/FileTreePicker.svelte";
   import {
     type OmniState,
     type PlatformInfo,
@@ -93,6 +94,17 @@
   let torrentEntries = $state<{ index: number; path: string; size_bytes: number }[]>([]);
   let selectedTorrentFiles = $state<Set<number>>(new Set());
   let torrentLoading = $state(false);
+  let patternPreview = $state<{ count: number; first: string; last: string } | null>(null);
+  let zipEntries = $state<FileTreeEntry[]>([]);
+  let selectedZipFiles = $state<Set<number>>(new Set());
+  let zipTotalBytes = $state(0);
+  let zipLoading = $state(false);
+  let zipExtracting = $state(false);
+  let remoteClipProbe = $state<{ format: string; duration_seconds: number; total_bytes: number } | null>(null);
+  let remoteClipLoading = $state(false);
+  let remoteClipBusy = $state(false);
+  let remoteClipStart = $state("0");
+  let remoteClipEnd = $state("30");
   let selectedFormatId = $state<string | null>(null);
   let selectedAudioLanguage = $state<string | null>(null);
   let formats = $state<FormatInfo[]>([]);
@@ -170,11 +182,11 @@
       const settings = getSettings();
       const autoDownload = !!(settings?.download.auto_download_on_paste && settings?.download.clipboard_detection);
       pendingAutoDownload = autoDownload;
-      handleInput();
+      handleInput(true);
       showToast("info", $t(autoDownload ? "toast.auto_download_started" : "toast.clipboard_url_detected"));
     });
     if (url.trim()) {
-      queueMicrotask(() => handleInput());
+      queueMicrotask(() => handleInput(true));
     }
     return offClipboardUrl;
   });
@@ -236,7 +248,7 @@
     if (getSettings()?.download.auto_download_on_paste) {
       pendingAutoDownload = true;
     }
-    handleInput();
+    handleInput(true);
   });
 
 
@@ -293,11 +305,11 @@
   }
 
   function handleAnalyze() {
-    handleInput();
+    handleInput(true);
     pendingAutoDownload = false;
   }
 
-  function handleInput() {
+  function handleInput(immediate = false) {
     if (debounceTimer) clearTimeout(debounceTimer);
     success = null;
     clearMediaPreview();
@@ -313,6 +325,13 @@
     torrentEntries = [];
     selectedTorrentFiles = new Set();
     torrentLoading = false;
+    patternPreview = null;
+    zipEntries = [];
+    selectedZipFiles = new Set();
+    zipTotalBytes = 0;
+    zipLoading = false;
+    remoteClipProbe = null;
+    remoteClipLoading = false;
     cookieAccounts = [];
     selectedCookieSlug = null;
     const currentSettings = getSettings();
@@ -350,14 +369,26 @@
       return;
     }
 
+    if (/^https?:\/\/\S+(?:\[[^\]\s]+\]|\{[^}\s]+,[^}\s]+\})/i.test(trimmed)) {
+      omniState = { kind: "detecting" };
+      debounceTimer = setTimeout(() => {
+        void expandPatternInput(trimmed);
+      }, 250);
+      return;
+    }
+
     if (isUrl(trimmed)) {
       omniState = { kind: "detecting" };
       if (getSettings()?.download.auto_download_on_paste) {
         pendingAutoDownload = true;
       }
-      debounceTimer = setTimeout(() => {
+      if (immediate) {
         detectPlatform(trimmed);
-      }, 500);
+      } else {
+        debounceTimer = setTimeout(() => {
+          detectPlatform(trimmed);
+        }, 120);
+      }
       return;
     }
 
@@ -365,7 +396,7 @@
       omniState = { kind: "searching" };
       debounceTimer = setTimeout(() => {
         performSearch(trimmed);
-      }, 600);
+      }, 280);
     } else {
       omniState = { kind: "idle" };
     }
@@ -473,19 +504,149 @@
     }
   }
 
-  function toggleTorrentFile(idx: number) {
-    const next = new Set(selectedTorrentFiles);
-    if (next.has(idx)) next.delete(idx);
-    else next.add(idx);
-    selectedTorrentFiles = next;
+  async function expandPatternInput(pattern: string) {
+    try {
+      const res = await invoke<{ urls: string[]; total_count: number; has_tokens: boolean }>(
+        "expand_url_pattern",
+        { pattern, maxUrls: 500 },
+      );
+      if (url.trim() !== pattern) return;
+      if (res.has_tokens && res.urls.length > 1) {
+        patternPreview = {
+          count: res.total_count,
+          first: res.urls[0],
+          last: res.urls[res.urls.length - 1],
+        };
+        omniState = { kind: "batch", urls: res.urls };
+        return;
+      }
+    } catch {}
+    if (url.trim() === pattern) {
+      void detectPlatform(pattern);
+    }
   }
 
-  function selectAllTorrent() {
-    selectedTorrentFiles = new Set(torrentEntries.map((e) => e.index));
+  function isZipUrl(value: string): boolean {
+    try {
+      const u = new URL(value.trim());
+      return u.pathname.toLowerCase().endsWith(".zip");
+    } catch {
+      return false;
+    }
   }
 
-  function selectNoneTorrent() {
-    selectedTorrentFiles = new Set();
+  function isDirectClipUrl(value: string): boolean {
+    try {
+      const p = new URL(value.trim()).pathname.toLowerCase();
+      return p.endsWith(".mp4") || p.endsWith(".m4v") || p.endsWith(".mov") || p.endsWith(".webm");
+    } catch {
+      return false;
+    }
+  }
+
+  async function inspectRemoteZip() {
+    const targetUrl = url.trim();
+    if (!targetUrl || zipLoading) return;
+    zipLoading = true;
+    try {
+      const manifest = await invoke<{
+        total_bytes: number;
+        entries: { index: number; path: string; uncompressed_size: number; compressed_size: number; is_dir: boolean; encrypted: boolean }[];
+      }>("remote_zip_inspect", { url: targetUrl, headers: null });
+      if (url.trim() !== targetUrl) return;
+      zipTotalBytes = manifest.total_bytes;
+      const files = manifest.entries
+        .filter((e) => !e.is_dir)
+        .map((e) => ({
+          index: e.index,
+          path: e.path,
+          size_bytes: e.uncompressed_size,
+          meta: e.encrypted ? "encrypted" : undefined,
+        }));
+      zipEntries = files;
+      selectedZipFiles = new Set(files.map((f) => f.index));
+    } catch (e: unknown) {
+      const msg = typeof e === "string" ? e : (e as { message?: string })?.message ?? ($t("common.error") as string);
+      showToast("error", msg);
+    } finally {
+      zipLoading = false;
+    }
+  }
+
+  async function extractSelectedZip() {
+    const targetUrl = url.trim();
+    const outDir = selectedOutputDir || getSettings()?.download.default_output_dir || "";
+    if (!targetUrl || !outDir || zipExtracting || selectedZipFiles.size === 0) return;
+    zipExtracting = true;
+    try {
+      const res = await invoke<{ extracted_files: string[]; total_bytes_fetched: number; archive_total_bytes: number }>(
+        "remote_zip_extract",
+        {
+          url: targetUrl,
+          indices: [...selectedZipFiles].sort((a, b) => a - b),
+          outputDir: outDir,
+          headers: null,
+        },
+      );
+      showToast(
+        "success",
+        $t("omnibox.remote_zip_extracted", {
+          count: res.extracted_files.length,
+          fetched: formatBytes(res.total_bytes_fetched),
+        }) as string,
+      );
+    } catch (e: unknown) {
+      const msg = typeof e === "string" ? e : (e as { message?: string })?.message ?? ($t("common.error") as string);
+      showToast("error", msg);
+    } finally {
+      zipExtracting = false;
+    }
+  }
+
+  async function probeRemoteClip() {
+    const targetUrl = url.trim();
+    if (!targetUrl || remoteClipLoading) return;
+    remoteClipLoading = true;
+    try {
+      const probe = await invoke<{ format: string; duration_seconds: number; total_bytes: number }>(
+        "remote_clip_probe",
+        { url: targetUrl },
+      );
+      if (url.trim() !== targetUrl) return;
+      remoteClipProbe = probe;
+      remoteClipStart = "0";
+      remoteClipEnd = String(Math.min(30, Math.max(1, Math.floor(probe.duration_seconds))));
+    } catch (e: unknown) {
+      const msg = typeof e === "string" ? e : (e as { message?: string })?.message ?? ($t("common.error") as string);
+      showToast("error", msg);
+    } finally {
+      remoteClipLoading = false;
+    }
+  }
+
+  async function downloadRemoteClip() {
+    const targetUrl = url.trim();
+    const outDir = selectedOutputDir || getSettings()?.download.default_output_dir || "";
+    const startSec = Math.max(0, Number(remoteClipStart) || 0);
+    const endSec = Number(remoteClipEnd) || 0;
+    if (!targetUrl || !outDir || remoteClipBusy || endSec <= startSec) return;
+    remoteClipBusy = true;
+    try {
+      const res = await invoke<{ filePath: string; bytesWritten: number }>(
+        "remote_clip_download",
+        { url: targetUrl, startSec, endSec, outputDir: outDir },
+      );
+      showToast(
+        "success",
+        $t("omnibox.remote_clip_saved", { size: formatBytes(res.bytesWritten) }) as string,
+      );
+      flashSuccess(false, outDir);
+    } catch (e: unknown) {
+      const msg = typeof e === "string" ? e : (e as { message?: string })?.message ?? ($t("common.error") as string);
+      showToast("error", msg);
+    } finally {
+      remoteClipBusy = false;
+    }
   }
 
   async function loadCookieAccounts(targetUrl: string) {
@@ -1048,7 +1209,7 @@
     const trimmed = text.trim();
     if (!trimmed) return;
     url = trimmed;
-    handleInput();
+    handleInput(true);
     urlInput?.focus();
   }
 
@@ -1215,7 +1376,7 @@
         {busy}
         {busyLabel}
         showSubmit={omniState.kind === "idle"}
-        onInput={handleInput}
+        onInput={() => handleInput()}
         onSubmit={handleSubmit}
         onMore={handleMore}
       />
@@ -1266,6 +1427,13 @@
       {:else if omniState.kind === "batch"}
         <div class="batch-panel">
           <p class="state-line">{$t(pluralKey("omnibox.batch_detected", omniState.urls.length), { count: omniState.urls.length })}</p>
+          {#if patternPreview}
+            <p class="pattern-preview" dir="ltr">
+              <span>{patternPreview.first}</span>
+              <span>…</span>
+              <span>{patternPreview.last}</span>
+            </p>
+          {/if}
           {#if !thumbnailsOnly}
             <DownloadModeSelector bind:downloadMode onChange={() => { downloadModeExplicit = true; }} />
           {/if}
@@ -1363,31 +1531,57 @@
         {/if}
         {#if torrentLoading || torrentEntries.length > 0}
           <div class="playlist-picker">
-            <div class="playlist-head">
-              <span class="playlist-count">
-                {$t('omnibox.torrent_selected', { selected: selectedTorrentFiles.size, total: torrentEntries.length })}
-              </span>
-              {#if !torrentLoading && torrentEntries.length > 0}
-                <div class="playlist-bulk">
-                  <button type="button" class="playlist-link" onclick={selectAllTorrent}>{$t('omnibox.playlist_all')}</button>
-                  <button type="button" class="playlist-link" onclick={selectNoneTorrent}>{$t('omnibox.playlist_none')}</button>
-                </div>
-              {/if}
-            </div>
             {#if torrentLoading}
               <div class="playlist-status"><span class="feedback-spinner"></span> {$t('omnibox.torrent_loading')}</div>
             {:else}
-              <ul class="playlist-list">
-                {#each torrentEntries as entry (entry.index)}
-                  <li>
-                    <label class="playlist-item">
-                      <input type="checkbox" checked={selectedTorrentFiles.has(entry.index)} onchange={() => toggleTorrentFile(entry.index)} />
-                      <span class="playlist-title">{entry.path}</span>
-                      <span class="torrent-size">{formatBytes(entry.size_bytes)}</span>
-                    </label>
-                  </li>
-                {/each}
-              </ul>
+              <FileTreePicker
+                entries={torrentEntries}
+                selected={selectedTorrentFiles}
+                onChange={(next) => { selectedTorrentFiles = next; }}
+              />
+            {/if}
+          </div>
+        {/if}
+        {#if isZipUrl(url)}
+          <div class="playlist-picker">
+            {#if zipEntries.length === 0}
+              <button type="button" class="secondary-btn" disabled={zipLoading} onclick={inspectRemoteZip}>
+                {zipLoading ? $t("common.loading") : $t("omnibox.remote_zip_inspect")}
+              </button>
+            {:else}
+              <FileTreePicker
+                entries={zipEntries}
+                selected={selectedZipFiles}
+                onChange={(next) => { selectedZipFiles = next; }}
+              />
+              <button type="button" class="secondary-btn" disabled={zipExtracting || selectedZipFiles.size === 0} onclick={extractSelectedZip}>
+                {zipExtracting
+                  ? $t("common.loading")
+                  : $t("omnibox.remote_zip_extract", { count: selectedZipFiles.size, total: formatBytes(zipTotalBytes) })}
+              </button>
+            {/if}
+          </div>
+        {/if}
+        {#if omniState.info.platform === "direct_file" && isDirectClipUrl(url)}
+          <div class="playlist-picker">
+            {#if !remoteClipProbe}
+              <button type="button" class="secondary-btn" disabled={remoteClipLoading} onclick={probeRemoteClip}>
+                {remoteClipLoading ? $t("common.loading") : $t("omnibox.remote_clip_probe")}
+              </button>
+            {:else}
+              <div class="remote-clip-row">
+                <span class="playlist-count">
+                  {remoteClipProbe.format.toUpperCase()} · {Math.round(remoteClipProbe.duration_seconds)}s · {formatBytes(remoteClipProbe.total_bytes)}
+                </span>
+                <div class="timerange-inputs">
+                  <input class="timerange-input" type="number" min="0" step="1" bind:value={remoteClipStart} aria-label={$t("omnibox.timerange_start") as string} />
+                  <span class="timerange-sep" aria-hidden="true">—</span>
+                  <input class="timerange-input" type="number" min="1" step="1" bind:value={remoteClipEnd} aria-label={$t("omnibox.timerange_end") as string} />
+                </div>
+                <button type="button" class="secondary-btn" disabled={remoteClipBusy} onclick={downloadRemoteClip}>
+                  {remoteClipBusy ? $t("common.loading") : $t("omnibox.remote_clip_download")}
+                </button>
+              </div>
             {/if}
           </div>
         {/if}
@@ -1645,15 +1839,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .torrent-size {
-    margin-left: auto;
-    flex-shrink: 0;
-    padding-left: var(--space-2);
-    color: var(--text-dim);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
   }
 
   .options-panel {
@@ -2123,6 +2308,23 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .pattern-preview {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .remote-clip-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
 
   .external-card {

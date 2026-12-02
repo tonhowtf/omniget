@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { t } from "$lib/i18n";
   import { errorKey, looksLikeUrl, type UrlLookup } from "$lib/global/connector-market";
+  import PlatformLogo from "#components/global/PlatformLogo.svelte";
 
   let { url, offerOnly = false }: { url: string; offerOnly?: boolean } = $props();
 
@@ -60,11 +61,13 @@
 
 {#if hit?.installed && !offerOnly}
   <div class="hint" role="status">
+    <PlatformLogo id={hit.installed.id} name={installedName} size={26} rounded="md" />
     <p>{$t("global_dl.market.hint_installed", { name: installedName })}{needsUpdate ? ` ${$t("global_dl.market.hint_update")}` : ""}</p>
     <button type="button" class="btn btn-primary btn-sm" onclick={openDownloader}>{$t("global_dl.market.hint_open")}</button>
   </div>
 {:else if offer && !hit?.installed}
   <div class="hint" role="status">
+    <PlatformLogo id={offer.id} name={offer.name} size={26} rounded="md" />
     <p>{$t("global_dl.market.hint_available", { name: offer.name })}</p>
     {#if !offer.compatible}
       <p class="sub">{$t("global_dl.market.needs_version", { version: offer.min_omniget })}</p>

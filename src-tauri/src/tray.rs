@@ -28,6 +28,8 @@ static LAST_SPEED_BPS: AtomicU64 = AtomicU64::new(0);
 const SPEED_TOOLTIP_MIN_INTERVAL_MS: u64 = 2000;
 static BADGE_CACHE: OnceLock<Mutex<BadgeCache>> = OnceLock::new();
 static QUIT_ITEM: OnceLock<MenuItem<Wry>> = OnceLock::new();
+static PAUSE_ALL_ITEM: OnceLock<MenuItem<Wry>> = OnceLock::new();
+static RESUME_ALL_ITEM: OnceLock<MenuItem<Wry>> = OnceLock::new();
 static USAGE_TOGGLE: OnceLock<CheckMenuItem<Wry>> = OnceLock::new();
 #[cfg(target_os = "linux")]
 static QUICK_ITEM: OnceLock<MenuItem<Wry>> = OnceLock::new();
@@ -84,6 +86,18 @@ pub struct TrayStrings {
     pub quick_tools: String,
     pub awake_on: String,
     pub awake_until: String,
+    #[serde(default = "default_pause_all")]
+    pub pause_all: String,
+    #[serde(default = "default_resume_all")]
+    pub resume_all: String,
+}
+
+fn default_pause_all() -> String {
+    "Pause all".into()
+}
+
+fn default_resume_all() -> String {
+    "Resume all".into()
 }
 
 impl Default for TrayStrings {
@@ -98,6 +112,8 @@ impl Default for TrayStrings {
             quick_tools: "Quick tools".into(),
             awake_on: "Keeping awake".into(),
             awake_until: "Awake until {{time}}".into(),
+            pause_all: default_pause_all(),
+            resume_all: default_resume_all(),
         }
     }
 }
@@ -158,6 +174,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .enabled(false)
         .build(app)?;
     DOWNLOADS_ITEM.set(downloads_item.clone()).ok();
+    let pause_all_item =
+        MenuItemBuilder::with_id("pause-all", strings.pause_all.clone()).build(app)?;
+    PAUSE_ALL_ITEM.set(pause_all_item.clone()).ok();
+    let resume_all_item =
+        MenuItemBuilder::with_id("resume-all", strings.resume_all.clone()).build(app)?;
+    RESUME_ALL_ITEM.set(resume_all_item.clone()).ok();
     let quit_item = MenuItemBuilder::with_id("quit", strings.quit.clone()).build(app)?;
     QUIT_ITEM.set(quit_item.clone()).ok();
     let usage_toggle = CheckMenuItemBuilder::with_id(
@@ -184,6 +206,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = menu
         .separator()
         .item(&downloads_item)
+        .item(&pause_all_item)
+        .item(&resume_all_item)
         .item(&channels_submenu)
         .item(&usage_toggle)
         .separator()
@@ -207,6 +231,55 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
             "quick-tools" => crate::quick_panel::show(app, None),
+            "pause-all" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<crate::AppState>();
+                    let (snapshot, paused_torrents) = {
+                        let mut q = state.download_queue.lock().await;
+                        let paused = q.pause_all();
+                        let torrents: Vec<usize> =
+                            paused.iter().filter_map(|(_, tid)| *tid).collect();
+                        (q.get_state(), torrents)
+                    };
+                    let session = { state.torrent_session.lock().await.as_ref().cloned() };
+                    if let Some(session) = session {
+                        for tid in paused_torrents {
+                            if let Some(h) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
+                                let _ = session.pause(&h).await;
+                            }
+                        }
+                    }
+                    crate::core::queue::emit_queue_state_from_state(&handle, snapshot);
+                });
+            }
+            "resume-all" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<crate::AppState>();
+                    let (snapshot, resumed_torrents) = {
+                        let mut q = state.download_queue.lock().await;
+                        let resumed = q.resume_all();
+                        let torrents: Vec<usize> =
+                            resumed.iter().filter_map(|(_, tid)| *tid).collect();
+                        (q.get_state(), torrents)
+                    };
+                    let session = { state.torrent_session.lock().await.as_ref().cloned() };
+                    if let Some(session) = session {
+                        for tid in resumed_torrents {
+                            if let Some(h) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
+                                let _ = session.unpause(&h).await;
+                            }
+                        }
+                    }
+                    crate::core::queue::emit_queue_state_from_state(&handle, snapshot);
+                    crate::core::queue::try_start_next(
+                        handle.clone(),
+                        state.download_queue.clone(),
+                    )
+                    .await;
+                });
+            }
             "quit" => {
                 request_quit(app);
             }
@@ -281,6 +354,10 @@ pub fn update_active_count(app: &AppHandle, count: u32) {
             "OmniGet".into()
         };
         let _ = tray.set_tooltip(Some(&with_awake(tooltip)));
+        #[cfg(target_os = "macos")]
+        if count == 0 {
+            let _ = tray.set_title(None::<&str>);
+        }
 
         if let Some((base, w, h)) = BASE_ICON.get() {
             let rgba = if count > 0 {
@@ -348,6 +425,18 @@ pub fn update_speed_tooltip(app: &AppHandle, count: u32, total_speed_bps: f64) {
         };
         drop(strings);
         let _ = tray.set_tooltip(Some(&with_awake(tooltip)));
+        #[cfg(target_os = "macos")]
+        {
+            let show_speed = crate::storage::settings_repository::global()
+                .settings()
+                .advanced
+                .menu_bar_speed;
+            if show_speed && total_speed_bps > 0.0 {
+                let _ = tray.set_title(Some(&format!(" {}", format_speed(total_speed_bps))));
+            } else {
+                let _ = tray.set_title(None::<&str>);
+            }
+        }
     }
 }
 
@@ -407,10 +496,21 @@ fn active_label(count: u32) -> String {
 }
 
 pub fn apply_strings(app: &AppHandle, strings: TrayStrings) -> tauri::Result<()> {
-    let (quit, channels) = (strings.quit.clone(), strings.channels.clone());
+    let (quit, channels, pause_all, resume_all) = (
+        strings.quit.clone(),
+        strings.channels.clone(),
+        strings.pause_all.clone(),
+        strings.resume_all.clone(),
+    );
     *tray_strings().write().expect("tray strings poisoned") = strings;
     if let Some(item) = QUIT_ITEM.get() {
         item.set_text(quit)?;
+    }
+    if let Some(item) = PAUSE_ALL_ITEM.get() {
+        item.set_text(pause_all)?;
+    }
+    if let Some(item) = RESUME_ALL_ITEM.get() {
+        item.set_text(resume_all)?;
     }
     if let Some(submenu) = CHANNELS_SUBMENU.get() {
         submenu.set_text(channels)?;
@@ -711,10 +811,22 @@ fn render_overlay_badge(_base: &[u8], w: u32, h: u32, count: u32) -> Vec<u8> {
     buf
 }
 
-pub fn update_taskbar_badge(app: &AppHandle, active_count: u32, _avg_percent: f64) {
+pub fn update_taskbar_badge(app: &AppHandle, active_count: u32, avg_percent: f64) {
+    update_taskbar_progress(app, active_count, 0, 0, avg_percent, avg_percent > 0.0);
+}
+
+pub fn update_taskbar_progress(
+    app: &AppHandle,
+    active_count: u32,
+    paused_count: u32,
+    error_count: u32,
+    avg_percent: f64,
+    has_known_percent: bool,
+) {
     if let Some(window) = app.get_webview_window("main") {
         #[cfg(target_os = "macos")]
         {
+            let _ = (paused_count, error_count, avg_percent, has_known_percent);
             let badge_count = if active_count > 0 {
                 Some(active_count as i64)
             } else {
@@ -725,28 +837,47 @@ pub fn update_taskbar_badge(app: &AppHandle, active_count: u32, _avg_percent: f6
 
         #[cfg(target_os = "windows")]
         {
-            use tauri::window::ProgressBarState;
+            use tauri::window::{ProgressBarState, ProgressBarStatus};
             if active_count > 0 {
                 if let Some((base, _, _)) = BASE_ICON.get() {
                     let overlay = render_overlay_badge(base, 16, 16, active_count);
                     let _ = window.set_overlay_icon(Some(Image::new_owned(overlay, 16, 16)));
                 }
-                let progress_val = (_avg_percent.clamp(0.0, 1.0) * 100.0) as u64;
+                let status = if has_known_percent {
+                    ProgressBarStatus::Normal
+                } else {
+                    ProgressBarStatus::Indeterminate
+                };
+                let progress_val = (avg_percent.clamp(0.0, 1.0) * 100.0) as u64;
                 let _ = window.set_progress_bar(ProgressBarState {
-                    progress: Some(progress_val),
-                    status: None,
+                    progress: has_known_percent.then_some(progress_val),
+                    status: Some(status),
+                });
+            } else if paused_count > 0 {
+                let _ = window.set_overlay_icon(None);
+                let progress_val = (avg_percent.clamp(0.0, 1.0) * 100.0) as u64;
+                let _ = window.set_progress_bar(ProgressBarState {
+                    progress: Some(progress_val.max(1)),
+                    status: Some(ProgressBarStatus::Paused),
+                });
+            } else if error_count > 0 {
+                let _ = window.set_overlay_icon(None);
+                let _ = window.set_progress_bar(ProgressBarState {
+                    progress: Some(100),
+                    status: Some(ProgressBarStatus::Error),
                 });
             } else {
                 let _ = window.set_overlay_icon(None);
                 let _ = window.set_progress_bar(ProgressBarState {
                     progress: None,
-                    status: None,
+                    status: Some(ProgressBarStatus::None),
                 });
             }
         }
 
         #[cfg(target_os = "linux")]
         {
+            let _ = (paused_count, error_count, avg_percent, has_known_percent);
             let badge_count = if active_count > 0 {
                 Some(active_count as i64)
             } else {

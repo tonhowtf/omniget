@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::convert::{
+use omniget_convert::convert::{
     self, external, formats, Category, ConvertOptions, ConvertOutcome, FormatInfo, InspectResult,
     ToolStatus,
 };
@@ -78,18 +78,18 @@ fn is_media(path: &Path, target: &str) -> bool {
     media(formats::category_of(target)) || media(formats::detect(path).map(|f| f.category))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn converter_tools() -> ToolStatus {
     external::reset_cache();
     convert::detect_tools().await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn converter_formats() -> Vec<FormatInfo> {
     convert::FORMATS.to_vec()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn converter_inspect(paths: Vec<String>) -> Vec<InspectResult> {
     let tools = convert::detect_tools().await;
     let jobs = paths.iter().map(|p| {
@@ -99,7 +99,7 @@ pub async fn converter_inspect(paths: Vec<String>) -> Vec<InspectResult> {
     futures::future::join_all(jobs).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn converter_run(
     app: AppHandle,
     batch_id: String,
@@ -230,7 +230,7 @@ pub async fn converter_run(
     outcomes
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn converter_cancel(batch_id: String) {
     if let Ok(map) = BATCHES.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&batch_id)) {

@@ -1386,7 +1386,7 @@ impl Jobs {
             }
         }
         let _lease = lease;
-        let _power_hold = omniget_core::core::washmybelly::power::auto_hold_begin("agent job");
+        let _power_hold = omniget_washmybelly::power::auto_hold_begin("agent job");
         let mut job = self.job(id)?;
         if job.state == "cancelled" {
             return Some(job);
@@ -2435,7 +2435,7 @@ impl Jobs {
         let Some(mut l) = self.loop_get(&id) else {
             return;
         };
-        let _power_hold = omniget_core::core::washmybelly::power::auto_hold_begin("agent loop");
+        let _power_hold = omniget_washmybelly::power::auto_hold_begin("agent loop");
         let deadline = if l.schedule.is_some() {
             None
         } else {

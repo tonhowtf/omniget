@@ -15,8 +15,13 @@
     "scripting"
   ],
   "optional_permissions": [
-    "management"
+    "management",
+    "downloads",
+    "debugger"
   ],
+  "side_panel": {
+    "default_path": "popup/popup.html"
+  },
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",
@@ -109,5 +114,11 @@
   "options_ui": {
     "page": "pages/options.html",
     "open_in_tab": true
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["src/page-snapshot.js", "src/article-extract.js", "src/page-outline.js", "pages/login-handoff.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
 }

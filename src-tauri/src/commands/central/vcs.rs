@@ -22,12 +22,12 @@ fn path_of(p: &str) -> Result<PathBuf, String> {
     Ok(pb)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_status(path: String) -> Result<RepoStatus, String> {
     Ok(repo::status(&path_of(&path)?).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_log(
     path: String,
     n: Option<u32>,
@@ -36,12 +36,12 @@ pub async fn vcs_log(
     Ok(repo::log(&path_of(&path)?, n.unwrap_or(50), rev.as_deref()).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_commit_suggest(path: String) -> Result<CommitSuggestion, String> {
     Ok(actions::suggest(&path_of(&path)?).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_commit(
     path: String,
     message: Option<String>,
@@ -50,22 +50,22 @@ pub async fn vcs_commit(
     Ok(actions::commit(&path_of(&path)?, message.as_deref(), files.as_deref()).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_push(path: String) -> Result<PushResult, String> {
     Ok(actions::push(&path_of(&path)?).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_host(path: String) -> Result<HostInfo, String> {
     Ok(actions::host(&path_of(&path)?).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_pr_create(path: String, request: PrRequest) -> Result<PrCreateResult, String> {
     Ok(actions::pr_create(&path_of(&path)?, &request).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn vcs_pr_view(
     path: String,
     reference: Option<String>,

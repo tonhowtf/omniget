@@ -111,7 +111,7 @@ fn os_version() -> String {
 }
 
 fn canvas_stats() -> Value {
-    let s = omniget_core::core::canvas::store::shared();
+    let s = omniget_canvas_core::canvas::store::shared();
     let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
     let mut floors = 0u64;
     let wss = s.workspaces();
@@ -140,7 +140,7 @@ fn canvas_stats() -> Value {
             .entry(format!("{:?}", t.agent_kind).to_lowercase())
             .or_default() += 1;
     }
-    let p = omniget_core::core::canvas::envs::providers(&s);
+    let p = omniget_canvas_core::canvas::envs::providers(&s);
     json!({
         "workspaces": wss.len(),
         "floors": floors,
@@ -272,9 +272,9 @@ pub fn build(app: &AppHandle) -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_report_problem(app: AppHandle, reveal: Option<bool>) -> Result<Value, String> {
-    let r = tauri::async_runtime::spawn_blocking(move || build(&app))
+    let r = crate::omniget_ipc::spawn_blocking(move || build(&app))
         .await
         .map_err(|e| e.to_string())??;
     if reveal == Some(true) {

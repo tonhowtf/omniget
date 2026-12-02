@@ -4,7 +4,7 @@ use tauri::{AppHandle, Webview};
 
 use crate::portal::{self, automation, Bounds, OpenSpec, PortalState, Scope};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 #[allow(clippy::too_many_arguments)]
 pub fn canvas_portal_open(
     app: AppHandle,
@@ -39,7 +39,7 @@ pub fn canvas_portal_open(
     )
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_trust_cert(
     app: AppHandle,
     node_id: String,
@@ -48,13 +48,13 @@ pub async fn canvas_portal_trust_cert(
     portal::trust_cert(&app, &node_id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_inspect(app: AppHandle, node_id: String) -> Result<(), String> {
     portal::bind(&app);
     portal::open_inspector(&app, &node_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_copy_screenshot(
     app: AppHandle,
     node_id: String,
@@ -74,13 +74,13 @@ pub async fn canvas_portal_copy_screenshot(
     Ok(serde_json::json!({ "copied": true, "width": w, "height": h }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_close(app: AppHandle, node_id: String) -> Result<(), String> {
     portal::bind(&app);
     portal::close(&app, &node_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_set_bounds(
     app: AppHandle,
     node_id: String,
@@ -90,7 +90,7 @@ pub fn canvas_portal_set_bounds(
     portal::set_bounds(&app, &node_id, Some(bounds))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_set_visible(
     app: AppHandle,
     node_id: Option<String>,
@@ -108,7 +108,7 @@ pub fn canvas_portal_set_visible(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_navigate(
     app: AppHandle,
     node_id: String,
@@ -126,7 +126,7 @@ pub async fn canvas_portal_navigate(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_snapshot_image(
     app: AppHandle,
     node_id: String,
@@ -139,7 +139,7 @@ pub async fn canvas_portal_snapshot_image(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_set_user_agent(
     app: AppHandle,
     node_id: String,
@@ -153,13 +153,13 @@ pub async fn canvas_portal_set_user_agent(
     portal::set_user_agent(&app, &node_id, ua).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_states(app: AppHandle) -> Vec<PortalState> {
     portal::bind(&app);
     portal::host().states()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_report(
     app: AppHandle,
     webview: Webview,
@@ -176,7 +176,7 @@ pub fn canvas_portal_report(
     );
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_design_arm(
     app: AppHandle,
     node_id: String,
@@ -186,7 +186,7 @@ pub async fn canvas_portal_design_arm(
     crate::canvas::design::arm(&node_id, hint).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_design_disarm(
     app: AppHandle,
     node_id: String,
@@ -195,7 +195,7 @@ pub async fn canvas_portal_design_disarm(
     crate::canvas::design::disarm(&node_id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_design_send(
     app: AppHandle,
     node_id: String,

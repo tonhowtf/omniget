@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cargoEnv } from "./cargo-env.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const baselinePath = path.join(root, "src-tauri", `clippy-baseline.${process.platform}.json`);
@@ -24,7 +25,7 @@ function runClippy() {
     const child = spawn(
       "cargo",
       ["clippy", "--workspace", "--all-targets", "--message-format=json"],
-      { cwd: path.join(root, "src-tauri"), shell: process.platform === "win32" },
+      { cwd: path.join(root, "src-tauri"), env: cargoEnv(), shell: process.platform === "win32" },
     );
 
     let stdout = "";
@@ -34,7 +35,19 @@ function runClippy() {
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) {
-        reject(new Error(`cargo clippy failed (exit ${code}):\n${stderr.slice(-4000)}`));
+        const rendered = [];
+        for (const line of stdout.split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("{")) continue;
+          try {
+            const msg = JSON.parse(trimmed);
+            if (msg.reason === "compiler-message" && msg.message?.level === "error" && msg.message?.rendered) {
+              rendered.push(msg.message.rendered);
+            }
+          } catch {}
+        }
+        const details = rendered.length ? rendered.slice(-20).join("\n") : stderr.slice(-4000);
+        reject(new Error(`cargo clippy failed (exit ${code}):\n${details}`));
         return;
       }
       resolve(stdout);

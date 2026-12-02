@@ -13,7 +13,17 @@ type SecretOperation =
 export type SettingsSecretOperations = {
   proxyPassword?: SecretOperation;
   twitterManualCookie?: SecretOperation;
+  aria2RpcSecret?: SecretOperation;
 };
+
+export type HeaderPreset = {
+  name: string;
+  host_pattern: string;
+  headers: [string, string][];
+  user_agent: string;
+};
+
+export type ConflictPolicy = "keep_both" | "overwrite_trash" | "overwrite" | "skip";
 
 type FieldErrorCode =
   | "unknown_field" | "protected_field" | "invalid_type"
@@ -171,6 +181,11 @@ export type SettingsPublicV3 = {
     bilibili_preferred_qn: number;
     bilibili_preferred_codec: number;
     bilibili_preferred_audio_qn: number;
+    conflict_policy?: ConflictPolicy;
+    preserve_last_modified?: boolean;
+    header_presets?: HeaderPreset[];
+    github_mirrors?: string[];
+    huggingface_mirror?: string;
   };
   proxy?: {
     enabled?: boolean;
@@ -179,6 +194,7 @@ export type SettingsPublicV3 = {
     port?: number;
     username?: string;
     has_password: boolean;
+    bypass_system_proxy?: boolean;
   };
   advanced: {
     max_concurrent_segments: number;
@@ -190,6 +206,9 @@ export type SettingsPublicV3 = {
     torrent_auto_trackers: boolean;
     torrent_upnp: boolean;
     torrent_stop_seeding: boolean;
+    torrent_seed_ratio_limit?: number;
+    torrent_seed_time_limit_minutes?: number;
+    menu_bar_speed?: boolean;
     prevent_sleep: boolean;
     cookies_from_browser: string;
     has_twitter_manual_cookie: boolean;
@@ -210,6 +229,9 @@ export type SettingsPublicV3 = {
     enabled?: boolean;
     port?: number;
     has_token: boolean;
+    aria2_rpc_enabled?: boolean;
+    aria2_rpc_port?: number;
+    has_aria2_rpc_secret?: boolean;
   };
   llm?: {
     turn_idle_timeout_s?: number;

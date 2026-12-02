@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::telegram::host::{self, TelegramHost};
-use omniget_core::core::telegram::net::{doctor, manager, route::Route, NetOpts};
+use omniget_telegram::host::{self, TelegramHost};
+use omniget_telegram::net::{doctor, manager, route::Route, NetOpts};
 
 struct AppHost {
     app: AppHandle,
@@ -172,7 +172,7 @@ async fn run_bridge(app: AppHandle, mut rx: mpsc::UnboundedReceiver<(String, Val
                 tauri::async_runtime::spawn(async move {
                     tokio::select! {
                         _ = cancel.cancelled() => {
-                            let _ = omniget_core::core::telegram::commands::dispatch(
+                            let _ = omniget_telegram::commands::dispatch(
                                 "telegram_cancel_batch".into(),
                                 json!({ "batchId": tg_id }),
                             )
@@ -325,10 +325,8 @@ fn queue_item(
         file_count: None,
         media_info: None,
         downloader: Arc::new(
-            omniget_core::core::telegram::client::downloader::TelegramDownloader::new(
-                omniget_core::core::telegram::client::engine()
-                    .session
-                    .clone(),
+            omniget_telegram::client::downloader::TelegramDownloader::new(
+                omniget_telegram::client::engine().session.clone(),
             ),
         ),
         ytdlp_path: None,
@@ -356,6 +354,10 @@ fn queue_item(
         started_at_ms: Some(now),
         finished_at_ms: None,
         ytdlp_argv_override: None,
+        pause_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        segments: None,
+        audio_url: None,
+        audio_headers: None,
     }
 }
 
@@ -417,7 +419,7 @@ fn status_now() -> manager::Status {
     s
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_call(
     app: AppHandle,
     command: String,
@@ -441,15 +443,15 @@ pub async fn telegram_call(
         }
         return Ok(add_to_watch(&app, paths).await);
     }
-    omniget_core::core::telegram::commands::dispatch(command, args).await
+    omniget_telegram::commands::dispatch(command, args).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_status() -> Result<manager::Status, String> {
     Ok(manager::get().status())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_scan() -> Result<manager::Status, String> {
     let mgr = manager::get();
     let watcher = {
@@ -472,7 +474,7 @@ pub async fn telegram_net_scan() -> Result<manager::Status, String> {
     Ok(status)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_doctor() -> Result<doctor::Report, String> {
     let report = doctor::run(&manager::get()).await;
     emit_status(&report.status);
@@ -485,7 +487,7 @@ pub struct AddLinksResult {
     unsupported: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_add_links(text: String) -> Result<AddLinksResult, String> {
     let mgr = manager::get();
     let (added, unsupported) = mgr.add_from_text(&text);
@@ -496,7 +498,7 @@ pub async fn telegram_net_add_links(text: String) -> Result<AddLinksResult, Stri
     Ok(AddLinksResult { added, unsupported })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_add_route(route: Route) -> Result<Route, String> {
     let mgr = manager::get();
     let r = mgr.add_route(route);
@@ -505,28 +507,28 @@ pub async fn telegram_net_add_route(route: Route) -> Result<Route, String> {
     Ok(r)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_remove_route(id: String) -> Result<(), String> {
     manager::get().remove_route(&id);
     status_now();
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_keep(id: String) -> Result<(), String> {
     manager::get().keep(&id).map_err(|e| e.to_string())?;
     status_now();
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_remove_failed() -> Result<usize, String> {
     let n = manager::get().remove_failed();
     status_now();
     Ok(n)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_test(id: String) -> Result<manager::RouteView, String> {
     let v = manager::get()
         .test_route(&id)
@@ -536,7 +538,7 @@ pub async fn telegram_net_test(id: String) -> Result<manager::RouteView, String>
     Ok(v)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_set_mode(
     mode: manager::Mode,
     fixed_route: Option<String>,
@@ -546,14 +548,14 @@ pub async fn telegram_net_set_mode(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_set_opts(opts: NetOpts, use_rescue: Option<bool>) -> Result<(), String> {
     manager::get().set_opts(opts, use_rescue);
     status_now();
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_add_subscription(
     url: String,
     name: Option<String>,
@@ -566,28 +568,28 @@ pub async fn telegram_net_add_subscription(
     Ok(entry)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_remove_subscription(url: String) -> Result<(), String> {
     manager::get().remove_subscription(&url);
     status_now();
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_refresh_subscriptions() -> Result<Value, String> {
     let res = manager::get().refresh_subscriptions().await;
     status_now();
     Ok(serde_json::to_value(res).unwrap_or_default())
 }
 
-use omniget_core::core::telegram::net::mihomo::MihomoStatus;
+use omniget_telegram::net::mihomo::MihomoStatus;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_mihomo_status() -> Result<MihomoStatus, String> {
     Ok(manager::get().mihomo_status())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_mihomo_set(on: bool) -> Result<MihomoStatus, String> {
     let st = manager::get()
         .set_use_mihomo(on)
@@ -597,7 +599,7 @@ pub async fn telegram_net_mihomo_set(on: bool) -> Result<MihomoStatus, String> {
     Ok(st)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_mihomo_restart() -> Result<MihomoStatus, String> {
     let st = manager::get()
         .mihomo_restart()
@@ -607,7 +609,7 @@ pub async fn telegram_net_mihomo_restart() -> Result<MihomoStatus, String> {
     Ok(st)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn telegram_net_mihomo_remove_node(key: String) -> Result<(), String> {
     manager::get().mihomo_remove_node(&key).await;
     status_now();

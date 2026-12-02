@@ -4,6 +4,7 @@
   import { openCommandPalette } from "$lib/stores/command-palette-store.svelte";
   import { getToolbar } from "$lib/stores/toolbar-store.svelte";
   import { shortcut } from "$lib/platform";
+  import NotificationBell from "./NotificationBell.svelte";
 
   let toolbar = $derived(getToolbar());
 
@@ -23,6 +24,7 @@
     if (path.startsWith("/read")) return $t("read.title");
     if (path.startsWith("/converter")) return $t("converter.title");
     if (path.startsWith("/pdf")) return $t("pdf.title");
+    if (path.startsWith("/gallery")) return $t("gallery.title");
     if (path.startsWith("/photos")) return $t("photos.title");
     if (path.startsWith("/cutout")) return $t("cutout.title");
     if (path.startsWith("/guildchat")) return $t("guildchat.title");
@@ -41,6 +43,7 @@
     if (path.startsWith("/motion")) return $t("motion.title");
     if (path.startsWith("/icons")) return $t("icons.title");
     if (path.startsWith("/fonts")) return $t("fonts.title");
+    if (path.startsWith("/branding")) return $t("branding.title");
     if (path.startsWith("/palette")) return $t("palette.title");
     if (path.startsWith("/devtools")) return $t("devtools.title");
     if (path.startsWith("/pack")) return $t("pack.title");
@@ -121,6 +124,7 @@
       </div>
       <span class="mac-toolbar-sep" aria-hidden="true"></span>
     {/if}
+    <NotificationBell />
     <button
       type="button"
       class="mac-search-field"

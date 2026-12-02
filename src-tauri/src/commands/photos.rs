@@ -9,9 +9,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::photos::files::{self, FileReport, RemoveMode};
-use omniget_core::core::photos::preview::{self, Preview};
-use omniget_core::core::photos::{
+use omniget_convert::photos::files::{self, FileReport, RemoveMode};
+use omniget_convert::photos::preview::{self, Preview};
+use omniget_convert::photos::{
     export, index, similar, DupGroup, Edits, ExportOptions, ExportOutcome, Library, Photo,
     Progress, Stage,
 };
@@ -97,7 +97,7 @@ fn allow_thumbs(app: &AppHandle, lib: &Library) {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("The photo task stopped unexpectedly: {e}"))?
 }
@@ -107,13 +107,13 @@ fn format_for(lib: &Library, path: &str) -> Result<String, String> {
         .ok_or_else(|| "This photo is not in the library anymore.".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_folders(app: AppHandle) -> Result<Folders, String> {
     let lib = library()?;
     Ok(folders_of(roots(&app, &lib)?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_set_folders(app: AppHandle, folders: Vec<String>) -> Result<Folders, String> {
     let lib = library()?;
     let mut clean: Vec<PathBuf> = Vec::new();
@@ -136,7 +136,7 @@ pub async fn photos_set_folders(app: AppHandle, folders: Vec<String>) -> Result<
     Ok(folders_of(roots(&app, &lib)?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn photos_index_status() -> Progress {
     LAST.lock()
         .ok()
@@ -144,7 +144,7 @@ pub fn photos_index_status() -> Progress {
         .unwrap_or_else(Progress::idle)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_index_start(app: AppHandle) -> Result<Progress, String> {
     let lib = library()?;
     let (mut folders, _) = roots(&app, &lib)?;
@@ -167,7 +167,7 @@ pub async fn photos_index_start(app: AppHandle) -> Result<Progress, String> {
         *last = Some(first.clone());
     }
     let emitter = app.clone();
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let sent = Mutex::new(Instant::now() - REPORT_EVERY);
         let report = |p: &Progress| {
             if let Ok(mut last) = LAST.lock() {
@@ -210,7 +210,7 @@ pub async fn photos_index_start(app: AppHandle) -> Result<Progress, String> {
     Ok(first)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn photos_index_cancel() {
     if let Ok(guard) = INDEX_TOKEN.lock() {
         if let Some(token) = guard.as_ref() {
@@ -219,14 +219,14 @@ pub fn photos_index_cancel() {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_list(app: AppHandle) -> Result<Vec<Photo>, String> {
     let lib = library()?;
     allow_thumbs(&app, &lib);
     blocking(move || lib.list()).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_duplicates(max_distance: Option<u32>) -> Result<Vec<DupGroup>, String> {
     let lib = library()?;
     blocking(move || {
@@ -240,13 +240,13 @@ pub async fn photos_duplicates(max_distance: Option<u32>) -> Result<Vec<DupGroup
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_remove(paths: Vec<String>, mode: RemoveMode) -> Result<FileReport, String> {
     let lib = library()?;
     blocking(move || Ok(files::remove(&lib, &paths, mode))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_move(
     app: AppHandle,
     paths: Vec<String>,
@@ -257,13 +257,13 @@ pub async fn photos_move(
     blocking(move || Ok(files::move_to(&lib, &paths, Path::new(&dest), &folders))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_edits_get(path: String) -> Result<Option<Edits>, String> {
     let lib = library()?;
     blocking(move || lib.edits(&path)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_edits_set(path: String, edits: Option<Edits>) -> Result<(), String> {
     let lib = library()?;
     blocking(move || {
@@ -273,7 +273,7 @@ pub async fn photos_edits_set(path: String, edits: Option<Edits>) -> Result<(), 
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_preview(path: String, edits: Edits) -> Result<Preview, String> {
     let lib = library()?;
     blocking(move || {
@@ -288,7 +288,7 @@ pub async fn photos_preview(path: String, edits: Edits) -> Result<Preview, Strin
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn photos_release() {
     preview::release();
 }
@@ -330,7 +330,7 @@ fn emit_export(
     );
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn photos_export(
     app: AppHandle,
     batch_id: String,
@@ -385,7 +385,7 @@ pub async fn photos_export(
     Ok(outcomes)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn photos_export_cancel(batch_id: String) {
     if let Ok(map) = BATCHES.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&batch_id)) {

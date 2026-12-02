@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::canvas::chat::{self, ChatEntry, RecallArgs, SayArgs};
-use omniget_core::core::canvas::model::{CanvasNode, TerminalData};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::chat::{self, ChatEntry, RecallArgs, SayArgs};
+use omniget_canvas_core::canvas::model::{CanvasNode, TerminalData};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -221,13 +221,13 @@ fn start_turn_watch() {
     tauri::async_runtime::spawn(async {
         loop {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            let _ = tauri::async_runtime::spawn_blocking(turn_watch_tick).await;
+            let _ = crate::omniget_ipc::spawn_blocking(turn_watch_tick).await;
         }
     });
 }
 
 fn turn_watch_tick() {
-    use omniget_core::core::canvas::state::NodeState;
+    use omniget_canvas_core::canvas::state::NodeState;
     let ids: Vec<(String, String)> = lock_turns()
         .iter()
         .map(|(k, v)| (k.clone(), v.ws.clone()))
@@ -243,7 +243,7 @@ fn turn_watch_tick() {
         }
         let fused = super::cords::host().node_state(&node);
         let exact = fused.as_ref().is_some_and(|f| {
-            f.confidence >= omniget_core::core::canvas::state::Confidence::Reported
+            f.confidence >= omniget_canvas_core::canvas::state::Confidence::Reported
         });
         let state = fused.map(|f| f.state);
         let why = {
@@ -282,7 +282,7 @@ fn turn_watch_tick() {
 pub const EVENT_CHAT_REMOVED: &str = "canvas://chat-removed";
 
 pub fn turn_active(store: &CanvasStore, ws: &str, node_id: &str) -> bool {
-    use omniget_core::core::canvas::state::NodeState;
+    use omniget_canvas_core::canvas::state::NodeState;
     if !chat::load_state(store, ws, node_id).turn_open {
         return false;
     }
@@ -359,7 +359,7 @@ fn parse<T: serde::de::DeserializeOwned + Default>(args: &Value) -> Result<T, St
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }

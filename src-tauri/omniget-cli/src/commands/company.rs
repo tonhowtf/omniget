@@ -199,7 +199,7 @@ fn issue_line(i: &Value) -> String {
 }
 
 pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> {
-    let b = Bridge::open()?;
+    let b = super::launch::connect().await?;
     let print = |v: &Value| println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
     match cmd {
         CompanyCommand::List => {
@@ -415,13 +415,17 @@ pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> 
         } => {
             let c = company_id(&b, &company).await?;
             let s = staff_id(&b, &c, &who).await?;
-            call(
+            let v = call(
                 &b,
                 "staff.wake",
                 json!({"company": c, "staff": s, "issue": issue, "reason": "woken from the CLI"}),
             )
             .await?;
-            println!("woken");
+            if json_out {
+                print(&v);
+            } else {
+                println!("woken");
+            }
         }
         CompanyCommand::Inbox { company } => {
             let c = company_id(&b, &company).await?;
@@ -492,9 +496,10 @@ pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> 
                 }
             }
             for r in v.as_array().into_iter().flatten() {
+                let short_id: String = r["id"].as_str().unwrap_or("").chars().take(8).collect();
                 println!(
                     "{:<10} {:<13} {:<12} {:>10} µ$ {}",
-                    &r["id"].as_str().unwrap_or("")[..8.min(r["id"].as_str().unwrap_or("").len())],
+                    short_id,
                     r["state"].as_str().unwrap_or(""),
                     r["source"].as_str().unwrap_or(""),
                     r["cost_micros"],
@@ -510,7 +515,11 @@ pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> 
             let c = company_id(&b, &company).await?;
             if verify {
                 let v = call(&b, "audit.verify", json!({"company": c})).await?;
-                println!("intact: {} lines", v["lines"]);
+                if json_out {
+                    print(&v);
+                } else {
+                    println!("intact: {} lines", v["lines"]);
+                }
                 return Ok(());
             }
             if csv {
@@ -556,10 +565,15 @@ pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> 
                 json!({"package": pkg, "options": options}),
             )
             .await?;
-            print(&plan);
             if !yes {
-                println!("(nothing created; run again with --yes to create it)");
+                print(&plan);
+                if !json_out {
+                    println!("(nothing created; run again with --yes to create it)");
+                }
                 return Ok(());
+            }
+            if !json_out {
+                print(&plan);
             }
             let v = call(
                 &b,
@@ -567,11 +581,15 @@ pub async fn execute(cmd: CompanyCommand, json_out: bool) -> anyhow::Result<()> 
                 json!({"package": pkg, "options": options, "plan_hash": plan["plan_hash"]}),
             )
             .await?;
-            println!(
-                "created {} ({})",
-                v["name"].as_str().unwrap_or(""),
-                v["issue_prefix"].as_str().unwrap_or("")
-            );
+            if json_out {
+                print(&v);
+            } else {
+                println!(
+                    "created {} ({})",
+                    v["name"].as_str().unwrap_or(""),
+                    v["issue_prefix"].as_str().unwrap_or("")
+                );
+            }
         }
         CompanyCommand::Rpc { method, args } => {
             let args: Value = match args {

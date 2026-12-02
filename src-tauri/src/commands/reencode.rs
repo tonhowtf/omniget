@@ -34,7 +34,7 @@ pub struct ReencodeResult {
     pub replaced_original: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn reencode_video(req: ReencodeRequest) -> Result<ReencodeResult, String> {
     if !ffmpeg::is_ffmpeg_available().await {
         return Err("ffmpeg not found".to_string());

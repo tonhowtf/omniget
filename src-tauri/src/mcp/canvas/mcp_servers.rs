@@ -1,4 +1,4 @@
-use omniget_core::core::canvas::ops::Op;
+use omniget_canvas_core::canvas::ops::Op;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 

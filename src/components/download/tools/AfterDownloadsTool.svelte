@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
+  import { visibleInterval } from "$lib/visibility";
 
-  type Action = "quit" | "sleep" | "shutdown";
+  type Action = "quit" | "sleep" | "shutdown" | "restart";
   type State = { action: Action | null; pending: number; saw_work: boolean; countdown: number | null };
 
-  const ACTIONS: ("none" | Action)[] = ["none", "quit", "sleep", "shutdown"];
+  const ACTIONS: ("none" | Action)[] = ["none", "quit", "sleep", "restart", "shutdown"];
 
   let state = $state<State>({ action: null, pending: 0, saw_work: false, countdown: null });
-  let timer: ReturnType<typeof setInterval> | undefined;
 
   async function refresh() {
     try {
@@ -29,10 +29,11 @@
   }
 
   onMount(() => {
-    refresh();
-    timer = setInterval(refresh, 1000);
+    void refresh();
+    return visibleInterval(() => {
+      if (state.action) void refresh();
+    }, 1000, { runOnVisible: true });
   });
-  onDestroy(() => clearInterval(timer));
 
   const status = $derived.by(() => {
     if (!state.action) return $t("downloads.tools.after_downloads.status_off");

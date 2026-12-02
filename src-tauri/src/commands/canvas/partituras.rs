@@ -1,10 +1,10 @@
-use omniget_core::core::canvas::export::ImportResult;
-use omniget_core::core::canvas::model::Point;
-use omniget_core::core::canvas::partituras::{
+use omniget_canvas_core::canvas::export::ImportResult;
+use omniget_canvas_core::canvas::model::Point;
+use omniget_canvas_core::canvas::partituras::{
     self, ImportPreview, LibraryImport, LibraryPartitura, PartituraSummary, SaveRequest,
     StampOptions,
 };
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{Map, Value};
 use tauri::AppHandle;
 
@@ -16,12 +16,12 @@ fn store(app: &AppHandle) -> std::sync::Arc<CanvasStore> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_list(
     app: AppHandle,
     scope: Option<String>,
@@ -31,7 +31,7 @@ pub async fn canvas_partitura_list(
     blocking(move || Ok(partituras::list(&s, scope.as_deref(), query.as_deref()))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_save(
     app: AppHandle,
     workspace_id: String,
@@ -42,7 +42,7 @@ pub async fn canvas_partitura_save(
     blocking(move || partituras::save(&s, &workspace_id, &floor_id, request)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_edit(
     app: AppHandle,
     id: String,
@@ -52,13 +52,13 @@ pub async fn canvas_partitura_edit(
     blocking(move || partituras::edit(&s, &id, patch)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_delete(app: AppHandle, id: String) -> Result<(), String> {
     let s = store(&app);
     blocking(move || partituras::delete(&s, &id)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_preview(
     app: AppHandle,
     workspace_id: String,
@@ -73,7 +73,7 @@ pub async fn canvas_partitura_preview(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_import(
     app: AppHandle,
     workspace_id: String,
@@ -98,7 +98,7 @@ pub async fn canvas_partitura_import(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_read_file(
     app: AppHandle,
     path: String,
@@ -107,7 +107,7 @@ pub async fn canvas_partitura_read_file(
     blocking(move || partituras::read_file(std::path::Path::new(&path))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_add_to_library(
     app: AppHandle,
     items: Vec<LibraryPartitura>,
@@ -116,7 +116,7 @@ pub async fn canvas_partitura_add_to_library(
     blocking(move || partituras::add_to_library(&s, items)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_partitura_export_file(
     app: AppHandle,
     ids: Vec<String>,

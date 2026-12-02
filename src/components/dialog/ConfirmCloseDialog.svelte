@@ -5,8 +5,20 @@
   import DialogContainer from "./DialogContainer.svelte";
   import { t } from "$lib/i18n";
 
+  let { initialOpen = false, initialActiveCount = 0 }: {
+    initialOpen?: boolean;
+    initialActiveCount?: number;
+  } = $props();
+
   let isOpen = $state(false);
   let activeCount = $state(0);
+
+  $effect.pre(() => {
+    if (initialOpen) {
+      activeCount = initialActiveCount;
+      isOpen = true;
+    }
+  });
 
   onMount(() => {
     let unlisten: (() => void) | undefined;

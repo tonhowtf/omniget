@@ -27,7 +27,7 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DEST = os.path.join(ROOT, "src-tauri", "omniget-core", "data", "washmybelly", "mole")
+DEST = os.path.join(ROOT, "src-tauri", "crates", "omniget-washmybelly", "data", "washmybelly", "mole")
 
 ARRAYS = ["SYSTEM_CRITICAL_BUNDLES", "DATA_PROTECTED_BUNDLES"]
 

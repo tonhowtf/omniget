@@ -124,10 +124,6 @@ jobs:
         working-directory: src-tauri
         run: cargo fmt --all -- --check
 
-      - name: Clippy
-        working-directory: src-tauri
-        run: cargo clippy --workspace --all-targets
-
       - name: Clippy baseline (no new warnings)
         run: node scripts/clippy-baseline.mjs --check
 

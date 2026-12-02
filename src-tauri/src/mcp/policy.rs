@@ -1,9 +1,13 @@
+use omniget_core::core::sqlite::{ensure_user_version, Durability, LazyDb, OpenOptions, SqliteDb};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Arc;
 
-static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+#[cfg(not(test))]
+static POLICY_DB: LazyDb = LazyDb::new();
+const POLICY_SCHEMA_VERSION: i32 = 1;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Principal {
     pub id: String,
@@ -16,32 +20,82 @@ pub struct ConnectionGrant {
     pub token: String,
 }
 #[cfg(test)]
-thread_local! { pub(super) static TEST_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
-pub(super) fn db() -> Result<Connection, String> {
-    #[cfg(not(test))]
-    let dir = omniget_core::core::tools::tools_dir()
-        .ok_or("no data directory")?
-        .join("mcp");
-    #[cfg(test)]
+thread_local! {
+    pub(super) static TEST_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    static TEST_DB: std::cell::RefCell<Option<(std::path::PathBuf, Arc<SqliteDb>)>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub(crate) fn set_test_dir(dir: std::path::PathBuf) {
+    TEST_DIR.with(|p| *p.borrow_mut() = Some(dir));
+}
+
+fn init_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
+    ensure_user_version(conn, POLICY_SCHEMA_VERSION, |c, _| {
+        c.execute_batch(
+            "CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS owners(download INTEGER PRIMARY KEY, principal TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS receipts(principal TEXT NOT NULL, operation TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, PRIMARY KEY(principal,operation,key));
+             CREATE TABLE IF NOT EXISTS file_roots(id TEXT PRIMARY KEY, principal TEXT NOT NULL, path TEXT NOT NULL, identity TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS artifact_grants(id TEXT PRIMARY KEY, principal TEXT NOT NULL, root TEXT NOT NULL, relative TEXT NOT NULL, digest TEXT NOT NULL, bytes INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS download_intents(job_id INTEGER PRIMARY KEY,principal TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,body TEXT NOT NULL,stage TEXT NOT NULL,UNIQUE(principal,key));
+             CREATE TABLE IF NOT EXISTS download_attempts(job_id INTEGER NOT NULL,number INTEGER NOT NULL,operation TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,snapshot TEXT NOT NULL,terminal TEXT,settled INTEGER NOT NULL DEFAULT 0,next_allowed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job_id,number),UNIQUE(job_id,operation,key));
+             CREATE TABLE IF NOT EXISTS download_host_cooldowns(host_hash TEXT PRIMARY KEY,next_allowed INTEGER NOT NULL);
+             INSERT OR IGNORE INTO download_attempts(job_id,number,operation,key,fingerprint,snapshot,settled) SELECT job_id,0,'download_enqueue',key,fingerprint,body,CASE WHEN stage IN ('prepared','admitting','enqueued') THEN 1 ELSE 0 END FROM download_intents;
+             CREATE TABLE IF NOT EXISTS auth_requests(id TEXT PRIMARY KEY, principal TEXT NOT NULL, target TEXT NOT NULL, platform TEXT NOT NULL, host TEXT, reason TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, updated INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS auth_requests_principal ON auth_requests(principal, state);
+             CREATE TABLE IF NOT EXISTS network_grants(principal TEXT NOT NULL,endpoint TEXT NOT NULL,PRIMARY KEY(principal,endpoint));
+             CREATE TABLE IF NOT EXISTS gateway_grants(principal TEXT PRIMARY KEY,write_enabled INTEGER NOT NULL DEFAULT 0,transfer_enabled INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS public_grants(principal TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, preset TEXT NOT NULL DEFAULT 'all');",
+        )
+    })
+}
+
+#[cfg(not(test))]
+fn store() -> Result<Arc<SqliteDb>, String> {
+    POLICY_DB
+        .get_or_open(
+            || omniget_core::core::tools::tools_dir().map(|d| d.join("mcp").join("policy.sqlite3")),
+            OpenOptions {
+                durability: Durability::Full,
+                private: true,
+                ..Default::default()
+            },
+            init_schema,
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+fn store() -> Result<Arc<SqliteDb>, String> {
     let dir = TEST_DIR
         .with(|d| d.borrow().clone())
         .expect("policy tests require an isolated directory");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+    TEST_DB.with(|slot| {
+        if let Some((cached_dir, db)) = slot.borrow().as_ref() {
+            if cached_dir == &dir {
+                return Ok(Arc::clone(db));
+            }
+        }
+        let db = LazyDb::new()
+            .get_or_open(
+                || Some(dir.join("policy.sqlite3")),
+                OpenOptions {
+                    durability: Durability::Full,
+                    private: true,
+                    ..Default::default()
+                },
+                init_schema,
+            )
             .map_err(|e| e.to_string())?;
-    }
-    let db = Connection::open(dir.join("policy.sqlite3")).map_err(|e| e.to_string())?;
-    db.busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
-    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
-      CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS owners(download INTEGER PRIMARY KEY, principal TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS receipts(principal TEXT NOT NULL, operation TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, PRIMARY KEY(principal,operation,key));")
-      .map_err(|e|e.to_string())?;
-    Ok(db)
+        *slot.borrow_mut() = Some((dir, Arc::clone(&db)));
+        Ok(db)
+    })
+}
+
+pub(super) fn with_db<T>(
+    f: impl FnOnce(&mut Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    store()?.with_conn(|| "POLICY_LOCK".to_string(), f)
 }
 fn digest(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
@@ -86,6 +140,10 @@ pub const SCOPES: &[&str] = &[
     "transfer_read",
     "transfer_write",
     "research_read",
+    "peer_read",
+    "peer_write",
+    "desktop_read",
+    "desktop_control",
 ];
 
 pub fn current_scope(name: &str) -> &str {
@@ -133,38 +191,38 @@ pub fn create(name: String, scopes: Vec<String>) -> Result<ConnectionGrant, Stri
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    db()?
-        .execute(
+    let scopes_json = serde_json::to_string(&principal.scopes).map_err(|e| e.to_string())?;
+    with_db(|db| {
+        db.execute(
             "INSERT INTO clients(id,name,digest,scopes) VALUES(?1,?2,?3,?4)",
-            params![
-                principal.id,
-                principal.name,
-                digest(&token),
-                serde_json::to_string(&principal.scopes).map_err(|e| e.to_string())?
-            ],
+            params![principal.id, principal.name, digest(&token), scopes_json],
         )
         .map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
     Ok(ConnectionGrant { principal, token })
 }
 pub fn list() -> Result<Vec<Principal>, String> {
-    let db = db()?;
-    let mut stmt = db
-        .prepare("SELECT id,name,scopes FROM clients WHERE revoked=0 AND id<>'local' ORDER BY name")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(Principal {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                scopes: stored_scopes(&r.get::<_, String>(2)?),
+    with_db(|db| {
+        let mut stmt = db
+            .prepare(
+                "SELECT id,name,scopes FROM clients WHERE revoked=0 AND id<>'local' ORDER BY name",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Principal {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    scopes: stored_scopes(&r.get::<_, String>(2)?),
+                })
             })
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    })
 }
 pub fn revoke(id: &str) -> Result<(), String> {
-    // The tokenless connection is turned off in the access panel, not revoked.
     if id == super::access::LOCAL_ID {
         return Ok(());
     }
@@ -185,17 +243,18 @@ pub(super) fn revoke_in(
     if let Some(assist) = assist {
         omniget_core::core::assist::authority::revoke_principal(assist, id)?;
     }
-    db()?
-        .execute("UPDATE clients SET revoked=1 WHERE id=?1", [id])
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    with_db(|db| {
+        db.execute("UPDATE clients SET revoked=1 WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
 }
 pub fn authenticate(token: &str) -> Result<Principal, String> {
     if token.len() != 64 {
         return Err("UNAUTHORIZED".into());
     }
-    db()?
-        .query_row(
+    with_db(|db| {
+        db.query_row(
             "SELECT id,name,scopes FROM clients WHERE digest=?1 AND revoked=0",
             [digest(token)],
             |r| {
@@ -207,6 +266,7 @@ pub fn authenticate(token: &str) -> Result<Principal, String> {
             },
         )
         .map_err(|_| "UNAUTHORIZED".into())
+    })
 }
 pub fn active(p: &Principal) -> Result<(), String> {
     if let Some(thread) = p.id.strip_prefix(super::SESSION_PREFIX) {
@@ -216,13 +276,13 @@ pub fn active(p: &Principal) -> Result<(), String> {
             Err("REVOKED".into())
         };
     }
-    let yes: bool = db()?
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM clients WHERE id=?1 AND revoked=0)",
-            [&p.id],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+    let yes: bool = with_db(|db| {
+        let mut stmt = db
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM clients WHERE id=?1 AND revoked=0)")
+            .map_err(|e| e.to_string())?;
+        stmt.query_row([&p.id], |r| r.get(0))
+            .map_err(|e| e.to_string())
+    })?;
     if yes {
         Ok(())
     } else {
@@ -230,8 +290,8 @@ pub fn active(p: &Principal) -> Result<(), String> {
     }
 }
 pub fn principal(id: &str) -> Result<Principal, String> {
-    db()?
-        .query_row(
+    with_db(|db| {
+        db.query_row(
             "SELECT id,name,scopes FROM clients WHERE id=?1 AND revoked=0",
             [id],
             |r| {
@@ -243,6 +303,7 @@ pub fn principal(id: &str) -> Result<Principal, String> {
             },
         )
         .map_err(|_| "PRINCIPAL_INACTIVE".into())
+    })
 }
 pub fn scope(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -255,12 +316,23 @@ pub fn scope(name: &str) -> Option<&'static str> {
         | "destinations_list"
         | "media_inspect"
         | "media_collection_list"
-        | "downloads_preflight" => "discover",
+        | "media_library_query"
+        | "downloads_preflight"
+        | "download_archive"
+        | "download_presets" => "discover",
         "download_enqueue" | "downloads_batch_enqueue" => "enqueue",
-        "downloads_queue" | "download_status" | "download_wait" => "discover",
-        "download_cancel" | "download_pause" | "download_resume" | "download_retry" => "control",
+        "downloads_queue" | "download_status" | "download_wait" | "downloads_wait" => "discover",
+        "download_cancel"
+        | "download_pause"
+        | "download_resume"
+        | "download_retry"
+        | "download_edit"
+        | "media_library_organize"
+        | "media_subtitle_translate" => "control",
         "download_logs" | "download_diagnose" | "download_recovery_options" => "diagnostics",
-        "download_artifacts" | "artifact_access" => "artifacts",
+        "download_artifacts" | "artifact_access" | "download_checksum" | "media_share_ai" => {
+            "artifacts"
+        }
         "diagnostic_bundle_create" => "diagnostics",
         "auth_connection_status" | "auth_connection_request" => "auth",
         "download_history" => "history",
@@ -318,6 +390,8 @@ pub fn scope(name: &str) -> Option<&'static str> {
         n if crate::commands::transfer::mcp::WRITE_TOOLS.contains(&n) => "transfer_write",
         n if crate::commands::transfer::mcp::TOOLS.contains(&n) => "transfer_read",
         n if crate::commands::research::mcp::TOOLS.contains(&n) => "research_read",
+        "peer_manage" | "peer_exec" => "peer_read",
+        "peer_desktop" => "desktop_read",
         n if n.starts_with("gd_") => "global_downloader",
         n if super::canvas::owns(n) => return super::canvas::scope(n),
         _ => return None,
@@ -330,32 +404,34 @@ pub fn allowed(p: &Principal, name: &str) -> bool {
             && !super::global_dl::writes(name)
             && has("global_downloader_read"))
 }
-/// The row behind tokenless connections, so grants and receipts can point at it.
 pub fn sync_local(scopes: &[String]) -> Result<(), String> {
-    db()?
-        .execute(
+    let scopes_json = serde_json::to_string(scopes).map_err(|e| e.to_string())?;
+    with_db(|db| {
+        db.execute(
             "INSERT INTO clients(id,name,digest,scopes,revoked) VALUES(?1,'Local',?2,?3,0)
              ON CONFLICT(id) DO UPDATE SET scopes=excluded.scopes,revoked=0",
             params![
                 super::access::LOCAL_ID,
                 digest("omniget-local-connection"),
-                serde_json::to_string(scopes).map_err(|e| e.to_string())?
+                scopes_json
             ],
         )
         .map_err(|e| e.to_string())?;
-    Ok(())
+        Ok(())
+    })
 }
 pub fn own(p: &Principal, id: u64) -> Result<(), String> {
     if super::access::sees_everything(p) {
         return Ok(());
     }
-    let yes: bool = db()?
-        .query_row(
+    let yes: bool = with_db(|db| {
+        db.query_row(
             "SELECT EXISTS(SELECT 1 FROM owners WHERE download=?1 AND principal=?2)",
             params![id, p.id],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+    })?;
     if yes {
         Ok(())
     } else {
@@ -363,33 +439,50 @@ pub fn own(p: &Principal, id: u64) -> Result<(), String> {
     }
 }
 pub fn claim(p: &Principal, id: u64) -> Result<(), String> {
-    db()?
-        .execute(
+    with_db(|db| {
+        db.execute(
             "INSERT OR IGNORE INTO owners VALUES(?1,?2)",
             params![id, p.id],
         )
         .map_err(|e| e.to_string())?;
-    own(p, id)
+        if super::access::sees_everything(p) {
+            return Ok(());
+        }
+        let yes: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM owners WHERE download=?1 AND principal=?2)",
+                params![id, p.id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if yes {
+            Ok(())
+        } else {
+            Err("DOWNLOAD_NOT_FOUND".into())
+        }
+    })
 }
 pub fn owned(p: &Principal) -> Result<Vec<u64>, String> {
-    let db = db()?;
-    let mut stmt = db
-        .prepare("SELECT download FROM owners WHERE principal=?1")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([&p.id], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
+    with_db(|db| {
+        let mut stmt = db
+            .prepare("SELECT download FROM owners WHERE principal=?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([&p.id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    })
 }
 pub fn receipt_exists(p: &Principal, op: &str, key: &str) -> Result<bool, String> {
-    db()?
-        .query_row(
+    with_db(|db| {
+        db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3)",
             params![p.id, op, key],
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())
+    })
 }
 
 pub fn receipt(
@@ -402,7 +495,15 @@ pub fn receipt(
     if key.is_empty() || key.len() > 100 {
         return Err("INVALID_IDEMPOTENCY_KEY".into());
     }
-    let row:Option<(String,Option<String>)>=db()?.query_row("SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",params![p.id,op,key],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_|"RECEIPT_UNAVAILABLE")?;
+    let row: Option<(String, Option<String>)> = with_db(|db| {
+        db.query_row(
+            "SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",
+            params![p.id, op, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| "RECEIPT_UNAVAILABLE".into())
+    })?;
     match row {
         None => Ok(None),
         Some((hash, _)) if hash != digest(&args.to_string()) => Err("IDEMPOTENCY_CONFLICT".into()),
@@ -421,45 +522,54 @@ pub fn reserve(
     if key.is_empty() || key.len() > 100 {
         return Err("INVALID_IDEMPOTENCY_KEY".into());
     }
-    let _guard = LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .map_err(|_| "POLICY_LOCK")?;
-    let db = db()?;
     let fingerprint = digest(&args.to_string());
-    let old:Option<(String,Option<String>)>=db.query_row("SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",params![p.id,op,key],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
-    if let Some((hash, result)) = old {
-        if hash != fingerprint {
-            return Err("IDEMPOTENCY_CONFLICT".into());
+    with_db(|db| {
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let old: Option<(String, Option<String>)> = tx
+            .query_row(
+                "SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",
+                params![p.id, op, key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((hash, result)) = old {
+            if hash != fingerprint {
+                return Err("IDEMPOTENCY_CONFLICT".into());
+            }
+            return result
+                .map(|s| {
+                    serde_json::from_str(&s)
+                        .map(Some)
+                        .map_err(|e| e.to_string())
+                })
+                .unwrap_or_else(|| {
+                    Err(
+                        "OUTCOME_UNKNOWN: inspect the owned queue before creating another intent"
+                            .into(),
+                    )
+                });
         }
-        return result
-            .map(|s| {
-                serde_json::from_str(&s)
-                    .map(Some)
-                    .map_err(|e| e.to_string())
-            })
-            .unwrap_or_else(|| {
-                Err(
-                    "OUTCOME_UNKNOWN: inspect the owned queue before creating another intent"
-                        .into(),
-                )
-            });
-    }
-    db.execute(
-        "INSERT INTO receipts VALUES(?1,?2,?3,?4,NULL)",
-        params![p.id, op, key, fingerprint],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(None)
+        tx.execute(
+            "INSERT INTO receipts VALUES(?1,?2,?3,?4,NULL)",
+            params![p.id, op, key, fingerprint],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(None)
+    })
 }
 pub fn release(p: &Principal, op: &str, key: &str) -> Result<(), String> {
-    db()?
-        .execute(
+    with_db(|db| {
+        db.execute(
             "DELETE FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3 AND result IS NULL",
             params![p.id, op, key],
         )
         .map_err(|e| e.to_string())?;
-    Ok(())
+        Ok(())
+    })
 }
 pub fn finish(
     p: &Principal,
@@ -467,13 +577,14 @@ pub fn finish(
     key: &str,
     result: &serde_json::Value,
 ) -> Result<(), String> {
-    db()?
-        .execute(
+    with_db(|db| {
+        db.execute(
             "UPDATE receipts SET result=?4 WHERE principal=?1 AND operation=?2 AND key=?3",
             params![p.id, op, key, result.to_string()],
         )
         .map_err(|e| e.to_string())?;
-    Ok(())
+        Ok(())
+    })
 }
 #[cfg(test)]
 mod tests {

@@ -1,91 +1,54 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  collectDownloadable,
-  countDrm,
-  countModules,
-  findThumbnail,
-  isCourseLibrary,
-  platformVisual,
-  type GdTreeNode,
-} from "./platform-visuals";
+import { detectPlatformIdFromUrl, platformVisual } from "./platform-visuals";
 
-function leaf(id: string, opts: { drm?: boolean; format?: string } = {}): GdTreeNode {
-  return {
-    id,
-    title: id,
-    kind: "video",
-    drm: opts.drm,
-    source: opts.drm ? undefined : { format: opts.format ?? "hls", url: `https://example.com/${id}` },
-  };
-}
+const STATIC_DIR = path.resolve(import.meta.dirname, "../../../static");
 
-describe("platformVisual", () => {
-  it("returns known brand colors for course platforms", () => {
-    expect(platformVisual("hotmart").color).toBe("#F04E23");
-    expect(platformVisual("Udemy").color).toBe("#A435F0");
-    expect(platformVisual("branas").color).toBe("#0EA5E9");
+const KNOWN_PLATFORMS = [
+  "hotmart",
+  "udemy",
+  "branas",
+  "100tasks",
+  "entregadigital",
+  "fisicacomrenatobrito",
+  "ggcheckout",
+  "tle-eliminators",
+  "courseflix",
+  "bunkr",
+  "rocketseat",
+  "teachable",
+  "kajabi",
+  "skool",
+  "gumroad",
+];
+
+describe("platform-visuals", () => {
+  it("resolves an authentic local logo asset on disk for every known platform", () => {
+    for (const id of KNOWN_PLATFORMS) {
+      const visual = platformVisual(id);
+      expect(visual.logoSrc, `missing logoSrc for ${id}`).toBeTruthy();
+      const assetPath = path.join(STATIC_DIR, visual.logoSrc!.replace(/^\//, ""));
+      expect(fs.existsSync(assetPath), `missing logo file ${assetPath}`).toBe(true);
+      expect(fs.statSync(assetPath).size, `empty logo file ${assetPath}`).toBeGreaterThan(200);
+    }
   });
 
-  it("returns a deterministic fallback for unknown platforms", () => {
-    const a = platformVisual("my-custom-academy");
-    const b = platformVisual("my-custom-academy");
-    expect(a.color).toBe(b.color);
-    expect(a.gradient).toContain(a.color);
-    expect(a.iconPaths.length).toBeGreaterThan(10);
-  });
-});
-
-describe("tree helpers", () => {
-  it("counts downloadable and drm leaves recursively", () => {
-    const tree: GdTreeNode = {
-      id: "root",
-      title: "Course",
-      kind: "folder",
-      children: [
-        { id: "m1", title: "Module 1", kind: "folder", children: [leaf("l1"), leaf("l2", { drm: true })] },
-        { id: "m2", title: "Module 2", kind: "folder", children: [leaf("l3")] },
-      ],
-    };
-    expect(collectDownloadable(tree).map((n) => n.id)).toEqual(["l1", "l3"]);
-    expect(countDrm(tree)).toBe(1);
-    expect(countModules(tree)).toBe(2);
+  it("ships all four custom Loop notification stickers in static/icons/notifications", () => {
+    for (const kind of ["success", "error", "info", "warning"]) {
+      const assetPath = path.join(STATIC_DIR, "icons", "notifications", `${kind}.webp`);
+      expect(fs.existsSync(assetPath), `missing notification sticker ${assetPath}`).toBe(true);
+      expect(fs.statSync(assetPath).size).toBeGreaterThan(1000);
+    }
   });
 
-  it("detects a multi-course library when courses contain modules or thumbnails", () => {
-    const library: GdTreeNode = {
-      id: "lib",
-      title: "Hotmart",
-      kind: "folder",
-      children: [
-        {
-          id: "c1",
-          title: "Course 1",
-          kind: "folder",
-          thumbnail: "https://cdn.example.com/c1.jpg",
-          children: [{ id: "c1-m1", title: "Intro", kind: "folder", children: [leaf("c1-l1")] }],
-        },
-        {
-          id: "c2",
-          title: "Course 2",
-          kind: "folder",
-          children: [{ id: "c2-m1", title: "Start", kind: "folder", children: [leaf("c2-l1")] }],
-        },
-      ],
-    };
-    expect(isCourseLibrary(library)).toBe(true);
-    expect(findThumbnail(library)).toBe("https://cdn.example.com/c1.jpg");
-  });
-
-  it("treats a single course with flat module folders as curriculum, not a library", () => {
-    const singleCourse: GdTreeNode = {
-      id: "course",
-      title: "TypeScript Mastery",
-      kind: "folder",
-      children: [
-        { id: "m1", title: "Module 1", kind: "folder", children: [leaf("l1"), leaf("l2")] },
-        { id: "m2", title: "Module 2", kind: "folder", children: [leaf("l3")] },
-      ],
-    };
-    expect(isCourseLibrary(singleCourse)).toBe(false);
+  it("detects platform IDs from pasted course and site URLs", () => {
+    expect(detectPlatformIdFromUrl("https://consumer.hotmart.com/purchase")).toBe("hotmart");
+    expect(detectPlatformIdFromUrl("https://www.udemy.com/course/rust/")).toBe("udemy");
+    expect(detectPlatformIdFromUrl("app.branas.io/public/login")).toBe("branas");
+    expect(detectPlatformIdFromUrl("https://reservatoriodedopamina.entregadigital.app.br/login")).toBe("entregadigital");
+    expect(detectPlatformIdFromUrl("https://dashboard.tle-eliminators.com/")).toBe("tle-eliminators");
+    expect(detectPlatformIdFromUrl("https://bunkr.si/a/abc123")).toBe("bunkr");
+    expect(detectPlatformIdFromUrl("not a url")).toBeNull();
   });
 });

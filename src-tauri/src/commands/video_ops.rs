@@ -64,7 +64,7 @@ pub struct SilenceEstimate {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn video_op_silence_estimate(input: String) -> Result<SilenceEstimate, String> {
     let input_path = ensure_input(&input)?;
     let ffmpeg = omniget_core::core::dependencies::find_tool("ffmpeg")
@@ -103,7 +103,7 @@ pub async fn video_op_silence_estimate(input: String) -> Result<SilenceEstimate,
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn video_op_preset(
     input: String,
     action: String,
@@ -121,7 +121,7 @@ pub async fn video_op_preset(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn video_op_propose(instruction: String) -> Result<VideoOpProposal, String> {
     let cfg = omniget_core::core::ai::get();
     if !cfg.is_configured() {
@@ -142,7 +142,7 @@ Only use codec/filter/trim options. No shell operators, no extra text, output ON
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn video_op_run(
     input: String,
     args: Vec<String>,

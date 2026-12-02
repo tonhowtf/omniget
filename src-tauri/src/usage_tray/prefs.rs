@@ -96,7 +96,7 @@ impl TrayPrefs {
 
 pub fn is_cli_ring(id: &str) -> bool {
     let base = id.split(':').next().unwrap_or(id);
-    base == "claude" || base == "codex"
+    matches!(base, "claude" | "codex" | "antigravity")
 }
 
 pub fn from_str(raw: &str) -> TrayPrefs {
@@ -127,4 +127,16 @@ pub fn save_in(dir: &Path, prefs: &TrayPrefs) -> Result<(), String> {
     let tmp = dir.join(format!("{PREFS_FILE}.tmp"));
     std::fs::write(&tmp, &body).map_err(|e| format!("ERR_USAGE_TRAY_STORE: {e}"))?;
     std::fs::rename(&tmp, dir.join(PREFS_FILE)).map_err(|e| format!("ERR_USAGE_TRAY_STORE: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_shows_antigravity_next_to_claude_and_codex() {
+        assert!(is_cli_ring("antigravity"));
+        assert!(is_cli_ring("claude:acc-1"));
+        assert!(!is_cli_ring("ollama"));
+    }
 }

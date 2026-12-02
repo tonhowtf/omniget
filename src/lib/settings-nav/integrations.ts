@@ -14,9 +14,10 @@ const powerLegacy = Object.fromEntries(
 );
 
 export const integrationsNav: SettingsNavPart = {
-  sections: ["extension", "superpowers", "pet", "rpc"],
+  sections: ["extension", "phone", "superpowers", "pet", "rpc"],
   sectionLabels: {
     "extension": "settings.bridge.title",
+    "phone": "phoneApp.title",
     "superpowers": "nav.superpowers",
     "pet": "settings.integrations.pet.title",
     "rpc": "settings.integrations.rpc.title",
@@ -32,6 +33,8 @@ export const integrationsNav: SettingsNavPart = {
     "settings.bridge.endpoint_label": { tab: "integrations", section: "extension" },
     "settings.bridge.token_label": { tab: "integrations", section: "extension" },
     "settings.bridge.rotate_label": { tab: "integrations", section: "extension" },
+    "phoneApp.title": { tab: "integrations", section: "phone" },
+    "phoneApp.toggle": { tab: "integrations", section: "phone" },
     "nav.superpowers": { tab: "integrations", section: "superpowers" },
     ...powerAliases,
     "settings.integrations.pet.title": { tab: "integrations", section: "pet" },

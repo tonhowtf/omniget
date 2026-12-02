@@ -48,6 +48,7 @@ fn listing() -> Value {
             .into_iter()
             .map(|(name, description, _, _)| json!({ "name": name, "description": description })),
     );
+    crate::ensure_tool_providers();
     tools.extend(
         omniget_core::core::llm::tool_table::specs()
             .into_iter()

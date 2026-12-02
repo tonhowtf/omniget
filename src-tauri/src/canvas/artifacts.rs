@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use omniget_core::core::canvas::layout::free_spot_in;
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::layout::free_spot_in;
+use omniget_canvas_core::canvas::model::{
     default_size, new_id, CanvasNode, Connection, ConnectionKind, NodeKind, Point,
 };
-use omniget_core::core::canvas::notes;
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::notes;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 

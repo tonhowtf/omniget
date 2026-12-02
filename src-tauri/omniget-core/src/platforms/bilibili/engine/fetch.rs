@@ -71,6 +71,7 @@ pub async fn fetch_stream(
                 steal_min_chunk_size: 512 * 1024,
                 use_sidecar_resume: true,
                 resume_save_interval: Duration::from_secs(2),
+                ..Default::default()
             });
     if let Some(c) = opts.cancel {
         fetcher = fetcher.with_cancel(c);

@@ -40,16 +40,17 @@ One rule shapes the layers: every feature is a function in the core first. A Tau
 
 ## Crates
 
-The Cargo workspace is `src-tauri/Cargo.toml`.
+The Cargo workspace is `src-tauri/Cargo.toml` (22 members total).
 
 | Crate | What it is | Binaries |
 |---|---|---|
-| `src-tauri/` (`omniget`) | The Tauri app | `omniget` |
-| `omniget-core` | Shared library: platform extractors, yt-dlp, FFmpeg, tools, LLM and MCP code | none |
-| `omniget-cli` | The command line and the helper processes | `omniget-cli`, `omniget-mcp` (stdio adapter), `omniget-worker`, `omniget-gateway`, `omniget-elevate`, `omniget-hook-shim` |
+| `src-tauri/` (`omniget`) | The Tauri app (`--features dev-dylib` enables fast dev relinking) | `omniget` |
+| `omniget-core` | Shared library: platform extractors, yt-dlp, FFmpeg, shared SQLite (`omniget-core/src/core/sqlite.rs`), tools, LLM and MCP code | none |
+| `omniget-cli` | Agent-native CLI (`omniget schema`, exit codes `0/1/2/69/124`, offline `tool --list`) and helper processes | `omniget-cli`, `omniget-mcp` (stdio adapter), `omniget-worker`, `omniget-gateway`, `omniget-hook-shim` |
 | `omniget-phonechat` | Phone chat library | none |
 | `omniworld-server` | Relay for Canvas visits, self-hosted | `omniworld-server` |
 | `omniget-atlas` | Build tooling for sprite atlases; the app does not depend on it | `atlas-pack` |
+| `src-tauri/crates/` (16 crates) | Extracted domain and build crates: `omniget-audio`, `omniget-app-hooks`, `omniget-canvas-core`, `omniget-convert`, `omniget-dev-dylib`, `omniget-devtools`, `omniget-guildchat`, `omniget-league`, `omniget-music`, `omniget-read`, `omniget-research`, `omniget-social`, `omniget-telegram`, `omniget-video`, `omniget-washmybelly`, `omniget-workspace-hack` | `omniget-elevate` (in `omniget-washmybelly`) |
 
 ## Where things live
 
@@ -84,7 +85,7 @@ Every command passes through `src-tauri/src/ipc_guard.rs`. The app's own windows
 
 ## The MCP server
 
-**Transport.** MCP over HTTP at `POST /mcp`, served by the local bridge (`src-tauri/src/local_bridge.rs`) on `127.0.0.1`. It takes the first free port from 47720 to 47729; a debug build on the dev profile uses 47760 to 47769. A request with an `Origin` header is refused, and the `Host` has to be loopback, so a web page cannot reach it.
+**Transport.** MCP over HTTP at `POST /mcp`, served by the local bridge (`src-tauri/src/local_bridge/`) on `127.0.0.1`. It takes the first free port from 47720 to 47729; a debug build on the dev profile uses 47760 to 47769. A request with an `Origin` header is refused, and the `Host` has to be loopback, so a web page cannot reach it.
 
 **Auth.** Each client has its own token (`src-tauri/src/mcp/access.rs`, `mcp/policy.rs`). Only the SHA-256 of the token is stored, in `tools/mcp/policy.sqlite3` inside the data folder.
 
@@ -145,6 +146,6 @@ A debug build uses `omniget-dev` instead, so it never touches an installed OmniG
 
 - Rust tests are `#[cfg(test)]` modules inside the file they test.
 - Frontend tests are `*.test.ts` next to the code, run by Vitest.
-- `pnpm verify` runs everything: format, Clippy and its baseline, Rust tests, svelte-check, Vitest, the i18n and IPC checks, and the extension and plugin tests. `pnpm verify --changed` runs only what your branch touched.
+- `pnpm verify` runs everything: format, Clippy and its baseline, Rust tests (via `cargo-nextest` when installed), `cargo machete`, svelte-check, Vitest, i18n, IPC, agent-docs, Tauri version checks, and the extension and plugin tests. `pnpm verify --changed` runs only what your branch touched; `pnpm verify --json` emits a machine-readable summary.
 
 What gets a test and what does not is in [CONTRIBUTING.md](CONTRIBUTING.md#tests).

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::model::{LyricLine, Lyrics};
-use crate::core::music::lrc as music_lrc;
+use crate::core::lrc as music_lrc;
 
 pub fn parse_lrc(text: &str) -> Vec<LyricLine> {
     let parsed = music_lrc::parse(text);

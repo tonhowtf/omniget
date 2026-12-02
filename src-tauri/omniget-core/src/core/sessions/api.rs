@@ -35,7 +35,7 @@ pub fn sources() -> Sources {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
+    crate::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("{ERR_TASK}: {e}"))?
 }

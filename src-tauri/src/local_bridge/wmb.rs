@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use crate::local_bridge_telegram::authorized;
-use omniget_core::core::washmybelly::{approvals, plan::Source, store::Ctx, tools};
+use omniget_washmybelly::{approvals, plan::Source, store::Ctx, tools};
 
 #[derive(Clone)]
 pub struct WmbBridgeState {
@@ -44,7 +44,7 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let approval = tauri::async_runtime::spawn_blocking(move || {
+        let approval = crate::omniget_ipc::spawn_blocking(move || {
             let ctx = Ctx::app()?;
             if is_exec {
                 approvals::request_execute(&ctx, &target, "omniget CLI")

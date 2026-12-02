@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
 use super::policy::Principal;
-use omniget_core::core::telegram::tools::{self, Caller};
+use omniget_telegram::tools::{self, Caller};
 
 pub async fn call(p: &Principal, name: &str, a: Value) -> Result<Value, String> {
     if !a.is_object() {

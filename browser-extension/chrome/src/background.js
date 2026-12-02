@@ -13,12 +13,51 @@ import {
 } from "./deep-search-toggle.js";
 import { loadH264State, isH264Enabled, isBlock60, setH264 } from "./h264-toggle.js";
 import { STORE_BUILD, isStoreExcludedPlatform, isStoreExcludedUrl } from "./store-policy.js";
-import { registerContextMenu, isContextMenuId, urlsForMenuClick } from "./context-menu.js";
+import {
+  registerContextMenu,
+  isContextMenuId,
+  isDraftMenuId,
+  isSavePageMenuId,
+  isCloneSiteMenuId,
+  isSubtitlesMenuId,
+  isShareAiMenuId,
+  urlsForMenuClick,
+} from "./context-menu.js";
+import {
+  hasDebuggerPermission,
+  requestDebuggerPermission,
+  cloneTabWithDebugger,
+} from "./site-clone.js";
+import { isSiteSignInEnabled } from "./site-signin-prefs.js";
 import { openOmnigetScheme } from "./send-via-scheme.js";
 import { isSyntheticManifestUrl } from "./synthetic-manifest.js";
+import { lookupHeadersForUrl } from "./header-cache.js";
+import {
+  loadTakeoverConfig,
+  getTakeoverConfig,
+  saveTakeoverConfig,
+  hasDownloadsPermission,
+  requestDownloadsPermission,
+  shouldInterceptDownload,
+  markBypassActive,
+} from "./download-takeover.js";
+import {
+  loadVideoOverlayState,
+  isVideoOverlayEnabled,
+  setVideoOverlayEnabled,
+} from "./media-overlay-toggle.js";
+import { updateActionProgressRing } from "./icon-progress.js";
 import {
   sendViaBridge,
   sendCookiesViaBridge,
+  fetchQueueViaBridge,
+  sendQueueActionViaBridge,
+  bufferOfflinePayload,
+  flushOfflinePayloads,
+  checkDownloadedViaBridge,
+  savePageViaBridge,
+  saveSiteViaBridge,
+  shareToAiViaBridge,
 } from "./bridge-client.js";
 
 const LEGACY_AUTOPAIR_ALARM = "omniget-autopair";
@@ -65,7 +104,37 @@ registerSnifferListeners(onMediaDetected);
 loadSnifferState().catch(() => {});
 loadDeepSearchState().catch(() => {});
 loadH264State().catch(() => {});
+loadTakeoverConfig().then(() => ensureTakeoverListener()).catch(() => {});
+loadVideoOverlayState().catch(() => {});
 restoreMedia().catch(() => {});
+flushOfflinePayloads().catch(() => {});
+
+let takeoverListenerAttached = false;
+function ensureTakeoverListener() {
+  if (takeoverListenerAttached) return;
+  if (!chrome.downloads?.onCreated) return;
+  takeoverListenerAttached = true;
+  chrome.downloads.onCreated.addListener(async (item) => {
+    const config = getTakeoverConfig();
+    const verdict = shouldInterceptDownload(item, config);
+    if (!verdict.intercept) return;
+    const cachedHeaders = lookupHeadersForUrl(verdict.url);
+    const res = await handleSendToApp({
+      type: "sendToOmniGet",
+      url: verdict.url,
+      platform: "direct_file",
+      referer: item.referrer || "",
+      filename: verdict.filename || undefined,
+      size: verdict.size || undefined,
+      headers: cachedHeaders || undefined,
+      skipPageMeta: true,
+    });
+    if (res?.ok) {
+      try { await chrome.downloads.cancel(item.id); } catch {}
+      try { await chrome.downloads.erase({ id: item.id }); } catch {}
+    }
+  });
+}
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   clearLegacyAutoPairAlarm();
@@ -85,20 +154,131 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
 });
 
+async function handleSaveWebPage(tab) {
+  if (!tab?.id || !tab?.url || !/^https?:\/\//i.test(tab.url)) {
+    return { ok: false, message: "Active tab is not an HTTP(S) page" };
+  }
+  try {
+    const [{ result: html } = {}] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: async () => {
+        const mod = await import(chrome.runtime.getURL("src/page-snapshot.js"));
+        return mod.captureSingleFileHtml(document, window);
+      },
+    });
+    if (!html) return { ok: false, message: "Could not capture page HTML" };
+    const saved = await savePageViaBridge({
+      url: tab.url,
+      title: tab.title || "",
+      html,
+    });
+    if (saved?.ok) {
+      actionFeedback.showSuccessBadge(tab.id);
+      return saved;
+    }
+    return saved || { ok: false, message: "Bridge rejected page snapshot" };
+  } catch (error) {
+    return { ok: false, message: error?.message ?? String(error) };
+  }
+}
+
+async function handleCloneSite(tab) {
+  if (!tab?.id || !tab?.url || !/^https?:\/\//i.test(tab.url)) {
+    return { ok: false, message: "Active tab is not an HTTP(S) page" };
+  }
+  let granted = await hasDebuggerPermission();
+  if (!granted) {
+    granted = await requestDebuggerPermission();
+  }
+  if (!granted) {
+    return { ok: false, reason: "permission_denied", message: "Debugger permission is required to clone a site offline." };
+  }
+  try {
+    const resources = await cloneTabWithDebugger(tab.id, tab.url);
+    if (!resources.length) {
+      return { ok: false, message: "No network resources were captured." };
+    }
+    const saved = await saveSiteViaBridge({
+      url: tab.url,
+      title: tab.title || "",
+      resources,
+    });
+    if (saved?.ok) {
+      actionFeedback.showSuccessBadge(tab.id);
+    }
+    return saved;
+  } catch (error) {
+    return { ok: false, message: error?.message ?? String(error) };
+  }
+}
+
+async function handleShareVideoToAi(url, tab) {
+  if (!url) return { ok: false, message: "Missing URL" };
+  const existing = await checkDownloadedViaBridge(url).catch(() => null);
+  if (existing?.downloaded && existing?.item?.id) {
+    return shareToAiViaBridge({ item_id: existing.item.id, copy: true });
+  }
+  const detected = detectSupportedMediaUrl(url);
+  return handleSendToApp({
+    type: "sendToOmniGet",
+    url,
+    platform: detected?.supported ? detected.platform : "generic",
+    referer: tab?.url || "",
+    title: tab?.title || "",
+    shareToAi: true,
+  });
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!isContextMenuId(info.menuItemId)) return;
+
+  if (isSavePageMenuId(info.menuItemId)) {
+    await handleSaveWebPage(tab);
+    return;
+  }
+
+  if (isCloneSiteMenuId(info.menuItemId)) {
+    await handleCloneSite(tab);
+    return;
+  }
+
+  if (isShareAiMenuId(info.menuItemId)) {
+    const target = info.linkUrl || info.srcUrl || info.pageUrl || tab?.url || "";
+    const res = await handleShareVideoToAi(target, tab);
+    if (res?.ok) actionFeedback.showSuccessBadge(tab?.id);
+    return;
+  }
+
+  if (isSubtitlesMenuId(info.menuItemId)) {
+    const target = info.linkUrl || info.srcUrl || info.pageUrl || tab?.url || "";
+    if (!target) return;
+    const detected = detectSupportedMediaUrl(target);
+    const res = await handleSendToApp({
+      type: "sendToOmniGet",
+      url: target,
+      platform: detected?.supported ? detected.platform : "generic",
+      referer: tab?.url || "",
+      subtitleOnly: true,
+    });
+    if (res?.ok) actionFeedback.showSuccessBadge(tab?.id);
+    return;
+  }
 
   const urls = urlsForMenuClick(info);
   if (urls.length === 0) return;
 
   let sent = 0;
+  const draft = isDraftMenuId(info.menuItemId);
   for (const url of urls) {
     const detected = detectSupportedMediaUrl(url);
+    const cachedHeaders = lookupHeadersForUrl(url);
     const result = await handleSendToApp({
       type: "sendToOmniGet",
       url,
       platform: detected?.supported ? detected.platform : "generic",
       referer: tab?.url || "",
+      headers: cachedHeaders || undefined,
+      draft,
       skipPageMeta: url !== tab?.url,
     });
     if (result.ok) sent++;
@@ -165,6 +345,74 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === "checkUrlDownloaded") {
+    checkDownloadedViaBridge(msg.url)
+      .then((res) => sendResponse(res))
+      .catch(() => sendResponse({ ok: false, downloaded: false }));
+    return true;
+  }
+
+  if (msg.type === "saveWebPage") {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      handleSaveWebPage(tabs[0]).then((res) => sendResponse(res));
+    });
+    return true;
+  }
+
+  if (msg.type === "cloneSiteOffline") {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      handleCloneSite(tabs[0]).then((res) => sendResponse(res));
+    });
+    return true;
+  }
+
+  if (msg.type === "shareVideoToAi") {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const target = msg.url || tabs[0]?.url || "";
+      handleShareVideoToAi(target, tabs[0]).then((res) => sendResponse(res));
+    });
+    return true;
+  }
+
+  if (msg.type === "downloadSubtitles") {
+    const target = msg.url || sender?.tab?.url || "";
+    const detected = detectSupportedMediaUrl(target);
+    handleSendToApp({
+      type: "sendToOmniGet",
+      url: target,
+      platform: detected?.supported ? detected.platform : "generic",
+      referer: msg.referer || sender?.tab?.url || "",
+      title: msg.title || sender?.tab?.title || "",
+      subtitleOnly: true,
+    }).then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (msg.type === "sendImageBatch") {
+    const urls = Array.isArray(msg.urls) ? msg.urls.slice(0, 50) : [];
+    Promise.all(
+      urls.map((url) =>
+        handleSendToApp({
+          type: "sendToOmniGet",
+          url,
+          platform: "direct_file",
+          referer: msg.referer || sender?.tab?.url || "",
+          title: msg.title || sender?.tab?.title || "",
+          mediaType: "image",
+        })
+      )
+    )
+      .then((results) => sendResponse({ ok: results.some((r) => r?.ok), count: results.filter((r) => r?.ok).length }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (msg.type === "openLoginHandoff" && msg.token) {
+    const url = chrome.runtime.getURL(`pages/login-handoff.html#${encodeURIComponent(msg.token)}`);
+    chrome.tabs.create({ url }, () => sendResponse({ ok: true }));
+    return true;
+  }
+
   if (msg.type === "getDetectedMedia") {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const tabId = tabs[0]?.id;
@@ -256,6 +504,119 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, enabled: isDeepSearchEnabled() }));
     return true;
   }
+
+  if (msg.type === "getTakeoverConfig") {
+    Promise.all([loadTakeoverConfig(), hasDownloadsPermission()])
+      .then(([config, hasPermission]) => sendResponse({ config, hasPermission }))
+      .catch(() => sendResponse({ config: getTakeoverConfig(), hasPermission: false }));
+    return true;
+  }
+
+  if (msg.type === "saveTakeoverConfig") {
+    (async () => {
+      const next = msg.config || {};
+      if (next.enabled) {
+        const granted = await requestDownloadsPermission();
+        if (!granted) {
+          sendResponse({ ok: false, reason: "permission_denied", config: getTakeoverConfig() });
+          return;
+        }
+      }
+      const saved = await saveTakeoverConfig(next);
+      if (saved.enabled) ensureTakeoverListener();
+      sendResponse({ ok: true, config: saved });
+    })().catch(() => sendResponse({ ok: false, config: getTakeoverConfig() }));
+    return true;
+  }
+
+  if (msg.type === "bypassModifierPressed") {
+    const cfg = getTakeoverConfig();
+    if (cfg.enabled && cfg.bypassModifier !== "none" && msg.modifier === cfg.bypassModifier) {
+      markBypassActive();
+    }
+    return false;
+  }
+
+  if (msg.type === "getVideoOverlay") {
+    sendResponse({ enabled: isVideoOverlayEnabled() });
+    return false;
+  }
+
+  if (msg.type === "toggleVideoOverlay") {
+    setVideoOverlayEnabled(Boolean(msg.enabled))
+      .then((result) => sendResponse({ ok: result?.ok !== false, enabled: isVideoOverlayEnabled(), reason: result?.reason }))
+      .catch(() => sendResponse({ ok: false, enabled: isVideoOverlayEnabled() }));
+    return true;
+  }
+
+  if (msg.type === "getBridgeQueue") {
+    fetchQueueViaBridge()
+      .then((res) => {
+        if (res.ok) {
+          const active = res.items.filter((i) => i?.status?.type === "Active");
+          if (active.length > 0) {
+            const pcts = active.map((i) => Number(i.percent)).filter((n) => Number.isFinite(n));
+            if (pcts.length > 0) {
+              const avg = pcts.reduce((a, b) => a + b, 0) / pcts.length;
+              updateActionProgressRing(avg).catch(() => {});
+            }
+          }
+          flushOfflinePayloads().catch(() => {});
+        }
+        sendResponse(res);
+      })
+      .catch(() => sendResponse({ ok: false, items: [] }));
+    return true;
+  }
+
+  if (msg.type === "queueAction") {
+    sendQueueActionViaBridge(msg.id, msg.action, { deleteFile: Boolean(msg.deleteFile) })
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (msg.type === "scanPageImages") {
+    (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id || !chrome.scripting?.executeScript) {
+        sendResponse({ ok: false, images: [] });
+        return;
+      }
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: (minSize) => {
+          const seen = new Map();
+          const base = document.baseURI || location.href;
+          const add = (raw, w = 0, h = 0, alt = "") => {
+            if (!raw || typeof raw !== "string") return;
+            const t = raw.trim();
+            if (!t || t.startsWith("data:") || t.startsWith("blob:")) return;
+            try {
+              const u = new URL(t, base);
+              if (u.protocol !== "http:" && u.protocol !== "https:") return;
+              if (w > 0 && h > 0 && Math.max(w, h) < minSize) return;
+              const prev = seen.get(u.href);
+              if (!prev || w * h > prev.width * prev.height) {
+                seen.set(u.href, { url: u.href, width: w, height: h, alt: (alt || "").slice(0, 80) });
+              }
+            } catch {}
+          };
+          for (const img of document.querySelectorAll("img")) {
+            add(img.currentSrc || img.src, img.naturalWidth || img.width || 0, img.naturalHeight || img.height || 0, img.alt || "");
+          }
+          for (const a of document.querySelectorAll("a[href]")) {
+            const href = a.getAttribute("href") || "";
+            if (/\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i.test(href)) add(href, 0, 0, a.textContent?.trim() || "");
+          }
+          return [...seen.values()].sort((a, b) => (b.width * b.height) - (a.width * a.height)).slice(0, 200);
+        },
+        args: [Number(msg.minSize) || 100],
+      });
+      sendResponse({ ok: true, images: results?.[0]?.result || [], tabUrl: tab.url || "" });
+    })().catch(() => sendResponse({ ok: false, images: [] }));
+    return true;
+  }
 });
 
 async function fetchManifestText(tabId, frameId, url) {
@@ -314,7 +675,8 @@ async function handleSendToApp(msg) {
   }
 
   let cookies = null;
-  try {
+  const allowSignIn = await isSiteSignInEnabled(msg.referer || url).catch(() => true);
+  if (allowSignIn) try {
     const platformCookies = await extractCookiesForPlatform(platform);
     if (platformCookies && platformCookies.length > 0) {
       cookies = platformCookies;
@@ -376,6 +738,14 @@ async function handleSendToApp(msg) {
   }
   if (msg.contentType) message.contentType = msg.contentType;
   if (msg.headers) message.headers = msg.headers;
+  if (msg.audioUrl) message.audioUrl = msg.audioUrl;
+  if (msg.audioHeaders) message.audioHeaders = msg.audioHeaders;
+  if (typeof msg.draft === "boolean") message.draft = msg.draft;
+  if (msg.filename) message.filename = msg.filename;
+  if (typeof msg.size === "number" && msg.size > 0) message.size = msg.size;
+  if (Array.isArray(msg.decryptionKeys) && msg.decryptionKeys.length > 0) {
+    message.decryptionKeys = msg.decryptionKeys;
+  }
   if (typeof msg.openApp === "boolean") message.openApp = msg.openApp;
   message.pageUrl = msg.referer || "";
   message.userAgent = navigator.userAgent;
@@ -397,7 +767,13 @@ async function handleSendToApp(msg) {
 
   const bridgeResult = await sendViaBridge(message);
   if (bridgeResult?.ok) {
+    flushOfflinePayloads().catch(() => {});
     return { ok: true, viaBridge: true, cookieSummary };
+  }
+
+  if (bridgeResult?.reason === "fetch-failed" && (message.headers || message.audioUrl || message.manifestText || message.draft)) {
+    await bufferOfflinePayload(message);
+    await openOmnigetScheme("omniget://wake").catch(() => {});
   }
 
   const schemeResult = await openOmnigetScheme(url);

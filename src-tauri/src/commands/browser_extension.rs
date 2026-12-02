@@ -55,7 +55,7 @@ fn copy_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn browser_extension_status(
     app: AppHandle,
 ) -> Result<Vec<BrowserExtensionStatus>, String> {
@@ -125,7 +125,7 @@ fn export_extension_files(src: &Path, dst: &Path, browser: &str) -> Result<(), S
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn browser_extension_export(
     app: AppHandle,
     browser: String,
@@ -157,7 +157,7 @@ pub async fn browser_extension_export(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn browser_extension_open_folder(path: String) -> Result<(), String> {
     let path = PathBuf::from(&path);
     if !path.exists() {

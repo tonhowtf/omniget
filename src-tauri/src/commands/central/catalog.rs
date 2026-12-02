@@ -8,7 +8,7 @@ fn err(e: CatalogError) -> String {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, CatalogError> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("CATALOG_IO: {e}"))?
         .map_err(err)
@@ -18,7 +18,7 @@ fn to_value<T: serde::Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| format!("CATALOG_PARSE: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn catalog_item(id: String) -> Result<Value, String> {
     let id2 = id.clone();
     let found = blocking(move || index::item(&id2)).await;
@@ -33,7 +33,7 @@ pub async fn catalog_item(id: String) -> Result<Value, String> {
     to_value(item)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn catalog_item_files(id: String) -> Result<Value, String> {
     let id2 = id.clone();
     let item = match blocking(move || index::item(&id2)).await {
@@ -43,7 +43,7 @@ pub async fn catalog_item_files(id: String) -> Result<Value, String> {
         }
         Err(e) => return Err(e),
     };
-    let files = tauri::async_runtime::spawn_blocking(move || {
+    let files = crate::omniget_ipc::spawn_blocking(move || {
         tauri::async_runtime::block_on(fetch::item_files(&item))
     })
     .await

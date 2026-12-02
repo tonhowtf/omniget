@@ -528,7 +528,7 @@ pub fn tree_for_sniffed(id: u64) -> Result<Node, String> {
 }
 
 async fn syntax_check(src: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         use rquickjs::{CatchResultExt, Context, Runtime};
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         let ctx = Context::full(&rt).map_err(|e| e.to_string())?;

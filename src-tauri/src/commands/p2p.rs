@@ -23,7 +23,7 @@ pub struct P2pSendProgress {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn p2p_send_file(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -158,7 +158,7 @@ pub async fn p2p_send_file(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn p2p_cancel_send(
     state: tauri::State<'_, AppState>,
     code: String,
@@ -174,7 +174,7 @@ pub async fn p2p_cancel_send(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn p2p_pause_send(
     state: tauri::State<'_, AppState>,
     code: String,
@@ -192,7 +192,7 @@ pub async fn p2p_pause_send(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn p2p_resume_send(
     state: tauri::State<'_, AppState>,
     code: String,

@@ -419,7 +419,7 @@ async fn import_chromium(src: &Source, prof: &Profile) -> Result<Value, String> 
     let started = std::time::Instant::now();
     let (src_dir, dst_root) = (from.clone(), target.clone());
     let data = src.data_dir.clone();
-    let bytes = tokio::task::spawn_blocking(move || -> Result<u64, String> {
+    let bytes = crate::core::blocking::spawn_blocking(move || -> Result<u64, String> {
         let _ = std::fs::remove_dir_all(&dst_root);
         std::fs::create_dir_all(&dst_root).map_err(|e| e.to_string())?;
         let mut bytes = 0u64;
@@ -490,7 +490,7 @@ async fn import_firefox(src: &Source, prof: &Profile) -> Result<Value, String> {
             let _ = std::fs::copy(&w, format!("{}{}", tmp.display(), ext));
         }
     }
-    let rows = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, String> {
+    let rows = crate::core::blocking::spawn_blocking(move || -> Result<Vec<Value>, String> {
         let c = rusqlite::Connection::open(&tmp).map_err(|e| e.to_string())?;
         let mut st = c
             .prepare("SELECT host, name, value, path, expiry, isSecure, isHttpOnly, sameSite FROM moz_cookies")

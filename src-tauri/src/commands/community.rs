@@ -99,7 +99,7 @@ fn clip(text: &str, limit: usize) -> String {
     text.trim().chars().take(limit).collect()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn community_chat_messages(after: u64, wait: bool) -> Result<ChatPage, String> {
     let mut url = format!("{CHAT_BASE}/messages?after={after}");
     if !wait {
@@ -115,7 +115,7 @@ pub async fn community_chat_messages(after: u64, wait: bool) -> Result<ChatPage,
     res.json::<ChatPage>().await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn community_chat_send(
     text: String,
     lang: String,
@@ -142,7 +142,7 @@ pub async fn community_chat_send(
         .await
         .map_err(|e| e.to_string())?;
     let (value, bits) = (ticket.ticket.clone(), ticket.bits);
-    let nonce = tokio::task::spawn_blocking(move || solve_puzzle(&value, bits))
+    let nonce = omniget_core::core::blocking::spawn_blocking(move || solve_puzzle(&value, bits))
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "puzzle".to_string())?;
@@ -170,7 +170,7 @@ pub async fn community_chat_send(
     res.json::<ChatAnswer>().await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn community_chat_report(id: u64) -> Result<ChatAnswer, String> {
     let id = id.to_string();
     let res = client()

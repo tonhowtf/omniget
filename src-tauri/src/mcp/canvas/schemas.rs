@@ -60,7 +60,7 @@ pub fn drawing() -> Value {
     obj(
         json!({
             "id": st("Id (generated when absent)"),
-            "tool": {"type": "string", "enum": omniget_core::core::canvas::model::DRAWING_TOOLS, "description": "Drawing tool; shapes fill the box of their points (or size), text uses textContent", "examples": ["pen", "arrow", "rectangle"]},
+            "tool": {"type": "string", "enum": omniget_canvas_core::canvas::model::DRAWING_TOOLS, "description": "Drawing tool; shapes fill the box of their points (or size), text uses textContent", "examples": ["pen", "arrow", "rectangle"]},
             "points": {"type": "array", "items": {"type": "number"}, "description": "Flat [x, y, ...] local to origin"},
             "origin": point("Top-left of the drawing in world units"),
             "originalSize": size(), "size": size(),
@@ -236,7 +236,7 @@ pub fn every_seconds(v: &str) -> Result<u32, String> {
             ))
         }
     };
-    let min = omniget_core::core::canvas::routines::MIN_INTERVAL_SECS;
+    let min = omniget_canvas_core::canvas::routines::MIN_INTERVAL_SECS;
     if secs < min {
         return Err(format!(
             "INVALID_ARGUMENT: every '{v}' is below the minimum of {min} seconds"

@@ -3,16 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use omniget_core::core::canvas::layout::free_spot_in;
-use omniget_core::core::canvas::media::{
+use omniget_canvas_core::canvas::layout::free_spot_in;
+use omniget_canvas_core::canvas::media::{
     self, schema, Actor, CliTransport, GenRequest, Intent, JobStatus, MediaTransport, ModelSchema,
     ModelSummary, Reserve,
 };
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::model::{
     default_size, new_id, CanvasNode, Connection, ConnectionKind, NodeKind, Point,
 };
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -839,9 +839,9 @@ async fn finish(i: &Intent, job: &JobStatus, ws: &str, floor: &str) -> Result<()
         .unwrap_or(0)
         .max(versions.len() as i64)
         + 1;
-    let library = match omniget_core::core::canvas::assets::put_bytes(&ws_dir, &fetched.bytes) {
+    let library = match omniget_canvas_core::canvas::assets::put_bytes(&ws_dir, &fetched.bytes) {
         Ok(r) => {
-            if let Err(e) = omniget_core::core::canvas::assets::remember_generated(
+            if let Err(e) = omniget_canvas_core::canvas::assets::remember_generated(
                 &ws_dir,
                 &r.id,
                 &format!("{base} v{n}"),
@@ -940,7 +940,7 @@ async fn finish(i: &Intent, job: &JobStatus, ws: &str, floor: &str) -> Result<()
         stack_id: None,
         data: {
             let mut d = match &library {
-                Some(r) => omniget_core::core::canvas::assets::node_data(r, None),
+                Some(r) => omniget_canvas_core::canvas::assets::node_data(r, None),
                 None => Map::new(),
             };
             if library.is_none() {

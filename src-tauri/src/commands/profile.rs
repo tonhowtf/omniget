@@ -3,12 +3,12 @@ use tauri::State;
 use crate::profile::ProfileView;
 use crate::AppState;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn profile_get(state: State<'_, AppState>) -> Result<ProfileView, String> {
     state.profile.get().map(|p| p.view())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn profile_set_nickname(
     state: State<'_, AppState>,
     nick: String,
@@ -16,7 +16,7 @@ pub async fn profile_set_nickname(
     state.profile.set_nickname(&nick).map(|p| p.view())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn profile_set_skin(
     state: State<'_, AppState>,
     id: String,

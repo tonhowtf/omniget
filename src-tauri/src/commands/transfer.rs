@@ -2,17 +2,17 @@ pub mod mcp;
 
 use std::path::PathBuf;
 
-use omniget_core::core::transfer::jobs::{self, Snapshot};
-use omniget_core::core::transfer::listing::Listing;
-use omniget_core::core::transfer::ops::{self, Managed};
-use omniget_core::core::transfer::profiles::Draft;
-use omniget_core::core::transfer::service::{self, AppSecrets, Resolved, ServerView, TargetInput};
-use omniget_core::core::transfer::TransferError;
+use omniget_devtools::transfer::jobs::{self, Snapshot};
+use omniget_devtools::transfer::listing::Listing;
+use omniget_devtools::transfer::ops::{self, Managed};
+use omniget_devtools::transfer::profiles::Draft;
+use omniget_devtools::transfer::service::{self, AppSecrets, Resolved, ServerView, TargetInput};
+use omniget_devtools::transfer::TransferError;
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, TransferError> + Send + 'static,
 ) -> Result<T, TransferError> {
-    tokio::task::spawn_blocking(work)
+    omniget_core::core::blocking::spawn_blocking(work)
         .await
         .map_err(|e| TransferError::Storage(e.to_string()))?
 }
@@ -144,12 +144,12 @@ pub async fn manage(
     run(&resolved.connection).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_servers_list() -> Result<Vec<ServerView>, String> {
     servers().await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_server_save(
     draft: Draft,
     secret: Option<String>,
@@ -157,17 +157,17 @@ pub async fn transfer_server_save(
     save_server(draft, secret).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_server_remove(name: String) -> Result<String, String> {
     remove_server(name).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_host_forget(host: String, port: u32) -> Result<usize, String> {
     forget_host(host, Some(port)).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_list(
     target: TargetInput,
     path: Option<String>,
@@ -176,7 +176,7 @@ pub async fn transfer_list(
     list(target, path, limit).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_get(
     target: TargetInput,
     path: String,
@@ -189,7 +189,7 @@ pub async fn transfer_get(
     jobs::wait(&id, 0).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_put(
     target: TargetInput,
     local_path: String,
@@ -202,7 +202,7 @@ pub async fn transfer_put(
     jobs::wait(&id, 0).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_status(
     transfer_id: String,
     wait_seconds: Option<u64>,
@@ -212,7 +212,7 @@ pub async fn transfer_status(
         .map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn transfer_manage(
     target: TargetInput,
     op: String,

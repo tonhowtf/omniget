@@ -543,7 +543,7 @@ pub async fn screenshot(app: &AppHandle, label: &str) -> Result<capture::Capture
 #[cfg(target_os = "macos")]
 async fn shoot(_ww: &WebviewWindow, label: &str) -> Result<capture::Captured, String> {
     let title = window_title(label);
-    let number = tauri::async_runtime::spawn_blocking(move || capture::own_window_number(&title))
+    let number = crate::omniget_ipc::spawn_blocking(move || capture::own_window_number(&title))
         .await
         .map_err(|e| format!("PREVIEW_SCREENSHOT: {e}"))?
         .ok_or("PREVIEW_SCREENSHOT: preview window not found in the window list")?;

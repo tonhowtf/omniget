@@ -1,3 +1,7 @@
+[env]
+# WHY: Tauri injects MACOSX_DEPLOYMENT_TARGET from tauri.conf.json (minimumSystemVersion); matching it here keeps cargo, tests, and tauri dev on one cache.
+MACOSX_DEPLOYMENT_TARGET = "10.15"
+
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 

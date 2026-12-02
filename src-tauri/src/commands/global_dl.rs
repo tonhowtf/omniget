@@ -30,7 +30,7 @@ pub fn start_background(app: AppHandle) {
     }));
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_status() -> Value {
     json!({
         "browser": browser::status(),
@@ -41,13 +41,13 @@ pub fn gd_status() -> Value {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_browser_start(url: Option<String>) -> Result<Value, String> {
     let b = browser::start(url, true).await?;
     Ok(json!({ "tabs": b.tabs() }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_browser_stop(force: Option<bool>) -> Result<(), String> {
     if browser::current().is_some() {
         browser::ensure_no_running_job(force == Some(true))?;
@@ -55,7 +55,7 @@ pub async fn gd_browser_stop(force: Option<bool>) -> Result<(), String> {
     browser::stop().await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_tab(
     action: String,
     tab_id: Option<String>,
@@ -79,23 +79,23 @@ pub async fn gd_tab(
     Ok(json!({ "tabs": b.tabs() }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_sniffed(tab_id: Option<String>) -> Value {
     json!(sniffer::sniffed(tab_id.as_deref()))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_sniffed_clear(tab_id: Option<String>) {
     sniffer::clear(tab_id.as_deref());
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_resolve(url: String, tab_id: Option<String>) -> Result<Value, String> {
     let r = connector::resolve(&url, None, tab_id, None).await?;
     serde_json::to_value(r).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_find(url: String, reload: Option<bool>) -> Result<Value, String> {
     let b = browser::start(None, true).await?;
     let tab = match b.tabs().into_iter().rev().find(|t| t.url == url) {
@@ -116,7 +116,7 @@ pub async fn gd_find(url: String, reload: Option<bool>) -> Result<Value, String>
     serde_json::to_value(r).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_browser_show(url: Option<String>, force: Option<bool>) -> Result<Value, String> {
     if browser::mode() != "window" || browser::current().is_some_and(|b| b.headless) {
         if browser::current().is_some() {
@@ -140,7 +140,7 @@ pub async fn gd_browser_show(url: Option<String>, force: Option<bool>) -> Result
     Ok(json!({ "tabs": b.tabs(), "mode": "window" }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_browser_hide(force: Option<bool>) -> Result<(), String> {
     if browser::mode() == "window" {
         if browser::current().is_some() {
@@ -151,17 +151,17 @@ pub async fn gd_browser_hide(force: Option<bool>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_browser_sources() -> Value {
     json!({ "sources": profiles::sources(), "imported": profiles::imported() })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_browser_import(source: String, profile: Option<String>) -> Result<Value, String> {
     profiles::import(&source, profile.as_deref().unwrap_or_default()).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_download(
     tree: Node,
     selected: Option<Vec<String>>,
@@ -176,78 +176,78 @@ pub async fn gd_download(
     serde_json::to_value(job).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_download_sniffed(id: u64, out_dir: Option<String>) -> Result<Value, String> {
     let tree = tools::tree_for_sniffed(id)?;
     gd_download(tree, None, out_dir, None).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_job_cancel(id: u64) -> bool {
     jobs::cancel(id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_jobs_clear() {
     jobs::clear_finished();
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_install_dev(dir: String) -> Result<Value, String> {
     let m = connector::install_dev(&PathBuf::from(dir))?;
     serde_json::to_value(m).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_remove(id: String) -> Result<(), String> {
     connector::remove(&id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_remove_invalid(dir: String) -> Result<(), String> {
     connector::remove_invalid(&PathBuf::from(dir))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_market_list(refresh: Option<bool>) -> Value {
     json!(market::view(refresh.unwrap_or(false)).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_market_install(id: String) -> Result<Value, String> {
     let m = market::install_from_catalog(&id).await?;
     serde_json::to_value(m).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_market_update(id: String) -> Result<Value, String> {
     let m = market::update_from_catalog(&id).await?;
     serde_json::to_value(m).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_inspect_file(path: String) -> Result<Value, String> {
     let s = market::inspect_file(&PathBuf::from(path))?;
     serde_json::to_value(s).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_install_file(path: String) -> Result<Value, String> {
     let m = market::install_file(&PathBuf::from(path))?;
     serde_json::to_value(m).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gd_connector_for_url(url: String) -> Value {
     json!(market::lookup(&url).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_options(id: String) -> Result<Value, String> {
     connector::get_options(&id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gd_connector_options_set(id: String, values: Value) -> Result<Value, String> {
     connector::set_options(&id, &values)
 }

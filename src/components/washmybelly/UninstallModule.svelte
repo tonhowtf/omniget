@@ -39,7 +39,18 @@
   let loadSeq = 0;
 
   function show(r: AppsList) {
-    apps = r.apps ?? [];
+    const seen = new Set<string>();
+    const clean: App[] = [];
+    for (const a of r.apps ?? []) {
+      if (!a || typeof a.id !== "string" || !a.id || seen.has(a.id)) continue;
+      seen.add(a.id);
+      clean.push({
+        ...a,
+        name: typeof a.name === "string" && a.name ? a.name : a.id,
+        source: typeof a.source === "string" && a.source ? a.source : "registry",
+      });
+    }
+    apps = clean;
     now = Date.now() / 1000;
     if (r.partial) {
       if (picked && picked.source !== "removed") picked = apps.find((a) => a.id === picked?.id) ?? picked;

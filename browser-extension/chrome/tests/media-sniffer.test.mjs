@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 
 import {
   MAX_PENDING_REQUESTS,
+  getResponseTotalSize,
   mergeStoredMedia,
+  parseContentRangeTotal,
+  responseSupportsRange,
   trimPendingRequests,
 } from "../src/media-sniffer.js";
 
@@ -80,4 +83,21 @@ test("mergeStoredMedia leaves other pages untouched", () => {
 
   assert.equal(target.get("https://other.com/page"), other);
   assert.equal(target.size, 2);
+});
+
+test("parseContentRangeTotal and getResponseTotalSize extract full file size from 206 responses", () => {
+  const headers = [
+    { name: "Content-Length", value: "1048576" },
+    { name: "Content-Range", value: "bytes 0-1048575/52428800" },
+  ];
+  assert.equal(parseContentRangeTotal(headers), 52428800);
+  assert.equal(getResponseTotalSize(headers), 52428800);
+  assert.equal(responseSupportsRange(headers), true);
+  assert.equal(parseContentRangeTotal([{ name: "Content-Range", value: "bytes 0-100/*" }]), 0);
+  assert.equal(
+    getResponseTotalSize([{ name: "Content-Length", value: "2048" }]),
+    2048
+  );
+  assert.equal(responseSupportsRange([{ name: "Accept-Ranges", value: "bytes" }]), true);
+  assert.equal(responseSupportsRange([{ name: "Accept-Ranges", value: "none" }]), false);
 });

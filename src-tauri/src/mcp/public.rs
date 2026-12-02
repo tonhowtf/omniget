@@ -78,15 +78,6 @@ impl Preset {
     }
 }
 
-fn db() -> Result<rusqlite::Connection, String> {
-    let c = policy::db()?;
-    c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS public_grants(principal TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, preset TEXT NOT NULL DEFAULT 'all');",
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(c)
-}
-
 #[derive(Clone, Debug, Serialize)]
 pub struct Created {
     pub principal_id: String,
@@ -124,13 +115,15 @@ pub fn create(
     let expires_at = if remote {
         let days = days.unwrap_or(7).clamp(1, 90) as i64;
         let at = now + days * 86_400;
-        db()?
-            .execute(
+        policy::with_db(|c| {
+            c.execute(
                 "INSERT INTO public_grants(principal, expires_at, preset) VALUES(?1, ?2, ?3)
                  ON CONFLICT(principal) DO UPDATE SET expires_at = excluded.expires_at, preset = excluded.preset",
                 params![grant.principal.id, at, preset_key(preset)],
             )
             .map_err(|e| e.to_string())?;
+            Ok(())
+        })?;
         Some(at)
     } else {
         None
@@ -170,9 +163,8 @@ fn preset_key(p: Preset) -> &'static str {
 }
 
 pub fn list() -> Result<Vec<Listed>, String> {
-    let c = db()?;
-    let mut public = std::collections::HashMap::new();
-    {
+    let public = policy::with_db(|c| {
+        let mut map = std::collections::HashMap::new();
         let mut stmt = c
             .prepare("SELECT principal, expires_at, preset FROM public_grants")
             .map_err(|e| e.to_string())?;
@@ -186,9 +178,10 @@ pub fn list() -> Result<Vec<Listed>, String> {
             })
             .map_err(|e| e.to_string())?;
         for row in rows.flatten() {
-            public.insert(row.0, (row.1, row.2));
+            map.insert(row.0, (row.1, row.2));
         }
-    }
+        Ok(map)
+    })?;
     let now = chrono::Utc::now().timestamp();
     Ok(policy::list()?
         .into_iter()
@@ -218,32 +211,33 @@ fn guess_preset(scopes: &[String]) -> Option<Preset> {
 }
 
 pub fn is_public(principal_id: &str) -> bool {
-    db().ok()
-        .and_then(|c| {
-            c.query_row(
-                "SELECT 1 FROM public_grants WHERE principal = ?1",
-                [principal_id],
-                |_| Ok(()),
-            )
-            .optional()
-            .ok()
-            .flatten()
-        })
-        .is_some()
+    policy::with_db(|c| {
+        Ok(c.query_row(
+            "SELECT 1 FROM public_grants WHERE principal = ?1",
+            [principal_id],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_some())
+    })
+    .unwrap_or(false)
 }
 
 pub fn authenticate(token: &str, now: i64) -> Option<Principal> {
     let mut principal = policy::authenticate(token).ok()?;
-    let expires: i64 = db()
-        .ok()?
-        .query_row(
+    let expires: i64 = policy::with_db(|c| {
+        Ok(c.query_row(
             "SELECT expires_at FROM public_grants WHERE principal = ?1",
             [&principal.id],
             |r| r.get(0),
         )
         .optional()
         .ok()
-        .flatten()?;
+        .flatten())
+    })
+    .ok()??;
     if expires <= now {
         return None;
     }

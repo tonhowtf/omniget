@@ -264,7 +264,7 @@ fn park(window: &tauri::WebviewWindow, corner: Corner) -> Result<(), String> {
         .map_err(|e| format!("{ERR_WINDOW}: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_open(app: AppHandle) -> Result<serde_json::Value, String> {
     let mut prefs = load_prefs();
     prefs.enabled = true;
@@ -309,7 +309,7 @@ pub async fn pet_open(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(state_value(true, &prefs))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_close(app: AppHandle) -> Result<serde_json::Value, String> {
     let mut prefs = load_prefs();
     prefs.enabled = false;
@@ -321,7 +321,7 @@ pub async fn pet_close(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(state_value(false, &prefs))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_set_corner(app: AppHandle, corner: String) -> Result<serde_json::Value, String> {
     let parsed = parse_corner(&corner)?;
     let mut prefs = load_prefs();
@@ -337,7 +337,7 @@ pub async fn pet_set_corner(app: AppHandle, corner: String) -> Result<serde_json
     Ok(state_value(open, &prefs))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_set_click_through(
     app: AppHandle,
     enabled: bool,
@@ -368,7 +368,7 @@ fn set_ask_pending(value: bool) {
     ASK_PENDING.store(value, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_set_ask_pending(
     app: AppHandle,
     pending: bool,
@@ -397,7 +397,7 @@ pub async fn pet_set_ask_pending(
     }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pet_capabilities(app: AppHandle) -> Result<serde_json::Value, String> {
     let prefs = load_prefs();
     let open = app.get_webview_window(WINDOW_LABEL).is_some();

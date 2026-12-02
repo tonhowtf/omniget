@@ -478,17 +478,17 @@ fn share_into(account: &CliAccount) -> Vec<String> {
     linked
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_list() -> Result<AccountsSnapshot, String> {
     snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_detect() -> Result<Vec<store::CliDetected>, String> {
     Ok(store::detect().await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_create(
     cli: String,
     label: String,
@@ -545,7 +545,7 @@ pub async fn llm_accounts_create(
     snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_remove(
     id: String,
     purge: Option<bool>,
@@ -569,7 +569,7 @@ pub async fn llm_accounts_remove(
     snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_login(id: String) -> Result<Value, String> {
     let account = account_store()?
         .get(&id)
@@ -594,7 +594,7 @@ pub async fn llm_accounts_login(id: String) -> Result<Value, String> {
 
     let program = plan.program.clone();
     let args = plan.args.clone();
-    let spawned = tokio::task::spawn_blocking(move || {
+    let spawned = omniget_core::core::blocking::spawn_blocking(move || {
         omniget_core::core::process::std_command(Path::new(&program))
             .args(&args)
             .spawn()
@@ -612,7 +612,7 @@ pub async fn llm_accounts_login(id: String) -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_accounts_activate(id: String) -> Result<AccountsSnapshot, String> {
     let store_ = account_store()?;
     let accounts = store_.list();
@@ -625,7 +625,7 @@ pub async fn llm_accounts_activate(id: String) -> Result<AccountsSnapshot, Strin
     snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_cli_usage_report(days: Option<u32>) -> Result<UsageReportView, String> {
     let accounts: Vec<(String, PathBuf)> = account_store()?
         .list()
@@ -638,7 +638,7 @@ pub async fn llm_cli_usage_report(days: Option<u32>) -> Result<UsageReportView, 
         ..Default::default()
     };
     let handle = tokio::runtime::Handle::current();
-    let report = tokio::task::spawn_blocking(move || {
+    let report = omniget_core::core::blocking::spawn_blocking(move || {
         handle.block_on(cli_usage::report::report(&accounts, &opts))
     })
     .await
@@ -965,6 +965,7 @@ mod tests {
 
     #[test]
     fn the_store_is_the_runtimes_accounts_json() {
+        let _env = crate::secrets::test_env::EnvGuard::acquire();
         let Some(expected) = omniget_core::core::paths::app_data_dir() else {
             return;
         };

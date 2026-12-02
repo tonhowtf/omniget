@@ -97,7 +97,7 @@ impl UsageProvider for Cursor {
     }
 
     async fn read(&self) -> Result<Reading, ReadError> {
-        let session = tokio::task::spawn_blocking(session)
+        let session = omniget_core::core::blocking::spawn_blocking(session)
             .await
             .ok()
             .flatten()

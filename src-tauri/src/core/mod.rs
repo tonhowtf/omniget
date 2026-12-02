@@ -26,6 +26,7 @@ pub mod download_journal;
 pub mod download_log;
 pub mod flight_recorder;
 pub mod host_limiter;
+pub mod login_handoff;
 pub mod media_diff;
 pub mod nfo_sidecar;
 pub mod path_limits;

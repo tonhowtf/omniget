@@ -411,6 +411,10 @@ impl RemoteHub {
         *self.app.lock().unwrap() = Some(app.clone());
     }
 
+    pub fn app_handle(&self) -> Option<AppHandle> {
+        self.app.lock().unwrap().clone()
+    }
+
     fn notify(&self, kind: &str) {
         if let Some(app) = self.app.lock().unwrap().as_ref() {
             let _ = app.emit(EVENT_REMOTE, json!({ "kind": kind }));
@@ -818,6 +822,7 @@ impl RemoteHub {
                                 drop(stream);
                                 continue;
                             }
+                            let _ = stream.set_nodelay(true);
                             let tx = tx.clone();
                             let tls_tx = tls_tx.clone();
                             let ctx = accept_ctx.clone();
@@ -847,6 +852,19 @@ impl RemoteHub {
                     })
                     .await;
             });
+        }
+        if let Ok(id) = tls::identity() {
+            omniget_core::core::peer::discovery::spawn_responder(
+                omniget_core::core::peer::HostAnnounce {
+                    hostname: omniget_core::core::peer::local_exec::hostname(),
+                    os: std::env::consts::OS.into(),
+                    arch: std::env::consts::ARCH.into(),
+                    port: addr.port(),
+                    pin: format!("sha256/{}", id.pin),
+                    version: env!("CARGO_PKG_VERSION").into(),
+                },
+                stop_rx.clone(),
+            );
         }
         let mut serve_stop = stop_rx;
         tokio::spawn(async move {
@@ -1137,7 +1155,7 @@ async fn route_connection(
     const WS_PREFIX: &[u8] = b"GET /remote/ws";
     let mut buf = [0u8; 16];
     let mut is_ws = false;
-    for _ in 0..100 {
+    for _ in 0..250 {
         match tokio::time::timeout(Duration::from_secs(10), stream.peek(&mut buf)).await {
             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return,
             Ok(Ok(_)) if buf[0] == 0x16 => {
@@ -1158,7 +1176,7 @@ async fn route_connection(
                 }
             }
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(2)).await;
     }
     if is_ws {
         serve_ws(stream, peer, ctx).await;
@@ -1374,8 +1392,16 @@ pub(crate) struct RemoteDevice {
 }
 
 pub(crate) fn device_of(headers: &HeaderMap, peer: &Peer) -> Option<RemoteDevice> {
+    device_of_in(&hub(), headers, peer)
+}
+
+pub(crate) fn device_of_in(
+    hub: &RemoteHub,
+    headers: &HeaderMap,
+    peer: &Peer,
+) -> Option<RemoteDevice> {
     let token = bearer_of(headers)?;
-    let d = hub().authenticate(token, &peer.0.ip().to_string())?;
+    let d = hub.authenticate(token, &peer.0.ip().to_string())?;
     Some(RemoteDevice {
         id: d.id,
         name: d.name,
@@ -1474,12 +1500,21 @@ fn http_router(ctx: Ctx) -> Router {
         .route("/remote/api/approvals", get(api_approvals))
         .route("/remote/api/approvals/{id}", post(api_approval_respond))
         .merge(crate::canvas::remote::routes::<Ctx>())
+        .merge(crate::local_bridge::peer_host::routes::<Ctx>())
         .fallback(|| async { unauthorized() })
+        .layer(axum::Extension(ctx.hub.clone()))
         .layer(middleware::from_fn_with_state(ctx.clone(), access_log))
         .with_state(ctx)
 }
 
-async fn access_log(State(ctx): State<Ctx>, req: Request, next: Next) -> Response {
+async fn access_log(State(ctx): State<Ctx>, mut req: Request, next: Next) -> Response {
+    if !req.headers().contains_key(header::HOST) {
+        if let Some(auth) = req.uri().authority() {
+            if let Ok(val) = HeaderValue::from_str(auth.as_str()) {
+                req.headers_mut().insert(header::HOST, val);
+            }
+        }
+    }
     let method = req.method().clone();
     let path = req.uri().path().to_string();
     let ip = req

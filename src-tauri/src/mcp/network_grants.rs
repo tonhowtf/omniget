@@ -1,11 +1,7 @@
 use super::policy::{self, Principal};
 use rusqlite::params;
 use std::{collections::BTreeSet, net::SocketAddr};
-fn db() -> Result<rusqlite::Connection, String> {
-    let c = policy::db()?;
-    c.execute_batch("CREATE TABLE IF NOT EXISTS network_grants(principal TEXT NOT NULL,endpoint TEXT NOT NULL,PRIMARY KEY(principal,endpoint));").map_err(|_|"NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    Ok(c)
-}
+
 fn endpoint(raw: &str) -> Result<SocketAddr, String> {
     let socket: SocketAddr = raw
         .parse()
@@ -23,48 +19,50 @@ pub fn set(principal: &str, endpoints: &[String]) -> Result<(), String> {
         .iter()
         .map(|s| endpoint(s).map(|s| s.to_string()))
         .collect::<Result<_, _>>()?;
-    let mut c = db()?;
-    let tx = c
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    let scopes: String = tx
-        .query_row(
-            "SELECT scopes FROM clients WHERE id=?1 AND revoked=0",
-            [principal],
-            |r| r.get(0),
-        )
-        .map_err(|_| "PRINCIPAL_INACTIVE")?;
-    let scopes: Vec<String> = serde_json::from_str(&scopes).map_err(|_| "INVALID_SCOPES")?;
-    if !scopes.iter().any(|s| s == "local_network") {
-        return Err("LOCAL_NETWORK_NOT_GRANTED".into());
-    }
-    tx.execute("DELETE FROM network_grants WHERE principal=?1", [principal])
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    for value in values {
-        tx.execute(
-            "INSERT INTO network_grants(principal,endpoint) VALUES(?1,?2)",
-            params![principal, value],
-        )
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    }
-    tx.commit()
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE".into())
+    policy::with_db(|c| {
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
+        let scopes: String = tx
+            .query_row(
+                "SELECT scopes FROM clients WHERE id=?1 AND revoked=0",
+                [principal],
+                |r| r.get(0),
+            )
+            .map_err(|_| "PRINCIPAL_INACTIVE")?;
+        let scopes: Vec<String> = serde_json::from_str(&scopes).map_err(|_| "INVALID_SCOPES")?;
+        if !scopes.iter().any(|s| s == "local_network") {
+            return Err("LOCAL_NETWORK_NOT_GRANTED".into());
+        }
+        tx.execute("DELETE FROM network_grants WHERE principal=?1", [principal])
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
+        for value in values {
+            tx.execute(
+                "INSERT INTO network_grants(principal,endpoint) VALUES(?1,?2)",
+                params![principal, value],
+            )
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
+        }
+        tx.commit()
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE".into())
+    })
 }
 pub fn allowed(p: &Principal) -> Result<BTreeSet<SocketAddr>, String> {
     policy::active(p)?;
     if !p.scopes.iter().any(|s| s == "local_network") {
         return Ok(BTreeSet::new());
     }
-    let c = db()?;
-    let mut q = c
-        .prepare("SELECT endpoint FROM network_grants WHERE principal=?1 ORDER BY endpoint")
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    let rows = q
-        .query_map([&p.id], |r| r.get::<_, String>(0))
-        .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
-    rows.map(|r| {
-        r.map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE".to_owned())
-            .and_then(|s| endpoint(&s))
+    policy::with_db(|c| {
+        let mut q = c
+            .prepare("SELECT endpoint FROM network_grants WHERE principal=?1 ORDER BY endpoint")
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
+        let rows = q
+            .query_map([&p.id], |r| r.get::<_, String>(0))
+            .map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE")?;
+        rows.map(|r| {
+            r.map_err(|_| "NETWORK_GRANT_STORE_UNAVAILABLE".to_owned())
+                .and_then(|s| endpoint(&s))
+        })
+        .collect()
     })
-    .collect()
 }

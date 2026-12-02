@@ -91,7 +91,7 @@ pub fn grab_args(
     a
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn gallery_grab(
     app: tauri::AppHandle,
     url: String,
@@ -248,7 +248,7 @@ async fn run(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn gallery_grab_cancel() -> bool {
     match CURRENT.lock() {
         Ok(cur) => cur.as_ref().map(|t| t.cancel()).is_some(),

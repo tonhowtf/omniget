@@ -23,6 +23,7 @@ pub fn for_tool(name: &str) -> Option<Value> {
         .or_else(|| crate::commands::social::tools::output_schema(name))
         .or_else(|| crate::commands::research::mcp::output_schema(name))
         .or_else(|| super::memory::output_schema(name))
+        .or_else(|| super::peer::output_schema(name))
         .or_else(|| super::canvas::output_schema(name))
         .map(with_error_branch)
 }
@@ -191,6 +192,8 @@ fn own(name: &str) -> Option<Value> {
                 "historicallyValidatedClients": arr(ty("object")),
                 "limitations": arr(ty("string")),
                 "downloadLifecycle": ty("object"),
+                "aria2Rpc": ty("object"),
+                "nativeHttpPauseResume": ty("boolean"),
             }),
             &["protocol", "scopes", "transports"],
         ),
@@ -446,6 +449,26 @@ fn own(name: &str) -> Option<Value> {
             }),
             &["items"],
         ),
+        "media_library_query" => obj(json!({}), &[]),
+        "media_library_organize" => obj(json!({}), &[]),
+        "media_share_ai" => obj(
+            json!({
+                "bundle_dir": ty("string"),
+                "markdown_path": ty("string"),
+                "markdown": ty("string"),
+                "frames": arr(ty("string")),
+                "copied_to_clipboard": ty("boolean"),
+            }),
+            &["bundle_dir", "markdown_path", "markdown", "frames"],
+        ),
+        "media_subtitle_translate" => obj(
+            json!({
+                "output_path": ty("string"),
+                "cues_translated": ty("integer"),
+                "target_lang": ty("string"),
+            }),
+            &["output_path", "cues_translated", "target_lang"],
+        ),
         "downloads_preflight" => obj(
             json!({
                 "items": arr(obj(
@@ -488,6 +511,54 @@ fn own(name: &str) -> Option<Value> {
         "download_wait" => obj(
             json!({"item": item(), "timedOut": ty("boolean"), "nextPollAfterMs": nullable("integer"), "nextActions": next_actions()}),
             &["item", "timedOut"],
+        ),
+        "downloads_wait" => obj(
+            json!({
+                "items": arr(item()),
+                "allTerminal": ty("boolean"),
+                "timedOut": ty("boolean"),
+                "nextPollAfterMs": nullable("integer"),
+            }),
+            &["items", "allTerminal", "timedOut"],
+        ),
+        "download_archive" => obj(
+            json!({
+                "op": ty("string"),
+                "url": ty("string"),
+                "filename": ty("string"),
+                "totalBytes": ty("integer"),
+                "entries": arr(obj(json!({"index": ty("integer"), "path": ty("string"), "compressedSize": ty("integer"), "uncompressedSize": ty("integer"), "encrypted": ty("boolean")}), &["index", "path"])),
+                "extractedFiles": arr(ty("string")),
+                "bytesFetched": ty("integer"),
+            }),
+            &["op"],
+        ),
+        "download_checksum" => obj(
+            json!({
+                "downloadId": ty("integer"),
+                "algorithm": ty("string"),
+                "hash": ty("string"),
+                "fileSize": ty("integer"),
+                "expected": nullable("string"),
+                "matched": nullable("boolean"),
+            }),
+            &["downloadId", "algorithm", "hash", "fileSize"],
+        ),
+        "download_edit" => obj(
+            json!({
+                "downloadId": ty("integer"),
+                "relinkedPartial": ty("boolean"),
+                "requeued": ty("boolean"),
+                "torrentFilesUpdated": ty("boolean"),
+            }),
+            &["downloadId"],
+        ),
+        "download_presets" => obj(
+            json!({
+                "presets": arr(obj(json!({"name": ty("string"), "hostPattern": ty("string"), "headerNames": arr(ty("string"))}), &["name", "hostPattern", "headerNames"])),
+                "total": ty("integer"),
+            }),
+            &["presets", "total"],
         ),
         "download_logs" => obj(
             json!({

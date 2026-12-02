@@ -344,13 +344,13 @@ pub fn local_history_page(limit: u32) -> Result<Page, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_subs_list() -> Result<Vec<LocalSub>, String> {
     let subs = db::with(db::subs_all)?;
     Ok(subs.iter().map(SubRow::to_local).collect())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_subs_add(
     channel_id: String,
     name: String,
@@ -359,12 +359,12 @@ pub async fn tube_subs_add(
     subs_add(&channel_id, &name, avatar.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_subs_remove(channel_id: String) -> Result<(), String> {
     subs_remove(&channel_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_subs_update(
     channel_id: String,
     notify: Option<bool>,
@@ -388,23 +388,23 @@ pub async fn tube_subs_update(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_local_history(limit: Option<u32>) -> Result<Vec<HistoryEntry>, String> {
     let limit = limit.unwrap_or(200).clamp(1, 5000);
     db::with(|c| db::history_list(c, limit))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_local_history_clear() -> Result<(), String> {
     db::with(db::history_clear)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_local_history_remove(video_id: String) -> Result<(), String> {
     db::with(|c| db::history_remove(c, &video_id))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_progress(mut entry: HistoryEntry, send_account: bool) -> Result<(), String> {
     if entry.video_id.is_empty() {
         return Err("Missing video id".into());
@@ -438,7 +438,7 @@ pub fn resume_point(position_s: u32, duration_s: Option<u32>) -> Option<f64> {
     Some((position_s as f64 - 5.0).max(0.0))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_resume_for(video_id: String) -> Result<Option<f64>, String> {
     let e = db::with(|c| db::history_get(c, &video_id))?;
     Ok(e.and_then(|e| resume_point(e.position_s, e.duration_s)))
@@ -633,7 +633,7 @@ fn merge_imported(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_import(path: String) -> Result<ImportReport, String> {
     let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
     let file_name = std::path::Path::new(&path)
@@ -653,7 +653,7 @@ pub async fn tube_import(path: String) -> Result<ImportReport, String> {
         None
     };
     if let Some(dbytes) = newpipe_db {
-        match tokio::task::spawn_blocking(move || read_newpipe_db(&dbytes))
+        match omniget_core::core::blocking::spawn_blocking(move || read_newpipe_db(&dbytes))
             .await
             .map_err(|e| e.to_string())?
         {
@@ -671,7 +671,7 @@ pub async fn tube_import(path: String) -> Result<ImportReport, String> {
     Ok(report)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_export_subs(path: String, format: String) -> Result<(), String> {
     let subs: Vec<LocalSub> = db::with(db::subs_all)?
         .iter()

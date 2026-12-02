@@ -4,6 +4,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
+  import { getSettings } from "./settings-helpers";
   import SettingGroup from "./rebrand/SettingGroup.svelte";
   import { ruleQualityOptions } from "./downloads/download-options";
   import SettingsEmptyState from "./rebrand/SettingsEmptyState.svelte";
@@ -11,7 +12,8 @@
   type Condition =
     | { kind: "host_is"; value: string }
     | { kind: "url_contains"; value: string }
-    | { kind: "platform_is"; value: string };
+    | { kind: "platform_is"; value: string }
+    | { kind: "extension_is"; value: string };
 
   type Rule = {
     enabled: boolean;
@@ -23,10 +25,11 @@
       audio_only?: boolean | null;
       subtitles?: boolean | null;
       tags?: string[];
+      header_preset?: string | null;
     };
   };
 
-  type CondKind = "HostIs" | "UrlContains" | "PlatformIs";
+  type CondKind = "HostIs" | "UrlContains" | "PlatformIs" | "ExtensionIs";
 
   const RULE_QUALITY_KEYS: Record<string, string> = {
     best: "omnibox.quality_best",
@@ -54,6 +57,7 @@
   function kindOf(c: Condition): CondKind {
     if (c.kind === "host_is") return "HostIs";
     if (c.kind === "url_contains") return "UrlContains";
+    if (c.kind === "extension_is") return "ExtensionIs";
     return "PlatformIs";
   }
 
@@ -64,8 +68,11 @@
   function buildCondition(kind: CondKind, value: string): Condition {
     if (kind === "HostIs") return { kind: "host_is", value };
     if (kind === "UrlContains") return { kind: "url_contains", value };
+    if (kind === "ExtensionIs") return { kind: "extension_is", value };
     return { kind: "platform_is", value };
   }
+
+  let headerPresets = $derived(getSettings()?.download.header_presets ?? []);
 
   async function load() {
     loading = true;
@@ -241,6 +248,7 @@
                 <option value="HostIs">{$t("settings.rules.cond_host")}</option>
                 <option value="UrlContains">{$t("settings.rules.cond_contains")}</option>
                 <option value="PlatformIs">{$t("settings.rules.cond_platform")}</option>
+                <option value="ExtensionIs">{$t("settings.rules.cond_extension")}</option>
               </select>
               <input
                 type="text"
@@ -283,6 +291,22 @@
                 />
                 {$t("settings.rules.audio_only")}
               </label>
+              {#if headerPresets.length > 0 || rule.then.header_preset}
+                <select
+                  class="select rule-quality"
+                  aria-label={$t("settings.rules.header_preset") as string}
+                  value={rule.then.header_preset ?? ""}
+                  onchange={(e) => {
+                    rule.then.header_preset = e.currentTarget.value || null;
+                    void persist();
+                  }}
+                >
+                  <option value="">{$t("settings.rules.header_preset_none")}</option>
+                  {#each headerPresets as preset (preset.name)}
+                    <option value={preset.name}>{preset.name}</option>
+                  {/each}
+                </select>
+              {/if}
             </div>
           </div>
         </div>

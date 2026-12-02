@@ -2,10 +2,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::quicktools::awake::{Awake, AwakeView, Mode};
-use omniget_core::core::quicktools::history::{EntryView, History};
-use omniget_core::core::quicktools::snippets::{self, Snippet, Store};
-use omniget_core::core::quicktools::{clipseq, monitor, QuickError};
+use omniget_devtools::quicktools::awake::{Awake, AwakeView, Mode};
+use omniget_devtools::quicktools::history::{EntryView, History};
+use omniget_devtools::quicktools::snippets::{self, Snippet, Store};
+use omniget_devtools::quicktools::{clipseq, monitor, QuickError};
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, WebviewUrl,
@@ -52,7 +52,7 @@ fn now_ms() -> u64 {
 pub fn setup(app: &AppHandle) {
     APP.set(app.clone()).ok();
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         if store().clipboard_history {
             start_watcher(&app);
         }
@@ -200,7 +200,7 @@ fn fingerprint(text: &str) -> u64 {
 
 async fn read_clipboard(app: &AppHandle) -> Option<String> {
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || app.clipboard().read_text().ok())
+    crate::omniget_ipc::spawn_blocking(move || app.clipboard().read_text().ok())
         .await
         .ok()
         .flatten()

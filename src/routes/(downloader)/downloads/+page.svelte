@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import { visibleInterval } from "$lib/visibility";
   import { setToolbar, type ToolbarAction } from "$lib/stores/toolbar-store.svelte";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import {
@@ -11,6 +12,7 @@
     formatEta,
     getFinishedCount,
     getSpeedHistory,
+    syncQueueState,
     type GenericDownloadItem,
     type QueueKind,
     type StreamInfo,
@@ -25,8 +27,10 @@
   import DownloadPoster from "#components/download/DownloadPoster.svelte";
   import DownloadPhases from "#components/download/DownloadPhases.svelte";
   import DownloadCommand from "#components/download/DownloadCommand.svelte";
+  import SegmentProgressBar from "#components/download/SegmentProgressBar.svelte";
+  import DownloadDetailDrawer from "#components/download/DownloadDetailDrawer.svelte";
   import FailedLeftoversDialog, { type LeftoverFile } from "#components/download/FailedLeftoversDialog.svelte";
-  import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+  import { confirm as confirmDialog, open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
   import { translateBackendError } from "$lib/error-translate";
   import ReencodeDialog from "#components/dialog/ReencodeDialog.svelte";
   import VideoOpsOverlay from "#components/download/VideoOpsOverlay.svelte";
@@ -137,6 +141,45 @@
     [...downloads.values()].filter((d): d is GenericDownloadItem => d.kind === "generic")
   );
 
+  type SortKey = "created" | "name" | "size" | "speed" | "progress";
+  let searchQuery = $state("");
+  let sortBy = $state<SortKey>("created");
+  let selectedIds = $state(new Set<number>());
+  let detailId = $state<number | null>(null);
+  let detailItem = $derived(
+    detailId !== null ? genericList.find((d) => d.id === detailId) ?? null : null
+  );
+  let afterAction = $state<"none" | "quit" | "sleep" | "restart" | "shutdown">("none");
+  let customSpeedText = $state("");
+  let currentLimit = $derived(getSettings()?.download.speed_limit?.trim() ?? "");
+
+  const SPEED_PRESETS = new Set(["", "1M", "2M", "5M", "10M"]);
+
+  function sortItems(list: GenericDownloadItem[]): GenericDownloadItem[] {
+    if (sortBy === "created") return list;
+    const copy = list.slice();
+    copy.sort((a, b) => {
+      if (sortBy === "name") return a.name.localeCompare(b.name);
+      if (sortBy === "size") return (b.totalBytes ?? b.downloadedBytes) - (a.totalBytes ?? a.downloadedBytes);
+      if (sortBy === "speed") return b.speed - a.speed;
+      if (sortBy === "progress") return (b.percent ?? -1) - (a.percent ?? -1);
+      return 0;
+    });
+    return copy;
+  }
+
+  let filteredGenericList = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const matched = q
+      ? genericList.filter((d) =>
+          d.name.toLowerCase().includes(q)
+          || d.platform.toLowerCase().includes(q)
+          || (d.url?.toLowerCase().includes(q) ?? false)
+        )
+      : genericList;
+    return sortItems(matched);
+  });
+
   let grouped = $derived.by(() => {
     const active: GenericDownloadItem[] = [];
     const paused: GenericDownloadItem[] = [];
@@ -144,7 +187,7 @@
     const finished: GenericDownloadItem[] = [];
     const errored: GenericDownloadItem[] = [];
     const completed: GenericDownloadItem[] = [];
-    for (const d of genericList) {
+    for (const d of filteredGenericList) {
       if (d.status === "downloading" || d.status === "seeding") active.push(d);
       else if (d.status === "paused") paused.push(d);
       else if (d.status === "queued") queued.push(d);
@@ -156,6 +199,67 @@
     }
     return { active, paused, queued, finished, errored, completed };
   });
+
+  function toggleSelected(id: number) {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds = next;
+  }
+
+  function selectAllVisible() {
+    selectedIds = new Set(filteredGenericList.map((d) => d.id));
+  }
+
+  function clearSelection() {
+    selectedIds = new Set();
+  }
+
+  async function bulkAction(action: "pause" | "resume" | "retry" | "remove") {
+    const ids = [...selectedIds];
+    for (const id of ids) {
+      if (action === "pause") await pauseDownload(id);
+      else if (action === "resume") await resumeDownload(id);
+      else if (action === "retry") await retryDownload(id);
+      else if (action === "remove") await finishRemove(id, false);
+    }
+    if (action === "remove") clearSelection();
+  }
+
+  async function refreshAfterDownloads() {
+    try {
+      const res = await invoke<{ action: "quit" | "sleep" | "restart" | "shutdown" | null }>("after_downloads_get");
+      afterAction = res.action ?? "none";
+    } catch {}
+  }
+
+  async function changeAfterDownloads(value: string) {
+    const next = value as "none" | "quit" | "sleep" | "restart" | "shutdown";
+    try {
+      const res = await invoke<{ action: "quit" | "sleep" | "restart" | "shutdown" | null }>(
+        "after_downloads_set",
+        { action: next === "none" ? null : next },
+      );
+      afterAction = res.action ?? "none";
+      if (next !== "none") showToast("success", $t(`downloads.tools.after_downloads.armed_${next}`) as string);
+    } catch {
+      showToast("error", $t("common.error") as string);
+    }
+  }
+
+  function applyCustomSpeed() {
+    const cleaned = customSpeedText.trim().toUpperCase();
+    if (!cleaned || cleaned === "0") {
+      customSpeedText = "";
+      void updateSettings({ download: { speed_limit: "" } });
+      return;
+    }
+    if (/^\d+(?:\.\d+)?[KM]?$/.test(cleaned)) {
+      const val = /[KM]$/.test(cleaned) ? cleaned : `${cleaned}M`;
+      customSpeedText = val;
+      void updateSettings({ download: { speed_limit: val } });
+    }
+  }
 
   type StatusFilter = "all" | "active" | "queued" | "completed" | "failed";
   let statusFilter = $state<StatusFilter>("all");
@@ -175,19 +279,13 @@
     failed: statusFilter === "all" || statusFilter === "failed",
   });
 
-  let finishedFiltered = $derived.by(() => {
-    if (statusFilter === "completed") return grouped.completed;
-    if (statusFilter === "failed") return grouped.errored;
-    return grouped.finished;
-  });
-
   const FINISHED_PAGE_SIZE = 20;
   let finishedVisibleCount = $state(FINISHED_PAGE_SIZE);
 
-  let visibleFinished = $derived(
-    finishedFiltered.length <= finishedVisibleCount
-      ? finishedFiltered
-      : finishedFiltered.slice(0, finishedVisibleCount)
+  let visibleCompleted = $derived(
+    grouped.completed.length <= finishedVisibleCount
+      ? grouped.completed
+      : grouped.completed.slice(0, finishedVisibleCount)
   );
 
   let hasDownloads = $derived(genericList.length > 0);
@@ -322,7 +420,12 @@
   }
 
   async function removeItemWithFile(id: number) {
-    if (!(await confirm($t("downloads.delete_file_confirm")))) return;
+    if (!(await confirmDialog($t("downloads.delete_file_confirm") as string, {
+      title: $t("downloads.delete_file") as string,
+      kind: "warning",
+      okLabel: $t("downloads.delete_file") as string,
+      cancelLabel: $t("common.cancel") as string,
+    }))) return;
     try {
       await invoke("remove_download", { downloadId: id, deleteFile: true });
     } catch (e: any) {
@@ -332,9 +435,42 @@
   }
 
   async function clearFinished() {
-    if (!(await confirm($t("downloads.clear_confirm")))) return;
+    if (!(await confirmDialog($t("downloads.clear_confirm") as string, {
+      title: $t("downloads.clear_finished") as string,
+      kind: "warning",
+      okLabel: $t("downloads.clear_finished") as string,
+      cancelLabel: $t("common.cancel") as string,
+    }))) return;
     try {
       await invoke("clear_finished_downloads");
+      clearSelection();
+      showToast("success", $t("downloads.clear_finished_done") as string);
+    } catch (e: any) {
+      const msg = typeof e === "string" ? e : e.message ?? $t("common.error");
+      showToast("error", msg);
+    }
+  }
+
+  async function clearAllQueue() {
+    if (!(await confirmDialog($t("downloads.clear_all_confirm", { count: genericList.length }) as string, {
+      title: $t("downloads.clear_all") as string,
+      kind: "warning",
+      okLabel: $t("downloads.clear_all") as string,
+      cancelLabel: $t("common.cancel") as string,
+    }))) return;
+    try {
+      const removed = await invoke<number>("clear_all_downloads");
+      syncQueueState([]);
+      clearSelection();
+      detailId = null;
+      pendingRemove = null;
+      if (pendingRemoveTimer) {
+        clearTimeout(pendingRemoveTimer);
+        pendingRemoveTimer = null;
+      }
+      showToast("success", $t("downloads.clear_all_done", { count: removed }) as string, {
+        title: $t("downloads.clear_all") as string,
+      });
     } catch (e: any) {
       const msg = typeof e === "string" ? e : e.message ?? $t("common.error");
       showToast("error", msg);
@@ -426,8 +562,11 @@
           },
         });
       }
-      if (finishedCount > 0) {
-        actions.push({ id: "clear-finished", label: $t("downloads.clear_finished") as string, icon: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", onClick: clearFinished });
+      if (finishedCount > 0 && genericList.length > finishedCount) {
+        actions.push({ id: "clear-finished", label: $t("downloads.clear_finished") as string, icon: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11l2 2 4-4", onClick: clearFinished });
+      }
+      if (genericList.length > 0) {
+        actions.push({ id: "clear-all", label: $t("downloads.clear_all") as string, showLabel: true, icon: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", onClick: clearAllQueue });
       }
     } else if (viewMode === "history") {
       actions.push({ id: "import-archive", label: $t("downloads.archive_import") as string, icon: "M12 3v12M7 10l5 5 5-5M4 21h16", onClick: importArchive });
@@ -487,7 +626,12 @@
   }
 
   async function clearHistory() {
-    if (!(await confirm($t("downloads.history_clear_confirm") as string))) return;
+    if (!(await confirmDialog($t("downloads.history_clear_confirm") as string, {
+      title: $t("downloads.history_clear") as string,
+      kind: "warning",
+      okLabel: $t("downloads.history_clear") as string,
+      cancelLabel: $t("common.cancel") as string,
+    }))) return;
     try {
       await invoke("clear_download_history");
       historyEntries = [];
@@ -615,12 +759,36 @@
     }
   }
 
+  $effect(() => {
+    if (selectedIds.size === 0) return;
+    const valid = new Set(genericList.map((d) => d.id));
+    let changed = false;
+    for (const id of selectedIds) {
+      if (!valid.has(id)) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      selectedIds = new Set([...selectedIds].filter((id) => valid.has(id)));
+    }
+  });
+
   onMount(() => {
     window.addEventListener("keydown", onKeydown);
-    const tick = setInterval(() => { clock = Date.now(); }, 1000);
+    void refreshAfterDownloads();
+    const savedLimit = getSettings()?.download.speed_limit?.trim() ?? "";
+    if (savedLimit && !SPEED_PRESETS.has(savedLimit)) {
+      customSpeedText = savedLimit;
+    }
+    const stopTick = visibleInterval(() => { clock = Date.now(); }, 1000, { runOnVisible: true });
     return () => {
       window.removeEventListener("keydown", onKeydown);
-      clearInterval(tick);
+      stopTick();
+      if (pendingRemoveTimer) {
+        clearTimeout(pendingRemoveTimer);
+        pendingRemoveTimer = null;
+      }
     };
   });
 
@@ -635,13 +803,33 @@
       {/if}
       <div class="bulk-actions">
         <label class="speed-limit-field">
+          <span class="speed-limit-label">{$t('downloads.tools.after_downloads.title')}</span>
+          <select
+            class="speed-limit-selector"
+            value={afterAction}
+            onchange={(e) => changeAfterDownloads(e.currentTarget.value)}
+          >
+            <option value="none">{$t('downloads.tools.after_downloads.action_none')}</option>
+            <option value="quit">{$t('downloads.tools.after_downloads.action_quit')}</option>
+            <option value="sleep">{$t('downloads.tools.after_downloads.action_sleep')}</option>
+            <option value="restart">{$t('downloads.tools.after_downloads.action_restart')}</option>
+            <option value="shutdown">{$t('downloads.tools.after_downloads.action_shutdown')}</option>
+          </select>
+        </label>
+        <label class="speed-limit-field">
           <span class="speed-limit-label">{$t('settings.download.speed_limit')}</span>
           <select
             class="speed-limit-selector"
-            value={getSettings()?.download.speed_limit || "unlimited"}
+            value={SPEED_PRESETS.has(currentLimit) ? (currentLimit || "unlimited") : "custom"}
             onchange={(e) => {
               const val = e.currentTarget.value;
-              updateSettings({ download: { speed_limit: val === "unlimited" ? "" : val } });
+              if (val === "custom") {
+                if (!customSpeedText) customSpeedText = "3M";
+                applyCustomSpeed();
+              } else {
+                customSpeedText = "";
+                updateSettings({ download: { speed_limit: val === "unlimited" ? "" : val } });
+              }
             }}
           >
             <option value="unlimited">{$t('downloads.speed_unlimited')}</option>
@@ -649,10 +837,52 @@
             <option value="2M">2 MB/s</option>
             <option value="5M">5 MB/s</option>
             <option value="10M">10 MB/s</option>
+            <option value="custom">{$t('downloads.speed_custom')}</option>
           </select>
+          {#if !SPEED_PRESETS.has(currentLimit) || customSpeedText}
+            <input
+              type="text"
+              class="custom-speed-input"
+              dir="ltr"
+              spellcheck="false"
+              placeholder="2.5M"
+              bind:value={customSpeedText}
+              onchange={applyCustomSpeed}
+              aria-label={$t('downloads.speed_custom') as string}
+            />
+          {/if}
         </label>
       </div>
     </div>
+    <div class="queue-controls">
+      <input
+        type="search"
+        class="queue-search"
+        bind:value={searchQuery}
+        placeholder={$t('downloads.search_placeholder') as string}
+        aria-label={$t('downloads.search_placeholder') as string}
+      />
+      <select class="speed-limit-selector" bind:value={sortBy} aria-label={$t('downloads.sort_label') as string}>
+        <option value="created">{$t('downloads.sort_created')}</option>
+        <option value="name">{$t('downloads.sort_name')}</option>
+        <option value="size">{$t('downloads.sort_size')}</option>
+        <option value="speed">{$t('downloads.sort_speed')}</option>
+        <option value="progress">{$t('downloads.sort_progress')}</option>
+      </select>
+    </div>
+    {#if selectedIds.size > 0}
+      <div class="selection-bar" role="region" aria-label={$t('downloads.bulk_selected', { count: selectedIds.size }) as string}>
+        <span>{$t('downloads.bulk_selected', { count: selectedIds.size })}</span>
+        <div class="selection-btns">
+          <button type="button" class="btn btn-secondary btn-sm" onclick={selectAllVisible}>{$t('omnibox.playlist_all')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("pause")}>{$t('downloads.pause')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("resume")}>{$t('downloads.resume')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("retry")}>{$t('downloads.retry')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("remove")}>{$t('settings.rebrand.downloads.remove')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={clearSelection}>{$t('omnibox.playlist_none')}</button>
+        </div>
+      </div>
+    {/if}
     {/if}
 
     {#if viewMode === "active"}
@@ -715,17 +945,28 @@
         {/each}
       {/if}
 
-      {#if (showSection.completed || showSection.failed) && finishedFiltered.length > 0}
-        <h5 class="section-label">{$t('downloads.section_finished')}</h5>
-        {#each visibleFinished as item (item.id)}
+      {#if showSection.failed && grouped.errored.length > 0}
+        <h5 class="section-label">
+          {$t('downloads.section_failed')}
+        </h5>
+        {#each grouped.errored as item (item.id)}
           {@render genericItem(item)}
         {/each}
-        {#if finishedFiltered.length > finishedVisibleCount}
+      {/if}
+
+      {#if showSection.completed && grouped.completed.length > 0}
+        <h5 class="section-label">
+          {$t('downloads.section_finished')}
+        </h5>
+        {#each visibleCompleted as item (item.id)}
+          {@render genericItem(item)}
+        {/each}
+        {#if grouped.completed.length > finishedVisibleCount}
           <button
             class="button show-more-btn"
             onclick={() => { finishedVisibleCount += FINISHED_PAGE_SIZE; }}
           >
-            {$t('downloads.show_more', { count: finishedFiltered.length - finishedVisibleCount })}
+            {$t('downloads.show_more', { count: grouped.completed.length - finishedVisibleCount })}
           </button>
         {/if}
       {/if}
@@ -856,6 +1097,13 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="download-item" data-status={item.status} data-phase={item.phase} ondblclick={() => item.status === "complete" && item.filePath && openFile(item.filePath)}>
     <div class="item-row">
+      <input
+        type="checkbox"
+        class="item-select"
+        checked={selectedIds.has(item.id)}
+        onchange={() => toggleSelected(item.id)}
+        aria-label={item.name}
+      />
       <DownloadPoster
         src={item.thumbnail_url}
         kind={item.queueKind}
@@ -1073,6 +1321,19 @@
                 </svg>
               </button>
             {/if}
+            <button
+              type="button"
+              class="action-icon-btn"
+              onclick={() => { detailId = item.id; }}
+              aria-label={$t('downloads.detail.drawer_title')}
+              title={$t('downloads.detail.drawer_title')}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+            </button>
             <span class="item-status" data-status={item.status}>
               {$t(`downloads.status.${item.status}`)}
             </span>
@@ -1177,6 +1438,9 @@
               <span class="item-percent">{item.percent.toFixed(0)}%</span>
             {/if}
           </div>
+          {#if item.segments && item.segments.length > 1}
+            <SegmentProgressBar segments={item.segments} totalBytes={item.totalBytes} paused={item.status === "paused"} />
+          {/if}
         {/if}
 
         {#if item.status !== "queued"}
@@ -1195,6 +1459,8 @@
     if (leftoversId !== null) void finishRemove(leftoversId, deletePartials);
   }}
 />
+
+<DownloadDetailDrawer item={detailItem} onClose={() => { detailId = null; }} />
 
 <style>
   .history-archive-count {
@@ -1901,5 +2167,62 @@
     .item-row :global(.poster) { width: 84px; }
     .item-body :global(.phase-rail) { display: none; }
     .meta-author { max-width: 120px; }
+  }
+
+  .queue-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .queue-search {
+    flex: 1 1 200px;
+    height: 30px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    border: var(--hairline) solid var(--content-border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .custom-speed-input {
+    width: 70px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: var(--hairline) solid var(--content-border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .selection-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-mut);
+    box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
+    font-size: var(--text-sm);
+    color: var(--text);
+  }
+
+  .selection-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .item-select {
+    margin-top: 6px;
+    flex-shrink: 0;
+    accent-color: var(--accent);
   }
 </style>

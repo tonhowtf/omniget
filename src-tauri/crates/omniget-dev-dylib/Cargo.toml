@@ -1,0 +1,50 @@
+[package]
+name = "omniget-dev-dylib"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["dylib"]
+doctest = false
+test = false
+
+[package.metadata.cargo-machete]
+ignored = [
+    "omniget-workspace-hack",
+    "omniget-core",
+    "omniget-canvas-core",
+    "omniget-audio",
+    "omniget-washmybelly",
+    "omniget-telegram",
+    "omniget-convert",
+    "omniget-devtools",
+    "omniget-phonechat",
+    "librqbit",
+    "tauri",
+    "axum",
+    "reqwest",
+    "tauri-plugin-shell",
+    "tauri-plugin-dialog",
+    "tauri-plugin-notification",
+    "tauri-plugin-fs",
+]
+
+[dependencies]
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+omniget-core = { path = "../../omniget-core", default-features = false }
+omniget-canvas-core = { path = "../omniget-canvas-core" }
+omniget-audio = { path = "../omniget-audio" }
+omniget-washmybelly = { path = "../omniget-washmybelly" }
+omniget-telegram = { path = "../omniget-telegram" }
+omniget-convert = { path = "../omniget-convert", default-features = false }
+omniget-devtools = { path = "../omniget-devtools" }
+omniget-phonechat = { path = "../../omniget-phonechat" }
+librqbit = "8.1.1"
+tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-fs = "2"
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "socks"] }

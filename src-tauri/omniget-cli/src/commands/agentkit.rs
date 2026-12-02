@@ -5,52 +5,21 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context};
 use serde_json::{json, Value};
 
-struct Bridge {
-    base: String,
-    token: String,
-    http: reqwest::Client,
-}
+struct Bridge(super::agent::Bridge);
 
 impl Bridge {
-    fn open() -> anyhow::Result<Self> {
-        let dir =
-            omniget_core::core::paths::app_data_dir().ok_or_else(|| anyhow!("no app data dir"))?;
-        let raw = std::fs::read_to_string(dir.join("settings.json"))
-            .context("settings.json not found: open the OmniGet app once")?;
-        let json: Value = serde_json::from_str(&raw)?;
-        let bridge = &json["app_settings"]["bridge"];
-        let port = bridge["port"]
-            .as_u64()
-            .filter(|p| *p > 0)
-            .ok_or_else(|| anyhow!("the app has no bridge port yet: open OmniGet once"))?;
-        Ok(Self {
-            base: format!("http://127.0.0.1:{port}"),
-            token: super::agent::resolve_token(
-                std::env::var("OMNIGET_TOKEN").ok(),
-                std::fs::read_to_string(dir.join("llm").join("cli-token")).ok(),
-                bridge["token"].as_str(),
-            ),
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(300))
-                .build()?,
-        })
+    async fn connect() -> anyhow::Result<Self> {
+        Ok(Self(super::launch::connect().await?))
     }
 
     async fn call(&self, action: &str, body: Value) -> anyhow::Result<Value> {
-        let res = self
-            .http
-            .post(format!("{}/v1/agentkit/{action}", self.base))
-            .bearer_auth(&self.token)
-            .json(&body)
-            .send()
+        self.0
+            .post_with_timeout(
+                &format!("/v1/agentkit/{action}"),
+                body,
+                Duration::from_secs(300),
+            )
             .await
-            .context("the OmniGet app is not running (the bridge did not answer)")?;
-        let status = res.status();
-        let body: Value = res.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            bail!("{}", body["error"].as_str().unwrap_or(status.as_str()));
-        }
-        Ok(body)
     }
 }
 
@@ -324,8 +293,10 @@ async fn plan_and_apply(
     json_out: bool,
 ) -> anyhow::Result<()> {
     let plan = bridge.call(action, body).await?;
-    if json_out && (opts.dry_run || !opts.yes) {
-        println!("{}", serde_json::to_string_pretty(&plan)?);
+    if json_out {
+        if opts.dry_run || !opts.yes {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        }
     } else {
         print_plan(&plan, opts.dry_run);
     }
@@ -333,13 +304,17 @@ async fn plan_and_apply(
         return Ok(());
     }
     if !has_changes(&plan) {
-        if !json_out {
+        if json_out && opts.yes {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        } else if !json_out {
             println!("nothing to write");
         }
         return Ok(());
     }
     if !confirm(opts.yes, "apply this plan?")? {
-        println!("cancelled; nothing written");
+        if !json_out {
+            println!("cancelled; nothing written");
+        }
         return Ok(());
     }
     let report = bridge
@@ -391,7 +366,7 @@ pub async fn execute(cmd: AgentkitCommand, json_out: bool) -> anyhow::Result<()>
         std::io::stdout().flush().ok();
         std::process::exit(code);
     }
-    let bridge = Bridge::open()?;
+    let bridge = Bridge::connect().await?;
     match cmd {
         AgentkitCommand::StatuslineShim { .. } => unreachable!(),
         AgentkitCommand::Search { query, kind, limit } => {
@@ -516,18 +491,23 @@ pub async fn execute(cmd: AgentkitCommand, json_out: bool) -> anyhow::Result<()>
             if hits.is_empty() {
                 bail!("`{id}` is not installed (see `omniget agentkit list`)");
             }
-            for r in &hits {
-                println!(
-                    "remove {}  {} from {}",
-                    r["install_id"].as_str().unwrap_or(""),
-                    r["component"]["id"].as_str().unwrap_or(""),
-                    r["target"].as_str().unwrap_or("")
-                );
-                for f in r["files"].as_array().into_iter().flatten() {
-                    println!("  {}", f["path"].as_str().unwrap_or(""));
+            if !json_out {
+                for r in &hits {
+                    println!(
+                        "remove {}  {} from {}",
+                        r["install_id"].as_str().unwrap_or(""),
+                        r["component"]["id"].as_str().unwrap_or(""),
+                        r["target"].as_str().unwrap_or("")
+                    );
+                    for f in r["files"].as_array().into_iter().flatten() {
+                        println!("  {}", f["path"].as_str().unwrap_or(""));
+                    }
                 }
             }
             if dry_run || !confirm(yes, "remove these?")? {
+                if json_out {
+                    return print_json(&json!({ "dry_run": dry_run, "matches": hits }));
+                }
                 return Ok(());
             }
             let r = bridge
@@ -637,7 +617,9 @@ pub async fn execute(cmd: AgentkitCommand, json_out: bool) -> anyhow::Result<()>
                             body["scope"] = json!(s);
                         }
                     }
-                    println!("{}: {} items", stack.name, ids.len());
+                    if !json_out {
+                        println!("{}: {} items", stack.name, ids.len());
+                    }
                     body["ids"] = json!(ids);
                 }
                 (None, Some(tool)) => {
@@ -651,7 +633,9 @@ pub async fn execute(cmd: AgentkitCommand, json_out: bool) -> anyhow::Result<()>
                     if n == 0 {
                         bail!("{tool} has nothing installed that OmniGet can copy");
                     }
-                    println!("{tool}: {n} components");
+                    if !json_out {
+                        println!("{tool}: {n} components");
+                    }
                     if opts.target.is_empty() {
                         bail!("pass --target with the tools to copy into");
                     }
@@ -676,11 +660,12 @@ pub async fn execute(cmd: AgentkitCommand, json_out: bool) -> anyhow::Result<()>
                         p.set_extension("omnistack");
                     }
                     std::fs::write(&p, text + "\n")?;
-                    println!(
-                        "{} ({} items)",
-                        p.display(),
-                        stack["items"].as_array().map(|a| a.len()).unwrap_or(0)
-                    );
+                    let count = stack["items"].as_array().map(|a| a.len()).unwrap_or(0);
+                    if json_out {
+                        print_json(&json!({ "path": p, "items": count }))?;
+                    } else {
+                        println!("{} ({count} items)", p.display());
+                    }
                 }
                 None => println!("{text}"),
             }

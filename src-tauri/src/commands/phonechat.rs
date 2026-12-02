@@ -68,32 +68,32 @@ fn base_dir(app: &AppHandle, out_dir: Option<String>) -> PathBuf {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_status(app: AppHandle) -> Result<Status, String> {
     Ok(wa(&app)?.status())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_connect(app: AppHandle) -> Result<Status, String> {
     wa(&app)?.connect().await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_disconnect(app: AppHandle) -> Result<Status, String> {
     wa(&app)?.disconnect().await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_pair_phone(app: AppHandle, phone: String) -> Result<String, String> {
     wa(&app)?.pair_phone(&phone).await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_logout(app: AppHandle) -> Result<Status, String> {
     wa(&app)?.logout().await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_chats(
     app: AppHandle,
     query: Option<String>,
@@ -101,7 +101,7 @@ pub async fn phonechat_chats(
     wa(&app)?.chats(query.as_deref()).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_messages(
     app: AppHandle,
     chat: String,
@@ -111,12 +111,12 @@ pub async fn phonechat_messages(
     wa(&app)?.messages(&chat, before, limit).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_mark_read(app: AppHandle, chat: String) -> Result<usize, String> {
     wa(&app)?.mark_read(&chat).await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_send_text(
     app: AppHandle,
     chat: String,
@@ -129,7 +129,7 @@ pub async fn phonechat_send_text(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_react(
     app: AppHandle,
     chat: String,
@@ -139,7 +139,7 @@ pub async fn phonechat_react(
     wa(&app)?.react(&chat, &id, &emoji).await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_send_file(
     app: AppHandle,
     chat: String,
@@ -152,7 +152,7 @@ pub async fn phonechat_send_file(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_tag(
     app: AppHandle,
     chat: String,
@@ -162,7 +162,7 @@ pub async fn phonechat_tag(
     wa(&app)?.tag_chat(&chat, &tag, on).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_field(
     app: AppHandle,
     chat: String,
@@ -172,56 +172,56 @@ pub async fn phonechat_field(
     wa(&app)?.set_field(&chat, &key, &value).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_contacts_export(app: AppHandle, path: String) -> Result<usize, String> {
     let w = wa(&app)?;
-    tauri::async_runtime::spawn_blocking(move || w.export_contacts(std::path::Path::new(&path)))
+    crate::omniget_ipc::spawn_blocking(move || w.export_contacts(std::path::Path::new(&path)))
         .await
         .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_draft(app: AppHandle, chat: String) -> Result<Option<String>, String> {
     wa(&app)?.draft(&chat).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_draft_clear(app: AppHandle, chat: String) -> Result<bool, String> {
     wa(&app)?.draft_clear(&chat).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_tags(app: AppHandle) -> Result<Vec<(String, u32)>, String> {
     wa(&app)?.tags().map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rules(app: AppHandle) -> Result<RulesState, String> {
     wa(&app)?.rules_state().map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rule_save(app: AppHandle, rule: Rule) -> Result<Rule, String> {
     wa(&app)?.rule_save(rule).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rule_enable(app: AppHandle, id: i64, enabled: bool) -> Result<Rule, String> {
     wa(&app)?.rule_enable(id, enabled).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rule_delete(app: AppHandle, id: i64) -> Result<bool, String> {
     wa(&app)?.rule_delete(id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rules_limits(app: AppHandle, limits: Limits) -> Result<Limits, String> {
     wa(&app)?.set_limits(limits).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rule_test(
     app: AppHandle,
     text: String,
@@ -230,7 +230,7 @@ pub async fn phonechat_rule_test(
     wa(&app)?.rule_test(chat.as_deref(), &text).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_rule_runs(
     app: AppHandle,
     limit: Option<u32>,
@@ -238,12 +238,12 @@ pub async fn phonechat_rule_runs(
     wa(&app)?.rule_runs(limit.unwrap_or(30)).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_opt_in(app: AppHandle, chat: String) -> Result<bool, String> {
     wa(&app)?.opt_in(&chat).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_find(
     app: AppHandle,
     query: String,
@@ -254,7 +254,7 @@ pub async fn phonechat_find(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_wait(
     app: AppHandle,
     chat: Option<String>,
@@ -279,7 +279,7 @@ pub async fn phonechat_wait(
     .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_schedule(
     app: AppHandle,
     chat: String,
@@ -292,7 +292,7 @@ pub async fn phonechat_schedule(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_scheduled(
     app: AppHandle,
     include_done: Option<bool>,
@@ -302,27 +302,27 @@ pub async fn phonechat_scheduled(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_cancel_scheduled(app: AppHandle, id: i64) -> Result<bool, String> {
     wa(&app)?.cancel_scheduled(id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_request_older(app: AppHandle, chat: String) -> Result<(), String> {
     wa(&app)?.request_older(&chat).await.map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_media_stats(app: AppHandle, chat: String) -> Result<MediaStats, String> {
     wa(&app)?.media_stats(&chat).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_default_dir(app: AppHandle) -> Result<String, String> {
     Ok(base_dir(&app, None).to_string_lossy().into_owned())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_download_media(
     app: AppHandle,
     chat: String,
@@ -336,7 +336,7 @@ pub async fn phonechat_download_media(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_download_chat_media(
     app: AppHandle,
     chat: String,
@@ -350,12 +350,12 @@ pub async fn phonechat_download_chat_media(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_cancel_download(app: AppHandle, job_id: String) -> Result<bool, String> {
     Ok(wa(&app)?.cancel_download(&job_id))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_export_name(
     app: AppHandle,
     chat: String,
@@ -364,7 +364,7 @@ pub async fn phonechat_export_name(
     wa(&app)?.suggested_export_name(&chat, format).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn phonechat_export(
     app: AppHandle,
     chat: String,
@@ -375,7 +375,7 @@ pub async fn phonechat_export(
     let labels = labels.unwrap_or_default();
     let w = wa(&app)?;
     let target = PathBuf::from(path);
-    tokio::task::spawn_blocking(move || w.export(&chat, format, &target, &labels))
+    omniget_core::core::blocking::spawn_blocking(move || w.export(&chat, format, &target, &labels))
         .await
         .map_err(|e| e.to_string())?
         .map_err(err)
@@ -383,7 +383,7 @@ pub async fn phonechat_export(
 
 #[cfg(test)]
 mod tests {
-    use omniget_core::core::canvas::companion::{
+    use omniget_canvas_core::canvas::companion::{
         ollama_generate, ollama_models, DEFAULT_OLLAMA_URL,
     };
     use omniget_phonechat::rules::{ai_reply, ai_system, ai_user};

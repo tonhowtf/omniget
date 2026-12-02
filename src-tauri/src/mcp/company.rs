@@ -36,7 +36,7 @@ pub async fn call(p: &Principal, name: &str, a: Value) -> Result<Value, String> 
     }
     let channel = format!("mcp:{}", p.name);
     let echo = method.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         let st = co::store()?;
         let out = rpc::dispatch_external(&st, &method, &args, &channel, write);
         if out.is_ok() && write {

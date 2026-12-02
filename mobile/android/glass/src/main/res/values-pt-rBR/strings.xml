@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen reader labels and default button text of the glass components (Brazilian Portuguese) -->
+<resources>
+  <string name="glass_back">Voltar</string>
+  <string name="glass_close">Fechar</string>
+  <string name="glass_cancel">Cancelar</string>
+  <string name="glass_done">Concluir</string>
+  <string name="glass_ok">OK</string>
+  <string name="glass_resize">Redimensionar</string>
+  <string name="glass_tab_badge">%1$s, %2$d não lidas</string>
+</resources>

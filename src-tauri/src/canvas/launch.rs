@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::canvas::model::{AgentKind as CanvasAgent, CanvasNode, NodeKind};
-use omniget_core::core::canvas::roles;
-use omniget_core::core::term::agent::AgentKind as TermAgent;
-use omniget_core::core::term::session::{TermInfo, TermOpen};
+use omniget_canvas_core::canvas::model::{AgentKind as CanvasAgent, CanvasNode, NodeKind};
+use omniget_canvas_core::canvas::roles;
+use omniget_canvas_core::term::agent::AgentKind as TermAgent;
+use omniget_canvas_core::term::session::{TermInfo, TermOpen};
 use tauri::AppHandle;
 
 pub const DEFAULT_OLLAMA_MODEL: &str = "llama3.2";
@@ -88,7 +88,7 @@ pub fn agent_command(n: &CanvasNode) -> Vec<String> {
                 .collect();
         }
         Some(serde_json::Value::String(s)) if !s.trim().is_empty() => {
-            return omniget_core::core::canvas::lead::split_command(s);
+            return omniget_canvas_core::canvas::lead::split_command(s);
         }
         _ => {}
     }
@@ -134,15 +134,15 @@ fn base_env(n: &CanvasNode, ws: &str, tid: &str) -> HashMap<String, String> {
             }
         }
     }
-    omniget_core::core::canvas::accounts::strip_config_vars(&mut env);
+    omniget_canvas_core::canvas::accounts::strip_config_vars(&mut env);
     env
 }
 
 fn shell_integration(
     tid: &str,
     env: &HashMap<String, String>,
-) -> Option<omniget_core::core::term::agent::launch::Launch> {
-    use omniget_core::core::term::agent::launch::{recipe, LaunchCtx};
+) -> Option<omniget_canvas_core::term::agent::launch::Launch> {
+    use omniget_canvas_core::term::agent::launch::{recipe, LaunchCtx};
     let data = omniget_core::core::paths::app_data_dir()?;
     let ctx = LaunchCtx {
         terminal_id: tid.to_string(),
@@ -267,7 +267,7 @@ pub async fn ensure(
     let generic = agent == "shell"
         && command.first().is_some_and(|p| {
             !matches!(
-                omniget_core::core::term::session::foreground::label_for(p).as_str(),
+                omniget_canvas_core::term::session::foreground::label_for(p).as_str(),
                 "zsh"
                     | "bash"
                     | "fish"
@@ -282,7 +282,7 @@ pub async fn ensure(
         });
     let (account, accounts) = super::accounts::prepare(ws, floor, &node, &agent)?;
     if opts.restore && command.len() == 1 {
-        if let Some(sid) = omniget_core::core::term::session::history::agent_session(&tid) {
+        if let Some(sid) = omniget_canvas_core::term::session::history::agent_session(&tid) {
             let rc = super::accounts::ResumeCtx {
                 ws,
                 floor,
@@ -305,7 +305,7 @@ pub async fn ensure(
         .map(str::to_string);
     let mut env = base_env(&node, ws, &tid);
     let mut env_remove: Vec<String> = Vec::new();
-    omniget_core::core::canvas::accounts::apply(&account, &mut env, &mut env_remove);
+    omniget_canvas_core::canvas::accounts::apply(&account, &mut env, &mut env_remove);
 
     let mut first_prompt = None;
     if let Some(role_id) = node.data_str("roleId").filter(|r| !r.is_empty()) {
@@ -317,7 +317,7 @@ pub async fn ensure(
                 agent.clone(),
                 cwd.clone(),
             );
-            let plan = tauri::async_runtime::spawn_blocking(move || {
+            let plan = crate::omniget_ipc::spawn_blocking(move || {
                 roles::launch_plan(&s, &ws2, &role, &CanvasAgent::parse(&ag), c.as_deref())
             })
             .await
@@ -344,7 +344,7 @@ pub async fn ensure(
 
     if !ws.is_empty() {
         let (h, ws2, fl2, n2) = (app.clone(), ws.to_string(), floor.to_string(), node.clone());
-        let ne = tauri::async_runtime::spawn_blocking(move || {
+        let ne = crate::omniget_ipc::spawn_blocking(move || {
             super::cords::host().terminal_env_for(&h, &ws2, &fl2, &n2)
         })
         .await
@@ -353,7 +353,7 @@ pub async fn ensure(
         match ne {
             Ok(ne) => {
                 env.extend(ne.env);
-                omniget_core::core::canvas::accounts::merge_remove(&mut env_remove, ne.env_remove);
+                omniget_canvas_core::canvas::accounts::merge_remove(&mut env_remove, ne.env_remove);
                 if !command.is_empty() && !ne.args.is_empty() {
                     let rest = command.split_off(1);
                     command.extend(ne.args);
@@ -397,7 +397,7 @@ pub async fn ensure(
         ..Default::default()
     };
     let m2 = m.clone();
-    let info = tauri::async_runtime::spawn_blocking(move || m2.open(req))
+    let info = crate::omniget_ipc::spawn_blocking(move || m2.open(req))
         .await
         .map_err(|e| format!("PTY_OPEN: {e}"))??;
     super::accounts::launched(&tid, &account);
@@ -442,7 +442,7 @@ pub async fn ensure(
                     let _ = m.submit(&id);
                 }
                 if one_shot && took_turn(&m, &id, born, sent_ms, &text).await {
-                    let op = omniget_core::core::canvas::ops::Op::update_node(
+                    let op = omniget_canvas_core::canvas::ops::Op::update_node(
                         &node_id,
                         serde_json::json!({ "data": { "initialPrompt": null } }),
                     );
@@ -464,7 +464,7 @@ pub async fn ensure(
 }
 
 pub async fn wait_ready(tid: &str) {
-    use omniget_core::core::term::agent::AgentState;
+    use omniget_canvas_core::term::agent::AgentState;
     let m = crate::pty::term();
     let start = std::time::Instant::now();
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -513,18 +513,18 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn same_process(m: &omniget_core::core::term::TermManager, id: &str, born: i64) -> bool {
+fn same_process(m: &omniget_canvas_core::term::TermManager, id: &str, born: i64) -> bool {
     m.info(id).is_some_and(|i| i.alive && i.created_at == born)
 }
 
 async fn took_turn(
-    m: &omniget_core::core::term::TermManager,
+    m: &omniget_canvas_core::term::TermManager,
     id: &str,
     born: i64,
     sent_ms: i64,
     text: &str,
 ) -> bool {
-    use omniget_core::core::term::agent::{AgentState, SignalSource};
+    use omniget_canvas_core::term::agent::{AgentState, SignalSource};
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(600) {
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -662,7 +662,7 @@ pub async fn answer_trust(ws: &str, tid: &str) -> Result<bool, String> {
         return Ok(false);
     };
     trust_allowed(ws, tid)?;
-    let key = |k: &str| omniget_core::core::term::input::KeyInput {
+    let key = |k: &str| omniget_canvas_core::term::input::KeyInput {
         key: k.to_string(),
         ..Default::default()
     };
@@ -720,11 +720,11 @@ async fn watch_trust(tid: &str, born: i64, ws: &str, node_id: &str) {
 }
 
 async fn wait_for_prompt_ready(
-    m: &omniget_core::core::term::TermManager,
+    m: &omniget_canvas_core::term::TermManager,
     id: &str,
     born: i64,
 ) -> bool {
-    use omniget_core::core::term::AgentState;
+    use omniget_canvas_core::term::AgentState;
     let started = std::time::Instant::now();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let mut last_text = String::new();
@@ -812,7 +812,7 @@ pub fn composer_holds(screen: &str, sent: &str) -> bool {
 }
 
 pub fn agent_busy(tid: &str) -> bool {
-    use omniget_core::core::term::AgentState;
+    use omniget_canvas_core::term::AgentState;
     crate::pty::term().agent_state(tid).is_some_and(|s| {
         matches!(
             s.state,

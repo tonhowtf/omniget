@@ -10,7 +10,7 @@ pub struct KindView {
     base_url_editable: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_keys_kinds() -> Vec<KindView> {
     ai_keys::KINDS
         .iter()
@@ -34,7 +34,7 @@ pub struct McpStatus {
     pub snippets: Vec<(String, String)>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_status(app: tauri::AppHandle) -> McpStatus {
     let settings = crate::storage::config::load_settings(&app);
     let url = if settings.bridge.port == 0 {
@@ -60,18 +60,18 @@ pub fn tool_mcp_status(app: tauri::AppHandle) -> McpStatus {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_set_enabled(enabled: bool) -> Result<bool, String> {
     crate::mcp::set_enabled(enabled)?;
     Ok(crate::mcp::enabled())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_access_get() -> serde_json::Value {
     crate::mcp::access::describe()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_access_set(
     access: crate::mcp::access::Access,
 ) -> Result<serde_json::Value, String> {
@@ -79,18 +79,18 @@ pub fn tool_mcp_access_set(
     Ok(crate::mcp::access::describe())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_clients() -> Result<Vec<crate::mcp::policy::Principal>, String> {
     crate::mcp::policy::list()
 }
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_client_create(
     name: String,
     scopes: Vec<String>,
 ) -> Result<crate::mcp::policy::ConnectionGrant, String> {
     crate::mcp::policy::create(name, scopes)
 }
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_ai_create(
     app: tauri::AppHandle,
     name: String,
@@ -114,43 +114,43 @@ pub async fn connect_ai_create(
     Ok(created)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn connect_ai_list() -> Result<Vec<crate::mcp::public::Listed>, String> {
     crate::mcp::public::list()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn connect_tunnel_status() -> crate::mcp::tunnel::Status {
     crate::mcp::tunnel::status()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_tunnel_start(
     app: tauri::AppHandle,
 ) -> Result<crate::mcp::tunnel::Status, String> {
     crate::mcp::tunnel::start(&app).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn connect_tunnel_stop(app: tauri::AppHandle) -> crate::mcp::tunnel::Status {
     crate::mcp::tunnel::stop(&app)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_client_revoke(id: String) -> Result<(), String> {
     crate::mcp::policy::revoke(&id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_root_grant(principal: String, path: String) -> Result<String, String> {
     crate::mcp::artifacts::grant_root(&principal, std::path::Path::new(&path))
 }
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_root_revoke(id: String) -> Result<(), String> {
     crate::mcp::artifacts::revoke_root(&id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_client_snippets(
     app: tauri::AppHandle,
     token: String,
@@ -163,7 +163,7 @@ pub fn tool_mcp_client_snippets(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tool_mcp_executors(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<serde_json::Value, String> {
@@ -193,7 +193,7 @@ fn executors_now(state: &tauri::State<'_, crate::AppState>) -> serde_json::Value
         )
         .collect::<Vec<_>>())
 }
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_execution_grant(
     state: tauri::State<'_, crate::AppState>,
     principal: String,
@@ -256,7 +256,7 @@ pub fn tool_mcp_execution_grant(
     )
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_execution_grant_revoke(grant_id: String) -> Result<(), String> {
     let db = omniget_core::core::assist::db::global()?;
     omniget_core::core::assist::authority::revoke(&db, &grant_id)
@@ -276,7 +276,7 @@ fn short_path(p: &str) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_execution_grants_list(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<serde_json::Value, String> {
@@ -365,12 +365,12 @@ pub fn tool_mcp_execution_grants_list(
     Ok(json!({"grants":grants,"roots":roots,"derived":derived}))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_network_grant(principal: String, endpoints: Vec<String>) -> Result<(), String> {
     crate::mcp::network_grants::set(&principal, &endpoints)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_gateway_grant(
     principal: String,
     write: bool,
@@ -379,12 +379,12 @@ pub fn tool_mcp_gateway_grant(
     crate::mcp::gateway_grants::set(&principal, write, transfer)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_media_configure(path: String) -> Result<(), String> {
     let db = omniget_core::core::assist::db::global()?;
     omniget_core::core::assist::media_tools::configure_local_cli(&db, std::path::Path::new(&path))
 }
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_media_budget(
     principal: String,
     mission: String,

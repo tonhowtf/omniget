@@ -1,12 +1,12 @@
 [package]
 name = "omniget-cli"
 default-run = "omniget-cli"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "OmniGet command line: download from YouTube, Instagram, X and the sites yt-dlp supports, and run AI agent jobs and loops"
 
 [package.metadata.cargo-machete]
-ignored = ["sysinfo", "tauri-winres"]
+ignored = ["sysinfo", "tauri-winres", "omniget-workspace-hack"]
 
 [build-dependencies]
 tauri-winres = "0.3"
@@ -16,22 +16,34 @@ name = "omniget-hook-shim"
 path = "src/bin/omniget-hook-shim.rs"
 
 [dependencies]
+omniget-workspace-hack = { path = "../crates/omniget-workspace-hack" }
 omniget-core = { path = "../omniget-core" }
+omniget-canvas-core = { path = "../crates/omniget-canvas-core" }
+omniget-convert = { path = "../crates/omniget-convert" }
+omniget-telegram = { path = "../crates/omniget-telegram" }
 sysinfo = "0.39.6"
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
 clap = { version = "4", features = ["derive"] }
 indicatif = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 directories = "6"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 sha2 = "0.10"
 hex = "0.4"
+base64 = "0.22.1"
+constant_time_eq = "0.4"
+rand = "0.10.0"
+tower-http = { version = "0.6", features = ["cors"] }
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+async-stream = "0.3"
 
 futures = "0.3"
 oauth2 = "=5.0.0"
-axum = "0.8"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }

@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
 import {revisions,backendInputs} from './inputs.mjs';
 import {copyChanged,fileDigest} from './artifacts.mjs';
+import {cargoEnv} from '../cargo-env.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const argv=process.argv.slice(2), command=argv[0]??'start';
 const option=(name,fallback)=>argv.includes(name)?argv[argv.indexOf(name)+1]:fallback;
@@ -89,7 +90,7 @@ async function start() {
  const fd=openSync(lock,'wx',0o600);writeFileSync(fd,String(process.pid));closeSync(fd);
  const port=Number(option('--port','1430'));
  const sessionId=randomUUID(),profile=path.join(directory,'profile');mkdirSync(profile,{recursive:true,mode:0o700});
- const env={...process.env,OMNIGET_DATA_DIR:profile,OMNIGET_DEV_SESSION:sessionId,OMNIGET_DEV_URL:`http://localhost:${port}`,OMNIGET_TEST_DRIVER:'1',TAURI_CONFIG:JSON.stringify({build:{devUrl:`http://localhost:${port}`}})};
+ const env={...cargoEnv(),OMNIGET_DATA_DIR:profile,OMNIGET_DEV_SESSION:sessionId,OMNIGET_DEV_URL:`http://localhost:${port}`,OMNIGET_TEST_DRIVER:'1',TAURI_CONFIG:JSON.stringify({build:{devUrl:`http://localhost:${port}`}})};
  let state={schemaVersion:1,sessionId,supervisorRevision:fileDigest(fileURLToPath(import.meta.url)),supervisorPid:process.pid,root,profile,phase:'starting',...revisions(root)};
  let app,vite,buildChild,stopping=false,busy=false,again=false,timer;let backendGeneration=0;const watchers=[];
  function save(extra={}){const previousPhase=state.phase;Object.assign(state,extra,{updatedAt:new Date().toISOString()});writeFileSync(stateFile+'.tmp',JSON.stringify(state,null,2),{mode:0o600});renameSync(stateFile+'.tmp',stateFile);appendFileSync(path.join(directory,'events.jsonl'),JSON.stringify(state)+'\n');if(previousPhase!==state.phase)emit({phase:state.phase,requestedRevision:state.requestedRevision,cargoMs:state.cargoMs,bootId:state.bootId,...(state.error?{error:state.error}:{})});}
@@ -121,7 +122,7 @@ async function start() {
   try {
    do {
     again=false;const generation=backendGeneration;const requested=revisions(root);save({...requested,phase:'building',error:null,stale:true});const started=performance.now();
-    const args=['build','-p','omniget','-p','omniget-cli','--bin','omniget','--bin','omniget-worker','--bin','omniget-mcp','--message-format=json'];
+    const args=['build','-p','omniget','-p','omniget-cli','--bin','omniget','--bin','omniget-worker','--bin','omniget-mcp','--message-format=json',...(process.env.OMNIGET_DEV_DYLIB==='1'?['--features','omniget/dev-dylib']:[])];
     buildChild=spawn('cargo',args,{cwd:path.join(root,'src-tauri'),env,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});let stdout='',stderr='',lockStarted=null,lockWaitMs=0;
     buildChild.stdout.on('data',b=>{if(lockStarted!==null){lockWaitMs=performance.now()-lockStarted;lockStarted=null;}stdout+=b;log('cargo',b);});buildChild.stderr.on('data',b=>{if(String(b).includes('Blocking waiting for file lock'))lockStarted=performance.now();stderr+=b;log('cargo',b);});
     const compiling=buildChild;let timedOut=false;
@@ -139,7 +140,7 @@ async function start() {
       save({...revisions(root),phase:'ready',stale:false,cargoMs,workerCopied:false,reused:true});continue;
     }
     const run=path.join(directory,'artifacts',backendBuildId+'-'+workerBuildId);mkdirSync(run,{recursive:true});
-    copyChanged(binary('omniget'),path.join(run,'omniget'));copyChanged(binary('omniget-mcp'),path.join(directory,'omniget-mcp'));const worker=copyChanged(binary('omniget-worker'),path.join(run,'omniget-worker'));
+    copyChanged(binary('omniget'),path.join(run,'omniget'),backendBuildId);copyChanged(binary('omniget-mcp'),path.join(directory,'omniget-mcp'));const worker=copyChanged(binary('omniget-worker'),path.join(run,'omniget-worker'),workerBuildId);
     let route='/downloads';try{const view=(await rpc(state,'inspect')).structuredContent;if(!view.sensitive)route=view.route;}catch{}
     save({phase:'restarting',cargoMs,backendBuildId,workerBuildId,workerCopied:worker.copied,stale:true});await stopChild(app);
     const bootId=randomUUID();save({bootId});

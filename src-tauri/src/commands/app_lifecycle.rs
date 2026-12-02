@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::AppHandle;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn force_exit_app(app: AppHandle) {
     app.exit(0);
 }
@@ -14,7 +14,7 @@ pub struct DebugInfo {
     pub proxy_enabled: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_debug_info(app: AppHandle) -> DebugInfo {
     let settings = crate::storage::config::load_settings(&app);
     DebugInfo {
@@ -33,7 +33,7 @@ pub struct PortableInfo {
     pub macos_webview_notice: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_portable_info() -> PortableInfo {
     let is_portable = std::env::var("OMNIGET_PORTABLE").ok().as_deref() == Some("1");
 
@@ -54,12 +54,13 @@ pub struct InstallInfo {
 fn detect_install_info(
     os: &str,
     portable: bool,
+    windows_bundled: bool,
     flatpak: bool,
     appimage: bool,
     has_deb_marker: bool,
     has_rpm_marker: bool,
 ) -> InstallInfo {
-    if portable {
+    if portable || (os == "windows" && !windows_bundled) {
         let download_url = match os {
             "windows" => "https://getomniget.com/download/windows",
             "macos" => "https://getomniget.com/download/macos",
@@ -160,7 +161,7 @@ fn linux_package_markers() -> (bool, bool) {
     (false, false)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_install_info() -> InstallInfo {
     let portable = std::env::var("OMNIGET_PORTABLE").ok().as_deref() == Some("1");
     let flatpak =
@@ -171,9 +172,14 @@ pub fn get_install_info() -> InstallInfo {
     } else {
         (false, false)
     };
+    let windows_bundled = matches!(
+        tauri::utils::platform::bundle_type(),
+        Some(tauri::utils::config::BundleType::Nsis | tauri::utils::config::BundleType::Msi)
+    );
     detect_install_info(
         std::env::consts::OS,
         portable,
+        windows_bundled,
         flatpak,
         appimage,
         has_deb,
@@ -187,32 +193,43 @@ mod tests {
 
     #[test]
     fn linux_deb_and_rpm_do_not_claim_self_update() {
-        let deb = detect_install_info("linux", false, false, false, true, false);
+        let deb = detect_install_info("linux", false, true, false, false, true, false);
         assert_eq!(deb.kind, "deb");
         assert!(!deb.self_update);
         assert_eq!(deb.download_url, "https://getomniget.com/download/linux");
 
-        let rpm = detect_install_info("linux", false, false, false, false, true);
+        let rpm = detect_install_info("linux", false, true, false, false, false, true);
         assert_eq!(rpm.kind, "rpm");
         assert!(!rpm.self_update);
 
-        let appimage = detect_install_info("linux", false, false, true, true, false);
+        let appimage = detect_install_info("linux", false, true, false, true, true, false);
         assert_eq!(appimage.kind, "appimage");
         assert!(appimage.self_update);
 
-        let flatpak = detect_install_info("linux", false, true, false, false, false);
+        let flatpak = detect_install_info("linux", false, true, true, false, false, false);
         assert_eq!(flatpak.kind, "flatpak");
         assert!(!flatpak.self_update);
     }
 
     #[test]
     fn windows_portable_does_not_self_update_while_installer_does() {
-        let portable = detect_install_info("windows", true, false, false, false, false);
+        let portable = detect_install_info("windows", true, true, false, false, false, false);
         assert_eq!(portable.kind, "portable");
         assert!(!portable.self_update);
 
-        let installer = detect_install_info("windows", false, false, false, false, false);
+        let installer = detect_install_info("windows", false, true, false, false, false, false);
         assert_eq!(installer.kind, "installer");
         assert!(installer.self_update);
+    }
+
+    #[test]
+    fn windows_standalone_exe_without_portable_marker_does_not_self_update() {
+        let standalone = detect_install_info("windows", false, false, false, false, false, false);
+        assert_eq!(standalone.kind, "portable");
+        assert!(!standalone.self_update);
+        assert_eq!(
+            standalone.download_url,
+            "https://getomniget.com/download/windows"
+        );
     }
 }

@@ -24,7 +24,7 @@ async fn within_check_limit<T>(check: impl std::future::Future<Output = Option<T
         .flatten()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn check_dependencies() -> Result<Vec<DependencyStatus>, String> {
     let (ytdlp_result, ffmpeg_result) = tokio::join!(
         within_check_limit(dependencies::find_tool_with_source("yt-dlp")),
@@ -88,12 +88,12 @@ pub async fn check_dependencies() -> Result<Vec<DependencyStatus>, String> {
     ])
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn check_ytdlp_available() -> Result<bool, String> {
     Ok(crate::core::ytdlp::find_ytdlp_cached().await.is_some())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn install_dependency(name: String, force: Option<bool>) -> Result<String, String> {
     let force = force.unwrap_or(false);
     match name.as_str() {
@@ -184,7 +184,7 @@ pub struct ArchivedVersion {
     pub path: String,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dependency_archived_versions(name: String) -> Result<Vec<ArchivedVersion>, String> {
     let Some(bin) = managed_binary_path(&name).await else {
         return Ok(Vec::new());
@@ -200,7 +200,7 @@ pub async fn dependency_archived_versions(name: String) -> Result<Vec<ArchivedVe
     Ok(lista)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn rollback_dependency(name: String, stamp_ms: String) -> Result<String, String> {
     let alvo: u128 = stamp_ms
         .parse()
@@ -226,7 +226,7 @@ pub async fn rollback_dependency(name: String, stamp_ms: String) -> Result<Strin
         .ok_or_else(|| "rolled back, but the version check failed".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dependency_install_dir(name: String) -> Result<String, String> {
     let dir = match name.as_str() {
         "yt-dlp" | "FFmpeg" => crate::core::paths::app_data_dir()
@@ -237,7 +237,7 @@ pub fn dependency_install_dir(name: String) -> Result<String, String> {
     Ok(dir.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn set_dependency_path(name: String, source_path: String) -> Result<String, String> {
     let src = PathBuf::from(&source_path);
 
@@ -261,7 +261,7 @@ pub async fn set_dependency_path(name: String, source_path: String) -> Result<St
     )
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn clear_dependency_path(name: String) -> Result<(), String> {
     omniget_core::core::binary_overrides::clear(&name)?;
     if name == "yt-dlp" {
@@ -274,12 +274,12 @@ pub async fn clear_dependency_path(name: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dependency_custom_path(name: String) -> Option<String> {
     omniget_core::core::binary_overrides::get(&name).map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dependency_last_custom_path(name: String) -> Option<String> {
     omniget_core::core::binary_overrides::last(&name).map(|p| p.to_string_lossy().to_string())
 }

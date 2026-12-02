@@ -486,8 +486,8 @@ mod tests {
         let xml = r#"<hierarchy><node text="Hoje" focused="false" password="false" bounds="[0,0][1,1]"><node text="ap" resource-id="comando-input" focused="true" password="false" bounds="[0,0][9,9]" /></node></hierarchy>"#;
         assert_eq!(focused_field(xml), Some(("ap".to_string(), false)));
         assert_eq!(focused_field("<hierarchy></hierarchy>"), None);
-        let w = "  mCurrentFocus=Window{c3d836c u0 Application Not Responding: com.ambientare.hub}\n  mFocusedApp=ActivityRecord{ed14d8e u0 com.ambientare.hub/.MainActivity t8}\n";
-        assert_eq!(not_responding(w).as_deref(), Some("com.ambientare.hub"));
+        let w = "  mCurrentFocus=Window{c3d836c u0 Application Not Responding: com.example.hub}\n  mFocusedApp=ActivityRecord{ed14d8e u0 com.example.hub/.MainActivity t8}\n";
+        assert_eq!(not_responding(w).as_deref(), Some("com.example.hub"));
         assert_eq!(
             not_responding("  mCurrentFocus=Window{1 u0 com.x/.Main}\n"),
             None

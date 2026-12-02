@@ -69,8 +69,8 @@ pub fn canvas_path(key: &str) -> Option<Vec<String>> {
 fn side_get(key: &str) -> Option<Result<Value, String>> {
     let k = key.trim();
     if let Some(rest) = k.strip_prefix("environments") {
-        let p = serde_json::to_value(omniget_core::core::canvas::envs::providers(
-            &omniget_core::core::canvas::store::shared(),
+        let p = serde_json::to_value(omniget_canvas_core::canvas::envs::providers(
+            &omniget_canvas_core::canvas::store::shared(),
         ))
         .unwrap_or(Value::Null);
         let rest = rest.trim_start_matches('.');
@@ -104,8 +104,8 @@ fn side_set(key: &str, value: &Value) -> Option<Result<Value, String>> {
         } else {
             json!({ rest: value })
         };
-        let r = omniget_core::core::canvas::envs::set_providers(
-            &omniget_core::core::canvas::store::shared(),
+        let r = omniget_canvas_core::canvas::envs::set_providers(
+            &omniget_canvas_core::canvas::store::shared(),
             &patch,
         )
         .map(|p| {
@@ -138,7 +138,50 @@ fn side_set(key: &str, value: &Value) -> Option<Result<Value, String>> {
     None
 }
 
-const LABELS: &str = include_str!("../../../../src/lib/i18n/en.json");
+// WHY: inlined instead of include_str!(".../en.json") so frontend i18n edits do not recompile omniget or embed the whole locale file; parity is enforced by tests::labels_match_en_json.
+const SETTING_LABELS: &[(&str, &str)] = &[
+    ("imagesAnyZoom", "Show images at any zoom"),
+    (
+        "imagesAnyZoomHint",
+        "Zoomed out, images stay visible as a lighter copy instead of a colored plate",
+    ),
+    ("imagesQuality", "Quality when zoomed out"),
+    ("imagesQualityHint", "Sharper keeps more images in memory"),
+    ("imagesLight", "Light"),
+    ("imagesBalanced", "Balanced"),
+    ("imagesSharp", "Sharp"),
+    ("imagesDownload", "Download images from the web"),
+    (
+        "imagesDownloadHint",
+        "Image links are saved into the workspace, up to 25 MB each",
+    ),
+    ("mountedTerminals", "Terminals kept open"),
+    (
+        "mountedTerminalsHint",
+        "Terminals off screen beyond this are closed in the view; they keep running",
+    ),
+    ("livePortals", "Live portals"),
+    (
+        "livePortalsHint",
+        "Portals beyond this show their last picture until you get close",
+    ),
+    ("forceCanvas2d", "Draw the canvas without the graphics card"),
+    (
+        "forceCanvas2dHint",
+        "Slower; try it if the canvas flickers or stays blank",
+    ),
+    ("zoomModifier", "Zoom with the wheel while holding"),
+    ("modAlt", "Option / Alt"),
+    ("modCtrl", "Control"),
+    ("modCmd", "Command (conflicts with the workspace swipe)"),
+    ("rightDragPan", "Pan by dragging with the right button"),
+    (
+        "focusOnHover",
+        "Focus terminals, notes and portals on hover",
+    ),
+    ("spellCheck", "Spell check in notes, text and the composer"),
+    ("alwaysCopyFiles", "Always copy files to workspace"),
+];
 
 enum Values {
     Toggle,
@@ -215,12 +258,11 @@ const DESCRIBED: &[(&str, &str, Option<&str>, Values)] = &[
 ];
 
 fn label(id: &str) -> String {
-    static ALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| serde_json::from_str(LABELS).unwrap_or(Value::Null))["canvas"]["settings"]
-        [id]
-        .as_str()
-        .unwrap_or(id)
-        .to_string()
+    SETTING_LABELS
+        .iter()
+        .find(|(k, _)| *k == id)
+        .map(|(_, v)| (*v).to_string())
+        .unwrap_or_else(|| id.to_string())
 }
 
 pub fn describe(app: &AppHandle, key: Option<&str>) -> Result<Value, String> {
@@ -321,5 +363,43 @@ pub fn set(app: &AppHandle, key: &str, value: Value) -> Result<Value, String> {
             }))
         }
         _ => super::super::canvas_ui::settings_set(app, key, value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_match_en_json() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/i18n/en.json");
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+        let parsed: Value = serde_json::from_str(&raw).expect("valid en.json");
+        let section = &parsed["canvas"]["settings"];
+        for &(id, expected) in SETTING_LABELS {
+            assert_eq!(
+                section[id].as_str(),
+                Some(expected),
+                "canvas.settings.{id} drifted from en.json"
+            );
+        }
+        for &(.., l, h, ref values) in DESCRIBED {
+            assert!(SETTING_LABELS.iter().any(|(k, _)| *k == l), "missing {l}");
+            if let Some(hint) = h {
+                assert!(
+                    SETTING_LABELS.iter().any(|(k, _)| *k == hint),
+                    "missing {hint}"
+                );
+            }
+            if let Values::Choice(opts) = values {
+                for &(_, opt_label) in *opts {
+                    assert!(
+                        SETTING_LABELS.iter().any(|(k, _)| *k == opt_label),
+                        "missing {opt_label}"
+                    );
+                }
+            }
+        }
     }
 }

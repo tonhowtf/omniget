@@ -2,11 +2,13 @@ use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use omniget_core::core::canvas::floors;
-use omniget_core::core::canvas::lead as core_lead;
-use omniget_core::core::canvas::routines::{self, End, Routine, RoutineInput, RunRecord, Schedule};
-use omniget_core::core::canvas::store::CanvasStore;
-use omniget_core::core::term::agent::AgentState;
+use omniget_canvas_core::canvas::floors;
+use omniget_canvas_core::canvas::lead as core_lead;
+use omniget_canvas_core::canvas::routines::{
+    self, End, Routine, RoutineInput, RunRecord, Schedule,
+};
+use omniget_canvas_core::canvas::store::CanvasStore;
+use omniget_canvas_core::term::agent::AgentState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -16,7 +18,7 @@ use super::rpc::{NodeCtx, RpcResult};
 pub const EVENT_ROUTINE: &str = "canvas://routine";
 pub const EVENT_NOTIFY: &str = "canvas://notify";
 
-const TICK: Duration = Duration::from_secs(5);
+const MAX_SLEEP: Duration = Duration::from_secs(60);
 const LATE_AFTER_SECS: i64 = 30;
 const PRE_RUN_TIMEOUT: Duration = Duration::from_secs(120);
 const STEP_MAX: Duration = Duration::from_secs(30 * 60);
@@ -24,6 +26,11 @@ const STEP_MAX: Duration = Duration::from_secs(30 * 60);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static LATE: Mutex<Option<std::collections::HashMap<String, Option<u64>>>> = Mutex::new(None);
+static WAKE: OnceLock<tokio::sync::Notify> = OnceLock::new();
+
+fn wake() -> &'static tokio::sync::Notify {
+    WAKE.get_or_init(tokio::sync::Notify::new)
+}
 
 pub fn app() -> Option<&'static AppHandle> {
     APP.get()
@@ -37,11 +44,21 @@ pub fn start(app: &AppHandle) {
     if APP.set(app.clone()).is_err() {
         return;
     }
+    routines::set_change_hook(|| wake().notify_one());
     super::doc::host().bind(app);
     tauri::async_runtime::spawn(async move {
         loop {
-            tick().await;
-            tokio::time::sleep(TICK).await;
+            let wait = tick().await;
+            match wait {
+                None => wake().notified().await,
+                Some(d) => {
+                    let sleep_for = d.clamp(Duration::from_millis(500), MAX_SLEEP);
+                    tokio::select! {
+                        _ = tokio::time::sleep(sleep_for) => {}
+                        _ = wake().notified() => {}
+                    }
+                }
+            }
         }
     });
 }
@@ -57,14 +74,24 @@ fn release(id: &str) {
     }
 }
 
-async fn tick() {
+async fn tick() -> Option<Duration> {
     let s = store();
-    let due = tauri::async_runtime::spawn_blocking(move || routines::due(&s, chrono::Local::now()))
-        .await
+    let running_now: HashSet<String> = RUNNING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
         .unwrap_or_default();
+    let due = crate::omniget_ipc::spawn_blocking(move || {
+        let now = chrono::Local::now();
+        routines::due(&s, now)
+    })
+    .await
+    .unwrap_or_default();
     let now = chrono::Local::now();
+    let mut active_ids = running_now;
     for r in due {
         if claim(&r.id) {
+            active_ids.insert(r.id.clone());
             let late = routines::next_fire(&r)
                 .map(|n| (now - n).num_seconds())
                 .filter(|s| *s > LATE_AFTER_SECS)
@@ -77,9 +104,17 @@ async fn tick() {
                     .insert(id.clone(), late);
                 let _ = run(r, false).await;
                 release(&id);
+                wake().notify_one();
             });
         }
     }
+    let s = store();
+    crate::omniget_ipc::spawn_blocking(move || {
+        routines::next_due_in_excluding(&s, chrono::Local::now(), &active_ids)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 pub fn emit_routine(r: &Routine) {

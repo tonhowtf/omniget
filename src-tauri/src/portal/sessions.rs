@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use omniget_core::core::canvas::model::NodeKind;
+use omniget_canvas_core::canvas::model::NodeKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::AppHandle;

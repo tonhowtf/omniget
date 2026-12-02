@@ -8,10 +8,10 @@ use omniget_core::core::ytdlp;
 use omniget_core::models::media::{DownloadOptions, MediaInfo};
 use omniget_core::models::settings::ProxySettings;
 use omniget_core::platforms::{
-    BilibiliDownloader, BlueskyDownloader, DirectFileDownloader, DouyinDownloader,
-    GenericYtdlpDownloader, InstagramDownloader, P2pDownloader, PinterestDownloader,
-    PlatformDownloader, RedditDownloader, ThreadsDownloader, TikTokDownloader,
-    TwitchClipsDownloader, TwitterDownloader, VimeoDownloader, YouTubeDownloader,
+    ArxivDownloader, BilibiliDownloader, BlueskyDownloader, DirectFileDownloader, DouyinDownloader,
+    GenericYtdlpDownloader, GitHubReleaseDownloader, HuggingFaceDownloader, InstagramDownloader,
+    P2pDownloader, PinterestDownloader, PlatformDownloader, RedditDownloader, ThreadsDownloader,
+    TikTokDownloader, TwitchClipsDownloader, TwitterDownloader, VimeoDownloader, YouTubeDownloader,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -90,6 +90,7 @@ fn parse_proxy(raw: &str) -> Result<ProxySettings> {
         port,
         username,
         password,
+        bypass_system_proxy: false,
     })
 }
 
@@ -107,7 +108,11 @@ pub fn core_platform_registry() -> PlatformRegistry {
     registry.register(Arc::new(VimeoDownloader::new()));
     registry.register(Arc::new(BilibiliDownloader::new()));
     registry.register(Arc::new(DouyinDownloader::new()));
+    registry.register(Arc::new(ArxivDownloader::new()));
+    registry.register(Arc::new(HuggingFaceDownloader::new()));
+    registry.register(Arc::new(GitHubReleaseDownloader::new()));
     registry.register(Arc::new(P2pDownloader::new()));
+    registry.register(Arc::new(omniget_core::platforms::FtpDownloader::new()));
     registry.register(Arc::new(DirectFileDownloader::new()));
     registry.register(Arc::new(GenericYtdlpDownloader::new()));
     registry
@@ -182,6 +187,11 @@ pub fn download_options(
         torrent_upnp: false,
         torrent_stop_seeding: false,
         playlist_number_files: false,
+        pause_flag: None,
+        conflict_policy: None,
+        preserve_last_modified: true,
+        torrent_seed_ratio_limit: 0.0,
+        torrent_seed_time_limit_minutes: 0,
     }
 }
 

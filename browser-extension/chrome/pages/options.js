@@ -649,4 +649,89 @@ if (typeof document !== "undefined") {
       }
     });
   }
+
+  const takeoverDetails = document.getElementById("download-takeover");
+  const takeoverEnabled = document.getElementById("takeover-enabled");
+  const takeoverUnknown = document.getElementById("takeover-unknown");
+  const takeoverMinKb = document.getElementById("takeover-min-kb");
+  const takeoverBypass = document.getElementById("takeover-bypass");
+  const takeoverSkipDomains = document.getElementById("takeover-skip-domains");
+  const takeoverSkipExts = document.getElementById("takeover-skip-exts");
+  const overlayEnabled = document.getElementById("overlay-enabled");
+  const takeoverSaveBtn = document.getElementById("takeover-save");
+  const takeoverStatus = document.getElementById("takeover-status");
+  let takeoverLoaded = false;
+
+  function setTakeoverStatus(msg, kind) {
+    if (!takeoverStatus) return;
+    takeoverStatus.textContent = msg ?? "";
+    takeoverStatus.classList.remove("ok", "error");
+    if (kind === "ok") takeoverStatus.classList.add("ok");
+    if (kind === "error") takeoverStatus.classList.add("error");
+  }
+
+  function splitCsv(text) {
+    return String(text || "")
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function loadTakeoverUi() {
+    globalThis.chrome?.runtime?.sendMessage?.({ type: "getTakeoverConfig" }, (res) => {
+      const cfg = res?.config;
+      if (!cfg) return;
+      if (takeoverEnabled) takeoverEnabled.checked = Boolean(cfg.enabled);
+      if (takeoverUnknown) takeoverUnknown.checked = cfg.interceptUnknownSize === true;
+      if (takeoverMinKb) takeoverMinKb.value = String(Number(cfg.minSizeKb) || 0);
+      if (takeoverBypass) takeoverBypass.value = cfg.bypassModifier || "alt";
+      if (takeoverSkipDomains) takeoverSkipDomains.value = (cfg.skipDomains || []).join(", ");
+      if (takeoverSkipExts) takeoverSkipExts.value = (cfg.skipExtensions || []).join(", ");
+    });
+    globalThis.chrome?.runtime?.sendMessage?.({ type: "getVideoOverlay" }, (res) => {
+      if (overlayEnabled) overlayEnabled.checked = Boolean(res?.enabled);
+    });
+  }
+
+  if (takeoverDetails) {
+    takeoverDetails.addEventListener("toggle", () => {
+      if (!takeoverDetails.open || takeoverLoaded) return;
+      takeoverLoaded = true;
+      loadTakeoverUi();
+    });
+  }
+
+  overlayEnabled?.addEventListener("change", () => {
+    const requested = Boolean(overlayEnabled.checked);
+    globalThis.chrome?.runtime?.sendMessage?.({ type: "toggleVideoOverlay", enabled: requested }, (res) => {
+      if (overlayEnabled && typeof res?.enabled === "boolean") overlayEnabled.checked = res.enabled;
+      if (res?.ok === false) {
+        setTakeoverStatus("Permission denied for floating video overlay.", "error");
+      } else {
+        setTakeoverStatus("Floating video overlay updated.", "ok");
+      }
+    });
+  });
+
+  takeoverSaveBtn?.addEventListener("click", () => {
+    const minKb = Math.max(0, Number(takeoverMinKb?.value) || 0);
+    const config = {
+      enabled: Boolean(takeoverEnabled?.checked),
+      interceptUnknownSize: Boolean(takeoverUnknown?.checked),
+      minSizeKb: minKb,
+      bypassModifier: takeoverBypass?.value || "alt",
+      skipDomains: splitCsv(takeoverSkipDomains?.value),
+      skipExtensions: splitCsv(takeoverSkipExts?.value),
+    };
+    globalThis.chrome?.runtime?.sendMessage?.({ type: "saveTakeoverConfig", config }, (res) => {
+      if (res?.ok) {
+        setTakeoverStatus("Download takeover settings saved.", "ok");
+      } else if (res?.reason === "permission_denied") {
+        if (takeoverEnabled) takeoverEnabled.checked = false;
+        setTakeoverStatus("Downloads permission was denied.", "error");
+      } else {
+        setTakeoverStatus("Could not save download takeover settings.", "error");
+      }
+    });
+  });
 }

@@ -38,7 +38,9 @@ where
                             }
                         }
                     };
-                    let res = tokio::task::spawn_blocking(move || run(&action, &body)).await;
+                    let res =
+                        omniget_core::core::blocking::spawn_blocking(move || run(&action, &body))
+                            .await;
                     match res {
                         Ok(Ok(v)) => Json(v).into_response(),
                         Ok(Err(e)) if e.starts_with("AGENTKIT_ACTION") => {

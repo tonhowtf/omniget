@@ -23,8 +23,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DEST = os.path.join(ROOT, "src-tauri", "omniget-core", "data", "washmybelly", "bleachbit")
-RUST = os.path.join(ROOT, "src-tauri", "omniget-core", "src", "core", "washmybelly", "clean", "cleanerml.rs")
+DEST = os.path.join(ROOT, "src-tauri", "crates", "omniget-washmybelly", "data", "washmybelly", "bleachbit")
+RUST = os.path.join(ROOT, "src-tauri", "crates", "omniget-washmybelly", "src", "clean", "cleanerml.rs")
 
 PLATFORMS = {
     "macos": ("macos", "bsd", "unix"),

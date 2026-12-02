@@ -1,4 +1,4 @@
-use omniget_core::core::canvas::model::Point;
+use omniget_canvas_core::canvas::model::Point;
 use serde_json::Value;
 
 use crate::canvas::artifacts;
@@ -6,12 +6,12 @@ use crate::canvas::artifacts;
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_artifact_list(workspace_id: String) -> Result<Vec<Value>, String> {
     blocking(move || {
         let list = artifacts::list(&workspace_id)?;
@@ -23,7 +23,7 @@ pub async fn canvas_artifact_list(workspace_id: String) -> Result<Vec<Value>, St
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_artifact_open(
     workspace_id: String,
     floor_id: String,

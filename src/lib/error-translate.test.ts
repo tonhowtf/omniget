@@ -44,4 +44,11 @@ describe("classifyError", () => {
     expect(classifyError("This video is only available for registered users")).toBe("login");
     expect(classifyError("Facebook did not show this post without a login.")).toBe("login");
   });
+
+  it("answers at once for a long unbalanced post-processing detail", () => {
+    const msg = `Post-processing failed at the merge step (generic): ${"(".repeat(40000)}`;
+    const started = performance.now();
+    translateBackendError(msg, (k) => k);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

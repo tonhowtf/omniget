@@ -3,13 +3,13 @@ pub mod portable;
 use std::sync::{Arc, OnceLock};
 
 use base64::Engine;
-use omniget_core::core::term::agent::AgentSignal;
-use omniget_core::core::term::session::foreground::Foreground;
-use omniget_core::core::term::session::{self as term_session, TermEvents, TermManager};
+use omniget_canvas_core::term::agent::AgentSignal;
+use omniget_canvas_core::term::session::foreground::Foreground;
+use omniget_canvas_core::term::session::{self as term_session, TermEvents, TermManager};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-pub use omniget_core::core::term::session::{history, sanitize};
+pub use omniget_canvas_core::term::session::{history, sanitize};
 
 pub type OpenRequest = term_session::TermOpen;
 pub type SessionInfo = term_session::TermInfo;
@@ -53,6 +53,10 @@ struct StateEvent<'a> {
 struct TauriEvents(AppHandle);
 
 impl TermEvents for TauriEvents {
+    fn opened(&self, _id: &str) {
+        crate::canvas::power::refresh(&self.0);
+    }
+
     fn data(&self, id: &str, generation: u64, seq: u64, start: u64, data: &[u8]) {
         let _ = self.0.emit(
             "pty://data",
@@ -70,6 +74,7 @@ impl TermEvents for TauriEvents {
         let ev = ExitEvent { id, code, signal };
         let _ = self.0.emit("pty://exit", ev.clone());
         let _ = self.0.emit("term://exit", ev);
+        crate::canvas::power::refresh(&self.0);
     }
 
     fn activity(&self, id: &str, fg: &Foreground) {
@@ -82,6 +87,7 @@ impl TermEvents for TauriEvents {
 
     fn state(&self, id: &str, signal: &AgentSignal) {
         let _ = self.0.emit("term://state", StateEvent { id, signal });
+        crate::canvas::power::refresh(&self.0);
     }
 }
 

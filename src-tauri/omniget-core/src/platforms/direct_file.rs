@@ -22,6 +22,7 @@ impl DirectFileDownloader {
     }
 }
 
+#[cfg(test)]
 fn free_output_path(wanted: std::path::PathBuf) -> std::path::PathBuf {
     let mut candidate = wanted.clone();
     let mut n = 2;
@@ -58,7 +59,7 @@ async fn probe_client() -> Option<reqwest::Client> {
         .ok()
 }
 
-async fn probe_file(url: &str) -> Option<crate::core::http_fetcher::RemoteProbe> {
+pub async fn probe_file(url: &str) -> Option<crate::core::http_fetcher::RemoteProbe> {
     let client = probe_client().await?;
     crate::core::http_fetcher::probe_remote(&client, url, None, std::time::Duration::from_secs(8))
         .await
@@ -212,13 +213,32 @@ impl PlatformDownloader for DirectFileDownloader {
             .filter(|u| !u.is_empty())
             .ok_or_else(|| anyhow!("No URL available"))?;
 
-        let filename = sanitize_filename::sanitize(&info.title);
+        let filename = crate::core::conflict::sanitize_windows_reserved(&info.title);
         let filename = if filename.is_empty() {
             filename_from_url(file_url)
         } else {
             filename
         };
-        let output_path = free_output_path(opts.output_dir.join(&filename));
+        let policy = opts.conflict_policy.unwrap_or_default();
+        let output_path = match crate::core::conflict::resolve_output_path(
+            opts.output_dir.join(&filename),
+            policy,
+        ) {
+            crate::core::conflict::ConflictResolution::SkipExisting(existing) => {
+                let bytes = tokio::fs::metadata(&existing)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let _ = progress.send(ProgressUpdate::percent(100.0)).await;
+                return Ok(DownloadResult {
+                    file_path: existing,
+                    file_size_bytes: bytes,
+                    duration_seconds: 0.0,
+                    torrent_id: None,
+                });
+            }
+            crate::core::conflict::ConflictResolution::UsePath(p) => p,
+        };
 
         let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
             .connect_timeout(std::time::Duration::from_secs(30));
@@ -259,13 +279,15 @@ impl PlatformDownloader for DirectFileDownloader {
         }
         http_client::inject_ua_header(&mut headers, opts.user_agent.as_deref());
 
-        let bytes = direct_downloader::download_direct_with_headers(
+        let bytes = direct_downloader::download_direct_with_options(
             &client,
             file_url,
             &output_path,
             progress.clone(),
             Some(headers),
             Some(&opts.cancel_token),
+            opts.pause_flag.clone(),
+            opts.preserve_last_modified,
         )
         .await?;
         let (output_path, bytes) =

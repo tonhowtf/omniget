@@ -232,13 +232,13 @@ fn status() -> QuickActionStatus {
 }
 
 #[cfg(target_os = "macos")]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_status() -> QuickActionStatus {
     status()
 }
 
 #[cfg(target_os = "macos")]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_install(menu_title: String) -> Result<QuickActionStatus, String> {
     let trimmed = menu_title.trim();
     let title = if trimmed.is_empty() {
@@ -255,7 +255,7 @@ pub fn quick_action_install(menu_title: String) -> Result<QuickActionStatus, Str
 }
 
 #[cfg(target_os = "macos")]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_remove() -> Result<QuickActionStatus, String> {
     let root = bundle_path()?;
     if root.exists() {
@@ -266,7 +266,7 @@ pub fn quick_action_remove() -> Result<QuickActionStatus, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_status() -> QuickActionStatus {
     QuickActionStatus {
         supported: false,
@@ -276,14 +276,14 @@ pub fn quick_action_status() -> QuickActionStatus {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_install(menu_title: String) -> Result<QuickActionStatus, String> {
     let _ = menu_title;
     Err("macOS only".to_string())
 }
 
 #[cfg(not(target_os = "macos"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn quick_action_remove() -> Result<QuickActionStatus, String> {
     Err("macOS only".to_string())
 }

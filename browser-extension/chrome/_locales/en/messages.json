@@ -287,6 +287,39 @@
   "context_menu_download": {
     "message": "Download with OmniGet"
   },
+  "context_menu_save_as": {
+    "message": "Save As with OmniGet…"
+  },
+  "popup_tab_page": {
+    "message": "Page"
+  },
+  "popup_tab_downloads": {
+    "message": "Downloads"
+  },
+  "popup_tab_images": {
+    "message": "Images"
+  },
+  "popup_queue_empty": {
+    "message": "No downloads in OmniGet right now"
+  },
+  "popup_queue_offline": {
+    "message": "Open OmniGet to see live downloads"
+  },
+  "popup_images_scan": {
+    "message": "Scan images"
+  },
+  "popup_images_empty": {
+    "message": "No downloadable images found on this page"
+  },
+  "popup_images_send": {
+    "message": "Send selected ($count$)",
+    "placeholders": {
+      "count": { "content": "$1" }
+    }
+  },
+  "popup_merge_av": {
+    "message": "Merge A/V"
+  },
   "context_menu_download_page": {
     "message": "Download this page with OmniGet"
   },

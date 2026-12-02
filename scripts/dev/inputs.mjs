@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync, existsSync, statSync} from 'node:fs';
 import path from 'node:path';
-const ignored = new Set(['target','node_modules','.git','.svelte-kit','binaries']);
+const ignored = new Set(['target','node_modules','.git','.svelte-kit','binaries','vendor','build','dist-release','fuzz']);
 /** @param {string} root @param {string[]} entries */
 export function digest(root, entries) {
   const hash=createHash('sha256');

@@ -1,0 +1,52 @@
+[package]
+name = "omniget-telegram"
+version = "1.0.2"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = ["omniget-workspace-hack"]
+
+[dependencies]
+aes = "0.8"
+anyhow = "1"
+async-stream = "0.3"
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+base64 = "0.22.1"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+cipher = "0.4"
+ctr = "0.9"
+dashmap = "6"
+dirs = "6"
+filetime = "0.2"
+futures = "0.3"
+grammers-client = { version = "0.8", features = ["proxy"] }
+grammers-mtsender = { version = "0.8", features = ["proxy"] }
+grammers-session = "0.8"
+grammers-tl-types = "0.8"
+omniget-audio = { path = "../omniget-audio" }
+omniget-core = { path = "../../omniget-core" }
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+os_info = "3"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand = "0.10.0"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "multipart", "socks"] }
+rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
+sanitize-filename = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sys-locale = "0.3"
+tempfile = "=3.27.0"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"

@@ -14,8 +14,8 @@
 <h3 align="center">Ваш ИИ-агент на вашем компьютере и в ваших аккаунтах.</h3>
 
 <p align="center">
-  Локальный MCP-сервер, с которым Claude Code, Codex, Cursor или Gemini CLI скачивают, конвертируют, читают ваши чаты и ленты и наводят порядок на компьютере.<br/>
-  Это ещё и загрузчик видео, музыки и курсов, которые вы купили. Бесплатно, с открытым исходным кодом, всё остаётся на вашей машине.
+  Локальный MCP-сервер для Claude Code, Codex, Cursor, VS Code и Gemini CLI — скачивайте медиа, расшифровывайте, парсите страницы с вашим входом, читайте чаты и наводите порядок на компьютере.<br/>
+  А ещё это быстрый нативный загрузчик видео, аудио, торрентов и курсов, которые вы купили. Бесплатно, с открытым исходным кодом, всё остаётся на вашей машине.
 </p>
 
 <p align="center">
@@ -23,12 +23,18 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="Звёзды на GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Загрузки на GitHub" /></a>
   <a href="https://getomniget.com"><img src="https://img.shields.io/badge/website-getomniget.com-F28500?style=flat-square" alt="getomniget.com" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Лицензия GPL-3.0" /></a>
   <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Чат сообщества" /></a>
   <a href="https://www.instagram.com/tonhowtf/"><img src="https://img.shields.io/badge/Instagram-@tonhowtf-E4405F?style=flat-square&logo=instagram&logoColor=white" alt="Подпишитесь на @tonhowtf в Instagram" /></a>
   <a href="https://hosted.weblate.org/engage/omniget/"><img src="https://hosted.weblate.org/widget/omniget/frontend-json/svg-badge.svg" alt="Состояние перевода" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
+</p>
+
+<p align="center">
+  При поддержке <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
 </p>
 
 <p align="center">
@@ -40,6 +46,13 @@
 </p>
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
+---
+
+- **Один локальный MCP-сервер вместо десяти.** Подключите Claude Code, Codex, Cursor, VS Code или Gemini CLI одной вставленной строкой и одним кликом.
+- **Ваши собственные сессии, никакого облака.** Всё работает локально на `127.0.0.1` в лёгком приложении на Rust/Tauri — ваши куки, токены и файлы остаются на диске.
+- **Контроль остаётся у вас.** Отдельный токен на каждый инструмент, точечные разрешения и явное подтверждение в окне OmniGet перед разрушительными действиями.
+- **Полноценный нативный загрузчик внутри.** Вставьте ссылку или используйте расширение для браузера для видео, аудио, галерей, торрентов и купленных курсов — переключитесь на **Только загрузки**, если нужен только загрузчик.
 
 ---
 
@@ -262,6 +275,7 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 | **Видео и аудио** | Собственные экстракторы для YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo и других, плюс все сайты, которые поддерживает [yt-dlp](https://github.com/yt-dlp/yt-dlp). До 4K или только аудио в M4A, MP3, Opus, FLAC, WAV |
 | **Галереи** | Галереи и профили целиком через [gallery-dl](https://github.com/mikf/gallery-dl) |
 | **Файлы** | Magnet-ссылки и `.torrent`, прямые ссылки параллельными частями, HLS-потоки, запись прямых эфиров |
+| **Статьи и модели** | Ссылки arXiv сохраняют PDF и рядом копию в Markdown с формулами в LaTeX, готовую для вашего агента. Файлы моделей и датасетов Hugging Face и вложения релизов GitHub, с докачкой |
 | **Telegram** | Сообщения, альбомы, диапазоны и чаты целиком через ваш собственный аккаунт |
 | **Очередь** | Докачка, повторы с растущей паузой, правила для каждого сайта, отслеживаемые каналы, переживает перезапуск |
 | **Расширение для браузера** | Chrome, Edge, Brave и Firefox: отправьте страницу или её медиа в OmniGet со своим входом |
@@ -325,18 +339,10 @@ curl -fsSL https://getomniget.com/install.sh | sh
 <details>
 <summary>Предупреждения при первом запуске и антивирус</summary>
 
-OmniGet выходит без платного сертификата подписи кода, поэтому каждая система один раз спрашивает.
-
-- **Windows:** SmartScreen показывает синее окно. Нажмите **Подробнее**, затем **Выполнить в любом случае**.
-- **macOS:** если Gatekeeper пишет, что приложение «повреждено», перенесите его в «Программы» и выполните:
-
-  ```bash
-  xattr -cr /Applications/omniget.app
-  codesign --force --deep --sign - /Applications/omniget.app
-  ```
-
-- **AppImage в Linux:** при ошибке libfuse выполните `sudo apt install libfuse2` или возьмите `.deb`.
-- **Антивирус:** некоторые движки по ошибке помечают новые неподписанные сборки. Сравните SHA-256 файла с `SHA256SUMS` и сообщите производителю о ложном срабатывании. Не отключайте антивирус.
+- **macOS:** официальные сборки подписаны Developer ID и нотаризованы Apple. macOS один раз спросит, открывать ли приложение из интернета — команды в Терминале не нужны.
+- **Windows:** сборка для Windows пока не подписана сертификатом, поэтому SmartScreen показывает синее окно при первом запуске. Нажмите **Подробнее**, затем **Выполнить в любом случае** и сверьте SHA-256 с `SHA256SUMS` на [getomniget.com/download](https://getomniget.com/download).
+- **AppImage в Linux:** при ошибке `libfuse` выполните `sudo apt install libfuse2` или возьмите `.deb`.
+- **Антивирус:** некоторые движки по ошибке помечают новые сборки. Сравните SHA-256 файла с `SHA256SUMS` и сообщите производителю о ложном срабатывании. Не отключайте антивирус.
 
 </details>
 
@@ -409,7 +415,7 @@ Claude Code, Codex, Gemini CLI, Cursor и VS Code подключаются к MC
 
 ### Почему Windows или macOS показывает предупреждение при первом запуске?
 
-Каждая система один раз спрашивает о приложении, которого ещё не видела. В разделе [Установка](#установка) сказано, что нажать, а на [странице загрузки](https://getomniget.com/download) указан SHA-256 каждого файла, чтобы вы могли проверить свой.
+Сборки для macOS подписаны Developer ID и нотаризованы Apple, поэтому система лишь один раз спрашивает об открытии приложения из интернета. Сборка для Windows пока не подписана сертификатом, поэтому SmartScreen один раз спрашивает при первом запуске. В разделе [Установка](#установка) сказано, что нажать, а на [странице загрузки](https://getomniget.com/download) указан SHA-256 каждого файла, чтобы вы могли проверить свой.
 
 ### Какой OmniGet оригинальный?
 

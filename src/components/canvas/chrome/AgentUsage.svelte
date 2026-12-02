@@ -52,12 +52,12 @@
     };
   });
 
-  const COLORS: Record<string, string> = { claude: "#d97757", codex: "#10a37f", gemini: "#4f8df5" };
+  const COLORS: Record<string, string> = { claude: "#d97757", codex: "#10a37f", gemini: "#4f8df5", antigravity: "#4f8df5" };
   const color = (a: Account) => COLORS[a.cli] ?? "var(--accent)";
   const used = (w: Win | null) => Math.min(1, Math.max(0, w?.used ?? 0));
   const limited = (a: Account) =>
     a.status === "rate_limited" || [a.session, a.weekly, ...a.others].some((w) => w && (w.level === "critical" || w.used >= 1));
-  const cliName = (a: Account) => (a.cli === "codex" ? "Codex" : a.cli === "gemini" ? "Gemini" : "Claude Code");
+  const cliName = (a: Account) => (a.cli === "codex" ? "Codex" : a.cli === "gemini" || a.cli === "antigravity" ? "Gemini" : "Claude Code");
 
   function until(ms: number | null): string {
     if (!ms) return "";

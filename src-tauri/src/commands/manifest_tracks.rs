@@ -223,7 +223,7 @@ fn check_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn manifest_tracks_list(url: String) -> Result<ManifestTracks, String> {
     let url = url.trim().to_string();
     check_url(&url)?;
@@ -247,7 +247,7 @@ pub async fn manifest_tracks_list(url: String) -> Result<ManifestTracks, String>
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 #[allow(clippy::too_many_arguments)]
 pub async fn manifest_tracks_download(
     app: tauri::AppHandle,
@@ -385,7 +385,7 @@ async fn run(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn manifest_tracks_cancel() -> bool {
     match CURRENT.lock() {
         Ok(cur) => cur.as_ref().map(|t| t.cancel()).is_some(),

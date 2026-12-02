@@ -42,7 +42,7 @@ pub fn summarize(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn check_download_size(
     app: tauri::AppHandle,
     url: String,

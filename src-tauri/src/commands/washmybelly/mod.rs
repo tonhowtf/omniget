@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use omniget_core::core::washmybelly::{self as wmb, plan::Source};
+use omniget_washmybelly::{self as wmb, plan::Source};
 use once_cell::sync::Lazy;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
@@ -62,7 +62,7 @@ pub fn start_background(app: AppHandle) {
         let _ = handle.emit("washmybelly-progress", p);
     }));
     let days = s.quarantine_days.max(1);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         wmb::game::recover();
         if let Ok(ctx) = wmb::store::Ctx::app() {
             wmb::quarantine::purge_expired(&ctx, days);
@@ -70,7 +70,7 @@ pub fn start_background(app: AppHandle) {
     });
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_capabilities(refresh: Option<bool>) -> Result<Value, String> {
     ensure_enabled()?;
     wmb::tools::call_as(
@@ -81,7 +81,7 @@ pub async fn washmybelly_capabilities(refresh: Option<bool>) -> Result<Value, St
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_call(tool: String, input: Option<Value>) -> Result<Value, String> {
     ensure_enabled()?;
     if !tool.starts_with("wmb_") {
@@ -90,7 +90,7 @@ pub async fn washmybelly_call(tool: String, input: Option<Value>) -> Result<Valu
     wmb::tools::call_as(Source::Ui, &tool, input.unwrap_or(Value::Null)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_ui(action: String, input: Option<Value>) -> Result<Value, String> {
     ensure_enabled()?;
     wmb::ui::call(&action, input.unwrap_or(Value::Null)).await
@@ -98,7 +98,7 @@ pub async fn washmybelly_ui(action: String, input: Option<Value>) -> Result<Valu
 
 static MONITOR_ON: AtomicBool = AtomicBool::new(false);
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_monitor_start(app: AppHandle) -> Result<(), String> {
     ensure_enabled()?;
     if MONITOR_ON.swap(true, Ordering::SeqCst) {
@@ -106,7 +106,7 @@ pub async fn washmybelly_monitor_start(app: AppHandle) -> Result<(), String> {
     }
     tauri::async_runtime::spawn(async move {
         while MONITOR_ON.load(Ordering::SeqCst) {
-            let tick = tauri::async_runtime::spawn_blocking(wmb::monitor::live_snapshot).await;
+            let tick = crate::omniget_ipc::spawn_blocking(wmb::monitor::live_snapshot).await;
             match tick {
                 Ok(Ok(v)) => {
                     let _ = app.emit("washmybelly-monitor", v);
@@ -122,21 +122,21 @@ pub async fn washmybelly_monitor_start(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn washmybelly_monitor_stop() {
     MONITOR_ON.store(false, Ordering::SeqCst);
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_approvals() -> Result<Vec<Value>, String> {
-    tauri::async_runtime::spawn_blocking(|| wmb::approvals::pending(&wmb::store::Ctx::app()?))
+    crate::omniget_ipc::spawn_blocking(|| wmb::approvals::pending(&wmb::store::Ctx::app()?))
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn washmybelly_approval_answer(id: String, allow: bool) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         wmb::approvals::answer(&wmb::store::Ctx::app()?, &id, allow)
     })
     .await

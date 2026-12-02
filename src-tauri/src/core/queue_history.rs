@@ -162,16 +162,16 @@ fn import_legacy_json(conn: &Connection) {
     let _ = std::fs::rename(&path, path.with_extension("json.imported"));
 }
 
+const HISTORY_SCRUB_VERSION: i32 = 1;
+
 pub fn init_from_disk() {
     db::with_conn(|c| {
         schema(c)?;
-        Ok(())
-    });
-    db::with_conn(|c| {
         import_legacy_json(c);
-        Ok(())
+        omniget_core::core::sqlite::ensure_user_version(c, HISTORY_SCRUB_VERSION, |conn, _| {
+            scrub_existing_rows(conn)
+        })
     });
-    db::with_conn(scrub_existing_rows);
 }
 
 fn scrub_existing_rows(conn: &Connection) -> rusqlite::Result<()> {
@@ -209,6 +209,26 @@ pub fn list() -> Vec<HistoryEntry> {
 pub fn remove(id: u64) {
     db::with_conn(|c| {
         c.execute("DELETE FROM history WHERE id = ?1", params![id as i64])?;
+        Ok(())
+    });
+}
+
+pub fn remove_many(ids: &[u64]) {
+    if ids.is_empty() {
+        return;
+    }
+    db::with_conn(|c| {
+        let tx = c.unchecked_transaction()?;
+        for chunk in ids.chunks(500) {
+            let placeholders = (1..=chunk.len())
+                .map(|i| format!("?{i}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!("DELETE FROM history WHERE id IN ({placeholders})");
+            let signed: Vec<i64> = chunk.iter().map(|&id| id as i64).collect();
+            tx.execute(&sql, rusqlite::params_from_iter(signed.iter()))?;
+        }
+        tx.commit()?;
         Ok(())
     });
 }

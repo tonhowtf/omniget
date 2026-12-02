@@ -91,6 +91,7 @@ impl ToolExecutor for McpToolExecutor {
 }
 
 pub fn internal_specs() -> Vec<ToolSpec> {
+    crate::ensure_tool_providers();
     omniget_core::core::llm::tool_table::specs()
 }
 

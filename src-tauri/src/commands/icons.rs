@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
-use omniget_core::core::icons::{
+use omniget_devtools::icons::{
     cache::{write_atomic, Cache},
     library::{self, ExportFile},
     service, CollectionsResult, ErrorKind, IconsError, IconsResult, Library, SearchResult,
@@ -26,7 +26,7 @@ fn no_data_dir() -> IconsError {
     )
 }
 
-fn join_error(e: tokio::task::JoinError) -> IconsError {
+fn join_error(e: omniget_core::core::blocking::BlockingError) -> IconsError {
     IconsError::io(e.to_string())
 }
 
@@ -38,13 +38,13 @@ fn library_path() -> Result<PathBuf, IconsError> {
     library::library_path().ok_or_else(no_data_dir)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_collections(refresh: Option<bool>) -> Result<CollectionsResult, IconsError> {
     let client = service::client()?;
     service::collections(&client, &cache()?, API_BASE, refresh.unwrap_or(false)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_search(
     query: String,
     prefixes: Option<Vec<String>>,
@@ -62,7 +62,7 @@ pub async fn icons_search(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_get(prefix: String, names: Vec<String>) -> Result<IconsResult, IconsError> {
     if names.len() > MAX_NAMES {
         return Err(IconsError::invalid(
@@ -75,10 +75,10 @@ pub async fn icons_get(prefix: String, names: Vec<String>) -> Result<IconsResult
     service::icons(&client, &cache()?, API_BASE, &prefix, &names).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_library() -> Result<Library, IconsError> {
     let path = library_path()?;
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         library::load_from(&path)
     })
@@ -86,10 +86,10 @@ pub async fn icons_library() -> Result<Library, IconsError> {
     .map_err(join_error)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_library_save(library: Library) -> Result<Library, IconsError> {
     let path = library_path()?;
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         library::save_to(&path, library)
     })
@@ -102,20 +102,20 @@ pub struct CacheInfo {
     pub bytes: u64,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_cache_info() -> Result<CacheInfo, IconsError> {
     let cache = cache()?;
-    tokio::task::spawn_blocking(move || CacheInfo {
+    omniget_core::core::blocking::spawn_blocking(move || CacheInfo {
         bytes: cache.size_bytes(),
     })
     .await
     .map_err(join_error)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_cache_clear() -> Result<(), IconsError> {
     let cache = cache()?;
-    tokio::task::spawn_blocking(move || cache.clear())
+    omniget_core::core::blocking::spawn_blocking(move || cache.clear())
         .await
         .map_err(join_error)?
         .map_err(IconsError::from)
@@ -187,7 +187,7 @@ pub struct SavedFile {
     pub count: usize,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_save_file(
     app: AppHandle,
     kind: SaveKind,
@@ -230,7 +230,7 @@ pub async fn icons_save_file(
     };
     let path = target_path(path, ext)?;
     let out = path.clone();
-    tokio::task::spawn_blocking(move || write_atomic(&out, &bytes))
+    omniget_core::core::blocking::spawn_blocking(move || write_atomic(&out, &bytes))
         .await
         .map_err(join_error)??;
     Ok(Some(SavedFile {
@@ -246,7 +246,7 @@ pub enum ExportMode {
     Sprite,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn icons_export(
     app: AppHandle,
     mode: ExportMode,
@@ -273,9 +273,11 @@ pub async fn icons_export(
             };
             let path = target_path(path, "svg")?;
             let out = path.clone();
-            tokio::task::spawn_blocking(move || write_atomic(&out, svg.as_bytes()))
-                .await
-                .map_err(join_error)??;
+            omniget_core::core::blocking::spawn_blocking(move || {
+                write_atomic(&out, svg.as_bytes())
+            })
+            .await
+            .map_err(join_error)??;
             Ok(Some(SavedFile {
                 path: path.to_string_lossy().into_owned(),
                 count: files.len(),
@@ -285,10 +287,11 @@ pub async fn icons_export(
             let Some(dir) = ask_folder(&app).await else {
                 return Ok(None);
             };
-            let (out, count) =
-                tokio::task::spawn_blocking(move || library::write_folder(&dir, &name, &files))
-                    .await
-                    .map_err(join_error)??;
+            let (out, count) = omniget_core::core::blocking::spawn_blocking(move || {
+                library::write_folder(&dir, &name, &files)
+            })
+            .await
+            .map_err(join_error)??;
             Ok(Some(SavedFile {
                 path: out.to_string_lossy().into_owned(),
                 count,

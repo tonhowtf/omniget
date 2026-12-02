@@ -59,12 +59,27 @@
         </label>
       </div>
     </header>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="page" id="tab-page">Page</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="downloads" id="tab-downloads">Downloads</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="images" id="tab-images">Images</button>
+    </nav>
+    <div class="quick-actions" id="quick-actions">
+      <button type="button" class="quick-action-btn" id="btn-save-page" title="Save this page as single offline .html into Gallery">Save Page</button>
+      <button type="button" class="quick-action-btn" id="btn-clone-site" title="Clone site offline into Gallery">Clone Site</button>
+      <button type="button" class="quick-action-btn" id="btn-share-ai" title="Send video transcript + keyframes to AI clipboard">Send to AI</button>
+      <button type="button" class="quick-action-btn" id="btn-subtitles" title="Download subtitles only (.srt)">Subtitles</button>
+    </div>
     <div id="content" class="content">
       <div class="state-empty">
         <div class="listening-dot"></div>
       </div>
     </div>
     <div class="cookie-capture" id="cookie-capture">
+      <label class="site-signin-row" id="site-signin-row">
+        <input type="checkbox" id="site-signin-toggle" checked>
+        <span>Use my browser sign-in for this site</span>
+      </label>
       <button type="button" class="cookie-btn" id="cookie-capture-btn">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21.598 11.064a1.006 1.006 0 0 0-.854-.172A2.94 2.94 0 0 1 17.92 8.36a1 1 0 0 0-.85-.85 2.94 2.94 0 0 1-2.532-2.825 1 1 0 0 0-.85-.99 9.65 9.65 0 0 0-2.49-.005A10 10 0 0 0 12 22a10 10 0 0 0 9.834-9.745z"/>

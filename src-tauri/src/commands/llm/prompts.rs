@@ -14,7 +14,7 @@ pub struct PromptPayload {
     pub template_reviewer: String,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn sync_llm_prompts(prompts: PromptPayload) {
     set_prompt_defaults(PromptDefaults {
         omni: prompts.omni,

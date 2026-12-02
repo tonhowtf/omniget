@@ -14,8 +14,8 @@
 <h3 align="center">让你的编程智能体用上你自己的电脑和你自己的账号。</h3>
 
 <p align="center">
-  一个本地 MCP 服务器，让 Claude Code、Codex、Cursor 或 Gemini CLI 帮你下载、转换、阅读你的聊天和动态、整理你的电脑。<br/>
-  它也是一个下载器，可以下载视频、音乐和你买过的课程。免费、开源，一切都留在你的机器上。
+  面向 Claude Code、Codex、Cursor、VS Code 和 Gemini CLI 的本地 MCP 服务器——下载媒体、转写内容、抓取登录后的页面、阅读聊天并整理你的电脑。<br/>
+  它也是一个快速的原生下载器，支持视频、音频、BT 种子和你买过的课程。免费、开源，一切都留在你的机器上。
 </p>
 
 <p align="center">
@@ -23,12 +23,18 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub Stars" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
   <a href="https://getomniget.com"><img src="https://img.shields.io/badge/website-getomniget.com-F28500?style=flat-square" alt="getomniget.com" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
   <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="社区聊天" /></a>
   <a href="https://www.instagram.com/tonhowtf/"><img src="https://img.shields.io/badge/Instagram-@tonhowtf-E4405F?style=flat-square&logo=instagram&logoColor=white" alt="在 Instagram 关注 @tonhowtf" /></a>
   <a href="https://hosted.weblate.org/engage/omniget/"><img src="https://hosted.weblate.org/widget/omniget/frontend-json/svg-badge.svg" alt="翻译状态" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
+</p>
+
+<p align="center">
+  支持方：<a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
 </p>
 
 <p align="center">
@@ -40,6 +46,13 @@
 </p>
 
 https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
+
+---
+
+- **一个本地 MCP 服务器，代替十个。** 粘贴一行命令、点一次按钮，即可连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI。
+- **使用你自己的会话，不走云端。** 所有功能都在轻量的 Rust/Tauri 应用中于 `127.0.0.1` 本地运行——你的 Cookie、令牌和文件都留在硬盘上。
+- **控制权始终在你手里。** 每个工具独立令牌、按需勾选权限，破坏性操作必须在 OmniGet 窗口里由你明确批准。
+- **内置完整的原生下载器。** 粘贴链接或用浏览器扩展下载视频、音频、图集、BT 种子和你买过的课程——只想下载时，一键开启**只留下载**模式。
 
 ---
 
@@ -262,6 +275,7 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 | **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
 | **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集和主页 |
 | **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
+| **论文和模型** | arXiv 链接会保存 PDF，并在旁边生成公式保留为 LaTeX 的 Markdown，方便智能体直接阅读。还能下载 Hugging Face 的模型和数据集文件以及 GitHub Releases 附件，支持断点续传 |
 | **Telegram** | 用你自己的账号下载消息、相册、指定范围和整个聊天 |
 | **队列** | 断点续传，退避重试，按网站设置规则，关注频道，重启后队列还在 |
 | **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：带着你的登录状态，把页面或其中的媒体发给 OmniGet |
@@ -325,18 +339,10 @@ curl -fsSL https://getomniget.com/install.sh | sh
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-OmniGet 没有购买代码签名证书，所以每个系统都会问一次。
-
-- **Windows：** SmartScreen 会弹出蓝色提示框。点击**更多信息**，再点**仍要运行**。
-- **macOS：** 如果 Gatekeeper 提示应用“已损坏”，把它移到“应用程序”文件夹，然后运行：
-
-  ```bash
-  xattr -cr /Applications/omniget.app
-  codesign --force --deep --sign - /Applications/omniget.app
-  ```
-
-- **Linux AppImage：** 遇到 libfuse 报错时，运行 `sudo apt install libfuse2`，或者改用 `.deb`。
-- **杀毒软件：** 少数引擎会误报新的未签名构建。先把文件的 SHA-256 和 `SHA256SUMS` 对比，再向厂商报告误报。不要关闭杀毒软件。
+- **macOS：** 官方构建已使用 Developer ID 签名并通过 Apple 公证。macOS 只会询问一次是否打开从互联网下载的应用，不需要在终端里手动处理。
+- **Windows：** Windows 构建尚未进行代码签名，因此 SmartScreen 首次启动时会弹出蓝色提示框。点击**更多信息**，再点**仍要运行**，并在 [getomniget.com/download](https://getomniget.com/download) 上与 `SHA256SUMS` 核对 SHA-256。
+- **Linux AppImage：** 遇到 `libfuse` 报错时，运行 `sudo apt install libfuse2`，或者改用 `.deb`。
+- **杀毒软件：** 少数引擎会误报新构建。先把文件的 SHA-256 和 `SHA256SUMS` 对比，再向厂商报告误报。不要关闭杀毒软件。
 
 </details>
 
@@ -409,7 +415,7 @@ YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch 和 Vimeo 有专�
 
 ### 为什么 Windows 或 macOS 首次启动时会弹出警告？
 
-系统对没见过的应用都会询问一次。[安装](#安装)一节说明了该点哪里，[下载页面](https://getomniget.com/download)列出了每个文件的 SHA-256，方便你核对。
+macOS 构建已使用 Developer ID 签名并通过 Apple 公证，因此系统只会询问一次是否打开从互联网下载的应用。Windows 构建尚未进行代码签名，因此 SmartScreen 会在首次启动时询问一次。[安装](#安装)一节说明了该点哪里，[下载页面](https://getomniget.com/download)列出了每个文件的 SHA-256，方便你核对。
 
 ### 哪个 OmniGet 是原版？
 

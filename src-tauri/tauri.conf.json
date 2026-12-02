@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "omniget",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "identifier": "wtf.tonho.omniget",
   "build": {
     "beforeDevCommand": "node browser-extension/sync.mjs && node scripts/mcp/build-worker.mjs --debug && pnpm dev",
@@ -92,6 +92,16 @@
       "binaries/omniget-worker",
       "binaries/omniget-elevate",
       "binaries/omniget-hook"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "torrent"
+        ],
+        "name": "BitTorrent File",
+        "mimeType": "application/x-bittorrent",
+        "role": "Viewer"
+      }
     ]
   }
 }

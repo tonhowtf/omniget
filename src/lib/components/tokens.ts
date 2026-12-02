@@ -428,7 +428,7 @@ export function applyVars(css: string, selector: string, vars: Record<string, st
   const sample = [...body.matchAll(/--[a-z0-9-]+\s*:\s*([^;]*);/g)].map((m) => m[1].trim()).find((v) => HSL_CHANNELS.test(v)) ?? null;
   const missing: string[] = [];
   for (const [name, value] of entries) {
-    const re = new RegExp(`(--${name.replace(/[-]/g, "\\-")}\\s*:\\s*)([^;]*)(;?)`);
+    const re = new RegExp(`(--${name.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}\\s*:\\s*)([^;]*)(;?)`);
     const m = re.exec(body);
     if (m) {
       const before = m[2].trim();
@@ -462,7 +462,7 @@ export function applyVars(css: string, selector: string, vars: Record<string, st
 export function readVar(css: string, selector: string, name: string): string | null {
   const block = findBlock(css, selector);
   if (!block) return null;
-  const m = new RegExp(`--${name.replace(/[-]/g, "\\-")}\\s*:\\s*([^;]*);`).exec(css.slice(block.open + 1, block.close));
+  const m = new RegExp(`--${name.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}\\s*:\\s*([^;]*);`).exec(css.slice(block.open + 1, block.close));
   return m ? m[1].trim() : null;
 }
 

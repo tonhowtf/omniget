@@ -1,5 +1,9 @@
 #![recursion_limit = "256"]
 
+#[cfg(feature = "dev-dylib")]
+#[allow(unused_imports)]
+use omniget_dev_dylib as _;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::Manager;
@@ -29,6 +33,9 @@ mod handlers;
 pub mod hotkey;
 pub mod ipc_guard;
 pub mod jobs;
+pub(crate) mod omniget_ipc;
+#[cfg(test)]
+mod perf_bench;
 pub use jobs::{commands as job_commands, workflow as job_workflow};
 pub mod limits_strip;
 pub mod llm;
@@ -62,6 +69,38 @@ pub mod threads_host;
 pub mod tray;
 pub mod usage_tray;
 
+pub fn ensure_tool_providers() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        omniget_core::core::llm::tool_table::register_provider(omniget_washmybelly::tools::entries);
+        omniget_core::core::llm::tool_table::register_provider(omniget_telegram::tools::entries);
+    });
+}
+
+struct DesktopAppHooks;
+
+impl omniget_app_hooks::AppHooks for DesktopAppHooks {
+    fn mcp_ask_first(&self) -> bool {
+        crate::mcp::access::get().ask_first
+    }
+
+    fn browser_show(
+        &self,
+        url: Option<String>,
+        force: Option<bool>,
+    ) -> omniget_app_hooks::BoxFuture<Result<serde_json::Value, String>> {
+        Box::pin(crate::commands::global_dl::gd_browser_show(url, force))
+    }
+
+    fn reveal_file(&self, path: String) -> omniget_app_hooks::BoxFuture<Result<(), String>> {
+        Box::pin(crate::commands::downloads::reveal_file(path))
+    }
+
+    fn load_settings(&self) -> omniget_core::models::settings::AppSettings {
+        crate::storage::settings_repository::global().settings()
+    }
+}
+
 struct DesktopCookieProvider;
 
 impl omniget_core::platforms::cookie_provider::CookieProvider for DesktopCookieProvider {
@@ -94,7 +133,8 @@ impl omniget_core::platforms::cookie_provider::CookieProvider for DesktopCookieP
             return None;
         }
 
-        let raw = storage::config::load_settings_standalone()
+        let raw = storage::settings_repository::global()
+            .settings()
             .advanced
             .twitter_manual_cookie;
         let trimmed = raw.trim();
@@ -147,7 +187,7 @@ impl omniget_core::platforms::bilibili::BilibiliRuntimeProvider for DesktopBilib
     }
 
     fn settings(&self) -> omniget_core::models::settings::AppSettings {
-        storage::config::load_settings_standalone()
+        storage::settings_repository::global().settings()
     }
 
     fn persist_account(
@@ -294,6 +334,14 @@ pub fn run() {
         torrent_session.clone(),
     )));
     registry.register(Arc::new(omniget_core::platforms::P2pDownloader::new()));
+    registry.register(Arc::new(omniget_core::platforms::ArxivDownloader::new()));
+    registry.register(Arc::new(
+        omniget_core::platforms::HuggingFaceDownloader::new(),
+    ));
+    registry.register(Arc::new(
+        omniget_core::platforms::GitHubReleaseDownloader::new(),
+    ));
+    registry.register(Arc::new(omniget_core::platforms::FtpDownloader::new()));
     registry.register(Arc::new(
         omniget_core::platforms::DirectFileDownloader::new(),
     ));
@@ -323,6 +371,9 @@ pub fn run() {
         builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(link) = argv.iter().find(|a| a.starts_with("omniget://canvas")) {
                 crate::canvas::spotlight::open_link(app, link);
+                return;
+            }
+            if argv.iter().any(|a| external_url::is_wake_link(a)) {
                 return;
             }
             if let Some(url) =
@@ -357,7 +408,8 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
+                    let pressed =
+                        event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
                     if pressed {
                         hotkey::on_hotkey_pressed(app, shortcut);
                     }
@@ -370,506 +422,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![omniget_core::core::app_launch::AUTOSTART_FLAG]),
         ))
-        .setup(|app| {
-            crate::agentkit_boot::spawn_ensure_shim();
-            crate::pty::manager().bind(app.handle());
-            crate::canvas::chat::bind(app.handle());
-            crate::portal::bind(app.handle());
-            crate::canvas::routines::start(app.handle());
-            crate::commands::phonechat::boot(app.handle().clone());
-            crate::commands::social::schedule::boot(app.handle().clone());
-            crate::canvas::companion::start(app.handle());
-            crate::canvas::power::start(app.handle());
-            crate::canvas::generate::start(app.handle());
-            let _ = crate::canvas::artifacts_http::ensure();
-            crate::canvas::spotlight::start();
-            tauri::async_runtime::spawn(crate::local_bridge_remote::boot(app.handle().clone()));
-            omniget_core::core::secrets::install(std::sync::Arc::new(secrets::AppSecretStore));
-            crate::llm_audit::boot(app.handle());
-            crate::llm_budget::boot(app.handle());
-            crate::job_workflow::boot();
-
-            // WHY: the main window is built here, not in tauri.conf.json, because only here can it get .data_directory() for WebView2.
-            // A janela principal e criada aqui, e nao pelo `tauri.conf.json`
-            // (`"create": false`), porque so daqui da para passar
-            // `.data_directory(...)` ao WebView2. O Tauri resolve esse caminho
-            // para `LocalData/{identifier}` e cria o diretorio *antes* do setup
-            // rodar, entao a variavel de ambiente que o `main.rs` define nunca
-            // chega a ser lida — que e a causa da issue #195, o modo portatil
-            // deixando uma pasta fora do diretorio do app.
-            {
-                #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
-                let mut builder = tauri::WebviewWindowBuilder::from_config(
-                    app.handle(),
-                    &app.config().app.windows[0],
-                )?;
-
-                #[cfg(any(windows, target_os = "linux"))]
-                let webview_dir = core::portable::portable_webview_dir_from_env();
-                #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-                let webview_dir = webview_dir.or_else(core::portable::dev_webview_dir_from_env);
-                #[cfg(any(windows, target_os = "linux"))]
-                if let Some(webview_dir) = webview_dir {
-                    if let Err(e) = std::fs::create_dir_all(&webview_dir) {
-                        tracing::warn!(
-                            "[portable] could not create {}: {}; WebView2 will use the default folder",
-                            webview_dir.display(),
-                            e
-                        );
-                    } else {
-                        tracing::info!(
-                            "[portable] WebView2 pointed at {}",
-                            webview_dir.display()
-                        );
-                        builder = builder.data_directory(webview_dir);
-                    }
-                }
-
-                #[cfg(target_os = "macos")]
-                if core::portable::portable_webview_dir_from_env().is_some() {
-                    tracing::warn!(
-                        "[portable] on macOS the WebView keeps its data in ~/Library even in portable \
-                         mode; wry does not allow redirecting it. See github.com/tonhowtf/omniget/issues/227"
-                    );
-                }
-
-                let builder = builder.visible(!launched_hidden(app.handle()));
-                builder.build()?;
-
-                tracing::info!("[startup] main window created");
-            }
-
-            if let Ok(raw) = std::env::var("OMNIGET_SMOKE_EXIT_MS") {
-                if let Ok(ms) = raw.trim().parse::<u64>() {
-                    let handle = app.handle().clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(ms));
-                        tracing::info!("[startup] smoke mode: exiting cleanly");
-                        handle.exit(0);
-                    });
-                }
-            }
-
-            if commands::pet::load_prefs().enabled {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) = commands::pet::pet_open(handle).await {
-                        tracing::warn!("pet window did not reopen: {error}");
-                    }
-                });
-            }
-
-            limits_strip::commands::restore(app.handle());
-
-            {
-                let handle = app.handle().clone();
-                omniget_core::platforms::bilibili::notify::set_emitter(Box::new(
-                    move |event: &str, payload: serde_json::Value| {
-                        use tauri::Emitter;
-                        let _ = handle.emit(event, payload);
-                    },
-                ));
-            }
-            let settings = storage::settings_repository::global().settings();
-            core::http_client::init_proxy(settings.proxy.clone());
-            core::http_fetcher::set_global_max_concurrent_segments(
-                settings.advanced.max_concurrent_segments as usize,
-            );
-            omniget_core::platforms::cookie_provider::set_cookie_provider(Arc::new(
-                DesktopCookieProvider,
-            ));
-            omniget_core::platforms::bilibili::set_runtime_provider(Arc::new(
-                DesktopBilibiliRuntimeProvider,
-            ));
-            core::ytdlp::set_per_domain_cookie_fn(|url| {
-                let parsed = url::Url::parse(url).ok()?;
-                let host = parsed.host_str()?;
-                let root = crate::cookies::root_domain_of(host);
-                if root.is_empty() {
-                    return None;
-                }
-                let slug = omniget_core::core::log_hook::current_cookie_slug();
-                let path = crate::cookies::account_path_for_consumer(&root, slug.as_deref())?;
-                crate::cookies::touch_last_used(&root, slug.as_deref().unwrap_or("_default"));
-                Some(path)
-            });
-            core::ytdlp::set_managed_cookies_only_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .always_use_managed_cookies
-            });
-            core::ytdlp::set_global_cookie_file_fn(|| {
-                let s = storage::config::load_settings_standalone();
-                let cf = s.download.cookie_file.clone();
-                if !cf.is_empty() && std::path::Path::new(&cf).exists() {
-                    Some(cf)
-                } else {
-                    None
-                }
-            });
-            core::ytdlp::set_cookies_from_browser_fn(|| {
-                storage::config::load_settings_standalone()
-                    .advanced
-                    .cookies_from_browser
-            });
-            core::ytdlp::set_manual_cookie_header_fn(|| {
-                storage::config::load_settings_standalone()
-                    .advanced
-                    .twitter_manual_cookie
-            });
-            core::ytdlp::set_ext_referer_fn(|url| {
-                extension_storage::read_extension_metadata(url).and_then(|m| m.referer)
-            });
-            core::ytdlp::set_include_auto_subs_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .include_auto_subtitles
-            });
-            core::ytdlp::set_caption_locale_fn(|| {
-                let s = storage::config::load_settings_standalone();
-                let locale = s.download.caption_locale.trim().to_string();
-                if locale.is_empty() || locale.eq_ignore_ascii_case("auto") {
-                    let lang = s.appearance.language.trim().to_string();
-                    if lang.is_empty() {
-                        "en".to_string()
-                    } else {
-                        lang
-                    }
-                } else {
-                    locale
-                }
-            });
-            core::ytdlp::set_keep_vtt_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .keep_vtt
-            });
-            core::ytdlp::set_translate_metadata_fn(|| {
-                let s = storage::config::load_settings_standalone();
-                if s.download.translate_metadata {
-                    let lang = s.appearance.language.trim();
-                    if lang.is_empty() {
-                        None
-                    } else {
-                        Some(lang.to_string())
-                    }
-                } else {
-                    None
-                }
-            });
-            core::ytdlp::set_sponsorblock_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .youtube_sponsorblock
-            });
-            core::ytdlp::set_sponsorblock_mode_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .sponsorblock_mode
-            });
-            core::ytdlp::set_sponsorblock_categories_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .sponsorblock_categories
-            });
-            core::ytdlp::set_split_chapters_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .split_by_chapters
-            });
-            core::ytdlp::set_embed_metadata_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .embed_metadata
-            });
-            core::ytdlp::set_embed_thumbnail_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .embed_thumbnail
-            });
-            core::ytdlp::set_compatible_video_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .video_compatibility
-                    == "compatible"
-            });
-            core::ytdlp::set_speed_limit_fn(|| {
-                let v = storage::config::load_settings_standalone()
-                    .download
-                    .speed_limit;
-                let t = v.trim();
-                if t.is_empty() {
-                    None
-                } else {
-                    Some(t.to_string())
-                }
-            });
-            core::ytdlp::set_live_from_start_fn(|| {
-                storage::config::load_settings_standalone()
-                    .download
-                    .live_from_start
-            });
-            core::ytdlp::set_insecure_tls_fn(|| {
-                storage::config::load_settings_standalone()
-                    .advanced
-                    .insecure_tls
-            });
-            core::ytdlp::set_concurrent_fragments_fn(|| {
-                storage::config::load_settings_standalone()
-                    .advanced
-                    .concurrent_fragments
-            });
-            core::ytdlp::set_user_agent_fn(|| {
-                let v = storage::config::load_settings_standalone()
-                    .advanced
-                    .user_agent;
-                let t = v.trim();
-                if t.is_empty() {
-                    None
-                } else {
-                    Some(t.to_string())
-                }
-            });
-            {
-                if core::download_journal::init().is_err() {
-                    tracing::warn!("download journal unavailable; evidence persistence is incomplete");
-                }
-                let app_handle = app.handle().clone();
-                omniget_core::core::log_hook::set_log_sink(std::sync::Arc::new(move |id, line| {
-                    let line = core::flight_recorder::redact(line);
-                    let should_emit = core::download_log::push_line(id, &line);
-                    if should_emit {
-                        let _ = tauri::Emitter::emit(
-                            &app_handle,
-                            "download-log-update",
-                            serde_json::json!({ "id": id, "line": line }),
-                        );
-                    }
-                }));
-            }
-            core::recovery::init_from_disk();
-            core::queue_history::init_from_disk();
-            std::thread::spawn(omniget_core::core::secrets::forget_removed_meetings_credentials);
-            core::channels::init_from_disk();
-            core::channel_poller::start(app.handle().clone());
-            if let Some(dir) = crate::core::paths::app_data_dir() {
-                omniget_core::core::tube::innertube::set_clients_override(
-                    dir.join("tube").join("clients.json"),
-                );
-            }
-            commands::tube::account::spawn_session_refresh(app.handle().clone());
-            commands::tube::autodl::spawn_poller(app.handle().clone());
-            core::queue::start_scheduler(app.handle().clone());
-            commands::league::start_background(app.handle().clone());
-            commands::telegram::install(app.handle());
-            commands::washmybelly::start_background(app.handle().clone());
-            commands::global_dl::start_background(app.handle().clone());
-            {
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = app_handle.state::<AppState>();
-                    let snapshot = {
-                        let mut q = state.download_queue.lock().await;
-                        q.hydrate_from_history();
-                        q.get_state()
-                    };
-                    if !snapshot.is_empty() {
-                        core::queue::emit_queue_state_from_state(&app_handle, snapshot);
-                    }
-                });
-            }
-            {
-                let pending = core::recovery::list();
-                if !pending.is_empty() {
-                    let app_handle = app.handle().clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-                        let _ = tauri::Emitter::emit(
-                            &app_handle,
-                            "recovery-available",
-                            serde_json::json!({ "count": pending.len() }),
-                        );
-                    });
-                }
-            }
-            {
-                let app_handle = app.handle().clone();
-                app.deep_link().on_open_url(move |event| {
-                    for url in event.urls() {
-                        let raw = url.to_string();
-                        let handle = app_handle.clone();
-                        if crate::canvas::spotlight::open_link(&handle, &raw) {
-                            continue;
-                        }
-                        if raw.starts_with("omniget://watch") {
-                            use tauri::Emitter;
-                            let q: std::collections::HashMap<String, String> =
-                                url.query_pairs().into_owned().collect();
-                            crate::tray::show_window(&handle);
-                            let _ = handle.emit(
-                                "video-deep-link",
-                                serde_json::json!({
-                                    "key": q.get("key").cloned().unwrap_or_default(),
-                                    "t": q.get("t").and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0),
-                                }),
-                            );
-                            continue;
-                        }
-                        tauri::async_runtime::spawn(async move {
-                            if let Err(error) =
-                                external_url::handle_external_url(&handle, raw, "deep-link").await
-                            {
-                                tracing::warn!("Failed to handle deep-link URL: {}", error);
-                            }
-                        });
-                    }
-                });
-            }
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            {
-                if let Err(error) = app.deep_link().register_all() {
-                    tracing::warn!("Failed to register omniget:// scheme: {}", error);
-                }
-            }
-            tray::setup(app.handle())?;
-            usage_tray::setup(app.handle());
-            quick_panel::setup(app.handle());
-            hotkey::register_from_settings(app.handle());
-            commands::dictation::init(app.handle());
-            storage::settings_effects::install(app.handle().clone());
-
-            extension_storage::cleanup_legacy_native_messaging();
-
-            if !cookies::storage::has_been_migrated() {
-                match cookies::migrate_legacy_if_needed() {
-                    Ok(_) => {
-                        let legacy = extension_storage::extension_cookie_file_path();
-                        if legacy.exists() {
-                            if let Err(err) = std::fs::remove_file(&legacy) {
-                                tracing::warn!(
-                                    "cookies: failed to remove legacy file {}: {}",
-                                    legacy.display(),
-                                    err
-                                );
-                            }
-                        }
-                    }
-                    Err(err) => tracing::warn!("cookies: legacy migration skipped: {err}"),
-                }
-            } else {
-                let legacy = extension_storage::extension_cookie_file_path();
-                if legacy.exists() {
-                    if let Err(err) = std::fs::remove_file(&legacy) {
-                        tracing::warn!(
-                            "cookies: failed to remove stale legacy file {}: {}",
-                            legacy.display(),
-                            err
-                        );
-                    }
-                }
-            }
-
-            {
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    local_bridge::spawn(app_handle.clone()).await;
-                    jobs::boot(&app_handle);
-                    company::boot(&app_handle);
-                });
-            }
-            std::thread::Builder::new()
-                .name("startup-checks".into())
-                .spawn(|| {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .expect("startup runtime");
-                    rt.block_on(async {
-                        if let Err(e) = core::ytdlp::ensure_ytdlp().await {
-                            tracing::warn!("yt-dlp not available at startup: {}", e);
-                        }
-                        core::dependencies::ensure_js_runtime().await;
-                        let _ = tokio::task::spawn_blocking(
-                            core::ytdlp::cleanup_stale_pyinstaller_dirs,
-                        )
-                        .await;
-                        tokio::time::sleep(std::time::Duration::from_secs(45)).await;
-                        for _ in 0..12 {
-                            let Some(ytdlp) = core::ytdlp::find_ytdlp_cached().await else {
-                                break;
-                            };
-                            match core::ytdlp::check_ytdlp_update_detailed(&ytdlp).await {
-                                Ok(core::ytdlp::UpdateCheck::Updated) => {
-                                    tracing::info!("yt-dlp updated successfully");
-                                    break;
-                                }
-                                Ok(core::ytdlp::UpdateCheck::UpToDate)
-                                | Ok(core::ytdlp::UpdateCheck::AlreadyChecked) => {
-                                    tracing::debug!("yt-dlp already up to date");
-                                    break;
-                                }
-                                Ok(core::ytdlp::UpdateCheck::Busy) => {
-                                    tracing::debug!(
-                                        "yt-dlp update check deferred: downloads running"
-                                    );
-                                    tokio::time::sleep(std::time::Duration::from_secs(300))
-                                        .await;
-                                }
-                                Err(e) => {
-                                    tracing::warn!("yt-dlp update check failed: {}", e);
-                                    break;
-                                }
-                            }
-                        }
-                    });
-                })
-                .ok();
-
-            if let Some(url) = external_url::find_external_url_arg(std::env::args().skip(1)) {
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) =
-                        external_url::handle_external_url(&app_handle, url, "command-line").await
-                    {
-                        tracing::warn!("Failed to handle startup external URL: {}", error);
-                    }
-                });
-            }
-
-            crate::commands::autostart::sync_at_startup(
-                app.handle(),
-                crate::commands::settings::autostart_wanted(&storage::config::load_settings(
-                    app.handle(),
-                )),
-            );
-
-            let hidden = launched_hidden(app.handle());
-            if hidden {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.hide();
-                }
-                let args: Vec<String> = std::env::args().collect();
-                let has = |flag: &str| args.iter().any(|a| a == flag);
-                crate::llm_audit::app_started_hidden(
-                    if has(omniget_core::core::app_launch::BACKGROUND_FLAG) {
-                        "cli"
-                    } else if has(omniget_core::core::app_launch::AUTOSTART_FLAG) {
-                        "login"
-                    } else {
-                        "tray"
-                    },
-                );
-            }
-            if let Some(dir) = omniget_core::core::paths::app_data_dir() {
-                if let Some(launch) = omniget_core::core::app_launch::current(hidden) {
-                    if let Err(e) = omniget_core::core::app_launch::record_in(&dir, &launch) {
-                        tracing::warn!("[startup] app-launch.json: {e}");
-                    }
-                }
-            }
-
-            Ok(())
-        })
+        .setup(setup_app)
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
@@ -885,42 +438,586 @@ pub fn run() {
         .invoke_handler(handlers::invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { .. } = &event {
-                omniget_core::core::washmybelly::game::shutdown();
-                omniget_core::core::telegram::net::mihomo::shutdown();
-                crate::mcp::tunnel::shutdown();
-                tauri::async_runtime::block_on(omniget_core::core::llm::local_servers::stop());
-                crate::pty::manager().shutdown_all();
-                crate::device::shutdown_all();
-                crate::canvas::doc::flush_on_exit();
-                tauri::async_runtime::block_on(async {
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_secs(5),
-                        crate::threads_host::shutdown(),
-                    )
-                    .await;
-                });
-                let state = app_handle.state::<AppState>();
-                let session_mutex = state.torrent_session.clone();
-                tauri::async_runtime::block_on(async move {
-                    let session_guard = session_mutex.lock().await;
-                    let session = session_guard.as_ref().cloned();
-                    drop(session_guard);
-                    if let Some(session) = session {
-                        match tokio::time::timeout(
-                            std::time::Duration::from_secs(5),
-                            session.stop(),
-                        )
-                        .await
-                        {
-                            Ok(()) => tracing::info!("torrent session stopped cleanly"),
-                            Err(_) => tracing::warn!(
-                                "torrent session stop timed out after 5s; exiting anyway"
-                            ),
-                        }
+        .run(on_run_event);
+}
+#[inline(never)]
+fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    crate::agentkit_boot::spawn_ensure_shim();
+    crate::pty::manager().bind(app.handle());
+    crate::canvas::chat::bind(app.handle());
+    crate::portal::bind(app.handle());
+    crate::canvas::routines::start(app.handle());
+    crate::commands::phonechat::boot(app.handle().clone());
+    crate::commands::social::schedule::boot(app.handle().clone());
+    crate::canvas::companion::start(app.handle());
+    crate::canvas::power::start(app.handle());
+    crate::canvas::generate::start(app.handle());
+    let _ = crate::canvas::artifacts_http::ensure();
+    crate::canvas::spotlight::start();
+    tauri::async_runtime::spawn(crate::local_bridge_remote::boot(app.handle().clone()));
+    tauri::async_runtime::spawn(crate::local_bridge::phone::boot(app.handle().clone()));
+    omniget_core::core::secrets::install(std::sync::Arc::new(secrets::AppSecretStore));
+    omniget_app_hooks::install(&DesktopAppHooks);
+    ensure_tool_providers();
+    crate::llm_audit::boot(app.handle());
+    crate::llm_budget::boot(app.handle());
+    crate::job_workflow::boot();
+
+    // WHY: the main window is built here, not in tauri.conf.json, because only here can it get .data_directory() for WebView2 (issue #195).
+    {
+        #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
+        let mut builder =
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
+
+        #[cfg(any(windows, target_os = "linux"))]
+        let webview_dir = core::portable::portable_webview_dir_from_env();
+        #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
+        let webview_dir = webview_dir.or_else(core::portable::dev_webview_dir_from_env);
+        #[cfg(any(windows, target_os = "linux"))]
+        if let Some(webview_dir) = webview_dir {
+            if let Err(e) = std::fs::create_dir_all(&webview_dir) {
+                tracing::warn!(
+                    "[portable] could not create {}: {}; WebView2 will use the default folder",
+                    webview_dir.display(),
+                    e
+                );
+            } else {
+                tracing::info!("[portable] WebView2 pointed at {}", webview_dir.display());
+                builder = builder.data_directory(webview_dir);
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        if core::portable::portable_webview_dir_from_env().is_some() {
+            tracing::warn!(
+                "[portable] on macOS the WebView keeps its data in ~/Library even in portable \
+                 mode; wry does not allow redirecting it. See github.com/tonhowtf/omniget/issues/227"
+            );
+        }
+
+        let builder = builder.visible(!launched_hidden(app.handle()));
+        builder.build()?;
+
+        tracing::info!("[startup] main window created");
+    }
+
+    if let Ok(raw) = std::env::var("OMNIGET_SMOKE_EXIT_MS") {
+        if let Ok(ms) = raw.trim().parse::<u64>() {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                tracing::info!("[startup] smoke mode: exiting cleanly");
+                handle.exit(0);
+            });
+        }
+    }
+
+    if commands::pet::load_prefs().enabled {
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = commands::pet::pet_open(handle).await {
+                tracing::warn!("pet window did not reopen: {error}");
+            }
+        });
+    }
+
+    limits_strip::commands::restore(app.handle());
+
+    {
+        let handle = app.handle().clone();
+        omniget_core::platforms::bilibili::notify::set_emitter(Box::new(
+            move |event: &str, payload: serde_json::Value| {
+                use tauri::Emitter;
+                let _ = handle.emit(event, payload);
+            },
+        ));
+    }
+    let settings = storage::settings_repository::global().settings();
+    core::http_client::init_proxy(settings.proxy.clone());
+    core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
+    omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
+    core::http_fetcher::set_global_max_concurrent_segments(
+        settings.advanced.max_concurrent_segments as usize,
+    );
+    omniget_core::platforms::cookie_provider::set_cookie_provider(Arc::new(DesktopCookieProvider));
+    omniget_core::platforms::bilibili::set_runtime_provider(Arc::new(
+        DesktopBilibiliRuntimeProvider,
+    ));
+    core::ytdlp::set_per_domain_cookie_fn(|url| {
+        let parsed = url::Url::parse(url).ok()?;
+        let host = parsed.host_str()?;
+        let root = crate::cookies::root_domain_of(host);
+        if root.is_empty() {
+            return None;
+        }
+        let slug = omniget_core::core::log_hook::current_cookie_slug();
+        let path = crate::cookies::account_path_for_consumer(&root, slug.as_deref())?;
+        crate::cookies::touch_last_used(&root, slug.as_deref().unwrap_or("_default"));
+        Some(path)
+    });
+    core::ytdlp::set_managed_cookies_only_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .always_use_managed_cookies
+    });
+    core::ytdlp::set_global_cookie_file_fn(|| {
+        let s = storage::settings_repository::global().settings();
+        let cf = s.download.cookie_file.clone();
+        if !cf.is_empty() && std::path::Path::new(&cf).exists() {
+            Some(cf)
+        } else {
+            None
+        }
+    });
+    core::ytdlp::set_cookies_from_browser_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .advanced
+            .cookies_from_browser
+    });
+    core::ytdlp::set_manual_cookie_header_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .advanced
+            .twitter_manual_cookie
+    });
+    core::ytdlp::set_ext_referer_fn(|url| {
+        extension_storage::read_extension_metadata(url).and_then(|m| m.referer)
+    });
+    core::ytdlp::set_include_auto_subs_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .include_auto_subtitles
+    });
+    core::ytdlp::set_caption_locale_fn(|| {
+        let s = storage::settings_repository::global().settings();
+        let locale = s.download.caption_locale.trim().to_string();
+        if locale.is_empty() || locale.eq_ignore_ascii_case("auto") {
+            let lang = s.appearance.language.trim().to_string();
+            if lang.is_empty() {
+                "en".to_string()
+            } else {
+                lang
+            }
+        } else {
+            locale
+        }
+    });
+    core::ytdlp::set_keep_vtt_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .keep_vtt
+    });
+    core::ytdlp::set_translate_metadata_fn(|| {
+        let s = storage::settings_repository::global().settings();
+        if s.download.translate_metadata {
+            let lang = s.appearance.language.trim();
+            if lang.is_empty() {
+                None
+            } else {
+                Some(lang.to_string())
+            }
+        } else {
+            None
+        }
+    });
+    core::ytdlp::set_sponsorblock_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .youtube_sponsorblock
+    });
+    core::ytdlp::set_sponsorblock_mode_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .sponsorblock_mode
+    });
+    core::ytdlp::set_sponsorblock_categories_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .sponsorblock_categories
+    });
+    core::ytdlp::set_split_chapters_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .split_by_chapters
+    });
+    core::ytdlp::set_embed_metadata_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .embed_metadata
+    });
+    core::ytdlp::set_embed_thumbnail_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .embed_thumbnail
+    });
+    core::ytdlp::set_compatible_video_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .video_compatibility
+            == "compatible"
+    });
+    core::ytdlp::set_speed_limit_fn(|| {
+        let v = storage::settings_repository::global()
+            .settings()
+            .download
+            .speed_limit;
+        let t = v.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    });
+    core::ytdlp::set_live_from_start_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .live_from_start
+    });
+    core::ytdlp::set_insecure_tls_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .advanced
+            .insecure_tls
+    });
+    core::ytdlp::set_concurrent_fragments_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .advanced
+            .concurrent_fragments
+    });
+    core::ytdlp::set_user_agent_fn(|| {
+        let v = storage::settings_repository::global()
+            .settings()
+            .advanced
+            .user_agent;
+        let t = v.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    });
+    {
+        let cookie_app = app.handle().clone();
+        core::ytdlp::set_cookie_error_sink(move || {
+            let _ = tauri::Emitter::emit(&cookie_app, "cookie-error", true);
+        });
+    }
+    {
+        if core::download_journal::init().is_err() {
+            tracing::warn!("download journal unavailable; evidence persistence is incomplete");
+        }
+        let app_handle = app.handle().clone();
+        omniget_core::core::log_hook::set_log_sink(std::sync::Arc::new(move |id, line| {
+            let line = core::flight_recorder::redact(line);
+            let should_emit = core::download_log::push_line(id, &line);
+            if should_emit {
+                let _ = tauri::Emitter::emit(
+                    &app_handle,
+                    "download-log-update",
+                    serde_json::json!({ "id": id, "line": line }),
+                );
+            }
+        }));
+    }
+    core::recovery::init_from_disk();
+    core::queue_history::init_from_disk();
+    std::thread::spawn(omniget_core::core::secrets::forget_removed_meetings_credentials);
+    core::channels::init_from_disk();
+    core::channel_poller::start(app.handle().clone());
+    if let Some(dir) = crate::core::paths::app_data_dir() {
+        omniget_core::core::tube::innertube::set_clients_override(
+            dir.join("tube").join("clients.json"),
+        );
+    }
+    commands::tube::account::spawn_session_refresh(app.handle().clone());
+    commands::tube::autodl::spawn_poller(app.handle().clone());
+    core::queue::start_scheduler(app.handle().clone());
+    commands::league::start_background(app.handle().clone());
+    commands::telegram::install(app.handle());
+    commands::washmybelly::start_background(app.handle().clone());
+    commands::global_dl::start_background(app.handle().clone());
+    {
+        let app_handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app_handle.state::<AppState>();
+            let snapshot = {
+                let mut q = state.download_queue.lock().await;
+                q.hydrate_from_history();
+                q.get_state()
+            };
+            if !snapshot.is_empty() {
+                core::queue::emit_queue_state_from_state(&app_handle, snapshot);
+            }
+        });
+    }
+    {
+        let pending = core::recovery::list();
+        if !pending.is_empty() {
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                let _ = tauri::Emitter::emit(
+                    &app_handle,
+                    "recovery-available",
+                    serde_json::json!({ "count": pending.len() }),
+                );
+            });
+        }
+    }
+    {
+        let app_handle = app.handle().clone();
+        app.deep_link().on_open_url(move |event| {
+            for url in event.urls() {
+                let raw = url.to_string();
+                let handle = app_handle.clone();
+                if crate::canvas::spotlight::open_link(&handle, &raw) {
+                    continue;
+                }
+                if external_url::is_wake_link(&raw) {
+                    continue;
+                }
+                if raw.starts_with("omniget://watch") {
+                    use tauri::Emitter;
+                    let q: std::collections::HashMap<String, String> =
+                        url.query_pairs().into_owned().collect();
+                    crate::tray::show_window(&handle);
+                    let _ = handle.emit(
+                        "video-deep-link",
+                        serde_json::json!({
+                            "key": q.get("key").cloned().unwrap_or_default(),
+                            "t": q.get("t").and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0),
+                        }),
+                    );
+                    continue;
+                }
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        external_url::handle_external_url(&handle, raw, "deep-link").await
+                    {
+                        tracing::warn!("Failed to handle deep-link URL: {}", error);
                     }
                 });
             }
         });
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        if let Err(error) = app.deep_link().register_all() {
+            tracing::warn!("Failed to register omniget:// scheme: {}", error);
+        }
+    }
+    tray::setup(app.handle())?;
+    usage_tray::setup(app.handle());
+    quick_panel::setup(app.handle());
+    hotkey::register_from_settings(app.handle());
+    commands::dictation::init(app.handle());
+    storage::settings_effects::install(app.handle().clone());
+
+    extension_storage::cleanup_legacy_native_messaging();
+
+    if !cookies::storage::has_been_migrated() {
+        match cookies::migrate_legacy_if_needed() {
+            Ok(_) => {
+                let legacy = extension_storage::extension_cookie_file_path();
+                if legacy.exists() {
+                    if let Err(err) = std::fs::remove_file(&legacy) {
+                        tracing::warn!(
+                            "cookies: failed to remove legacy file {}: {}",
+                            legacy.display(),
+                            err
+                        );
+                    }
+                }
+            }
+            Err(err) => tracing::warn!("cookies: legacy migration skipped: {err}"),
+        }
+    } else {
+        let legacy = extension_storage::extension_cookie_file_path();
+        if legacy.exists() {
+            if let Err(err) = std::fs::remove_file(&legacy) {
+                tracing::warn!(
+                    "cookies: failed to remove stale legacy file {}: {}",
+                    legacy.display(),
+                    err
+                );
+            }
+        }
+    }
+
+    {
+        let app_handle = app.handle().clone();
+        let aria2_enabled = settings.bridge.aria2_rpc_enabled;
+        let aria2_port = settings.bridge.aria2_rpc_port;
+        let mut aria2_secret = settings.bridge.aria2_rpc_secret.clone();
+        if aria2_enabled && aria2_secret.trim().is_empty() {
+            let generated = local_bridge::generate_token();
+            omniget_core::core::llm::cli_runtime::session::register_secret_value(&generated);
+            match storage::config::update_settings(&app_handle, |s| {
+                if s.bridge.aria2_rpc_secret.trim().is_empty() {
+                    s.bridge.aria2_rpc_secret = generated.clone();
+                }
+            }) {
+                Ok(updated) => aria2_secret = updated.bridge.aria2_rpc_secret,
+                Err(err) => {
+                    tracing::warn!("[aria2-rpc] failed to persist auto-generated secret: {err}");
+                    aria2_secret = generated;
+                }
+            }
+        }
+        tauri::async_runtime::spawn(async move {
+            local_bridge::spawn(app_handle.clone()).await;
+            if aria2_enabled {
+                local_bridge::aria2_rpc::sync(&app_handle, aria2_enabled, aria2_port, aria2_secret)
+                    .await;
+            }
+            jobs::boot(&app_handle);
+            company::boot(&app_handle);
+        });
+    }
+    tauri::async_runtime::spawn(async {
+        if let Err(e) = core::ytdlp::ensure_ytdlp().await {
+            tracing::warn!("yt-dlp not available at startup: {}", e);
+        }
+        core::dependencies::ensure_js_runtime().await;
+        let _ = omniget_core::core::blocking::spawn_blocking(
+            core::ytdlp::cleanup_stale_pyinstaller_dirs,
+        )
+        .await;
+        tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+        for _ in 0..12 {
+            let Some(ytdlp) = core::ytdlp::find_ytdlp_cached().await else {
+                break;
+            };
+            match core::ytdlp::check_ytdlp_update_detailed(&ytdlp).await {
+                Ok(core::ytdlp::UpdateCheck::Updated) => {
+                    tracing::info!("yt-dlp updated successfully");
+                    break;
+                }
+                Ok(core::ytdlp::UpdateCheck::UpToDate)
+                | Ok(core::ytdlp::UpdateCheck::AlreadyChecked) => {
+                    tracing::debug!("yt-dlp already up to date");
+                    break;
+                }
+                Ok(core::ytdlp::UpdateCheck::Busy) => {
+                    tracing::debug!("yt-dlp update check deferred: downloads running");
+                    tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                }
+                Err(e) => {
+                    tracing::warn!("yt-dlp update check failed: {}", e);
+                    break;
+                }
+            }
+        }
+    });
+
+    if let Some(url) = external_url::find_external_url_arg(std::env::args().skip(1)) {
+        let app_handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) =
+                external_url::handle_external_url(&app_handle, url, "command-line").await
+            {
+                tracing::warn!("Failed to handle startup external URL: {}", error);
+            }
+        });
+    }
+
+    crate::commands::autostart::sync_at_startup(
+        app.handle(),
+        crate::commands::settings::autostart_wanted(&storage::config::load_settings(app.handle())),
+    );
+
+    let hidden = launched_hidden(app.handle());
+    if hidden {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+        let args: Vec<String> = std::env::args().collect();
+        let has = |flag: &str| args.iter().any(|a| a == flag);
+        crate::llm_audit::app_started_hidden(
+            if has(omniget_core::core::app_launch::BACKGROUND_FLAG) {
+                "cli"
+            } else if has(omniget_core::core::app_launch::AUTOSTART_FLAG) {
+                "login"
+            } else {
+                "tray"
+            },
+        );
+    }
+    if let Some(dir) = omniget_core::core::paths::app_data_dir() {
+        if let Some(launch) = omniget_core::core::app_launch::current(hidden) {
+            if let Err(e) = omniget_core::core::app_launch::record_in(&dir, &launch) {
+                tracing::warn!("[startup] app-launch.json: {e}");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[inline(never)]
+fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
+    if let tauri::RunEvent::ExitRequested { .. } = &event {
+        omniget_washmybelly::game::shutdown();
+        omniget_telegram::net::mihomo::shutdown();
+        crate::mcp::tunnel::shutdown();
+        tauri::async_runtime::block_on(omniget_core::core::llm::local_servers::stop());
+        crate::pty::manager().shutdown_all();
+        crate::device::shutdown_all();
+        crate::canvas::doc::flush_on_exit();
+        tauri::async_runtime::block_on(async {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                crate::threads_host::shutdown(),
+            )
+            .await;
+        });
+        let state = app_handle.state::<AppState>();
+        let session_mutex = state.torrent_session.clone();
+        tauri::async_runtime::block_on(async move {
+            let session_guard = session_mutex.lock().await;
+            let session = session_guard.as_ref().cloned();
+            drop(session_guard);
+            if let Some(session) = session {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), session.stop()).await
+                {
+                    Ok(()) => tracing::info!("torrent session stopped cleanly"),
+                    Err(_) => {
+                        tracing::warn!("torrent session stop timed out after 5s; exiting anyway")
+                    }
+                }
+            }
+        });
+        crate::core::queue::flush_on_exit(std::time::Duration::from_secs(2));
+        crate::core::download_journal::flush_on_exit(std::time::Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+mod tool_table_tests {
+    #[test]
+    fn always_asks_matches_full_table() {
+        crate::ensure_tool_providers();
+        let mut from_table: Vec<&'static str> = omniget_core::core::llm::tool_table::table()
+            .iter()
+            .filter(|e| e.always_ask)
+            .map(|e| e.name)
+            .collect();
+        from_table.sort_unstable();
+        let mut expected = omniget_core::core::llm::tool_table::ALWAYS_ASK_TOOLS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(from_table, expected);
+    }
 }

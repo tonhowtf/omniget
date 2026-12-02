@@ -196,7 +196,7 @@ pub fn to_task(v: &Value) -> RemoteTask {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn aria2_remote_overview(
     address: String,
     secret: String,
@@ -226,7 +226,7 @@ pub async fn aria2_remote_overview(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn aria2_remote_add(
     address: String,
     secret: String,
@@ -249,7 +249,7 @@ pub async fn aria2_remote_add(
     Ok(AddResult { added, failed })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn aria2_remote_task(
     address: String,
     secret: String,

@@ -1,4 +1,4 @@
-use omniget_core::core::canvas::model::Point;
+use omniget_canvas_core::canvas::model::Point;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 

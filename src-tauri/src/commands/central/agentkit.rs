@@ -27,18 +27,18 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("AGENTKIT_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn agentkit_targets() -> Result<Value, String> {
     let env = env()?;
     to_value(ak::targets::load_targets(&env))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn agentkit_parse_preview(
     kind: Option<String>,
     path: Option<String>,
@@ -74,7 +74,7 @@ pub async fn agentkit_parse_preview(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 #[allow(clippy::too_many_arguments)]
 pub async fn agentkit_plan(
     components_json: Option<Value>,
@@ -126,7 +126,7 @@ pub async fn agentkit_plan(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn agentkit_apply(plan_id: String) -> Result<Value, String> {
     blocking(move || {
         let plan = ak::plan::get(&plan_id)

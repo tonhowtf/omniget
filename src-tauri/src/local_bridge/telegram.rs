@@ -6,7 +6,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use crate::local_bridge::check_bearer;
-use omniget_core::core::telegram::{commands, net};
+use omniget_telegram::{commands, net};
 
 const ALLOWED: &[&str] = &[
     "telegram_check_session",

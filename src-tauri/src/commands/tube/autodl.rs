@@ -329,19 +329,19 @@ fn clean_rule(mut rule: AutoRule) -> AutoRule {
     rule
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_rules_list() -> Result<Vec<AutoRule>, String> {
     db::with(db::rules_all)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_rules_save(rule: AutoRule) -> Result<AutoRule, String> {
     let rule = clean_rule(rule);
     db::with(|c| db::rule_put(c, &rule))?;
     Ok(rule)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_rules_remove(id: String) -> Result<(), String> {
     db::with(|c| db::rule_remove(c, &id))
 }
@@ -374,7 +374,7 @@ fn row_item(row: &FeedRow, sub: Option<&SubRow>) -> Item {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_rules_preview(rule: AutoRule) -> Result<Vec<Item>, String> {
     let rule = clean_rule(rule);
     let now = db::now_ms();
@@ -407,7 +407,7 @@ fn free_space(folder: &str) -> Option<u64> {
         .and_then(|d| crate::core::preflight::available_space(&d))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_storage_stats(app: AppHandle) -> Result<StorageStats, String> {
     let owned = db::with(db::feed_owned)?;
     let cap = gb(crate::storage::config::load_settings(&app)
@@ -421,7 +421,7 @@ pub async fn tube_storage_stats(app: AppHandle) -> Result<StorageStats, String> 
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_auto_check_now(app: AppHandle) -> Result<u32, String> {
     if local::paused_until().is_some() {
         return Err("Paused after the service refused requests; try again later".into());
@@ -748,7 +748,7 @@ async fn reconcile(app: &AppHandle) {
 }
 
 fn discard(path: &std::path::Path) -> Result<(), String> {
-    omniget_core::core::washmybelly::fsops::to_trash(path).or_else(|e| {
+    omniget_washmybelly::fsops::to_trash(path).or_else(|e| {
         tracing::debug!("[tube] trash unavailable, removing: {e}");
         if path.is_dir() {
             std::fs::remove_dir_all(path).map_err(|e| e.to_string())
@@ -791,7 +791,7 @@ async fn retention(app: &AppHandle) {
             continue;
         };
         let path = std::path::PathBuf::from(path);
-        match tokio::task::spawn_blocking(move || discard(&path)).await {
+        match omniget_core::core::blocking::spawn_blocking(move || discard(&path)).await {
             Ok(Ok(())) => {
                 let _ = db::with(|c| db::feed_set_state(c, &channel_id, &video_id, "deleted"));
             }

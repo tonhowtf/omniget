@@ -35,7 +35,7 @@ pub fn active_categories(map: &std::collections::BTreeMap<String, String>) -> Ve
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_sponsorblock(
     app: AppHandle,
     video_id: String,
@@ -88,7 +88,7 @@ async fn dearrow_one(video_id: String) -> Option<(String, DeArrow)> {
     Some((video_id, branding))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_dearrow(
     app: AppHandle,
     video_ids: Vec<String>,
@@ -119,7 +119,7 @@ pub async fn tube_dearrow(
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_ryd(app: AppHandle, video_id: String) -> Result<Option<Ryd>, String> {
     let s = crate::storage::config::load_settings(&app).tube;
     if !s.ryd {

@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 
-use omniget_core::core::canvas::model::Camera;
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::model::Camera;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 

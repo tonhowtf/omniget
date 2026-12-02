@@ -5,9 +5,9 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use omniget_core::core::canvas::model::{CanvasNode, TerminalData};
-use omniget_core::core::canvas::store::CanvasStore;
-use omniget_core::core::term::agent::AgentState;
+use omniget_canvas_core::canvas::model::{CanvasNode, TerminalData};
+use omniget_canvas_core::canvas::store::CanvasStore;
+use omniget_canvas_core::term::agent::AgentState;
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
@@ -134,7 +134,7 @@ fn reply(r: Result<Value, String>, d: &RemoteDevice) -> Response {
 async fn blocking(
     f: impl FnOnce() -> Result<Value, String> + Send + 'static,
 ) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
@@ -280,7 +280,7 @@ pub fn answer(node_id: &str, allow: bool) -> Result<Value, String> {
         Choice::Enter => term.submit(&tid)?,
         Choice::Escape => term.key(
             &tid,
-            &omniget_core::core::term::input::KeyInput {
+            &omniget_canvas_core::term::input::KeyInput {
                 key: "Escape".into(),
                 ..Default::default()
             },
@@ -433,7 +433,7 @@ async fn api_workspace_icon(
         Ok(d) => d,
         Err(r) => return r,
     };
-    let r = tauri::async_runtime::spawn_blocking(move || {
+    let r = crate::omniget_ipc::spawn_blocking(move || {
         crate::commands::canvas::workspace_meta::icon_bytes(&id)
     })
     .await
@@ -517,9 +517,9 @@ async fn api_file_preview(
         Err(r) => return r,
     };
     let r =
-        tauri::async_runtime::spawn_blocking(move || -> Result<(Vec<u8>, &'static str), String> {
+        crate::omniget_ipc::spawn_blocking(move || -> Result<(Vec<u8>, &'static str), String> {
             let (_, _, node) = locate(&id)?;
-            if node.kind != omniget_core::core::canvas::model::NodeKind::File {
+            if node.kind != omniget_canvas_core::canvas::model::NodeKind::File {
                 return Err("CANVAS_INVALID: not a file node".into());
             }
             let path = node
@@ -986,10 +986,10 @@ async fn api_node_create(
         );
         let (x, y, z) = s.read(&ws, &floor, |doc| {
             let z = doc.nodes.iter().map(|n| n.z).fold(0.0, f64::max) + 1.0;
-            let spot = omniget_core::core::canvas::layout::free_spot_in(doc, w, h, None, &[]);
+            let spot = omniget_canvas_core::canvas::layout::free_spot_in(doc, w, h, None, &[]);
             (src["x"].as_f64().unwrap_or(spot.x), src["y"].as_f64().unwrap_or(spot.y), z)
         })?;
-        let id = omniget_core::core::canvas::model::new_id();
+        let id = omniget_canvas_core::canvas::model::new_id();
         let node: CanvasNode = serde_json::from_value(json!({
             "id": id, "kind": kind, "x": x, "y": y, "w": w, "h": h, "z": z,
             "title": src["title"], "data": if src["data"].is_object() { src["data"].clone() } else { json!({}) },
@@ -998,7 +998,7 @@ async fn api_node_create(
         let res = s.apply(
             &ws,
             &floor,
-            vec![omniget_core::core::canvas::ops::Op::AddNode { node }],
+            vec![omniget_canvas_core::canvas::ops::Op::AddNode { node }],
             &origin,
             None,
         )?;
@@ -1008,8 +1008,8 @@ async fn api_node_create(
     reply(r, &d)
 }
 
-fn starts_a_process(op: &omniget_core::core::canvas::ops::Op) -> bool {
-    use omniget_core::core::canvas::ops::Op;
+fn starts_a_process(op: &omniget_canvas_core::canvas::ops::Op) -> bool {
+    use omniget_canvas_core::canvas::ops::Op;
     match op {
         Op::AddNode { node } => node.is_terminal(),
         Op::UpdateNode { patch, .. } => {
@@ -1041,7 +1041,7 @@ async fn api_mutations(
         let ws = body["workspaceId"].as_str().ok_or("CANVAS_INVALID: workspaceId")?.to_string();
         let meta = s.workspace(&ws)?;
         let floor = body["floorId"].as_str().map(str::to_string).unwrap_or(meta.active_floor_id.clone());
-        let ops: Vec<omniget_core::core::canvas::ops::Op> =
+        let ops: Vec<omniget_canvas_core::canvas::ops::Op> =
             serde_json::from_value(body["ops"].clone()).map_err(|e| format!("CANVAS_INVALID: ops: {e}"))?;
         if ops.is_empty() || ops.len() > 200 {
             return Err("CANVAS_INVALID: 1 to 200 ops".into());
@@ -1196,7 +1196,7 @@ pub async fn rpc(ctx: &NodeCtx, method: &str, args: Value) -> RpcResult {
     }
 }
 
-use omniget_core::core::canvas::envs;
+use omniget_canvas_core::canvas::envs;
 
 pub fn env_get(ws: &str, node: Option<&str>) -> Result<Value, String> {
     let s = store();
@@ -1253,7 +1253,7 @@ pub async fn env_set_terminal(node_id: &str, value: Value) -> Result<Value, Stri
     if node.data.get("environment").cloned().unwrap_or(Value::Null) == stored {
         return Ok(json!({ "nodeId": node_id, "environment": stored, "restarted": false }));
     }
-    let op = omniget_core::core::canvas::ops::Op::update_node(
+    let op = omniget_canvas_core::canvas::ops::Op::update_node(
         node_id,
         json!({ "data": { "environment": stored } }),
     );

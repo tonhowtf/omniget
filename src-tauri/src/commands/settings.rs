@@ -41,6 +41,23 @@ pub fn apply_live(app: &tauri::AppHandle, before: &AppSettings, after: &AppSetti
     if after.appearance.language != before.appearance.language {
         crate::canvas::companion::on_language(app, &after.appearance.language);
     }
+    if after.canvas.power.prevent_sleep != before.canvas.power.prevent_sleep
+        || after.canvas.terminal.memory_limit_mb != before.canvas.terminal.memory_limit_mb
+    {
+        crate::canvas::power::refresh(app);
+    }
+    if after.bridge.aria2_rpc_enabled != before.bridge.aria2_rpc_enabled
+        || after.bridge.aria2_rpc_port != before.bridge.aria2_rpc_port
+        || after.bridge.aria2_rpc_secret != before.bridge.aria2_rpc_secret
+    {
+        let app_handle = app.clone();
+        let enabled = after.bridge.aria2_rpc_enabled;
+        let port = after.bridge.aria2_rpc_port;
+        let secret = after.bridge.aria2_rpc_secret.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::local_bridge::aria2_rpc::sync(&app_handle, enabled, port, secret).await;
+        });
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -217,6 +234,11 @@ fn patched(current: &AppSettings, patch: &Value) -> Result<AppSettings, RepoErro
     }
     reconcile_close(&mut next, current.run_in_background, current.exit_on_close);
     next.canvas.normalize();
+    if next.bridge.aria2_rpc_enabled && next.bridge.aria2_rpc_secret.trim().is_empty() {
+        let secret = crate::local_bridge::generate_token();
+        omniget_core::core::llm::cli_runtime::session::register_secret_value(&secret);
+        next.bridge.aria2_rpc_secret = secret;
+    }
     Ok(next)
 }
 
@@ -412,12 +434,12 @@ pub fn import_v3(
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .unwrap_or_else(|_| Err(ApiError::unavailable(UnavailableCode::LoadFailed)))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn settings_get_v3(app: tauri::AppHandle) -> Result<SettingsSnapshotV3, ApiError> {
     blocking(move || {
         let repo = settings_repository::global();
@@ -430,7 +452,7 @@ pub async fn settings_get_v3(app: tauri::AppHandle) -> Result<SettingsSnapshotV3
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn settings_patch_v3(
     app: tauri::AppHandle,
     request: Value,
@@ -447,7 +469,7 @@ pub async fn settings_patch_v3(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn settings_reset_v3(
     app: tauri::AppHandle,
     request: Value,
@@ -464,7 +486,7 @@ pub async fn settings_reset_v3(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn settings_retry_effect_v3(request: Value) -> Result<RetryResultV3, ApiError> {
     blocking(move || {
         let repo = settings_repository::global();
@@ -478,7 +500,7 @@ pub async fn settings_retry_effect_v3(request: Value) -> Result<RetryResultV3, A
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn settings_import_appearance_v3(
     app: tauri::AppHandle,
     request: Value,
@@ -494,7 +516,7 @@ pub async fn settings_import_appearance_v3(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn update_settings(
     app: tauri::AppHandle,
     partial: String,
@@ -506,21 +528,21 @@ pub fn update_settings(
     Ok(commit.after.to_public())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn mark_onboarding_complete(app: tauri::AppHandle) -> Result<(), String> {
     config::update_settings(&app, |s| s.onboarding_completed = true)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn mark_legal_acknowledged(app: tauri::AppHandle) -> Result<(), String> {
     config::update_settings(&app, |s| s.legal_acknowledged = true)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_updater_proxy_url() -> Result<Option<String>, String> {
     Ok(updater_proxy_url(
         &settings_repository::global().settings().proxy,
@@ -568,7 +590,7 @@ pub struct BridgeInfo {
     pub url: String,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_bridge_info(app: tauri::AppHandle) -> Result<BridgeInfo, String> {
     let settings = config::load_settings(&app);
     let url = if settings.bridge.port == 0 {
@@ -584,7 +606,7 @@ pub fn get_bridge_info(app: tauri::AppHandle) -> Result<BridgeInfo, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn rotate_bridge_token(app: tauri::AppHandle) -> Result<BridgeInfo, String> {
     let token = crate::local_bridge::generate_token();
     omniget_core::core::llm::cli_runtime::session::register_secret_value(&token);
@@ -602,7 +624,7 @@ pub struct BridgePairStatus {
     pub enabled: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn bridge_open_pairing(app: tauri::AppHandle) -> Result<BridgePairStatus, String> {
     let settings = config::load_settings(&app);
     if !settings.bridge.enabled {
@@ -620,4 +642,56 @@ pub fn bridge_open_pairing(app: tauri::AppHandle) -> Result<BridgePairStatus, St
         port: settings.bridge.port,
         enabled: true,
     })
+}
+
+#[derive(serde::Serialize)]
+pub struct Aria2RpcInfo {
+    pub enabled: bool,
+    pub port: u16,
+    pub secret: String,
+    pub endpoint: String,
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub fn get_aria2_rpc_info(app: tauri::AppHandle) -> Result<Aria2RpcInfo, String> {
+    let settings = config::load_settings(&app);
+    let port = if settings.bridge.aria2_rpc_port < 1024 {
+        16800
+    } else {
+        settings.bridge.aria2_rpc_port
+    };
+    Ok(Aria2RpcInfo {
+        enabled: settings.bridge.aria2_rpc_enabled,
+        port,
+        secret: settings.bridge.aria2_rpc_secret,
+        endpoint: format!("http://127.0.0.1:{port}/jsonrpc"),
+    })
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub fn rotate_aria2_rpc_secret(app: tauri::AppHandle) -> Result<Aria2RpcInfo, String> {
+    let secret = crate::local_bridge::generate_token();
+    omniget_core::core::llm::cli_runtime::session::register_secret_value(&secret);
+    config::update_settings(&app, |s| s.bridge.aria2_rpc_secret = secret)
+        .map_err(|e| e.to_string())?;
+    get_aria2_rpc_info(app)
+}
+
+#[cfg(test)]
+mod aria2_secret_tests {
+    use super::*;
+
+    #[test]
+    fn enabling_aria2_rpc_auto_provisions_non_empty_secret() {
+        let mut current = AppSettings::default();
+        current.bridge.aria2_rpc_enabled = false;
+        current.bridge.aria2_rpc_secret.clear();
+        let next = patched(
+            &current,
+            &serde_json::json!({"bridge": {"aria2_rpc_enabled": true}}),
+        )
+        .unwrap();
+        assert!(next.bridge.aria2_rpc_enabled);
+        assert!(!next.bridge.aria2_rpc_secret.trim().is_empty());
+    }
 }

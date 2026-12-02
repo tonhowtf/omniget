@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use omniget_core::core::canvas::assets::{self, AssetRef, ThumbInfo};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::assets::{self, AssetRef, ThumbInfo};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
@@ -112,7 +112,7 @@ pub async fn thumb_of(ws_dir: &Path, r: &AssetRef) -> Result<ThumbInfo, String> 
 }
 
 #[allow(clippy::too_many_arguments)]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_image_thumb(
     app: AppHandle,
     workspace_id: String,
@@ -173,10 +173,10 @@ pub async fn canvas_image_thumb(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_image_thumbs_clear(app: AppHandle) -> Result<u64, String> {
     let root = store(&app).root().to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || assets::clear_thumbs(&root))
+    crate::omniget_ipc::spawn_blocking(move || assets::clear_thumbs(&root))
         .await
         .map_err(|e| format!("ASSET_IO: {e}"))
 }

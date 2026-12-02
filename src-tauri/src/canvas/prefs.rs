@@ -1,4 +1,4 @@
-use omniget_core::core::canvas::model::{CanvasNode, NodeKind};
+use omniget_canvas_core::canvas::model::{CanvasNode, NodeKind};
 use omniget_core::models::settings::{canvas_token, AgentPreset, CanvasSettings};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -270,7 +270,7 @@ pub fn apply_preset(n: &mut CanvasNode, name: &str, p: &AgentPreset) {
     n.kind = NodeKind::Agent;
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_settings_replace(
     app: AppHandle,
     canvas: CanvasSettings,

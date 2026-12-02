@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use omniget_core::core::canvas::layout;
-use omniget_core::core::canvas::model::Point;
-use omniget_core::core::canvas::partituras::{self, StampOptions};
-use omniget_core::core::canvas::store;
+use omniget_canvas_core::canvas::layout;
+use omniget_canvas_core::canvas::model::Point;
+use omniget_canvas_core::canvas::partituras::{self, StampOptions};
+use omniget_canvas_core::canvas::store;
 use serde_json::{json, Value};
 
 use super::rpc::{NodeCtx, RpcResult};

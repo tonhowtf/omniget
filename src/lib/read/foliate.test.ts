@@ -23,6 +23,13 @@ describe.skipIf(!hasDom)("sanitizeMarkup", () => {
     expect(out).toContain(">x</a>");
   });
 
+  it("keeps a data image and removes any other data URL", () => {
+    const img = sanitizeMarkup('<p><img src="data:image/png;base64,AAAA"></p>', "text/html");
+    expect(img).toContain("data:image/png");
+    const link = sanitizeMarkup('<p><a href="data:text/xml,%3Cx/%3E">x</a></p>', "text/html");
+    expect(link).not.toContain("data:");
+  });
+
   it("removes a javascript href hidden behind a custom xlink prefix", () => {
     const out = sanitizeMarkup(xhtml('<svg:svg><svg:a x:href="javascript:alert(1)"><svg:text>go</svg:text></svg:a></svg:svg>'), XHTML);
     expect(out).not.toContain("javascript:");

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
-const OUT_DIR = join(ROOT, 'src-tauri', 'omniget-core', 'data', 'washmybelly', 'kudu');
+const OUT_DIR = join(ROOT, 'src-tauri', 'crates', 'omniget-washmybelly', 'data', 'washmybelly', 'kudu');
 const OUT = join(OUT_DIR, 'rules.json');
 
 const args = process.argv.slice(2);

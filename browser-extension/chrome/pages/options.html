@@ -76,6 +76,55 @@
           <p id="status" class="status" role="status" aria-live="polite"></p>
         </form>
 
+        <details id="download-takeover" class="install-help">
+          <summary>Browser download takeover &amp; page overlay</summary>
+          <p>
+            Optionally intercept regular browser downloads and send them to OmniGet with your
+            session cookies and referer. Hold the bypass key while clicking a link to use the
+            browser's built-in downloader instead.
+          </p>
+          <div class="takeover-grid">
+            <label class="check-row">
+              <input id="takeover-enabled" type="checkbox" class="rule-toggle" />
+              <span>Intercept browser downloads with OmniGet (asks for downloads permission)</span>
+            </label>
+            <label class="check-row">
+              <input id="takeover-unknown" type="checkbox" class="rule-toggle" />
+              <span>Intercept downloads whose file size is unknown</span>
+            </label>
+            <label class="field">
+              <span class="label">Minimum file size (KB, 0 = all files)</span>
+              <input id="takeover-min-kb" type="number" min="0" step="128" value="1024" />
+            </label>
+            <label class="field">
+              <span class="label">Bypass modifier key</span>
+              <select id="takeover-bypass" class="rule-input">
+                <option value="alt">Alt / Option</option>
+                <option value="ctrl">Ctrl</option>
+                <option value="shift">Shift</option>
+                <option value="meta">Cmd / Win</option>
+                <option value="none">None</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">Skip domains (one per line or comma-separated)</span>
+              <textarea id="takeover-skip-domains" rows="2" placeholder="example.com, internal.corp"></textarea>
+            </label>
+            <label class="field">
+              <span class="label">Skip file extensions (comma-separated)</span>
+              <textarea id="takeover-skip-exts" rows="2" placeholder="html, htm, pdf, txt"></textarea>
+            </label>
+            <label class="check-row">
+              <input id="overlay-enabled" type="checkbox" class="rule-toggle" />
+              <span>Show floating OmniGet download button on HTML5 videos</span>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="takeover-save" type="button" class="button small primary">Save takeover settings</button>
+          </div>
+          <p id="takeover-status" class="status" role="status" aria-live="polite"></p>
+        </details>
+
         <details id="capture-rules" class="install-help">
           <summary>Advanced: capture rules</summary>
           <p>

@@ -1,9 +1,13 @@
 pub mod agentkit;
+pub mod aria2_rpc;
 pub mod canvas;
 pub mod company;
 pub mod debug;
 pub mod jobs;
+pub mod library;
 pub mod observe;
+pub mod peer_host;
+pub mod phone;
 pub mod remote;
 pub mod telegram;
 pub mod tools;
@@ -144,7 +148,7 @@ fn ensure_bridge_settings(app: &AppHandle, bound_port: u16) -> anyhow::Result<(S
     Ok((settings.bridge.token, settings.bridge.port))
 }
 
-static MAIN_PORT: AtomicU16 = AtomicU16::new(0);
+pub(crate) static MAIN_PORT: AtomicU16 = AtomicU16::new(0);
 static CANVAS_PORT: AtomicU16 = AtomicU16::new(0);
 static CANVAS_START: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -263,6 +267,8 @@ pub async fn spawn(app: AppHandle) {
         .allow_headers(Any);
 
     crate::commands::llm::ensure_wired(&state.app);
+    let lib_app = state.app.clone();
+    let lib_token = state.token.clone();
     let router = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/pair", get(pair))
@@ -271,6 +277,8 @@ pub async fn spawn(app: AppHandle) {
             post(enqueue).layer(DefaultBodyLimit::max(ENQUEUE_BODY_LIMIT)),
         )
         .route("/v1/queue", get(queue_state))
+        .route("/v1/queue/stream", get(queue_stream))
+        .route("/v1/queue/{id}/action", post(queue_action))
         .route("/v1/log/{id}", get(download_log))
         .route("/v1/cookies", post(cookies_export))
         .route(
@@ -317,6 +325,7 @@ pub async fn spawn(app: AppHandle) {
             state.token.clone(),
         ))
         .with_state(state)
+        .merge(library::router(lib_app, lib_token))
         .layer(cors);
 
     tracing::info!("local bridge listening on http://127.0.0.1:{port}");
@@ -332,8 +341,13 @@ pub async fn spawn(app: AppHandle) {
     });
 }
 
+fn bridge_or_cli_authorized(state: &BridgeState, headers: &HeaderMap) -> bool {
+    let guard = crate::local_bridge_jobs::JobsBridgeState::from_bridge(state).guard();
+    crate::local_bridge_telegram::authorized(headers, &state.token, &guard)
+}
+
 async fn queue_state(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if !check_bearer(&headers, &state.token) {
+    if !bridge_or_cli_authorized(&state, &headers) {
         return unauthorized();
     }
     let app_state = state.app.state::<crate::AppState>();
@@ -343,6 +357,115 @@ async fn queue_state(State(state): State<BridgeState>, headers: HeaderMap) -> Re
     };
     let items = crate::core::queue::redacted_for_display(items);
     (StatusCode::OK, Json(items)).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct QueueActionRequest {
+    action: String,
+    #[serde(default)]
+    delete_file: Option<bool>,
+}
+
+async fn queue_action(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<u64>,
+    Json(req): Json<QueueActionRequest>,
+) -> Response {
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    let app_state = state.app.state::<crate::AppState>();
+    let res: Result<String, String> = match req.action.as_str() {
+        "pause" => {
+            crate::commands::downloads::pause_download(state.app.clone(), app_state, id).await
+        }
+        "resume" => {
+            crate::commands::downloads::resume_download(state.app.clone(), app_state, id).await
+        }
+        "cancel" => {
+            crate::commands::downloads::cancel_generic_download(state.app.clone(), app_state, id)
+                .await
+        }
+        "retry" => {
+            crate::commands::downloads::retry_download(state.app.clone(), app_state, id).await
+        }
+        "remove" => {
+            crate::commands::downloads::remove_download(
+                state.app.clone(),
+                app_state,
+                id,
+                req.delete_file,
+                None,
+            )
+            .await
+        }
+        "open_file" | "open_folder" => {
+            let file_path = {
+                let q = app_state.download_queue.lock().await;
+                q.items
+                    .iter()
+                    .find(|i| i.id == id)
+                    .and_then(|i| i.file_path.clone())
+            };
+            match file_path {
+                Some(path) if req.action == "open_file" => {
+                    crate::commands::downloads::open_path_default(path)
+                        .await
+                        .map(|_| "Opened".to_string())
+                }
+                Some(path) => crate::commands::downloads::reveal_file(path)
+                    .await
+                    .map(|_| "Revealed".to_string()),
+                None => Err("No file path available for this download".to_string()),
+            }
+        }
+        other => Err(format!("Unknown queue action: {other}")),
+    };
+    match res {
+        Ok(message) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "message": message })),
+        )
+            .into_response(),
+        Err(message) => error_response(StatusCode::BAD_REQUEST, "ACTION_FAILED", message),
+    }
+}
+
+async fn queue_stream(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    use futures::stream;
+    use std::convert::Infallible;
+
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    let initial_json = {
+        let app_state = state.app.state::<crate::AppState>();
+        let q = app_state.download_queue.lock().await;
+        let items = crate::core::queue::redacted_for_display(q.get_state());
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
+    };
+    let rx = crate::core::queue::subscribe_queue_snapshots();
+    let initial = stream::once(async move {
+        Ok::<Event, Infallible>(Event::default().event("queue").data(initial_json))
+    });
+    let updates = stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(json) => {
+                    let ev = Ok::<Event, Infallible>(Event::default().event("queue").data(json));
+                    return Some((ev, rx));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    let combined = futures::StreamExt::chain(initial, updates);
+    Sse::new(combined)
+        .keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15)))
+        .into_response()
 }
 
 async fn download_log(
@@ -380,8 +503,16 @@ pub fn open_pairing_window() -> i64 {
     PAIR_WINDOW_SECS
 }
 
-fn pairing_open() -> bool {
-    PAIR_OPEN_UNTIL_MS.load(Ordering::SeqCst) > now_ms()
+fn claim_pairing_window_at(window: &AtomicI64, now: i64) -> bool {
+    window
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |until| {
+            (until > now).then_some(0)
+        })
+        .is_ok()
+}
+
+fn claim_pairing_window() -> bool {
+    claim_pairing_window_at(&PAIR_OPEN_UNTIL_MS, now_ms())
 }
 
 #[derive(Debug, Serialize)]
@@ -391,20 +522,26 @@ struct PairResponse {
     token: Option<String>,
 }
 
-/// Pairing hands out the bridge token, so only native clients (no Origin) or the
-/// browser extension may call it, and only via a loopback Host (anti DNS rebinding).
+pub(crate) fn is_loopback_host(host: &str) -> bool {
+    url::Url::parse(&format!("http://{host}"))
+        .ok()
+        .is_some_and(|u| {
+            matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.path() == "/"
+                && u.query().is_none()
+                && u.fragment().is_none()
+        })
+}
+
+// WHY: Pairing hands out the bridge token, so only native clients (no Origin) or browser extensions over a loopback Host may call it.
 fn pair_request_allowed(headers: &HeaderMap) -> bool {
     let host = headers
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    let valid_host = url::Url::parse(&format!("http://{host}"))
-        .ok()
-        .is_some_and(|u| {
-            matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-                && u.username().is_empty()
-                && u.path() == "/"
-        });
+    let valid_host = is_loopback_host(host);
     let valid_origin = match headers.get("origin") {
         None => true,
         Some(v) => v.to_str().is_ok_and(|o| {
@@ -426,7 +563,7 @@ async fn pair(State(state): State<BridgeState>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
-    if !pairing_open() {
+    if !claim_pairing_window() {
         return (
             StatusCode::FORBIDDEN,
             Json(PairResponse {
@@ -436,7 +573,6 @@ async fn pair(State(state): State<BridgeState>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
-    PAIR_OPEN_UNTIL_MS.store(0, Ordering::SeqCst);
     tracing::info!("[bridge] pairing token handed out (window closed, single-use)");
 
     let user_agent = headers
@@ -472,19 +608,22 @@ fn unauthorized() -> Response {
 static ROTATED_TOKEN: std::sync::RwLock<Option<Arc<String>>> = std::sync::RwLock::new(None);
 
 pub fn set_rotated_token(token: &str) {
-    *ROTATED_TOKEN.write().unwrap() = Some(Arc::new(token.to_string()));
+    *ROTATED_TOKEN.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(token.to_string()));
 }
 
 pub fn live_token(spawned: &Arc<String>) -> Arc<String> {
     ROTATED_TOKEN
         .read()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .clone()
         .unwrap_or_else(|| spawned.clone())
 }
 
 pub(crate) fn check_bearer(headers: &HeaderMap, expected: &str) -> bool {
-    let rotated = ROTATED_TOKEN.read().unwrap().clone();
+    let rotated = ROTATED_TOKEN
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     bearer_matches(headers, rotated.as_deref().map(String::as_str), expected)
 }
 
@@ -513,7 +652,7 @@ async fn enqueue(
     headers: HeaderMap,
     Json(request): Json<EnqueueRequest>,
 ) -> Response {
-    if !check_bearer(&headers, &state.token) {
+    if !bridge_or_cli_authorized(&state, &headers) {
         return unauthorized();
     }
 
@@ -584,6 +723,11 @@ async fn enqueue(
         || payload.open_app.is_some()
         || payload.page_url.is_some()
         || payload.user_agent.is_some()
+        || payload.audio_url.is_some()
+        || payload.draft.is_some()
+        || payload.filename.is_some()
+        || payload.size.is_some()
+        || payload.decryption_keys.is_some()
     {
         if let Err(error) = write_extension_metadata(&payload) {
             tracing::warn!("failed to write extension metadata: {error}");
@@ -712,14 +856,7 @@ async fn mcp_post(
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    let valid_host = url::Url::parse(&format!("http://{host}"))
-        .ok()
-        .is_some_and(|u| {
-            matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-                && u.username().is_empty()
-                && u.path() == "/"
-        });
-    if !valid_host || headers.contains_key("origin") {
+    if !is_loopback_host(host) || headers.contains_key("origin") {
         return (
             StatusCode::FORBIDDEN,
             "MCP does not accept calls from web pages",
@@ -823,15 +960,7 @@ async fn mcp_artifact(
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if headers.contains_key("origin")
-        || !url::Url::parse(&format!("http://{host}"))
-            .ok()
-            .is_some_and(|u| {
-                matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-                    && u.username().is_empty()
-                    && u.path() == "/"
-            })
-    {
+    if headers.contains_key("origin") || !is_loopback_host(host) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(digest) = headers
@@ -863,7 +992,7 @@ async fn mcp_artifact(
     };
     let p = principal.clone();
     let aid = id.clone();
-    let (snapshot, permit) = match tokio::task::spawn_blocking(move || {
+    let (snapshot, permit) = match omniget_core::core::blocking::spawn_blocking(move || {
         crate::mcp::artifacts::open(&p, &aid, &digest).map(|s| (s, permit))
     })
     .await
@@ -902,9 +1031,10 @@ async fn mcp_artifact(
             }
             let cp = p.clone();
             let cid = id.clone();
-            let permitted =
-                tokio::task::spawn_blocking(move || crate::mcp::artifacts::authorized(&cp, &cid))
-                    .await;
+            let permitted = omniget_core::core::blocking::spawn_blocking(move || {
+                crate::mcp::artifacts::authorized(&cp, &cid)
+            })
+            .await;
             if !matches!(permitted, Ok(Ok(()))) {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
@@ -1042,5 +1172,32 @@ mod tests {
             "evil.example:47720",
             Some("chrome-extension://abcdef")
         )));
+    }
+
+    #[test]
+    fn pairing_window_claim_is_atomic_and_single_use() {
+        let now = 1_000_000i64;
+        let expired = AtomicI64::new(now);
+        assert!(!claim_pairing_window_at(&expired, now));
+
+        let window = Arc::new(AtomicI64::new(now + 60_000));
+        let barrier = Arc::new(std::sync::Barrier::new(16));
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                let w = Arc::clone(&window);
+                let b = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    b.wait();
+                    claim_pairing_window_at(&w, now)
+                })
+            })
+            .collect();
+        let winners = handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|&ok| ok)
+            .count();
+        assert_eq!(winners, 1);
+        assert_eq!(window.load(Ordering::SeqCst), 0);
     }
 }

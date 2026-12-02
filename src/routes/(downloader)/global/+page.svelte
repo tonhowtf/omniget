@@ -3,20 +3,26 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
+  import { readText } from "@tauri-apps/plugin-clipboard-manager";
   import { page } from "$app/state";
+  import { get } from "svelte/store";
   import { t } from "$lib/i18n";
   import { classifyError, type ErrorKind } from "$lib/home/friendly-error";
   import { translateBackendError } from "$lib/error-translate";
+  import { showToast, type ToastAction } from "$lib/stores/toast-store.svelte";
   import NavIcon from "#components/shell/NavIcon.svelte";
   import ConnectorMarket from "#components/global/ConnectorMarket.svelte";
   import ConnectorHint from "#components/home/ConnectorHint.svelte";
   import SpotlightCard from "#components/global/SpotlightCard.svelte";
   import CourseCard from "#components/global/CourseCard.svelte";
   import CourseCurriculum from "#components/global/CourseCurriculum.svelte";
+  import PlatformLogo from "#components/global/PlatformLogo.svelte";
   import { authProblem, type MarketEntry, type UrlLookup } from "$lib/global/connector-market";
   import {
     collectDownloadable,
+    detectPlatformIdFromUrl,
     isCourseLibrary,
+    platformVisual,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
 
@@ -76,10 +82,13 @@
   let loginNote = $state("");
   let jobOrigins = $state<Record<number, JobOrigin>>({});
   let handledParam = "";
+  const notifiedJobs = new Map<number, string>();
 
   let marketKey = $state(0);
   let focusHelper = $derived(page.url.searchParams.get("helper") ?? "");
 
+  let detectedUrlPlatform = $derived(detectPlatformIdFromUrl(urlInput));
+  let heroAccent = $derived(detectedUrlPlatform ? platformVisual(detectedUrlPlatform).color : "var(--accent)");
   let visibleSniffed = $derived(sniffTab ? sniffed.filter((s) => s.tab_id === sniffTab) : sniffed);
   let windowVisible = $derived(browserOpen && browserMode === "window");
   let errorKind = $derived<ErrorKind>(errorRaw ? classifyError(errorRaw) : "generic");
@@ -154,6 +163,30 @@
     collapsed = new Set(modules.length > 2 && ids.length > 30 ? modules.slice(1).map((c) => c.id) : []);
   }
 
+  function collectAllFolderIds(node: GdTreeNode): string[] {
+    const out: string[] = [];
+    for (const c of node.children ?? []) {
+      if (c.children?.length) {
+        out.push(c.id, ...collectAllFolderIds(c));
+      }
+    }
+    return out;
+  }
+
+  async function pasteFromClipboard() {
+    try {
+      const clip = (await readText())?.trim();
+      if (!clip) {
+        showToast("info", $t("toast.clipboard_empty") as string);
+        return;
+      }
+      urlInput = clip;
+      urlField?.focus();
+    } catch {
+      urlField?.focus();
+    }
+  }
+
   async function find(reload = false) {
     const url = normalizeUrl(urlInput);
     if (!url) {
@@ -164,7 +197,7 @@
     activeCourseId = null;
     const r = await run("find", () => invoke<Resolved>("gd_find", { url, reload }), () => find(reload));
     if (r) applyResolved(r, url);
-    await refresh();
+    await refresh().catch(() => {});
     if (!r && errorRaw && authProblem(errorRaw) && !loginOpen) {
       const target = await helperLoginUrl(url);
       if (target) await openLogin(target);
@@ -322,7 +355,8 @@
     if (!r) return;
     importResult = r;
     imported = r;
-    await refresh();
+    showToast("success", $t("global_dl.import_done", { from: r.from, profile: r.profile }) as string);
+    await refresh().catch(() => {});
   }
 
   async function openAdvancedUrl() {
@@ -457,6 +491,36 @@
     return raw ? translateBackendError(raw, (k) => $t(k) as string) : "";
   }
 
+  function notifyJobTerminal(job: Job) {
+    if (job.status !== "done" && job.status !== "partial" && job.status !== "failed") return;
+    if (notifiedJobs.get(job.id) === job.status) return;
+    notifiedJobs.set(job.id, job.status);
+    const tr = get(t);
+    const actions: ToastAction[] = [];
+    if (job.done + job.skipped > 0 && job.out_dir) {
+      actions.push({
+        label: tr("global_dl.open_folder") as string,
+        primary: job.status === "done",
+        onClick: () => openFolder(job.out_dir),
+      });
+    }
+    const failedIds = job.items.filter((i) => i.status === "failed").map((i) => i.id);
+    if (failedIds.length > 0 && jobOrigins[job.id]) {
+      actions.push({
+        label: tr("global_dl.retry_failed") as string,
+        primary: job.status !== "done",
+        onClick: () => retryItems(job, failedIds),
+      });
+    }
+    if (job.status === "done") {
+      showToast("success", job.title, { title: tr("global_dl.job_done_title") as string, actions });
+    } else if (job.status === "partial") {
+      showToast("warning", job.title, { title: tr("global_dl.job_partial_title") as string, actions });
+    } else {
+      showToast("error", job.title, { title: tr("global_dl.job_failed_title") as string, actions });
+    }
+  }
+
   function bytes(n: number | null | undefined) {
     if (!n) return "";
     const u = ["B", "KB", "MB", "GB", "TB"];
@@ -494,24 +558,24 @@
     untrack(() => {
       urlInput = param;
       marketKey++;
-      find();
+      void find();
     });
   });
 
   onMount(() => {
-    refresh();
+    void refresh().catch(() => {});
     const un = listen<any>("global-dl:event", (e) => {
       const ev = e.payload;
       if (ev.kind === "browser") {
         browserState = ev.state;
-        if (ev.state === "open" || ev.state === "closed") refresh();
+        if (ev.state === "open" || ev.state === "closed") void refresh().catch(() => {});
       } else if (ev.kind === "tabs") {
         tabs = ev.tabs;
         browserOpen = true;
       } else if (ev.kind === "sniffed") {
         sniffed = [...sniffed, ev.item].slice(-600);
         if (ev.item.kind === "hls" || ev.item.kind === "dash") {
-          invoke<Sniffed[]>("gd_sniffed", { tabId: null }).then((list) => (sniffed = list));
+          invoke<Sniffed[]>("gd_sniffed", { tabId: null }).then((list) => (sniffed = list)).catch(() => {});
         }
       } else if (ev.kind === "sniffed_removed") {
         const gone = new Set<number>(ev.ids);
@@ -519,6 +583,7 @@
       } else if (ev.kind === "job") {
         const i = jobs.findIndex((j) => j.id === ev.job.id);
         jobs = i < 0 ? [...jobs, ev.job] : jobs.map((j) => (j.id === ev.job.id ? ev.job : j));
+        notifyJobTerminal(ev.job);
       }
     });
     return () => {
@@ -555,31 +620,53 @@
       {#if browserState === "downloading" && !browserOpen}
         <span class="pill" role="status">{$t("global_dl.browser_downloading")}</span>
       {:else if windowVisible}
-        <span class="pill pill-on">{$t("global_dl.browser_window_on")}</span>
+        <span class="pill pill-on">
+          <span class="live-dot" aria-hidden="true"></span>
+          {$t("global_dl.browser_window_on")}
+        </span>
         <button type="button" class="btn btn-secondary btn-sm" onclick={hideWindow} disabled={busy === "window"}>{$t("global_dl.hide_window")}</button>
       {/if}
     </div>
   </header>
 
-  <SpotlightCard accent="var(--accent)" class="hero-card">
+  <SpotlightCard accent={heroAccent} class="hero-card">
     <form class="hero" onsubmit={(e) => { e.preventDefault(); find(); }}>
       <div class="hero-row">
-        <div class="input-wrap">
-          <svg class="input-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8.5 11.5a4 4 0 0 0 5.66 0l2-2a4 4 0 0 0-5.66-5.66l-1.1 1.1" />
-            <path d="M11.5 8.5a4 4 0 0 0-5.66 0l-2 2a4 4 0 0 0 5.66 5.66l1.1-1.1" />
-          </svg>
+        <div class="input-wrap" class:has-logo={!!detectedUrlPlatform}>
+          {#if detectedUrlPlatform}
+            <span class="input-logo">
+              <PlatformLogo id={detectedUrlPlatform} name="" size={24} rounded="sm" />
+            </span>
+          {:else}
+            <svg class="input-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8.5 11.5a4 4 0 0 0 5.66 0l2-2a4 4 0 0 0-5.66-5.66l-1.1 1.1" />
+              <path d="M11.5 8.5a4 4 0 0 0-5.66 0l-2 2a4 4 0 0 0 5.66 5.66l1.1-1.1" />
+            </svg>
+          {/if}
           <input
             id="gd-url"
             type="text"
             inputmode="url"
-            aria-label={$t("global_dl.hero_label")}
+            aria-label={$t("global_dl.hero_label") as string}
             bind:this={urlField}
             bind:value={urlInput}
-            placeholder={$t("global_dl.url_placeholder")}
+            placeholder={$t("global_dl.url_placeholder") as string}
             spellcheck="false"
             autocomplete="off"
           />
+          {#if urlInput.trim()}
+            <button
+              type="button"
+              class="input-clear"
+              onclick={() => { urlInput = ""; urlField?.focus(); }}
+              aria-label={$t("global_dl.clear_url") as string}
+              title={$t("global_dl.clear_url") as string}
+            >
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          {/if}
         </div>
         <button class="btn btn-primary btn-lg hero-btn" type="submit" disabled={!urlInput.trim() || busy === "find"}>
           {#if busy === "find"}<span class="spinner" aria-hidden="true"></span>{/if}
@@ -588,6 +675,13 @@
       </div>
 
       <div class="hero-actions">
+        <button class="chip-btn" type="button" onclick={pasteFromClipboard}>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="2.5" width="6" height="2.5" rx="1" />
+            <path d="M5 4H3.8A1.3 1.3 0 0 0 2.5 5.3v7.9a1.3 1.3 0 0 0 1.3 1.3h8.4a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 12.2 4H11" />
+          </svg>
+          {$t("global_dl.paste_link")}
+        </button>
         <button class="chip-btn" type="button" onclick={loginSite} disabled={!urlInput.trim() || busy === "window"}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="8" cy="5.5" r="2.5" />
@@ -595,7 +689,7 @@
           </svg>
           {$t("global_dl.login_site")}
         </button>
-        <button class="chip-btn" type="button" onclick={toggleImport} aria-expanded={importOpen} disabled={busy === "import" && !importOpen}>
+        <button class="chip-btn" class:chip-btn--ok={!!imported} type="button" onclick={toggleImport} aria-expanded={importOpen} disabled={busy === "import" && !importOpen}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M8 2.5v7M5 6.5L8 9.5l3-3M3 12.5h10" />
           </svg>
@@ -707,12 +801,17 @@
     {:else if libraryMode && !focusedCourse}
       <section class="library">
         <header class="library-head">
-          <div class="library-copy">
-            <h2>{resolved.tree.title}</h2>
-            <span class="note">
-              {resolved.connector ? $t("global_dl.via_connector", { name: connectorName(resolved.connector) }) : $t("global_dl.via_page")}
-              · {$t("global_dl.courses_count", { count: (resolved.tree.children ?? []).filter((c) => !!c.children?.length).length })}
-            </span>
+          <div class="library-id">
+            {#if resolved.connector}
+              <PlatformLogo id={resolved.connector} name={connectorName(resolved.connector)} size={40} rounded="lg" />
+            {/if}
+            <div class="library-copy">
+              <h2>{resolved.tree.title}</h2>
+              <span class="note">
+                {resolved.connector ? $t("global_dl.via_connector", { name: connectorName(resolved.connector) }) : $t("global_dl.via_page")}
+                · {$t("global_dl.courses_count", { count: (resolved.tree.children ?? []).filter((c) => !!c.children?.length).length })}
+              </span>
+            </div>
           </div>
           <div class="library-actions">
             {#if (resolved.tree.children ?? []).length > 4}
@@ -720,14 +819,14 @@
                 class="course-search"
                 type="search"
                 bind:value={courseFilter}
-                placeholder={$t("global_dl.search_courses")}
-                aria-label={$t("global_dl.search_courses")}
+                placeholder={$t("global_dl.search_courses") as string}
+                aria-label={$t("global_dl.search_courses") as string}
                 spellcheck="false"
               />
             {/if}
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-primary btn-sm"
               onclick={() => startJob(resolved!.tree, downloadable, outDir, maxHeight)}
               disabled={busy === "download"}
             >
@@ -770,6 +869,8 @@
         onToggleCollapse={toggleCollapse}
         onSelectAll={() => (selected = new Set(leafIds(focusedCourse!)))}
         onSelectNone={() => (selected = new Set())}
+        onExpandAll={() => (collapsed = new Set())}
+        onCollapseAll={() => (collapsed = new Set(collectAllFolderIds(focusedCourse!)))}
         onPickOutDir={pickOutDir}
         onDownload={downloadFocused}
       />
@@ -786,34 +887,20 @@
       </div>
     {/if}
   {:else if !jobs.length}
-    <div class="how-strip" aria-label={$t("global_dl.steps_title")}>
-      <div class="how-card">
-        <span class="how-ic" aria-hidden="true">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="14" height="12" rx="2" />
-            <path d="M7 9h6M7 12h4" />
-          </svg>
-        </span>
+    <ol class="how-strip" aria-label={$t("global_dl.steps_title") as string}>
+      <li class="how-card">
+        <span class="how-step" aria-hidden="true">1</span>
         <strong>{$t("global_dl.step_pick_platform")}</strong>
-      </div>
-      <div class="how-card">
-        <span class="how-ic" aria-hidden="true">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="10" cy="7" r="3" />
-            <path d="M4.5 16c1-2.8 3-4 5.5-4s4.5 1.2 5.5 4" />
-          </svg>
-        </span>
+      </li>
+      <li class="how-card">
+        <span class="how-step" aria-hidden="true">2</span>
         <strong>{$t("global_dl.step_sign_in_short")}</strong>
-      </div>
-      <div class="how-card">
-        <span class="how-ic" aria-hidden="true">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 3.5v9M6.5 9.5L10 13l3.5-3.5M4 16h12" />
-          </svg>
-        </span>
+      </li>
+      <li class="how-card">
+        <span class="how-step" aria-hidden="true">3</span>
         <strong>{$t("global_dl.step_download_short")}</strong>
-      </div>
-    </div>
+      </li>
+    </ol>
   {/if}
 
   {#if jobs.length}
@@ -919,7 +1006,7 @@
 
       <form class="urlbar" onsubmit={(e) => { e.preventDefault(); openAdvancedUrl(); }}>
         <label class="sr-only" for="gd-adv-url">{$t("global_dl.open_tab")}</label>
-        <input id="gd-adv-url" type="text" bind:value={advancedUrl} placeholder={$t("global_dl.adv_url_placeholder")} spellcheck="false" autocomplete="off" />
+        <input id="gd-adv-url" type="text" bind:value={advancedUrl} placeholder={$t("global_dl.adv_url_placeholder") as string} spellcheck="false" autocomplete="off" />
         <button class="btn btn-secondary" type="submit" disabled={!advancedUrl.trim()}>{$t("global_dl.open_tab")}</button>
       </form>
 
@@ -946,8 +1033,8 @@
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (sniffTab = sniffTab === tab.id ? null : tab.id)} aria-pressed={sniffTab === tab.id}>
                       {$t("global_dl.media")} {sniffed.filter((s) => s.tab_id === tab.id).length}
                     </button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("focus", tab)} aria-label={$t("global_dl.focus")} title={$t("global_dl.focus")}>↗</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("close", tab)} aria-label={$t("global_dl.close_tab")} title={$t("global_dl.close_tab")}>✕</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("focus", tab)} aria-label={$t("global_dl.focus") as string} title={$t("global_dl.focus") as string}>↗</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("close", tab)} aria-label={$t("global_dl.close_tab") as string} title={$t("global_dl.close_tab") as string}>✕</button>
                   </div>
                 </li>
               {/each}
@@ -1010,9 +1097,12 @@
   .gd {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-5);
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-6) var(--space-7);
     max-width: 1120px;
+    margin: 0 auto;
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .gd-head {
@@ -1028,7 +1118,7 @@
 
   .gd-head h1 {
     font-family: var(--font-display);
-    font-size: var(--text-xl, 22px);
+    font-size: var(--text-xl);
     letter-spacing: var(--track-tight);
     margin: 0;
   }
@@ -1043,6 +1133,13 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--success);
   }
 
   .hero {
@@ -1067,23 +1164,57 @@
 
   .input-ic {
     position: absolute;
-    left: 12px;
+    inset-inline-start: 12px;
     width: 16px;
     height: 16px;
     color: var(--text-dim);
     pointer-events: none;
   }
 
+  .input-logo {
+    position: absolute;
+    inset-inline-start: 8px;
+    display: inline-flex;
+    align-items: center;
+    pointer-events: none;
+  }
+
   .input-wrap input {
     width: 100%;
-    height: var(--control-h-lg, 38px);
-    padding: 0 14px 0 36px;
-    border-radius: var(--radius-md, 8px);
-    border: 1px solid var(--hairline);
+    height: 40px;
+    padding-inline: 38px 34px;
+    border-radius: var(--radius-md);
+    border: var(--hairline, 1px) solid var(--input-border, var(--content-border));
     background: var(--bg);
     color: var(--text);
     font-size: var(--text-base);
-    transition: border-color 140ms ease;
+    transition: border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .input-wrap.has-logo input {
+    padding-inline-start: 42px;
+  }
+
+  .input-clear {
+    position: absolute;
+    inset-inline-end: 8px;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--fill-2);
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 0;
+  }
+
+  @media (hover: hover) {
+    .input-clear:hover {
+      background: var(--fill-3);
+      color: var(--text);
+    }
   }
 
   .input-wrap input:focus-visible,
@@ -1096,7 +1227,8 @@
 
   .hero-btn {
     flex-shrink: 0;
-    padding: 0 18px;
+    height: 40px;
+    padding: 0 20px;
   }
 
   .hero-actions {
@@ -1109,20 +1241,28 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: var(--radius-full, 9999px);
-    border: 1px solid var(--hairline);
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--radius-full);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: color-mix(in srgb, var(--fill-2) 60%, transparent);
     color: var(--text-dim);
     font-size: var(--text-xs);
+    font-weight: 500;
     cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
+    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
   }
 
-  .chip-btn:hover:not(:disabled) {
-    background: var(--fill-2);
+  .chip-btn--ok {
+    border-color: color-mix(in srgb, var(--success) 38%, transparent);
     color: var(--text);
+  }
+
+  @media (hover: hover) {
+    .chip-btn:hover:not(:disabled) {
+      background: var(--fill-2);
+      color: var(--text);
+    }
   }
 
   .chip-btn:disabled {
@@ -1136,6 +1276,9 @@
   }
 
   .how-strip {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
@@ -1151,33 +1294,32 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3);
-    border-radius: var(--radius-lg, 12px);
-    background: color-mix(in srgb, var(--surface) 75%, transparent);
-    border: 1px solid var(--hairline);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    border: var(--hairline, 1px) solid var(--content-border);
   }
 
   .how-card strong {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-dim);
     line-height: 1.4;
   }
 
-  .how-ic {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
+  .how-step {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-full);
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
-    color: var(--accent-hi, var(--accent));
-  }
-
-  .how-ic svg {
-    width: 17px;
-    height: 17px;
+    font-family: var(--font-display);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    color: var(--accent-text);
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--accent) 32%, transparent);
   }
 
   .library {
@@ -1191,12 +1333,20 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: var(--space-3);
+  }
+
+  .library-id {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
   }
 
   .library-copy h2 {
     margin: 0;
-    font-size: var(--text-lg, 17px);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
     font-weight: 600;
   }
 
@@ -1208,11 +1358,11 @@
   }
 
   .course-search {
-    width: 200px;
+    width: 210px;
     height: var(--control-h, 28px);
     padding: 0 10px;
-    border-radius: var(--radius-sm, 6px);
-    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: var(--surface);
     color: var(--text);
     font-size: var(--text-xs);
@@ -1220,7 +1370,7 @@
 
   .courses-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
     gap: var(--space-3);
   }
 
@@ -1232,20 +1382,25 @@
   }
 
   .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     font-size: var(--text-xs);
+    font-weight: 600;
     padding: 2px 10px;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     background: var(--fill-2);
     color: var(--text-dim);
     white-space: nowrap;
   }
 
   .pill-fail {
-    color: var(--danger, #ff453a);
+    background: color-mix(in srgb, var(--error) 18%, transparent);
+    color: var(--error);
   }
 
   .pill-on {
-    background: color-mix(in srgb, #34c759 22%, transparent);
+    background: color-mix(in srgb, var(--success) 20%, transparent);
     color: var(--text);
   }
 
@@ -1280,8 +1435,8 @@
   select {
     background: var(--surface);
     color: var(--text);
-    border: 1px solid var(--hairline);
-    border-radius: 8px;
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-md);
     padding: 4px 8px;
     font-size: var(--text-sm);
   }
@@ -1293,7 +1448,7 @@
   }
 
   .error {
-    background: color-mix(in srgb, #ff3b30 10%, var(--surface));
+    background: color-mix(in srgb, var(--error) 10%, var(--surface));
   }
 
   .error p {
@@ -1366,8 +1521,8 @@
     flex: 1;
     min-width: 0;
     padding: 8px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: var(--surface);
     color: var(--text);
     font-size: var(--text-sm);
@@ -1424,8 +1579,8 @@
 
   .card {
     background: var(--surface);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg, 12px);
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-lg);
     padding: var(--space-3) var(--space-4);
     min-width: 0;
   }
@@ -1472,7 +1627,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: 6px 0;
-    border-top: 1px solid var(--hairline);
+    border-top: var(--hairline, 1px) solid var(--content-border);
   }
 
   .tabs li:first-child,
@@ -1527,15 +1682,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
   }
 
   .kind {
-    font-size: 10px;
+    font-size: var(--text-caption);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     padding: 1px 6px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--fill-2);
     color: var(--text-dim);
     flex-shrink: 0;
@@ -1544,26 +1699,26 @@
   .kind-hls,
   .kind-dash,
   .kind-video {
-    background: color-mix(in srgb, #0a84ff 18%, transparent);
+    background: color-mix(in srgb, var(--blue) 18%, transparent);
   }
 
   .kind-subtitle {
-    background: color-mix(in srgb, #bf5af2 18%, transparent);
+    background: color-mix(in srgb, var(--purple) 18%, transparent);
   }
 
   .kind-file,
   .kind-document {
-    background: color-mix(in srgb, #ff9f0a 18%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
 
   .logs {
     width: 100%;
     max-height: 160px;
     overflow: auto;
-    font-size: 11px;
+    font-size: var(--text-xs);
     background: var(--fill-2);
     padding: var(--space-2);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     white-space: pre-wrap;
     margin: 0;
   }
@@ -1573,7 +1728,7 @@
     flex-direction: column;
     gap: 6px;
     padding: var(--space-3) 0;
-    border-top: 1px solid var(--hairline);
+    border-top: var(--hairline, 1px) solid var(--content-border);
   }
 
   .job:first-child {
@@ -1594,14 +1749,14 @@
   .job-bar {
     width: 100%;
     height: 6px;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     background: var(--fill-2);
     overflow: hidden;
   }
 
   .job-bar-fill {
     height: 100%;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     background: var(--accent);
     transition: width 220ms ease;
   }
@@ -1623,6 +1778,6 @@
     justify-content: space-between;
     gap: var(--space-2);
     font-size: var(--text-xs);
-    color: #ff453a;
+    color: var(--error);
   }
 </style>

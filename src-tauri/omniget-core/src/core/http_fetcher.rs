@@ -1,31 +1,48 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::anyhow;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, Mutex};
 use tokio_util::sync::CancellationToken;
 
-use crate::models::progress::ProgressUpdate;
+use crate::core::bandwidth_limiter;
+use crate::models::progress::{ProgressUpdate, SegmentProgress};
+
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadPaused;
+
+impl std::fmt::Display for DownloadPaused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Download paused")
+    }
+}
+
+impl std::error::Error for DownloadPaused {}
+
+pub fn is_paused_error(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<DownloadPaused>().is_some()
+}
 
 const SEG_PENDING: u8 = 0;
 const SEG_RUNNING: u8 = 1;
 const SEG_DONE: u8 = 2;
 const SEG_FAILED: u8 = 3;
 
-const DEFAULT_MIN_SIZE_FOR_CHUNKED: u64 = 50 * 1024 * 1024;
+const DEFAULT_MIN_SIZE_FOR_CHUNKED: u64 = 4 * 1024 * 1024;
 const DEFAULT_SEGMENT_SIZE_HINT: u64 = 4 * 1024 * 1024;
 const DEFAULT_CONCURRENT_SEGMENTS: usize = 8;
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_READ_TIMEOUT_SECS: u64 = 30;
 const DEFAULT_MAX_RETRIES_PER_SEGMENT: u32 = 3;
-const DEFAULT_STEAL_THRESHOLD_SECS: u64 = 3;
+const DEFAULT_STEAL_THRESHOLD_SECS: u64 = 2;
 const DEFAULT_STEAL_MIN_CHUNK_SIZE: u64 = 512 * 1024;
 const DEFAULT_RESUME_SAVE_INTERVAL_SECS: u64 = 2;
+const WRITE_BUFFER_BYTES: usize = 256 * 1024;
 
 static GLOBAL_MAX_CONCURRENT_SEGMENTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -55,6 +72,7 @@ pub struct HttpFetcherConfig {
     pub steal_min_chunk_size: u64,
     pub use_sidecar_resume: bool,
     pub resume_save_interval: Duration,
+    pub write_buffer_bytes: usize,
 }
 
 impl Default for HttpFetcherConfig {
@@ -71,6 +89,7 @@ impl Default for HttpFetcherConfig {
             steal_min_chunk_size: DEFAULT_STEAL_MIN_CHUNK_SIZE,
             use_sidecar_resume: true,
             resume_save_interval: Duration::from_secs(DEFAULT_RESUME_SAVE_INTERVAL_SECS),
+            write_buffer_bytes: WRITE_BUFFER_BYTES,
         }
     }
 }
@@ -163,6 +182,9 @@ pub struct HttpFetcher {
     output_path: PathBuf,
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    pre_probe: Option<RemoteProbe>,
+    preserve_last_modified: bool,
     config: HttpFetcherConfig,
 }
 
@@ -174,6 +196,9 @@ impl HttpFetcher {
             output_path,
             headers: None,
             cancel: None,
+            pause_flag: None,
+            pre_probe: None,
+            preserve_last_modified: false,
             config: HttpFetcherConfig::default(),
         }
     }
@@ -188,29 +213,70 @@ impl HttpFetcher {
         self
     }
 
+    pub fn with_pause_flag(mut self, pause_flag: Arc<AtomicBool>) -> Self {
+        self.pause_flag = Some(pause_flag);
+        self
+    }
+
+    pub fn with_probe(mut self, probe: RemoteProbe) -> Self {
+        self.pre_probe = Some(probe);
+        self
+    }
+
+    pub fn with_preserve_last_modified(mut self, preserve: bool) -> Self {
+        self.preserve_last_modified = preserve;
+        self
+    }
+
     pub fn with_config(mut self, config: HttpFetcherConfig) -> Self {
         self.config = config;
         self
+    }
+
+    fn is_paused(&self) -> bool {
+        self.pause_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
     }
 
     pub async fn download(
         &self,
         progress_tx: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<HttpFetcherResult> {
-        let probe = self.probe().await?;
+        let remote = match &self.pre_probe {
+            Some(p) => p.clone(),
+            None => self.probe().await?,
+        };
+        let effective_url = remote.final_url.as_deref().unwrap_or(&self.url);
 
         let part_path = part_path_for(&self.output_path);
         if let Some(parent) = self.output_path.parent() {
             tokio::fs::create_dir_all(parent).await.ok();
         }
 
-        let total = match probe.content_length {
+        let total = match remote.content_length {
             Some(t) if t > 0 => t,
-            _ => return self.download_streaming(&part_path, &progress_tx).await,
+            _ => {
+                return self
+                    .download_streaming(
+                        effective_url,
+                        &part_path,
+                        remote.last_modified.as_deref(),
+                        &progress_tx,
+                    )
+                    .await;
+            }
         };
 
-        if !probe.accept_ranges || total < self.config.min_size_for_chunked {
-            return self.download_streaming(&part_path, &progress_tx).await;
+        if !remote.accept_ranges || total < self.config.min_size_for_chunked {
+            return self
+                .download_streaming(
+                    effective_url,
+                    &part_path,
+                    remote.last_modified.as_deref(),
+                    &progress_tx,
+                )
+                .await;
         }
 
         let resume_path = sidecar_path_for(&part_path);
@@ -241,6 +307,7 @@ impl HttpFetcher {
 
         let result = self
             .download_chunked(
+                effective_url,
                 &part_path,
                 total,
                 segments,
@@ -258,6 +325,11 @@ impl HttpFetcher {
                 if self.config.use_sidecar_resume {
                     let _ = tokio::fs::remove_file(&resume_path).await;
                 }
+                if self.preserve_last_modified {
+                    if let Some(ref lm) = remote.last_modified {
+                        apply_last_modified(&self.output_path, lm);
+                    }
+                }
                 let _ = progress_tx.send(ProgressUpdate::percent(100.0)).await;
                 let bytes = tokio::fs::metadata(&self.output_path)
                     .await
@@ -271,7 +343,7 @@ impl HttpFetcher {
         }
     }
 
-    async fn probe(&self) -> anyhow::Result<ProbeResult> {
+    async fn probe(&self) -> anyhow::Result<RemoteProbe> {
         let remote = probe_remote(
             &self.client,
             &self.url,
@@ -285,20 +357,19 @@ impl HttpFetcher {
             remote.accept_ranges,
             remote.method
         );
-        Ok(ProbeResult {
-            content_length: remote.content_length,
-            accept_ranges: remote.accept_ranges,
-        })
+        Ok(remote)
     }
 
     async fn download_streaming(
         &self,
+        effective_url: &str,
         part_path: &Path,
+        last_modified: Option<&str>,
         progress_tx: &mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<HttpFetcherResult> {
         let _ = tokio::fs::remove_file(part_path).await;
 
-        let mut req = self.client.get(&self.url);
+        let mut req = self.client.get(effective_url);
         if let Some(h) = &self.headers {
             req = req.headers(h.clone());
         }
@@ -308,12 +379,26 @@ impl HttpFetcher {
             reqwest::header::HeaderValue::from_static("identity"),
         );
         let resp = req.headers(identity).send().await?;
+        if resp.headers().contains_key("cf-mitigated") {
+            return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+        }
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {} downloading {}", resp.status(), self.url));
         }
+        let resp_lm = resp
+            .headers()
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let total = header_content_length(resp.headers()).or_else(|| resp.content_length());
 
-        let mut file = tokio::fs::File::create(part_path).await?;
+        let write_buf_bytes = if cfg!(test) {
+            self.config.write_buffer_bytes
+        } else {
+            crate::core::hardware_profile::write_buffer_bytes_for_path(part_path)
+        };
+        let raw_file = tokio::fs::File::create(part_path).await?;
+        let mut file = tokio::io::BufWriter::with_capacity(write_buf_bytes, raw_file);
         let mut downloaded: u64 = 0;
         let mut stream = resp.bytes_stream();
 
@@ -323,6 +408,10 @@ impl HttpFetcher {
         let mut speed_ema: f64 = 0.0;
 
         loop {
+            if self.is_paused() {
+                file.flush().await?;
+                return Err(DownloadPaused.into());
+            }
             if let Some(token) = &self.cancel {
                 if token.is_cancelled() {
                     return Err(anyhow!("Download cancelled"));
@@ -330,6 +419,7 @@ impl HttpFetcher {
             }
             match tokio::time::timeout(self.config.read_timeout, stream.next()).await {
                 Ok(Some(Ok(chunk))) => {
+                    bandwidth_limiter::throttle(chunk.len(), self.cancel.as_ref()).await;
                     file.write_all(&chunk).await?;
                     downloaded += chunk.len() as u64;
                     if last_emit.elapsed() >= Duration::from_millis(250) {
@@ -387,14 +477,21 @@ impl HttpFetcher {
         file.flush().await?;
         drop(file);
         tokio::fs::rename(part_path, &self.output_path).await?;
+        if self.preserve_last_modified {
+            if let Some(lm) = resp_lm.as_deref().or(last_modified) {
+                apply_last_modified(&self.output_path, lm);
+            }
+        }
         let _ = progress_tx.send(ProgressUpdate::percent(100.0)).await;
         Ok(HttpFetcherResult {
             bytes_written: downloaded,
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn download_chunked(
         &self,
+        effective_url: &str,
         part_path: &Path,
         total: u64,
         seg_specs: Vec<ResumeSegment>,
@@ -409,6 +506,13 @@ impl HttpFetcher {
                 .map(|(i, s)| Arc::new(Segment::new(i, s.begin, s.end, s.downloaded)))
                 .collect(),
         ));
+
+        let shared_file = Arc::new(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(part_path)?,
+        );
 
         let cancel = self.cancel.clone().unwrap_or_default().child_token();
         let progress_done = Arc::new(AtomicU64::new(0));
@@ -431,11 +535,21 @@ impl HttpFetcher {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
-                    let dl: u64 = {
+                    let (dl, seg_progress): (u64, Vec<SegmentProgress>) = {
                         let segs = segments.lock().await;
-                        segs.iter()
-                            .map(|s| s.downloaded.load(Ordering::Relaxed))
-                            .sum()
+                        let mut sum = 0u64;
+                        let mut spans = Vec::with_capacity(segs.len());
+                        for s in segs.iter() {
+                            let d = s.downloaded.load(Ordering::Relaxed);
+                            let end = s.end_ceiling.load(Ordering::Relaxed);
+                            sum += d;
+                            spans.push(SegmentProgress {
+                                begin: s.begin,
+                                downloaded: d,
+                                end,
+                            });
+                        }
+                        (sum, spans)
                     };
                     if !anchor_init {
                         anchor_bytes = dl;
@@ -459,9 +573,10 @@ impl HttpFetcher {
                         let eta = speed.and_then(|s| {
                             (s > 0.0 && total > dl).then(|| ((total - dl) as f64 / s) as u64)
                         });
-                        let _ = progress_tx
-                            .send(ProgressUpdate::rich(pct, Some(dl), Some(total), speed, eta))
-                            .await;
+                        let mut update =
+                            ProgressUpdate::rich(pct, Some(dl), Some(total), speed, eta);
+                        update.segments = Some(seg_progress);
+                        let _ = progress_tx.send(update).await;
                         last_emit = std::time::Instant::now();
                     }
                 }
@@ -480,16 +595,7 @@ impl HttpFetcher {
                         break;
                     }
                     tokio::time::sleep(interval).await;
-                    let snapshot: Vec<ResumeSegment> = {
-                        let segs = segments.lock().await;
-                        segs.iter()
-                            .map(|s| ResumeSegment {
-                                begin: s.begin,
-                                end: s.end_ceiling.load(Ordering::Relaxed),
-                                downloaded: s.downloaded.load(Ordering::Relaxed),
-                            })
-                            .collect()
-                    };
+                    let snapshot = snapshot_segments(&segments).await;
                     let state = ResumeState {
                         r#type: "http_segmented".to_string(),
                         url_hash: url_hash.clone(),
@@ -507,19 +613,27 @@ impl HttpFetcher {
 
         let worker_count = self.config.concurrent_segments.max(1);
         let mut tasks = Vec::with_capacity(worker_count);
-        let url = Arc::new(self.url.clone());
+        let url = Arc::new(effective_url.to_string());
         let headers = self.headers.clone();
-        let part_path_arc: Arc<PathBuf> = Arc::new(part_path.to_path_buf());
+        let mut effective_cfg = self.config.clone();
+        if !cfg!(test) {
+            effective_cfg.write_buffer_bytes =
+                crate::core::hardware_profile::write_buffer_bytes_for_path(part_path);
+        }
         for _ in 0..worker_count {
             let segments = segments.clone();
             let cancel = cancel.clone();
+            let pause_flag = self.pause_flag.clone();
             let client = self.client.clone();
             let url = url.clone();
             let headers = headers.clone();
-            let part_path = part_path_arc.clone();
-            let cfg = self.config.clone();
+            let file = shared_file.clone();
+            let cfg = effective_cfg.clone();
             tasks.push(tokio::spawn(async move {
-                worker_loop(client, url, headers, part_path, segments, cancel, cfg).await
+                worker_loop(
+                    client, url, headers, file, segments, cancel, pause_flag, cfg,
+                )
+                .await
             }));
         }
 
@@ -548,6 +662,22 @@ impl HttpFetcher {
         }
         let _ = progress_pump.await;
 
+        let _ = shared_file.sync_data();
+
+        if self.is_paused() || first_err.as_ref().is_some_and(is_paused_error) {
+            if self.config.use_sidecar_resume {
+                let snapshot = snapshot_segments(&segments).await;
+                let state = ResumeState {
+                    r#type: "http_segmented".to_string(),
+                    url_hash: url_hash.to_string(),
+                    total_bytes: total,
+                    segments: snapshot,
+                };
+                let _ = save_resume_state(resume_path, &state).await;
+            }
+            return Err(DownloadPaused.into());
+        }
+
         if let Some(e) = first_err {
             return Err(e);
         }
@@ -572,9 +702,15 @@ impl HttpFetcher {
     }
 }
 
-struct ProbeResult {
-    content_length: Option<u64>,
-    accept_ranges: bool,
+async fn snapshot_segments(segments: &Arc<Mutex<Vec<Arc<Segment>>>>) -> Vec<ResumeSegment> {
+    let segs = segments.lock().await;
+    segs.iter()
+        .map(|s| ResumeSegment {
+            begin: s.begin,
+            end: s.end_ceiling.load(Ordering::Relaxed),
+            downloaded: s.downloaded.load(Ordering::Relaxed),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -582,11 +718,13 @@ pub struct ServerBusy {
     pub status: u16,
     pub retry_after: Option<String>,
 }
+
 impl std::fmt::Display for ServerBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "probe returned HTTP {}", self.status)
     }
 }
+
 impl std::error::Error for ServerBusy {}
 
 fn is_busy_status(status: reqwest::StatusCode) -> bool {
@@ -599,6 +737,8 @@ pub struct RemoteProbe {
     pub accept_ranges: bool,
     pub content_type: Option<String>,
     pub filename: Option<String>,
+    pub last_modified: Option<String>,
+    pub final_url: Option<String>,
     pub method: &'static str,
 }
 
@@ -619,15 +759,12 @@ fn content_range_total(headers: &reqwest::header::HeaderMap) -> Option<u64> {
     total.trim().parse::<u64>().ok().filter(|n| *n > 0)
 }
 
-fn header_filename(headers: &reqwest::header::HeaderMap) -> Option<String> {
-    let v = headers
-        .get(reqwest::header::CONTENT_DISPOSITION)?
-        .to_str()
-        .ok()?;
+fn parse_disposition_filename(v: &str) -> Option<String> {
     for part in v.split(';') {
         let part = part.trim();
-        if let Some(rest) = part.strip_prefix("filename*=") {
-            let rest = rest.trim_matches('"');
+        let lower = part.to_ascii_lowercase();
+        if lower.starts_with("filename*=") {
+            let rest = part[10..].trim().trim_matches('"');
             let name = rest.rsplit("''").next().unwrap_or(rest);
             if let Ok(decoded) = urlencoding::decode(name) {
                 let d = decoded.trim();
@@ -639,14 +776,62 @@ fn header_filename(headers: &reqwest::header::HeaderMap) -> Option<String> {
     }
     for part in v.split(';') {
         let part = part.trim();
-        if let Some(rest) = part.strip_prefix("filename=") {
-            let name = rest.trim().trim_matches('"').trim();
+        let lower = part.to_ascii_lowercase();
+        if lower.starts_with("filename=") {
+            let name = part[9..].trim().trim_matches('"').trim();
             if !name.is_empty() {
                 return Some(name.to_string());
             }
         }
     }
     None
+}
+
+fn header_filename(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    if let Some(cd) = headers
+        .get(reqwest::header::CONTENT_DISPOSITION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(name) = parse_disposition_filename(cd) {
+            return Some(name);
+        }
+    }
+    if let Some(loc) = headers
+        .get(reqwest::header::CONTENT_LOCATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(tail) = loc.rsplit('/').next().map(str::trim) {
+            let clean = tail.split(['?', '#', ';']).next().unwrap_or(tail);
+            if !clean.is_empty() && clean.contains('.') {
+                if let Ok(decoded) = urlencoding::decode(clean) {
+                    let d = decoded.trim();
+                    if !d.is_empty() {
+                        return Some(d.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn query_disposition_filename(url_str: &str) -> Option<String> {
+    let parsed = url::Url::parse(url_str).ok()?;
+    for (k, v) in parsed.query_pairs() {
+        if k.eq_ignore_ascii_case("response-content-disposition") {
+            if let Some(name) = parse_disposition_filename(&v) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+pub fn apply_last_modified(path: &Path, raw: &str) {
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc2822(raw.trim()) {
+        let ft = filetime::FileTime::from_unix_time(dt.timestamp(), 0);
+        let _ = filetime::set_file_mtime(path, ft);
+    }
 }
 
 pub async fn probe_remote(
@@ -692,6 +877,7 @@ pub async fn probe_remote(
     };
 
     if let Some(resp) = head {
+        let final_url = resp.url().to_string();
         let h = resp.headers();
         let content_length = header_content_length(h);
         let accept_ranges = h
@@ -707,13 +893,36 @@ pub async fn probe_remote(
                     .get(reqwest::header::CONTENT_TYPE)
                     .and_then(|v| v.to_str().ok())
                     .map(|s| s.to_string()),
-                filename: header_filename(h),
+                filename: header_filename(h).or_else(|| query_disposition_filename(&final_url)),
+                last_modified: h
+                    .get(reqwest::header::LAST_MODIFIED)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string()),
+                final_url: Some(final_url),
                 method: "HEAD",
             });
         }
     }
 
-    let mut req = client.get(url).header(reqwest::header::RANGE, "bytes=0-0");
+    let range_probe = send_range_probe(client, url, headers, "bytes=1-1", timeout).await?;
+    if range_probe.accept_ranges || range_probe.content_length.is_some_and(|n| n > 1) {
+        return Ok(range_probe);
+    }
+
+    send_range_probe(client, url, headers, "bytes=0-0", timeout).await
+}
+
+async fn send_range_probe(
+    client: &reqwest::Client,
+    url: &str,
+    headers: Option<&reqwest::header::HeaderMap>,
+    range_spec: &str,
+    timeout: Duration,
+) -> anyhow::Result<RemoteProbe> {
+    let mut req = client
+        .get(url)
+        .header(reqwest::header::RANGE, range_spec)
+        .header(reqwest::header::ACCEPT_ENCODING, "identity");
     if let Some(h) = headers {
         req = req.headers(headers_without_range(h));
     }
@@ -734,21 +943,47 @@ pub async fn probe_remote(
         }
         .into());
     }
+    let final_url = resp.url().to_string();
+    let h = resp.headers().clone();
+    if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        let total = content_range_total(&h);
+        drop(resp);
+        return Ok(RemoteProbe {
+            content_length: total,
+            accept_ranges: false,
+            content_type: h
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string()),
+            filename: header_filename(&h).or_else(|| query_disposition_filename(&final_url)),
+            last_modified: h
+                .get(reqwest::header::LAST_MODIFIED)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string()),
+            final_url: Some(final_url),
+            method: "GET range",
+        });
+    }
     if !status.is_success() {
         return Err(anyhow!("probe returned HTTP {}", status));
     }
-    let h = resp.headers().clone();
     let content_type = h
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    let filename = header_filename(&h);
+    let filename = header_filename(&h).or_else(|| query_disposition_filename(&final_url));
+    let last_modified = h
+        .get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
     let probe = if status == reqwest::StatusCode::PARTIAL_CONTENT {
         RemoteProbe {
             content_length: content_range_total(&h),
-            accept_ranges: true,
+            accept_ranges: content_range_total(&h).is_some(),
             content_type,
             filename,
+            last_modified,
+            final_url: Some(final_url),
             method: "GET range",
         }
     } else {
@@ -757,6 +992,8 @@ pub async fn probe_remote(
             accept_ranges: false,
             content_type,
             filename,
+            last_modified,
+            final_url: Some(final_url),
             method: "GET range",
         }
     };
@@ -794,16 +1031,24 @@ fn plan_segments(total: u64, hint: u64, max_segments: usize) -> Vec<ResumeSegmen
     segments
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn worker_loop(
     client: reqwest::Client,
     url: Arc<String>,
     headers: Option<reqwest::header::HeaderMap>,
-    part_path: Arc<PathBuf>,
+    shared_file: Arc<std::fs::File>,
     segments: Arc<Mutex<Vec<Arc<Segment>>>>,
     cancel: CancellationToken,
+    pause_flag: Option<Arc<AtomicBool>>,
     cfg: HttpFetcherConfig,
 ) -> anyhow::Result<()> {
     loop {
+        if pause_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+        {
+            return Err(DownloadPaused.into());
+        }
         if cancel.is_cancelled() {
             return Ok(());
         }
@@ -816,6 +1061,13 @@ async fn worker_loop(
 
         let mut attempt: u32 = 0;
         loop {
+            if pause_flag
+                .as_ref()
+                .is_some_and(|f| f.load(Ordering::Relaxed))
+            {
+                seg.state.store(SEG_PENDING, Ordering::Relaxed);
+                return Err(DownloadPaused.into());
+            }
             if cancel.is_cancelled() {
                 return Ok(());
             }
@@ -823,9 +1075,10 @@ async fn worker_loop(
                 &client,
                 &url,
                 headers.as_ref(),
-                &part_path,
+                &shared_file,
                 &seg,
                 &cancel,
+                pause_flag.as_deref(),
                 &cfg,
             )
             .await
@@ -835,6 +1088,14 @@ async fn worker_loop(
                     break;
                 }
                 Err(e) => {
+                    if is_paused_error(&e)
+                        || pause_flag
+                            .as_ref()
+                            .is_some_and(|f| f.load(Ordering::Relaxed))
+                    {
+                        seg.state.store(SEG_PENDING, Ordering::Relaxed);
+                        return Err(DownloadPaused.into());
+                    }
                     if cancel.is_cancelled() {
                         return Ok(());
                     }
@@ -945,13 +1206,15 @@ fn try_steal(segs: &mut Vec<Arc<Segment>>, cfg: &HttpFetcherConfig) -> Option<Ar
     Some(helper)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn download_segment(
     client: &reqwest::Client,
     url: &str,
     headers: Option<&reqwest::header::HeaderMap>,
-    part_path: &Path,
+    shared_file: &Arc<std::fs::File>,
     seg: &Arc<Segment>,
     cancel: &CancellationToken,
+    pause_flag: Option<&AtomicBool>,
     cfg: &HttpFetcherConfig,
 ) -> anyhow::Result<()> {
     let begin = seg.begin;
@@ -981,6 +1244,10 @@ async fn download_segment(
         .await
         .map_err(|_| anyhow!("connect timeout"))??;
 
+    if resp.headers().contains_key("cf-mitigated") {
+        return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+    }
+
     let status = resp.status();
     if status != reqwest::StatusCode::PARTIAL_CONTENT {
         if status.is_success() {
@@ -1007,14 +1274,10 @@ async fn download_segment(
         }
     }
 
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .open(part_path)
-        .await?;
-    file.seek(std::io::SeekFrom::Start(range_start)).await?;
-
+    let buf_cap = cfg.write_buffer_bytes.max(64 * 1024);
     let mut stream = resp.bytes_stream();
     let mut written: u64 = 0;
+    let mut write_buf: Vec<u8> = Vec::with_capacity(buf_cap);
     let started = std::time::Instant::now();
     tracing::debug!(
         "[http_fetcher] segment {}: GET bytes={}-{} ({} bytes)",
@@ -1025,12 +1288,44 @@ async fn download_segment(
     );
     let mut stop_reason = "eof";
     loop {
+        if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            if !write_buf.is_empty() {
+                let flush_offset = range_start + written;
+                let flush_len = write_buf.len() as u64;
+                let file_clone = shared_file.clone();
+                let payload = std::mem::take(&mut write_buf);
+                crate::core::blocking::spawn_blocking(move || {
+                    pwrite_all(&file_clone, flush_offset, &payload)
+                })
+                .await
+                .map_err(|e| anyhow!("write task failed: {}", e))??;
+                seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+            }
+            return Err(DownloadPaused.into());
+        }
         if cancel.is_cancelled() {
             return Err(anyhow!("Download cancelled"));
         }
         let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
         let target = (cur_end + 1).saturating_sub(range_start);
-        if written >= target {
+        if written + write_buf.len() as u64 >= target {
+            let needed = target.saturating_sub(written) as usize;
+            if needed > 0 && !write_buf.is_empty() {
+                write_buf.truncate(needed);
+                let flush_offset = range_start + written;
+                let flush_len = write_buf.len() as u64;
+                let file_clone = shared_file.clone();
+                let payload = std::mem::take(&mut write_buf);
+                crate::core::blocking::spawn_blocking(move || {
+                    pwrite_all(&file_clone, flush_offset, &payload)
+                })
+                .await
+                .map_err(|e| anyhow!("write task failed: {}", e))??;
+                written += flush_len;
+                seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+                seg.last_progress_unix_nanos
+                    .store(now_unix_nanos(), Ordering::Relaxed);
+            }
             stop_reason = if cur_end < end {
                 "ceiling shrank"
             } else {
@@ -1044,19 +1339,62 @@ async fn download_segment(
                 if chunk.is_empty() {
                     continue;
                 }
+                let buffered_total = written + write_buf.len() as u64;
                 let mut take = chunk.len() as u64;
-                let max_allowed = target.saturating_sub(written);
+                let max_allowed = target.saturating_sub(buffered_total);
                 if take > max_allowed {
                     take = max_allowed;
                 }
-                let slice = &chunk[..take as usize];
-                file.write_all(slice).await?;
-                written += take;
-                seg.downloaded.fetch_add(take, Ordering::Relaxed);
-                seg.last_progress_unix_nanos
-                    .store(now_unix_nanos(), Ordering::Relaxed);
+                if take == 0 {
+                    continue;
+                }
+                bandwidth_limiter::throttle(take as usize, Some(cancel)).await;
+                write_buf.extend_from_slice(&chunk[..take as usize]);
+                let hit_target = written + write_buf.len() as u64 >= target;
+                if write_buf.len() >= buf_cap
+                    || hit_target
+                    || pause_flag.is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    let flush_offset = range_start + written;
+                    let flush_len = write_buf.len() as u64;
+                    let file_clone = shared_file.clone();
+                    let payload = std::mem::replace(
+                        &mut write_buf,
+                        if hit_target {
+                            Vec::new()
+                        } else {
+                            Vec::with_capacity(buf_cap)
+                        },
+                    );
+                    crate::core::blocking::spawn_blocking(move || {
+                        pwrite_all(&file_clone, flush_offset, &payload)
+                    })
+                    .await
+                    .map_err(|e| anyhow!("write task failed: {}", e))??;
+                    written += flush_len;
+                    seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+                    seg.last_progress_unix_nanos
+                        .store(now_unix_nanos(), Ordering::Relaxed);
+                    if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+                        return Err(DownloadPaused.into());
+                    }
+                }
             }
             Ok(Some(Err(e))) => {
+                if !write_buf.is_empty() {
+                    let flush_offset = range_start + written;
+                    let flush_len = write_buf.len() as u64;
+                    let file_clone = shared_file.clone();
+                    let payload = std::mem::take(&mut write_buf);
+                    if let Ok(Ok(())) = crate::core::blocking::spawn_blocking(move || {
+                        pwrite_all(&file_clone, flush_offset, &payload)
+                    })
+                    .await
+                    {
+                        written += flush_len;
+                        seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+                    }
+                }
                 tracing::debug!(
                     "[http_fetcher] segment {}: stream error after {} bytes: {}",
                     seg.id,
@@ -1067,6 +1405,20 @@ async fn download_segment(
             }
             Ok(None) => break,
             Err(_) => {
+                if !write_buf.is_empty() {
+                    let flush_offset = range_start + written;
+                    let flush_len = write_buf.len() as u64;
+                    let file_clone = shared_file.clone();
+                    let payload = std::mem::take(&mut write_buf);
+                    if let Ok(Ok(())) = crate::core::blocking::spawn_blocking(move || {
+                        pwrite_all(&file_clone, flush_offset, &payload)
+                    })
+                    .await
+                    {
+                        written += flush_len;
+                        seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+                    }
+                }
                 tracing::debug!(
                     "[http_fetcher] segment {}: read timeout after {} bytes",
                     seg.id,
@@ -1076,7 +1428,27 @@ async fn download_segment(
             }
         }
     }
-    file.flush().await?;
+    if !write_buf.is_empty() {
+        let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
+        let target = (cur_end + 1).saturating_sub(range_start);
+        let needed = target.saturating_sub(written) as usize;
+        write_buf.truncate(needed);
+        if !write_buf.is_empty() {
+            let flush_offset = range_start + written;
+            let flush_len = write_buf.len() as u64;
+            let file_clone = shared_file.clone();
+            let payload = std::mem::take(&mut write_buf);
+            crate::core::blocking::spawn_blocking(move || {
+                pwrite_all(&file_clone, flush_offset, &payload)
+            })
+            .await
+            .map_err(|e| anyhow!("write task failed: {}", e))??;
+            written += flush_len;
+            seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
+            seg.last_progress_unix_nanos
+                .store(now_unix_nanos(), Ordering::Relaxed);
+        }
+    }
     let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
     let cur_target = (cur_end - begin) + 1;
     let cur_dl = seg.downloaded.load(Ordering::Relaxed);
@@ -1095,6 +1467,80 @@ async fn download_segment(
         ));
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn pwrite_all(file: &std::fs::File, offset: u64, data: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    file.write_all_at(data, offset)
+}
+
+#[cfg(windows)]
+fn pwrite_all(file: &std::fs::File, offset: u64, mut data: &[u8]) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    let mut cur = offset;
+    while !data.is_empty() {
+        let n = file.seek_write(data, cur)?;
+        if n == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "failed to write whole buffer",
+            ));
+        }
+        cur += n as u64;
+        data = &data[n..];
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn mark_file_sparse(file: &std::fs::File) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    let mut returned: u32 = 0;
+    // SAFETY: valid OS file handle from std::fs::File, FSCTL_SET_SPARSE takes no input/output buffers.
+    unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn mark_file_sparse(_file: &std::fs::File) {}
+
+pub fn relink_resume_sidecar(
+    part_path: &Path,
+    new_url: &str,
+    expected_total: u64,
+) -> anyhow::Result<bool> {
+    let sidecar = sidecar_path_for(part_path);
+    let Some(mut state) = load_resume_state(&sidecar) else {
+        return Ok(false);
+    };
+    if state.total_bytes != expected_total {
+        return Err(anyhow!(
+            "cannot relink: replacement file size ({}) differs from partial ({})",
+            expected_total,
+            state.total_bytes
+        ));
+    }
+    state.url_hash = url_hash(new_url);
+    let mut tmp = sidecar.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp_path = PathBuf::from(tmp);
+    let json = serde_json::to_vec(&state)?;
+    std::fs::write(&tmp_path, json)?;
+    std::fs::rename(&tmp_path, &sidecar)?;
+    Ok(true)
 }
 
 fn is_fatal(err: &anyhow::Error) -> bool {
@@ -1122,13 +1568,19 @@ async fn ensure_part_file(part_path: &Path, total: u64) -> anyhow::Result<()> {
     };
     if needs_create {
         let _ = tokio::fs::remove_file(part_path).await;
-        let f = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(part_path)
-            .await?;
-        f.set_len(total).await?;
+        let path = part_path.to_path_buf();
+        crate::core::blocking::spawn_blocking(move || -> std::io::Result<()> {
+            let f = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&path)?;
+            mark_file_sparse(&f);
+            f.set_len(total)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| anyhow!("sparse prealloc failed: {}", e))??;
     }
     Ok(())
 }
@@ -1876,5 +2328,61 @@ mod identity_tests {
             assert_eq!(r.header("accept-encoding"), Some("identity"), "{r:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn pause_preserves_part_and_sidecar_and_relink_updates_url_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("movie.mp4");
+        let part = part_path_for(&out);
+        let sidecar = sidecar_path_for(&part);
+
+        let state = ResumeState {
+            r#type: "http_segmented".into(),
+            url_hash: url_hash("https://cdn1.example.com/expired.mp4"),
+            total_bytes: 10_000,
+            segments: vec![ResumeSegment {
+                begin: 0,
+                end: 9999,
+                downloaded: 4000,
+            }],
+        };
+        save_resume_state(&sidecar, &state).await.unwrap();
+
+        let relinked =
+            relink_resume_sidecar(&part, "https://cdn2.example.com/fresh.mp4", 10_000).unwrap();
+        assert!(relinked);
+        let loaded = load_resume_state(&sidecar).unwrap();
+        assert_eq!(
+            loaded.url_hash,
+            url_hash("https://cdn2.example.com/fresh.mp4")
+        );
+        assert_eq!(loaded.segments[0].downloaded, 4000);
+
+        let mismatch = relink_resume_sidecar(&part, "https://cdn2.example.com/other.mp4", 20_000);
+        assert!(mismatch.is_err());
+    }
+
+    #[test]
+    fn probe_parses_case_insensitive_disposition_content_location_and_s3_query() {
+        let mut h = reqwest::header::HeaderMap::new();
+        h.insert(
+            reqwest::header::CONTENT_DISPOSITION,
+            "attachment; FILENAME=\"UpperCase.zip\"".parse().unwrap(),
+        );
+        assert_eq!(header_filename(&h).as_deref(), Some("UpperCase.zip"));
+
+        let mut h2 = reqwest::header::HeaderMap::new();
+        h2.insert(
+            reqwest::header::CONTENT_LOCATION,
+            "/files/report%20v2.pdf?sig=1".parse().unwrap(),
+        );
+        assert_eq!(header_filename(&h2).as_deref(), Some("report v2.pdf"));
+
+        let s3 = "https://bucket.s3.amazonaws.com/blob?response-content-disposition=attachment%3B%20filename%3D%22dataset.tar.gz%22";
+        assert_eq!(
+            query_disposition_filename(s3).as_deref(),
+            Some("dataset.tar.gz")
+        );
     }
 }

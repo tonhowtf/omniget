@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标单色版（主题图标），路径同桌面端 parts/index.tsx 的 OmniGetLogo -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp"
+  android:height="108dp"
+  android:viewportWidth="108"
+  android:viewportHeight="108">
+  <group android:translateX="32" android:translateY="32" android:scaleX="1.8333" android:scaleY="1.8333">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round"
+      android:pathData="M4,8V5a1,1 0,0 1,1 -1h3M16,4h3a1,1 0,0 1,1 1v3M20,16v3a1,1 0,0 1,-1 1h-3M8,20H5a1,1 0,0 1,-1 -1v-3" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1"
+      android:pathData="M9.4,12a2.6,2.6 0,1 0,5.2 0a2.6,2.6 0,1 0,-5.2 0z" />
+  </group>
+</vector>

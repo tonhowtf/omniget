@@ -29,12 +29,6 @@ impl Claude {
     }
 }
 
-fn env_config_dir() -> Option<String> {
-    std::env::var("CLAUDE_CONFIG_DIR")
-        .ok()
-        .filter(|v| !v.is_empty())
-}
-
 pub fn keychain_service(config_dir: Option<&str>) -> String {
     use sha2::{Digest, Sha256};
     match config_dir {
@@ -47,22 +41,15 @@ pub fn keychain_service(config_dir: Option<&str>) -> String {
 }
 
 pub fn keychain_services(dir: Option<&Path>) -> Vec<String> {
-    match dir {
-        Some(d) => vec![keychain_service(Some(&d.to_string_lossy()))],
-        None => match env_config_dir() {
-            Some(d) => vec![keychain_service(Some(&d)), keychain_service(None)],
-            None => vec![keychain_service(None)],
-        },
-    }
+    vec![keychain_service(
+        dir.map(|d| d.to_string_lossy()).as_deref(),
+    )]
 }
 
 pub fn profile_json(dir: Option<&Path>) -> Option<PathBuf> {
     match dir {
         Some(d) => Some(d.join(".claude.json")),
-        None => match env_config_dir() {
-            Some(d) => Some(PathBuf::from(d).join(".claude.json")),
-            None => crate::limits_strip::home().map(|h| h.join(".claude.json")),
-        },
+        None => crate::limits_strip::home().map(|h| h.join(".claude.json")),
     }
 }
 
@@ -107,12 +94,9 @@ pub fn email_of(dir: Option<&Path>) -> Option<String> {
     }
 }
 
+// WHY: canvas terminals drop an inherited CLAUDE_CONFIG_DIR before they start a
+// default-profile account, so the default profile read here is the CLI's own home too.
 pub fn config_dir() -> Option<PathBuf> {
-    if let Some(v) = std::env::var_os("CLAUDE_CONFIG_DIR") {
-        if !v.is_empty() {
-            return Some(PathBuf::from(v));
-        }
-    }
     crate::limits_strip::home().map(|h| h.join(".claude"))
 }
 
@@ -330,5 +314,19 @@ impl UsageProvider for Claude {
             plan: cred.plan,
             ..Default::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_profile_is_the_cli_default_even_when_the_app_inherited_one() {
+        let home = crate::limits_strip::home().unwrap();
+        assert_eq!(config_dir(), Some(home.join(".claude")));
+        assert_eq!(profile_json(None), Some(home.join(".claude.json")));
+        assert_eq!(keychain_services(None), vec![KEYCHAIN_SERVICE.to_string()]);
+        assert_eq!(super::super::codex::codex_home(), Some(home.join(".codex")));
     }
 }

@@ -1,0 +1,8 @@
+target/
+ios/OmniGet.xcodeproj/
+ios/DerivedData/
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+.DS_Store

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
-use omniget_core::core::canvas::transcript::{self as tx, AudioFormat};
+use omniget_canvas_core::canvas::transcript::{self as tx, AudioFormat};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
@@ -84,7 +84,11 @@ fn source_path(a: &Value) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-fn output_dir(s: &omniget_core::core::canvas::store::CanvasStore, ws: &str, src: &Path) -> PathBuf {
+fn output_dir(
+    s: &omniget_canvas_core::canvas::store::CanvasStore,
+    ws: &str,
+    src: &Path,
+) -> PathBuf {
     let name = src
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
@@ -202,7 +206,7 @@ async fn start(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => {
             let floor = ws_floor(&s, a)?.1;
             let p = s.read(&ws, &floor, |d| {
-                omniget_core::core::canvas::layout::free_spot_in(d, 2500.0, 1200.0, None, &[])
+                omniget_canvas_core::canvas::layout::free_spot_in(d, 2500.0, 1200.0, None, &[])
             })?;
             (p.x, p.y + 110.0)
         }
@@ -294,7 +298,7 @@ async fn run(
     agent: &str,
     origin: (f64, f64),
 ) -> Result<(), String> {
-    use omniget_core::core::asr;
+    use omniget_audio::asr;
     let duration = tx::duration_ms(src).await;
     let transcript = if engine == "provider" {
         set(app, id, |j| j.stage = "audio".into());

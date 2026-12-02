@@ -7,6 +7,7 @@
     platformVisual,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
+  import PlatformLogo from "./PlatformLogo.svelte";
 
   let {
     course,
@@ -23,6 +24,8 @@
     onToggleCollapse,
     onSelectAll,
     onSelectNone,
+    onExpandAll,
+    onCollapseAll,
     onPickOutDir,
     onDownload,
   }: {
@@ -40,6 +43,8 @@
     onToggleCollapse: (node: GdTreeNode) => void;
     onSelectAll: () => void;
     onSelectNone: () => void;
+    onExpandAll?: () => void;
+    onCollapseAll?: () => void;
     onPickOutDir: () => void;
     onDownload: () => void;
   } = $props();
@@ -61,9 +66,56 @@
   let visual = $derived(platformVisual(connectorId || course.title));
   let cover = $derived(findThumbnail(course));
   let imgFailed = $state(false);
+  let lessonQuery = $state("");
+
+  $effect(() => {
+    void cover;
+    imgFailed = false;
+  });
+
+  $effect(() => {
+    void course.id;
+    lessonQuery = "";
+  });
+
   let downloadable = $derived(collectDownloadable(course));
   let drmTotal = $derived(countDrm(course));
   let selectedCount = $derived(downloadable.filter((n) => selected.has(n.id)).length);
+  let folderIds = $derived(collectFolderIds(course));
+  let anyCollapsed = $derived(folderIds.some((id) => collapsed.has(id)));
+
+  function collectFolderIds(n: GdTreeNode): string[] {
+    const out: string[] = [];
+    for (const c of n.children ?? []) {
+      if (c.children?.length) {
+        out.push(c.id, ...collectFolderIds(c));
+      }
+    }
+    return out;
+  }
+
+  function filterTree(nodes: GdTreeNode[], q: string): GdTreeNode[] {
+    if (!q) return nodes;
+    const out: GdTreeNode[] = [];
+    for (const n of nodes) {
+      const titleHit = n.title.toLowerCase().includes(q);
+      if (n.children?.length) {
+        if (titleHit) {
+          out.push(n);
+        } else {
+          const kids = filterTree(n.children, q);
+          if (kids.length) out.push({ ...n, children: kids });
+        }
+      } else if (titleHit || n.kind.toLowerCase().includes(q)) {
+        out.push(n);
+      }
+    }
+    return out;
+  }
+
+  let visibleChildren = $derived(
+    filterTree(course.children ?? [], lessonQuery.trim().toLowerCase()),
+  );
 
   function leafIds(n: GdTreeNode): string[] {
     return collectDownloadable(n).map((x) => x.id);
@@ -125,6 +177,7 @@
 {#snippet lessonItem(n: GdTreeNode, depth: number)}
   {@const isFolder = !!n.children?.length}
   {@const st = checkState(n)}
+  {@const isOpen = !!lessonQuery.trim() || !collapsed.has(n.id)}
   {#if isFolder}
     {@const total = leafIds(n).length}
     {@const picked = selectedIn(n)}
@@ -134,10 +187,10 @@
           type="button"
           class="twisty"
           onclick={() => onToggleCollapse(n)}
-          aria-label={$t("global_dl.toggle")}
-          aria-expanded={!collapsed.has(n.id)}
+          aria-label={$t("global_dl.toggle") as string}
+          aria-expanded={isOpen}
         >
-          <svg class="chev" class:chev-open={!collapsed.has(n.id)} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="chev" class:chev-open={isOpen} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 4 10 8 6 12" />
           </svg>
         </button>
@@ -153,7 +206,7 @@
         </label>
         <span class="module-count">{picked}/{total}</span>
       </div>
-      {#if !collapsed.has(n.id)}
+      {#if isOpen}
         <ul class="lesson-list">
           {#each n.children ?? [] as c (c.id)}
             {@render lessonItem(c, depth + 1)}
@@ -177,7 +230,7 @@
         <span class="lesson-title" title={nodeTitle(n)}>{nodeTitle(n)}</span>
       </label>
       {#if n.drm}
-        <span class="badge-drm" title={$t("global_dl.drm_tooltip")}>{$t("global_dl.drm")}</span>
+        <span class="badge-drm" title={$t("global_dl.drm_tooltip") as string}>{$t("global_dl.drm")}</span>
       {:else if n.source?.format === "ytdlp"}
         <span class="note">{$t("global_dl.note_handoff")}</span>
       {:else if n.note}
@@ -200,10 +253,8 @@
         {#if cover && !imgFailed}
           <img src={cover} alt="" decoding="async" onerror={() => (imgFailed = true)} />
         {:else}
-          <div class="thumb-fallback" style:--emblem-color={visual.color} aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              {@html visual.iconPaths}
-            </svg>
+          <div class="thumb-fallback" aria-hidden="true">
+            <PlatformLogo id={connectorId} name="" size={42} rounded="md" />
           </div>
         {/if}
       </div>
@@ -211,32 +262,64 @@
       <div class="banner-copy">
         <div class="banner-pills">
           {#if connectorLabel}
-            <span class="pill-brand" style:--brand={visual.color}>{connectorLabel}</span>
+            <span class="pill-brand" style:--brand={visual.color}>
+              <PlatformLogo id={connectorId} name="" size={16} rounded="sm" />
+              <span>{connectorLabel}</span>
+            </span>
           {/if}
           <span class="pill-meta">{$t("global_dl.items_count", { count: downloadable.length })}</span>
           {#if drmTotal > 0}
-            <span class="pill-drm" title={$t("global_dl.drm_tooltip")}>
+            <span class="pill-drm" title={$t("global_dl.drm_tooltip") as string}>
               {$t("global_dl.drm_count", { count: drmTotal })}
             </span>
           {/if}
         </div>
         <h2 title={course.title}>{course.title}</h2>
       </div>
-
-      {#if downloadable.length > 1}
-        <div class="banner-select">
-          <button type="button" class="btn btn-ghost btn-sm" onclick={onSelectAll}>{$t("global_dl.select_all")}</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick={onSelectNone}>{$t("global_dl.select_none")}</button>
-        </div>
-      {/if}
     </div>
+
+    {#if downloadable.length > 1 || folderIds.length > 1}
+      <div class="curriculum-tools">
+        {#if downloadable.length > 4}
+          <div class="lesson-search-wrap">
+            <svg class="lesson-search-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.5" />
+              <path d="M13.5 13.5L17 17" />
+            </svg>
+            <input
+              type="search"
+              class="lesson-search"
+              bind:value={lessonQuery}
+              placeholder={$t("global_dl.filter_lessons") as string}
+              aria-label={$t("global_dl.filter_lessons") as string}
+              spellcheck="false"
+            />
+          </div>
+        {/if}
+        <div class="banner-select">
+          {#if folderIds.length > 1 && onExpandAll && onCollapseAll}
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => (anyCollapsed ? onExpandAll() : onCollapseAll())}>
+              {$t(anyCollapsed ? "global_dl.expand_all" : "global_dl.collapse_all")}
+            </button>
+          {/if}
+          {#if downloadable.length > 1}
+            <button type="button" class="btn btn-ghost btn-sm" onclick={onSelectAll}>{$t("global_dl.select_all")}</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick={onSelectNone}>{$t("global_dl.select_none")}</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </div>
 
-  <ul class="modules">
-    {#each course.children ?? [] as child (child.id)}
-      {@render lessonItem(child, 0)}
-    {/each}
-  </ul>
+  {#if visibleChildren.length === 0 && lessonQuery.trim()}
+    <p class="no-matches">{$t("global_dl.no_matching_lessons", { query: lessonQuery.trim() })}</p>
+  {:else}
+    <ul class="modules">
+      {#each visibleChildren as child (child.id)}
+        {@render lessonItem(child, 0)}
+      {/each}
+    </ul>
+  {/if}
 
   <footer class="bar">
     <div class="bar-field">
@@ -248,7 +331,10 @@
         title={outDir}
         aria-label={`${$t("global_dl.folder_change")}: ${outDir}`}
       >
-        {shortPath(outDir)}
+        <svg class="bar-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7z" />
+        </svg>
+        <span>{shortPath(outDir)}</span>
       </button>
     </div>
 
@@ -278,15 +364,15 @@
     display: flex;
     flex-direction: column;
     background: var(--surface);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg, 14px);
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-xl);
     overflow: hidden;
-    max-height: 74vh;
+    max-height: 76vh;
   }
 
   .banner {
     padding: var(--space-4);
-    border-bottom: 1px solid var(--hairline);
+    border-bottom: var(--hairline, 1px) solid var(--content-border);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -294,10 +380,10 @@
 
   .back-btn {
     align-self: flex-start;
-    background: color-mix(in srgb, var(--surface) 75%, transparent);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
     color: var(--text);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-full, 9999px);
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-full);
     padding: 4px 12px;
     font-size: var(--text-xs);
     font-weight: 500;
@@ -318,9 +404,9 @@
   .thumb {
     width: 112px;
     aspect-ratio: 16 / 9;
-    border-radius: var(--radius-md, 8px);
+    border-radius: var(--radius-md);
     overflow: hidden;
-    border: 1px solid var(--hairline);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: var(--surface);
     flex-shrink: 0;
   }
@@ -337,13 +423,7 @@
     height: 100%;
     display: grid;
     place-items: center;
-    color: var(--emblem-color);
-    background: color-mix(in srgb, var(--emblem-color) 16%, var(--surface));
-  }
-
-  .thumb-fallback svg {
-    width: 26px;
-    height: 26px;
+    background: color-mix(in srgb, var(--surface-hi, var(--surface)) 75%, transparent);
   }
 
   .banner-copy {
@@ -356,7 +436,8 @@
 
   .banner-copy h2 {
     margin: 0;
-    font-size: var(--text-lg, 17px);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
     font-weight: 600;
     line-height: 1.3;
   }
@@ -371,16 +452,20 @@
   .pill-brand,
   .pill-meta,
   .pill-drm {
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--text-xs);
     font-weight: 600;
-    padding: 2px 8px;
-    border-radius: var(--radius-full, 9999px);
+    padding: 2px 9px;
+    border-radius: var(--radius-full);
   }
 
   .pill-brand {
-    background: color-mix(in srgb, var(--brand) 18%, var(--surface));
+    padding-inline-start: 4px;
+    background: color-mix(in srgb, var(--brand) 16%, var(--surface));
     color: var(--text);
-    border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--brand) 34%, transparent);
   }
 
   .pill-meta {
@@ -389,14 +474,65 @@
   }
 
   .pill-drm {
-    background: color-mix(in srgb, #ff453a 18%, transparent);
+    background: color-mix(in srgb, var(--error) 18%, transparent);
     color: var(--text);
+  }
+
+  .curriculum-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .lesson-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 180px;
+    max-width: 300px;
+  }
+
+  .lesson-search-ic {
+    position: absolute;
+    inset-inline-start: 9px;
+    width: 13px;
+    height: 13px;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+
+  .lesson-search {
+    width: 100%;
+    height: var(--control-h, 28px);
+    padding-inline: 28px 10px;
+    border-radius: var(--radius-md);
+    border: var(--hairline, 1px) solid var(--content-border);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    color: var(--text);
+    font-size: var(--text-xs);
+  }
+
+  .lesson-search:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .banner-select {
     display: flex;
-    gap: 6px;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-inline-start: auto;
+  }
+
+  .no-matches {
+    margin: 0;
+    padding: var(--space-6) var(--space-4);
+    text-align: center;
+    font-size: var(--text-sm);
+    color: var(--text-dim);
   }
 
   .modules {
@@ -412,8 +548,8 @@
   }
 
   .module {
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-md, 10px);
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--bg) 45%, var(--surface));
     overflow: hidden;
   }
@@ -440,7 +576,7 @@
     color: var(--text-dim);
     cursor: pointer;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
 
   .twisty:hover {
@@ -476,12 +612,13 @@
   }
 
   .module-count {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--text-dim);
     background: var(--fill-2);
     padding: 2px 8px;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     flex-shrink: 0;
   }
 
@@ -499,7 +636,7 @@
     align-items: center;
     gap: 8px;
     padding: 5px 8px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
   }
 
   .lesson:hover {
@@ -532,12 +669,12 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 10px;
+    font-size: var(--text-caption);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
     padding: 2px 7px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--fill-2);
     color: var(--text-dim);
     flex-shrink: 0;
@@ -551,27 +688,32 @@
   .kind-hls,
   .kind-dash,
   .kind-video {
-    background: color-mix(in srgb, #0a84ff 16%, transparent);
+    background: color-mix(in srgb, var(--blue) 16%, transparent);
     color: var(--text);
   }
 
   .kind-subtitle {
-    background: color-mix(in srgb, #bf5af2 16%, transparent);
+    background: color-mix(in srgb, var(--purple) 16%, transparent);
     color: var(--text);
   }
 
   .kind-document,
   .kind-file {
-    background: color-mix(in srgb, #ff9f0a 16%, transparent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--text);
+  }
+
+  .kind-audio {
+    background: color-mix(in srgb, var(--teal) 16%, transparent);
     color: var(--text);
   }
 
   .badge-drm {
-    font-size: 10px;
+    font-size: var(--text-caption);
     font-weight: 600;
     padding: 2px 7px;
-    border-radius: 6px;
-    background: color-mix(in srgb, #ff453a 22%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--error) 22%, transparent);
     cursor: help;
   }
 
@@ -586,7 +728,7 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-top: 1px solid var(--hairline);
+    border-top: var(--hairline, 1px) solid var(--content-border);
     background: color-mix(in srgb, var(--surface-hi, var(--surface)) 50%, var(--surface));
   }
 
@@ -599,19 +741,28 @@
   .bar-field select {
     background: var(--surface);
     color: var(--text);
-    border: 1px solid var(--hairline);
-    border-radius: 8px;
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-md);
     padding: 4px 8px;
     font-size: var(--text-sm);
   }
 
   .path {
-    max-width: 220px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 240px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .bar-ic {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
   .bar-cta {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 </style>

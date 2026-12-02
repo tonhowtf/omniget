@@ -57,6 +57,18 @@ pub struct ExtensionPayload {
     pub user_agent: Option<String>,
     #[serde(default, rename = "manifestText")]
     pub manifest_text: Option<String>,
+    #[serde(default, rename = "audioUrl")]
+    pub audio_url: Option<String>,
+    #[serde(default, rename = "audioHeaders")]
+    pub audio_headers: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub draft: Option<bool>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default, rename = "decryptionKeys")]
+    pub decryption_keys: Option<Vec<String>>,
 }
 
 pub fn cookie_limit() -> usize {
@@ -158,6 +170,12 @@ fn write_extension_metadata_at(
         "openApp": payload.open_app,
         "pageUrl": payload.page_url,
         "userAgent": payload.user_agent,
+        "audioUrl": payload.audio_url,
+        "audioHeaders": payload.audio_headers,
+        "draft": payload.draft,
+        "filename": payload.filename,
+        "size": payload.size,
+        "decryptionKeys": payload.decryption_keys,
         "timestamp": now,
     });
 
@@ -176,14 +194,33 @@ pub struct ExtensionMetadata {
     pub open_app: Option<bool>,
     pub page_url: Option<String>,
     pub user_agent: Option<String>,
+    pub audio_url: Option<String>,
+    pub audio_headers: Option<HashMap<String, String>>,
+    pub draft: Option<bool>,
+    pub filename: Option<String>,
+    pub size: Option<u64>,
+    pub decryption_keys: Option<Vec<String>>,
 }
 
 fn parse_metadata_entry(meta: &serde_json::Value) -> ExtensionMetadata {
-    let headers = meta.get("headers").and_then(|v| v.as_object()).map(|obj| {
-        obj.iter()
-            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
-            .collect::<HashMap<String, String>>()
-    });
+    let parse_headers = |key: &str| {
+        meta.get(key).and_then(|v| v.as_object()).map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect::<HashMap<String, String>>()
+        })
+    };
+    let headers = parse_headers("headers");
+    let audio_headers = parse_headers("audioHeaders");
+    let decryption_keys = meta
+        .get("decryptionKeys")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
 
     ExtensionMetadata {
         referer: meta
@@ -220,6 +257,20 @@ fn parse_metadata_entry(meta: &serde_json::Value) -> ExtensionMetadata {
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
             .map(String::from),
+        audio_url: meta
+            .get("audioUrl")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        audio_headers,
+        draft: meta.get("draft").and_then(|v| v.as_bool()),
+        filename: meta
+            .get("filename")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        size: meta.get("size").and_then(|v| v.as_u64()),
+        decryption_keys,
     }
 }
 
@@ -315,6 +366,14 @@ pub fn cleanup_legacy_native_messaging() {
 }
 
 pub fn peek_extension_open_app(url: &str) -> Option<bool> {
+    peek_bool_field(url, "openApp")
+}
+
+pub fn peek_extension_draft(url: &str) -> Option<bool> {
+    peek_bool_field(url, "draft")
+}
+
+fn peek_bool_field(url: &str, key: &str) -> Option<bool> {
     let path = extension_metadata_path();
     let now = current_unix_timestamp();
     let _guard = lock_metadata();
@@ -326,7 +385,7 @@ pub fn peek_extension_open_app(url: &str) -> Option<bool> {
     if now.saturating_sub(timestamp) > METADATA_TTL_SECS {
         return None;
     }
-    entry.get("openApp").and_then(|v| v.as_bool())
+    entry.get(key).and_then(|v| v.as_bool())
 }
 
 #[cfg(test)]
@@ -347,6 +406,12 @@ mod tests {
             page_url: None,
             user_agent: None,
             manifest_text: None,
+            audio_url: None,
+            audio_headers: None,
+            draft: None,
+            filename: None,
+            size: None,
+            decryption_keys: None,
         }
     }
 

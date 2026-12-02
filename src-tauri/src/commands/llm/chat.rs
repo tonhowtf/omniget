@@ -3,14 +3,14 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_tool_asks_pending(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<Vec<serde_json::Value>, String> {
     Ok(state.llm.pending_ask_list())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_tool_answer(
     app: AppHandle,
     state: State<'_, AppState>,

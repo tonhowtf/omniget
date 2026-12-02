@@ -145,7 +145,7 @@ pub fn parse_stream_links(json: &Value) -> StreamLinks {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn list_stream_links(url: String) -> Result<StreamLinks, String> {
     let url = url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {

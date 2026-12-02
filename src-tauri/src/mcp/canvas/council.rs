@@ -227,7 +227,7 @@ async fn start(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => {
             let w = 820.0 * (members.len().max(3) as f64);
             let p = s.read(&ws, &floor, |d| {
-                omniget_core::core::canvas::layout::free_spot_in(d, w, 1600.0, None, &[])
+                omniget_canvas_core::canvas::layout::free_spot_in(d, w, 1600.0, None, &[])
             })?;
             (p.x, p.y + 120.0)
         }

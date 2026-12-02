@@ -22,7 +22,7 @@ pub struct PlatformInfo {
     pub content_type: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn check_cookie_error() -> bool {
     let has_error = crate::core::ytdlp::has_cookie_error();
     if has_error {
@@ -39,7 +39,7 @@ pub struct PathLimitInfo {
     pub ok: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn validate_output_path(output_dir: String) -> PathLimitInfo {
     match crate::core::path_limits::validate_output_dir(&output_dir) {
         Ok(()) => PathLimitInfo {
@@ -57,8 +57,9 @@ pub fn validate_output_path(output_dir: String) -> PathLimitInfo {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let _timer_start = std::time::Instant::now();
     match Platform::from_url(&url) {
@@ -113,7 +114,7 @@ pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn get_media_formats(url: String) -> Result<Vec<FormatInfo>, String> {
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let _timer_start = std::time::Instant::now();
@@ -130,7 +131,7 @@ pub async fn get_media_formats(url: String) -> Result<Vec<FormatInfo>, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn prefetch_media_info(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -219,6 +220,7 @@ pub struct TorrentFileEntry {
 #[cfg(not(target_os = "android"))]
 fn is_torrent_source(url: &str) -> bool {
     url.starts_with("magnet:")
+        || omniget_core::platforms::is_bare_info_hash(url)
         || url.ends_with(".torrent")
         || (std::path::Path::new(url).exists()
             && std::path::Path::new(url)
@@ -228,8 +230,13 @@ fn is_torrent_source(url: &str) -> bool {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
-pub async fn torrent_contents(url: String) -> Result<Vec<TorrentFileEntry>, String> {
+#[tauri::command(root = "omniget_ipc")]
+pub async fn torrent_contents(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    url: String,
+) -> Result<Vec<TorrentFileEntry>, String> {
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     if !is_torrent_source(&url) {
         return Err("Not a torrent source".to_string());
     }
@@ -251,13 +258,46 @@ pub async fn torrent_contents(url: String) -> Result<Vec<TorrentFileEntry>, Stri
         }
     };
 
-    let tmp_dir = std::env::temp_dir().join("omniget-torrent-list");
-    let session = librqbit::Session::new(tmp_dir)
-        .await
-        .map_err(|e| format!("Failed to init torrent session: {}", e))?;
+    let session = {
+        let mut guard = state.torrent_session.lock().await;
+        if let Some(existing) = guard.as_ref() {
+            existing.clone()
+        } else {
+            let settings = config::load_settings(&app);
+            let output_dir = if settings.download.default_output_dir.as_os_str().is_empty() {
+                std::env::temp_dir().join("omniget-torrent-list")
+            } else {
+                settings.download.default_output_dir.clone()
+            };
+            let listen_port = settings.advanced.torrent_listen_port.min(65525);
+            let session_opts = librqbit::SessionOptions {
+                listen_port_range: Some(listen_port..listen_port.saturating_add(10)),
+                enable_upnp_port_forwarding: settings.advanced.torrent_upnp,
+                ..Default::default()
+            };
+            let created = match librqbit::Session::new_with_opts(output_dir.clone(), session_opts)
+                .await
+            {
+                Ok(s) => s,
+                Err(_) => librqbit::Session::new(std::env::temp_dir().join("omniget-torrent-list"))
+                    .await
+                    .map_err(|e| format!("Failed to init torrent session: {}", e))?,
+            };
+            *guard = Some(created.clone());
+            created
+        }
+    };
+
+    let settings = config::load_settings(&app);
+    let trackers = if settings.advanced.torrent_auto_trackers {
+        Some(crate::core::trackers::extra_trackers())
+    } else {
+        None
+    };
 
     let opts = librqbit::AddTorrentOptions {
         list_only: true,
+        trackers,
         ..Default::default()
     };
 
@@ -293,6 +333,41 @@ pub async fn torrent_contents(url: String) -> Result<Vec<TorrentFileEntry>, Stri
 }
 
 #[cfg(not(target_os = "android"))]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn torrent_update_files(
+    state: tauri::State<'_, AppState>,
+    download_id: u64,
+    file_indices: Vec<usize>,
+) -> Result<String, String> {
+    if file_indices.is_empty() {
+        return Err("Select at least one file".to_string());
+    }
+    let torrent_id = {
+        let mut q = state.download_queue.lock().await;
+        let item = q
+            .items
+            .iter_mut()
+            .find(|i| i.id == download_id)
+            .ok_or_else(|| "Download not found".to_string())?;
+        item.torrent_files = Some(file_indices.clone());
+        item.torrent_id
+    };
+    if let Some(tid) = torrent_id {
+        let session = { state.torrent_session.lock().await.as_ref().cloned() };
+        if let Some(session) = session {
+            if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
+                let set: std::collections::HashSet<usize> = file_indices.into_iter().collect();
+                session
+                    .update_only_files(&handle, &set)
+                    .await
+                    .map_err(|e| format!("Failed to update torrent files: {e}"))?;
+            }
+        }
+    }
+    Ok("Torrent file selection updated".to_string())
+}
+
+#[cfg(not(target_os = "android"))]
 fn listed_playlists(
 ) -> &'static std::sync::Mutex<std::collections::HashMap<String, crate::models::media::MediaInfo>> {
     static LISTED: std::sync::OnceLock<
@@ -321,7 +396,7 @@ fn only_selected_items(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, String> {
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let ytdlp_path = ytdlp::find_ytdlp_cached()
@@ -368,7 +443,7 @@ pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, Str
 
 #[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn download_from_url(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -449,6 +524,7 @@ pub async fn download_from_url_with_args(
     engine: Option<String>,
     extra_ytdlp_args: Option<Vec<String>>,
 ) -> Result<DownloadStarted, String> {
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let _timer_start = std::time::Instant::now();
     let custom_ytdlp_args = match time_range.as_deref().map(str::trim) {
@@ -485,6 +561,8 @@ pub async fn download_from_url_with_args(
     {
         let settings = config::load_settings(&app);
         crate::core::http_client::init_proxy(settings.proxy.clone());
+        crate::core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
+        omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
         crate::core::http_fetcher::set_global_max_concurrent_segments(
             settings.advanced.max_concurrent_segments as usize,
         );
@@ -510,6 +588,33 @@ pub async fn download_from_url_with_args(
             Some(forced) => forced,
             None => (resolved.downloader, resolved.platform_name),
         };
+    let settings_for_rules = config::load_settings(&app);
+    let rules = crate::commands::rules::load_rules();
+    let matched_rule = crate::core::rules::first_match(&rules, &url, Some(&platform_name));
+    let output_dir = if output_dir.trim().is_empty() {
+        matched_rule
+            .and_then(|r| r.then.output_dir.clone())
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or(output_dir)
+    } else {
+        output_dir
+    };
+    let quality = quality.or_else(|| {
+        matched_rule
+            .and_then(|r| r.then.quality.clone())
+            .filter(|q| !q.trim().is_empty())
+    });
+    let download_mode = download_mode.or_else(|| {
+        matched_rule
+            .filter(|r| r.then.audio_only == Some(true))
+            .map(|_| "audio".to_string())
+    });
+    let preset_headers = crate::core::rules::resolve_header_presets(
+        &settings_for_rules.download.header_presets,
+        &url,
+        matched_rule.and_then(|r| r.then.header_preset.as_deref()),
+        None,
+    );
     let title = crate::core::flight_recorder::redact_url(&url);
     let ytdlp_path = ytdlp::find_ytdlp_cached().await;
 
@@ -561,7 +666,7 @@ pub async fn download_from_url_with_args(
             quality,
             format_id,
             referer,
-            None,
+            preset_headers,
             None,
             None,
             cached_info,
@@ -590,7 +695,7 @@ pub async fn download_from_url_with_args(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn download_with_custom_args(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -674,7 +779,7 @@ pub async fn download_with_custom_args(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn cancel_generic_download(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -697,7 +802,8 @@ pub async fn cancel_generic_download(
         .iter()
         .any(|i| i.id == download_id && i.platform == "mcp_worker");
     if let Some(tid) = seeding_torrent_id {
-        if let Some(session) = state.torrent_session.lock().await.as_ref() {
+        let session = state.torrent_session.lock().await.clone();
+        if let Some(session) = session {
             let _ = session
                 .delete(librqbit::api::TorrentIdOrHash::Id(tid), false)
                 .await;
@@ -705,7 +811,7 @@ pub async fn cancel_generic_download(
     }
     if let Some(s) = state_to_emit {
         if external {
-            let _ = tokio::task::spawn_blocking(move || {
+            let _ = omniget_core::core::blocking::spawn_blocking(move || {
                 crate::mcp::download_intents::cancel_paused(download_id)
             })
             .await;
@@ -718,7 +824,7 @@ pub async fn cancel_generic_download(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pause_download(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -738,7 +844,8 @@ pub async fn pause_download(
         }
     };
     if let Some(tid) = torrent_id {
-        if let Some(session) = state.torrent_session.lock().await.as_ref() {
+        let session = state.torrent_session.lock().await.clone();
+        if let Some(session) = session {
             if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
                 let _ = session.pause(&handle).await;
             }
@@ -753,7 +860,7 @@ pub async fn pause_download(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn resume_download(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -773,7 +880,8 @@ pub async fn resume_download(
         }
     };
     if let Some(tid) = torrent_id {
-        if let Some(session) = state.torrent_session.lock().await.as_ref() {
+        let session = state.torrent_session.lock().await.clone();
+        if let Some(session) = session {
             if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
                 let _ = session.unpause(&handle).await;
             }
@@ -788,7 +896,7 @@ pub async fn resume_download(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn retry_download(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -857,7 +965,7 @@ fn delete_downloaded_path(path: &str, protected: &[std::path::PathBuf]) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn remove_download(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -890,7 +998,8 @@ pub async fn remove_download(
         }
     };
     if let Some(tid) = seeding_torrent_id {
-        if let Some(session) = state.torrent_session.lock().await.as_ref() {
+        let session = state.torrent_session.lock().await.clone();
+        if let Some(session) = session {
             let _ = session
                 .delete(librqbit::api::TorrentIdOrHash::Id(tid), false)
                 .await;
@@ -911,7 +1020,7 @@ pub async fn remove_download(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn failed_download_leftovers(
     state: tauri::State<'_, AppState>,
     download_id: u64,
@@ -942,7 +1051,7 @@ pub struct ArchiveExportReport {
 
 const MAX_ARCHIVE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn import_ytdlp_archive(path: String) -> Result<ArchiveImportReport, String> {
     let bytes = std::fs::metadata(&path)
         .map_err(|e| format!("Read error: {}", e))?
@@ -959,7 +1068,7 @@ pub async fn import_ytdlp_archive(path: String) -> Result<ArchiveImportReport, S
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn export_ytdlp_archive(path: String) -> Result<ArchiveExportReport, String> {
     let (entries, skipped) = crate::core::queue_history::archive_export_entries();
     std::fs::write(&path, ytdlp::archive::format_archive(&entries))
@@ -970,12 +1079,12 @@ pub async fn export_ytdlp_archive(path: String) -> Result<ArchiveExportReport, S
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn imported_archive_count() -> usize {
     crate::core::queue_history::imported_archive_count()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn retry_download_with_command(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1004,27 +1113,27 @@ pub async fn retry_download_with_command(
     Ok("Download re-queued with custom command".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_download_log(download_id: u64) -> Vec<String> {
     crate::core::download_log::get(download_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_recovery_items() -> Vec<crate::core::recovery::RecoveryItem> {
     crate::core::recovery::list()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn get_download_history() -> Vec<crate::core::queue_history::HistoryEntry> {
     crate::core::queue_history::list()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn clear_download_history() {
     crate::core::queue_history::clear_all();
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn discard_recovery() {
     crate::core::recovery::clear_all();
 }
@@ -1050,7 +1159,7 @@ impl RecoveryOutcome {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn restore_recovery(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1124,7 +1233,7 @@ pub async fn restore_recovery(
                 {
                     continue;
                 }
-                match tokio::task::spawn_blocking(move || {
+                match omniget_core::core::blocking::spawn_blocking(move || {
                     crate::mcp::download_intents::reconcile(None, id)
                 })
                 .await
@@ -1155,7 +1264,7 @@ pub async fn restore_recovery(
     Ok(outcome)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn parse_batch_file(path: String) -> Result<Vec<String>, String> {
     let content = std::fs::read_to_string(&path).map_err(|e| format!("Read error: {}", e))?;
     let mut urls = Vec::new();
@@ -1197,7 +1306,7 @@ pub fn apply_queue_policy(app: &tauri::AppHandle, settings: &AppSettings) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn update_max_concurrent(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1216,7 +1325,7 @@ pub async fn update_max_concurrent(
     Ok(format!("Max concurrent set to {}", max))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pause_all_downloads(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1228,7 +1337,8 @@ pub async fn pause_all_downloads(
         let torrents: Vec<usize> = paused.iter().filter_map(|(_, tid)| *tid).collect();
         (q.get_state(), n, torrents)
     };
-    if let Some(session) = state.torrent_session.lock().await.as_ref() {
+    let session = state.torrent_session.lock().await.clone();
+    if let Some(session) = session {
         for tid in paused_torrents {
             if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
                 let _ = session.pause(&handle).await;
@@ -1239,7 +1349,7 @@ pub async fn pause_all_downloads(
     Ok(count)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn resume_all_downloads(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1251,7 +1361,8 @@ pub async fn resume_all_downloads(
         let torrents: Vec<usize> = resumed.iter().filter_map(|(_, tid)| *tid).collect();
         (q.get_state(), n, torrents)
     };
-    if let Some(session) = state.torrent_session.lock().await.as_ref() {
+    let session = state.torrent_session.lock().await.clone();
+    if let Some(session) = session {
         for tid in resumed_torrents {
             if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
                 let _ = session.unpause(&handle).await;
@@ -1263,7 +1374,7 @@ pub async fn resume_all_downloads(
     Ok(count)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn reorder_queue(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1280,22 +1391,52 @@ pub async fn reorder_queue(
     Ok(changed)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn clear_finished_downloads(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
-    let state_to_emit = {
+    let (removed_ids, state_to_emit) = {
         let mut q = state.download_queue.lock().await;
-        q.clear_finished();
-        q.get_state()
+        let removed = q.clear_finished();
+        (removed, q.get_state())
     };
+    for id in removed_ids {
+        crate::core::download_log::clear(id);
+    }
     emit_queue_state_from_state(&app, state_to_emit);
     Ok("Finished downloads cleared".to_string())
 }
 
+#[tauri::command(root = "omniget_ipc")]
+pub async fn clear_all_downloads(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<u32, String> {
+    let (removed_ids, torrent_ids, state_to_emit) = {
+        let mut q = state.download_queue.lock().await;
+        let (removed, torrents) = q.clear_all();
+        (removed, torrents, q.get_state())
+    };
+    if !torrent_ids.is_empty() {
+        if let Some(session) = state.torrent_session.lock().await.as_ref() {
+            for tid in torrent_ids {
+                let _ = session
+                    .delete(librqbit::api::TorrentIdOrHash::Id(tid), false)
+                    .await;
+            }
+        }
+    }
+    let count = removed_ids.len() as u32;
+    for id in removed_ids {
+        crate::core::download_log::clear(id);
+    }
+    emit_queue_state_from_state(&app, state_to_emit);
+    Ok(count)
+}
+
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn reveal_file(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -1420,7 +1561,7 @@ pub async fn reveal_file(path: String) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn open_path_default(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -1451,7 +1592,7 @@ pub async fn open_path_default(path: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn get_download_source_url(app: tauri::AppHandle, id: u64) -> Result<String, String> {
     use tauri::Manager;
     let state = app.state::<crate::AppState>();
@@ -1461,12 +1602,516 @@ pub async fn get_download_source_url(app: tauri::AppHandle, id: u64) -> Result<S
     crate::core::queue::openable_source_url(&item.url)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn get_download_queue(app: tauri::AppHandle) -> Vec<crate::core::queue::QueueItemInfo> {
     use tauri::Manager;
     let state = app.state::<crate::AppState>();
     let queue = state.download_queue.lock().await;
     crate::core::queue::redacted_for_display(queue.get_state())
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub fn expand_url_pattern(
+    pattern: String,
+    max_urls: Option<usize>,
+) -> Result<omniget_core::core::url_template::TemplateExpansion, String> {
+    let limit = max_urls
+        .unwrap_or(omniget_core::core::url_template::DEFAULT_MAX_EXPANDED_URLS)
+        .clamp(1, 2000);
+    omniget_core::core::url_template::expand_url_template(&pattern, limit)
+        .map_err(|e| e.to_string())
+}
+
+fn build_optional_headers(
+    headers: Option<std::collections::HashMap<String, String>>,
+) -> Option<reqwest::header::HeaderMap> {
+    let map = headers?;
+    let mut out = reqwest::header::HeaderMap::new();
+    for (k, v) in map {
+        if let (Ok(name), Ok(val)) = (
+            reqwest::header::HeaderName::from_bytes(k.as_bytes()),
+            reqwest::header::HeaderValue::from_str(&v),
+        ) {
+            out.insert(name, val);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn remote_zip_inspect(
+    app: tauri::AppHandle,
+    url: String,
+    headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<omniget_core::core::remote_zip::RemoteZipManifest, String> {
+    omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    let settings = config::load_settings(&app);
+    crate::core::http_client::init_proxy(settings.proxy.clone());
+    let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+        .build()
+        .map_err(|e| e.to_string())?;
+    let hdrs = build_optional_headers(headers);
+    omniget_core::core::remote_zip::inspect_remote_zip(&client, &url, hdrs.as_ref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn remote_zip_extract(
+    app: tauri::AppHandle,
+    url: String,
+    indices: Vec<usize>,
+    output_dir: String,
+    headers: Option<std::collections::HashMap<String, String>>,
+) -> Result<omniget_core::core::remote_zip::RemoteZipExtractResult, String> {
+    use tauri::Emitter;
+    omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    if let Err(err) = crate::core::path_limits::validate_output_dir(&output_dir) {
+        return Err(format!(
+            "PathTooLong|{}|{}|{}",
+            err.limit, err.current, err.reserve
+        ));
+    }
+    let settings = config::load_settings(&app);
+    crate::core::http_client::init_proxy(settings.proxy.clone());
+    let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+        .build()
+        .map_err(|e| e.to_string())?;
+    let hdrs = build_optional_headers(headers);
+    let manifest = omniget_core::core::remote_zip::inspect_remote_zip(&client, &url, hdrs.as_ref())
+        .await
+        .map_err(|e| e.to_string())?;
+    let emit_app = app.clone();
+    omniget_core::core::remote_zip::extract_remote_zip_entries(
+        &client,
+        &manifest,
+        &indices,
+        std::path::Path::new(&output_dir),
+        hdrs.as_ref(),
+        None,
+        move |fetched, total| {
+            let _ = emit_app.emit(
+                "remote-zip-progress",
+                serde_json::json!({ "fetched": fetched, "total": total }),
+            );
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn remote_clip_probe(
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<omniget_core::core::remote_clip::RemoteClipProbe, String> {
+    omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    let settings = config::load_settings(&app);
+    crate::core::http_client::init_proxy(settings.proxy.clone());
+    let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+        .build()
+        .map_err(|e| e.to_string())?;
+    omniget_core::core::remote_clip::probe_remote_container(&client, &url, None)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipDownloadResult {
+    pub file_path: String,
+    pub bytes_written: u64,
+    pub total_bytes: u64,
+    pub seg_start_time: f64,
+    pub seg_duration: f64,
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn remote_clip_download(
+    app: tauri::AppHandle,
+    url: String,
+    start_sec: f64,
+    end_sec: f64,
+    output_dir: String,
+) -> Result<RemoteClipDownloadResult, String> {
+    omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    if let Err(err) = crate::core::path_limits::validate_output_dir(&output_dir) {
+        return Err(format!(
+            "PathTooLong|{}|{}|{}",
+            err.limit, err.current, err.reserve
+        ));
+    }
+    let settings = config::load_settings(&app);
+    crate::core::http_client::init_proxy(settings.proxy.clone());
+    let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+        .build()
+        .map_err(|e| e.to_string())?;
+    let probe = omniget_core::core::remote_clip::probe_remote_container(&client, &url, None)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (plan, seg) = omniget_core::core::remote_clip::plan_remote_clip(&probe, start_sec, end_sec)
+        .map_err(|e| e.to_string())?;
+    let ext = match plan.format {
+        omniget_core::core::remote_clip::ContainerFormat::Webm => "webm",
+        _ => "mp4",
+    };
+    let stem = url::Url::parse(&url)
+        .ok()
+        .and_then(|u| u.path().rsplit('/').next().map(str::to_string))
+        .and_then(|s| s.rsplit_once('.').map(|(a, _)| a.to_string()))
+        .map(|s| sanitize_filename::sanitize(&s))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "clip".to_string());
+    let wanted = std::path::PathBuf::from(&output_dir).join(format!(
+        "{}_{:.0}s-{:.0}s.{}",
+        stem, start_sec, end_sec, ext
+    ));
+    let dest = match omniget_core::core::conflict::resolve_output_path(
+        wanted,
+        omniget_core::core::conflict::ConflictPolicy::KeepBoth,
+    ) {
+        omniget_core::core::conflict::ConflictResolution::UsePath(p)
+        | omniget_core::core::conflict::ConflictResolution::SkipExisting(p) => p,
+    };
+    let bytes = omniget_core::core::remote_clip::download_remote_clip_bytes(
+        &client, &url, None, &seg, &dest, None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(RemoteClipDownloadResult {
+        file_path: dest.to_string_lossy().into_owned(),
+        bytes_written: bytes,
+        total_bytes: plan.total_bytes,
+        seg_start_time: plan.seg_start_time,
+        seg_duration: plan.seg_duration,
+    })
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn compute_download_checksum(
+    app: tauri::AppHandle,
+    path: String,
+    algorithm: Option<String>,
+    expected: Option<String>,
+) -> Result<omniget_core::core::checksum::ChecksumResult, String> {
+    use std::str::FromStr;
+    use tauri::Emitter;
+
+    let pb = std::path::PathBuf::from(&path);
+    if !pb.is_file() {
+        return Err("File not found".to_string());
+    }
+    let alg_hint = match algorithm
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(a) => Some(
+            omniget_core::core::checksum::ChecksumAlgorithm::from_str(a)
+                .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
+    let emit_app = app.clone();
+    let emit_path = path.clone();
+    let last_pct = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+    let on_progress = move |done: u64, total: u64| {
+        let pct = if total > 0 {
+            ((done as f64 / total as f64) * 100.0) as u64
+        } else {
+            100
+        };
+        if last_pct.swap(pct, std::sync::atomic::Ordering::Relaxed) != pct {
+            let _ = emit_app.emit(
+                "checksum-progress",
+                serde_json::json!({
+                    "path": emit_path,
+                    "processed": done,
+                    "total": total,
+                    "percent": pct,
+                }),
+            );
+        }
+    };
+    match expected.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(exp) => {
+            omniget_core::core::checksum::verify_file_checksum(pb, exp, alg_hint, None, on_progress)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        None => {
+            let alg = alg_hint.unwrap_or(omniget_core::core::checksum::ChecksumAlgorithm::Sha256);
+            omniget_core::core::checksum::compute_file_checksum(pb, alg, None, on_progress)
+                .await
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditDownloadResult {
+    pub relinked_partial: bool,
+    pub requeued: bool,
+}
+
+fn parse_proxy_url(raw: &str) -> Result<omniget_core::models::settings::ProxySettings, String> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("none") || trimmed.eq_ignore_ascii_case("direct") {
+        return Ok(omniget_core::models::settings::ProxySettings {
+            enabled: false,
+            bypass_system_proxy: true,
+            ..Default::default()
+        });
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| "Invalid proxy URL".to_string())?;
+    let proxy_type = match parsed.scheme() {
+        "http" | "https" | "socks5" | "socks5h" => parsed.scheme().to_string(),
+        other => return Err(format!("Unsupported proxy scheme: {other}")),
+    };
+    let host = parsed
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| "Proxy URL has no host".to_string())?
+        .to_string();
+    let default_port = match proxy_type.as_str() {
+        "socks5" | "socks5h" => 1080,
+        "https" => 443,
+        _ => 8080,
+    };
+    let port = parsed.port().unwrap_or(default_port);
+    let username = urlencoding::decode(parsed.username())
+        .map(|c| c.into_owned())
+        .unwrap_or_else(|_| parsed.username().to_string());
+    let password = parsed
+        .password()
+        .map(|p| {
+            urlencoding::decode(p)
+                .map(|c| c.into_owned())
+                .unwrap_or_else(|_| p.to_string())
+        })
+        .unwrap_or_default();
+    Ok(omniget_core::models::settings::ProxySettings {
+        enabled: true,
+        proxy_type,
+        host,
+        port,
+        username,
+        password,
+        bypass_system_proxy: false,
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+#[tauri::command(root = "omniget_ipc")]
+pub async fn edit_download_task(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    download_id: u64,
+    url: Option<String>,
+    output_dir: Option<String>,
+    filename: Option<String>,
+    headers: Option<std::collections::HashMap<String, String>>,
+    user_agent: Option<String>,
+    referer: Option<String>,
+    proxy: Option<String>,
+    requeue: Option<bool>,
+) -> Result<EditDownloadResult, String> {
+    let was_active = {
+        let q = state.download_queue.lock().await;
+        let item = q
+            .items
+            .iter()
+            .find(|i| i.id == download_id)
+            .ok_or_else(|| "Download not found".to_string())?;
+        if item.platform == "mcp_worker" {
+            return Err("External MCP downloads cannot be edited in place".to_string());
+        }
+        item.status == queue::QueueStatus::Active
+    };
+    if was_active {
+        let _ = pause_download(app.clone(), state.clone(), download_id).await;
+    }
+
+    let (old_url, old_dir, old_title, old_file_path) = {
+        let q = state.download_queue.lock().await;
+        let item = q
+            .items
+            .iter()
+            .find(|i| i.id == download_id)
+            .ok_or_else(|| "Download not found".to_string())?;
+        (
+            item.url.clone(),
+            item.output_dir.clone(),
+            item.title.clone(),
+            item.file_path.clone(),
+        )
+    };
+
+    let new_url = match url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let norm = crate::core::url_resolver::normalize_input_url(raw);
+            omniget_core::core::platform_optout::ensure_allowed(&norm)?;
+            Some(norm)
+        }
+        None => None,
+    };
+
+    if let Some(ref dir) = output_dir {
+        if !dir.trim().is_empty() {
+            if let Err(err) = crate::core::path_limits::validate_output_dir(dir) {
+                return Err(format!(
+                    "PathTooLong|{}|{}|{}",
+                    err.limit, err.current, err.reserve
+                ));
+            }
+        }
+    }
+
+    let mut relinked_partial = false;
+    let candidate_base = old_file_path
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(&old_dir).join(&old_title));
+    let part_path = std::path::PathBuf::from(format!("{}.part", candidate_base.display()));
+
+    if let Some(ref next_url) = new_url {
+        if *next_url != old_url && part_path.exists() {
+            let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+                .build()
+                .map_err(|e| e.to_string())?;
+            let hdrs = build_optional_headers(headers.clone());
+            if let Ok(probe) = omniget_core::core::http_fetcher::probe_remote(
+                &client,
+                next_url,
+                hdrs.as_ref(),
+                std::time::Duration::from_secs(12),
+            )
+            .await
+            {
+                if probe.accept_ranges {
+                    if let Some(total) = probe.content_length {
+                        if omniget_core::core::http_fetcher::relink_resume_sidecar(
+                            &part_path, next_url, total,
+                        )
+                        .is_ok()
+                        {
+                            relinked_partial = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let next_dir = output_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let next_name = filename
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(sanitize_filename::sanitize)
+        .filter(|s| !s.is_empty());
+
+    if (next_dir.is_some() || next_name.is_some()) && part_path.exists() {
+        let dst_dir = next_dir.as_deref().unwrap_or(&old_dir);
+        let dst_name = next_name
+            .as_deref()
+            .or_else(|| candidate_base.file_name().and_then(|n| n.to_str()))
+            .unwrap_or(&old_title);
+        let dst_base = std::path::PathBuf::from(dst_dir).join(dst_name);
+        if dst_base != candidate_base {
+            let _ = std::fs::create_dir_all(dst_dir);
+            for suffix in [".part", ".part.resume.json", ".part.etag"] {
+                let src =
+                    std::path::PathBuf::from(format!("{}{}", candidate_base.display(), suffix));
+                let dst = std::path::PathBuf::from(format!("{}{}", dst_base.display(), suffix));
+                if src.exists() {
+                    let _ = std::fs::rename(&src, &dst);
+                }
+            }
+        }
+    }
+
+    let new_resolved = match new_url.as_deref() {
+        Some(u) if u != old_url => {
+            crate::core::url_resolver::resolve_downloader(&state.registry, u).await
+        }
+        _ => None,
+    };
+
+    if let Some(raw_proxy) = proxy.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed_proxy = parse_proxy_url(raw_proxy)?;
+        let next = parsed_proxy.clone();
+        let _ = config::update_settings(&app, move |s| {
+            s.proxy = next;
+        });
+        crate::core::http_client::init_proxy(parsed_proxy);
+    }
+
+    let want_requeue = requeue.unwrap_or(was_active);
+    let snapshot = {
+        let mut q = state.download_queue.lock().await;
+        let item = q
+            .items
+            .iter_mut()
+            .find(|i| i.id == download_id)
+            .ok_or_else(|| "Download not found".to_string())?;
+        if let Some(u) = new_url {
+            item.url = u;
+            item.media_info = None;
+        }
+        if let Some(resolved) = new_resolved {
+            item.downloader = resolved.downloader;
+            item.platform = resolved.platform_name;
+        }
+        if let Some(dir) = next_dir {
+            item.output_dir = dir;
+        }
+        if let Some(name) = next_name {
+            item.title = name;
+        }
+        if let Some(hdrs) = headers {
+            item.extra_headers = if hdrs.is_empty() { None } else { Some(hdrs) };
+        }
+        if let Some(ua) = user_agent {
+            item.user_agent = (!ua.trim().is_empty()).then_some(ua);
+        }
+        if let Some(r) = referer {
+            item.referer = (!r.trim().is_empty()).then_some(r);
+        }
+        if want_requeue
+            && matches!(
+                item.status,
+                queue::QueueStatus::Paused | queue::QueueStatus::Error { .. }
+            )
+        {
+            item.status = queue::QueueStatus::Queued;
+            item.cancel_token = tokio_util::sync::CancellationToken::new();
+            item.pause_flag
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            item.phase = None;
+            item.retry_count = 0;
+        }
+        q.get_state()
+    };
+    emit_queue_state_from_state(&app, snapshot);
+    if want_requeue {
+        queue::try_start_next(app, state.download_queue.clone()).await;
+    }
+
+    Ok(EditDownloadResult {
+        relinked_partial,
+        requeued: want_requeue,
+    })
 }
 
 #[cfg(test)]
@@ -1537,5 +2182,27 @@ mod playlist_selection_tests {
             only_selected_items(list(3), &[9]).available_qualities.len(),
             3
         );
+    }
+
+    #[test]
+    fn parse_proxy_url_handles_http_socks_and_direct() {
+        let http = parse_proxy_url("http://user:p%40ss@127.0.0.1:7890").unwrap();
+        assert!(http.enabled);
+        assert_eq!(http.proxy_type, "http");
+        assert_eq!(http.host, "127.0.0.1");
+        assert_eq!(http.port, 7890);
+        assert_eq!(http.username, "user");
+        assert_eq!(http.password, "p@ss");
+
+        let socks = parse_proxy_url("socks5://proxy.local").unwrap();
+        assert!(socks.enabled);
+        assert_eq!(socks.proxy_type, "socks5");
+        assert_eq!(socks.port, 1080);
+
+        let direct = parse_proxy_url("direct").unwrap();
+        assert!(!direct.enabled);
+        assert!(direct.bypass_system_proxy);
+
+        assert!(parse_proxy_url("ftp://bad.local:21").is_err());
     }
 }

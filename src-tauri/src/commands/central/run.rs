@@ -24,7 +24,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("{ERR}: {e}"))?
 }
@@ -292,7 +292,7 @@ pub fn agent_role(reference: &str) -> Result<Option<AgentPrompt>, String> {
     ra::agent_prompt(&c).map(Some)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn run_loop_prepare(
     item_id: String,
     runner_spec: RunnerSpec,

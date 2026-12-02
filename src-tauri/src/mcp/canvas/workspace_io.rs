@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use omniget_core::core::canvas::workspace_io::{self as wio, ExportOptions, ImportOptions};
+use omniget_canvas_core::canvas::workspace_io::{self as wio, ExportOptions, ImportOptions};
 
 use super::{blocking, flag, need, ready, st, to_value, ws_of};
 use crate::commands::canvas::workspace_io as cmd;

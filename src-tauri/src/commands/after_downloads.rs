@@ -16,6 +16,7 @@ const TICK: Duration = Duration::from_secs(2);
 pub enum FinishAction {
     Quit,
     Sleep,
+    Restart,
     Shutdown,
 }
 
@@ -24,6 +25,7 @@ impl FinishAction {
         match value {
             "quit" => Some(Self::Quit),
             "sleep" => Some(Self::Sleep),
+            "restart" => Some(Self::Restart),
             "shutdown" => Some(Self::Shutdown),
             _ => None,
         }
@@ -51,6 +53,10 @@ pub fn power_command(action: FinishAction, os: &str) -> Option<(&'static str, Ve
     match (action, os) {
         (FinishAction::Quit, _) => None,
         (FinishAction::Sleep, "macos") => Some(("pmset", vec!["sleepnow"])),
+        (FinishAction::Restart, "macos") => Some((
+            "osascript",
+            vec!["-e", "tell application \"System Events\" to restart"],
+        )),
         (FinishAction::Shutdown, "macos") => Some((
             "osascript",
             vec!["-e", "tell application \"System Events\" to shut down"],
@@ -59,8 +65,10 @@ pub fn power_command(action: FinishAction, os: &str) -> Option<(&'static str, Ve
             "rundll32.exe",
             vec!["powrprof.dll,SetSuspendState", "0,1,0"],
         )),
+        (FinishAction::Restart, "windows") => Some(("shutdown", vec!["/r", "/t", "0"])),
         (FinishAction::Shutdown, "windows") => Some(("shutdown", vec!["/s", "/t", "0"])),
         (FinishAction::Sleep, _) => Some(("systemctl", vec!["suspend"])),
+        (FinishAction::Restart, _) => Some(("systemctl", vec!["reboot"])),
         (FinishAction::Shutdown, _) => Some(("systemctl", vec!["poweroff"])),
     }
 }
@@ -161,13 +169,13 @@ fn watch(app: AppHandle, generation: u64) {
     });
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn after_downloads_get(app: AppHandle) -> Result<AfterDownloadsState, String> {
     let pending = pending_downloads(&app).await;
     Ok(snapshot(pending))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn after_downloads_set(
     app: AppHandle,
     action: Option<String>,
@@ -190,4 +198,37 @@ pub async fn after_downloads_set(
         watch(app, generation);
     }
     Ok(snapshot(pending))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_all_finish_actions_including_restart() {
+        assert_eq!(FinishAction::parse("quit"), Some(FinishAction::Quit));
+        assert_eq!(FinishAction::parse("sleep"), Some(FinishAction::Sleep));
+        assert_eq!(FinishAction::parse("restart"), Some(FinishAction::Restart));
+        assert_eq!(
+            FinishAction::parse("shutdown"),
+            Some(FinishAction::Shutdown)
+        );
+        assert_eq!(FinishAction::parse("unknown"), None);
+    }
+
+    #[test]
+    fn maps_restart_power_commands_across_platforms() {
+        assert_eq!(
+            power_command(FinishAction::Restart, "windows"),
+            Some(("shutdown", vec!["/r", "/t", "0"]))
+        );
+        assert_eq!(
+            power_command(FinishAction::Restart, "linux"),
+            Some(("systemctl", vec!["reboot"]))
+        );
+        assert_eq!(
+            power_command(FinishAction::Restart, "macos").map(|(cmd, _)| cmd),
+            Some("osascript")
+        );
+    }
 }

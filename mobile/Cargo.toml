@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/omniget-mobile-core",
+  "crates/omniget-remote",
+  "crates/omniget-mobile",
+]
+
+[workspace.package]
+version = "1.0.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+
+[profile.mobile]
+inherits = "release"
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

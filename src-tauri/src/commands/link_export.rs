@@ -14,7 +14,7 @@ pub fn link_list_text(header: &str, urls: &[String]) -> String {
     out
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn export_link_list(path: String, header: String, urls: Vec<String>) -> Result<usize, String> {
     let p = std::path::Path::new(&path);
     let is_txt = p

@@ -16,6 +16,7 @@
   } from "$lib/canvas/floors/api";
   import SettingRow from "./rebrand/SettingRow.svelte";
   import SettingsEmptyState from "./rebrand/SettingsEmptyState.svelte";
+  import SettingsPeerRemote from "./SettingsPeerRemote.svelte";
   import Subgroup from "./ai/Subgroup.svelte";
   import { visibleEnvKinds, type EnvKind } from "./ai/ai-settings";
   import { canvasSaving, saveCanvas } from "./ai/canvas-save.svelte";
@@ -280,6 +281,9 @@
   {#if remote?.lastRefused}<p class="state"><bdi>{$t("canvas.envSettings.lastRefused", { ip: remote.lastRefused.ip })}</bdi></p>{/if}
   {#if remoteFailed}<div class="buttons"><button type="button" class="btn btn-secondary btn-sm" onclick={loadRemote}>{$t("settings.rebrand.state.retry")}</button></div>{/if}
 </Subgroup>
+
+<SettingsPeerRemote />
+
 
 <style>
   .state { margin: 0; padding-block: var(--space-1); font-size: var(--text-sm); line-height: 18px; color: var(--text-muted); overflow-wrap: anywhere; }

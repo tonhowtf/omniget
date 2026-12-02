@@ -38,7 +38,6 @@ pub(crate) fn is_terminal_ytdlp_error(stderr_lower: &str) -> bool {
     const PATTERNS: &[&str] = &[
         "not found, unable to continue",
         "the downloaded file is empty",
-        "conflicting range",
         "video unavailable",
         "this video is not available",
         "video has been removed",
@@ -228,7 +227,7 @@ pub(super) fn friendly_ytdlp_error(stderr: &str) -> anyhow::Error {
     } else {
         let trimmed = stderr.trim();
         if trimmed.len() > 300 {
-            &trimmed[..300]
+            &trimmed[..trimmed.floor_char_boundary(300)]
         } else {
             trimmed
         }
@@ -707,4 +706,27 @@ pub(super) fn extract_id_from_url(url: &str) -> Option<String> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflicting_range_is_retryable_not_terminal() {
+        assert!(!is_terminal_ytdlp_error("error: conflicting range"));
+        assert!(!is_terminal_ytdlp_error(
+            "http error 429: too many requests"
+        ));
+        assert!(is_terminal_ytdlp_error("error: video unavailable"));
+        assert!(is_terminal_ytdlp_error("error: http error 404: not found"));
+    }
+
+    #[test]
+    fn friendly_ytdlp_error_truncates_multibyte_utf8_without_panicking() {
+        let stderr = "é".repeat(200);
+        let msg = friendly_ytdlp_error(&stderr).to_string();
+        assert!(msg.starts_with("yt-dlp: "));
+        assert!(msg.len() <= 320);
+    }
 }

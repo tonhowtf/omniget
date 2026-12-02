@@ -5,6 +5,8 @@
   import { t } from "$lib/i18n";
   import { paceSide } from "#components/limits-strip/pace.ts";
 
+  const CLI_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Gemini" };
+
   type Win = {
     id: string;
     label: string;
@@ -231,7 +233,7 @@
       {#each view.accounts as a (a.id)}
         <article class="card">
           <div class="who">
-            <span class="badge {a.cli}">{a.cli === "codex" ? "Codex" : "Claude"}</span>
+            <span class="badge {a.cli}">{CLI_NAMES[a.cli] ?? a.cli}</span>
             <span class="name">{a.name}</span>
             {#if a.plan}<span class="plan">{a.plan}</span>{/if}
           </div>
@@ -437,6 +439,10 @@
   .badge.codex {
     background: rgba(120, 140, 255, 0.18);
     color: #8fa0ff;
+  }
+  .badge.antigravity {
+    background: rgba(52, 168, 83, 0.18);
+    color: #5cc47a;
   }
   .status {
     font-size: 11px;

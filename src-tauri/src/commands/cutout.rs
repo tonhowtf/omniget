@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::cutout::{
+use omniget_convert::cutout::{
     self, output, source, Background, Click, Edge, Format, Preview, Status,
 };
 
@@ -101,7 +101,7 @@ fn model_error(e: anyhow::Error) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn cutout_status() -> Status {
     cutout::status()
 }
@@ -118,7 +118,7 @@ fn install_error_message(e: &anyhow::Error) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn cutout_install(app: AppHandle, model: String) -> Result<Status, String> {
     let status = cutout::status();
     if !status.runtime_installed && !status.runtime_downloadable {
@@ -146,7 +146,7 @@ pub async fn cutout_install(app: AppHandle, model: String) -> Result<Status, Str
     Ok(cutout::status())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn cutout_inspect(paths: Vec<String>) -> Vec<Inspected> {
     let jobs = paths.into_iter().map(|path| async move {
         let p = PathBuf::from(&path);
@@ -175,7 +175,7 @@ pub async fn cutout_inspect(paths: Vec<String>) -> Vec<Inspected> {
         .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn cutout_preview(
     path: String,
     frame_ms: Option<u64>,
@@ -188,7 +188,7 @@ pub async fn cutout_preview(
     let work = cutout::working_picture(&p, frame_ms).await?;
     let fill = cutout::preview_fill(&background).await?;
     let key = source::key(&p, frame_ms);
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let raw = cutout::mask(&key, &work, &model, &clicks).map_err(model_error)?;
         cutout::preview(&work, &raw, edge, &fill)
     })
@@ -209,7 +209,7 @@ async fn render_one(
     let edge = options.edge;
     let format = options.format;
     let fill = fill.clone();
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let work = cutout::shrink(&full, cutout::WORK_SIDE);
         let raw = cutout::mask(&key, &work, &model, &clicks).map_err(model_error)?;
         output::encode(&cutout::cut(&full, &raw, edge, &fill), format)
@@ -218,7 +218,7 @@ async fn render_one(
     .map_err(|e| format!("The cutout stopped unexpectedly: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn cutout_run(
     app: AppHandle,
     batch_id: String,
@@ -300,7 +300,7 @@ pub async fn cutout_run(
     Ok(outcomes)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn cutout_cancel(batch_id: String) {
     if let Ok(map) = BATCHES.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&batch_id)) {
@@ -309,7 +309,7 @@ pub fn cutout_cancel(batch_id: String) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn cutout_release() {
     cutout::release();
 }

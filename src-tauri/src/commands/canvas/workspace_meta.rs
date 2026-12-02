@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use omniget_core::core::canvas::model::{self as cmodel, WorkspaceSummary};
+use omniget_canvas_core::canvas::model::{self as cmodel, WorkspaceSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
@@ -89,13 +89,13 @@ pub fn icon_bytes(workspace_id: &str) -> Result<Option<IconBytes>, String> {
     Ok(Some((bytes, mime_of(&p), rev)))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_icon(
     app: AppHandle,
     workspace_id: String,
 ) -> Result<Option<Value>, String> {
     host().bind(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         Ok(icon_bytes(&workspace_id)?.map(|(bytes, mime, rev)| {
             let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
             json!({ "dataUrl": format!("data:{mime};base64,{b64}"), "revision": rev })
@@ -277,7 +277,7 @@ pub fn run_agent_patch(ws: &cmodel::Workspace, work: AgentPatch) -> Result<Optio
     Ok(Some(Value::Object(out)))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_agent_files(
     app: AppHandle,
     workspace_id: String,
@@ -285,7 +285,7 @@ pub async fn canvas_workspace_agent_files(
     confirm: Option<bool>,
 ) -> Result<Value, String> {
     host().bind(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         let ws = host().store().workspace(&workspace_id)?;
         let Some(dir) = ws.working_directory.as_deref() else {
             return Ok(json!({ "status": null, "text": null }));
@@ -386,21 +386,21 @@ pub fn open_in_ide(workspace_id: &str, ide: Option<&str>) -> Result<Value, Strin
     Ok(json!({ "workspaceId": workspace_id, "ide": id, "path": dir }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_open_ide(
     app: AppHandle,
     workspace_id: String,
     ide: Option<String>,
 ) -> Result<Value, String> {
     host().bind(&app);
-    tauri::async_runtime::spawn_blocking(move || open_in_ide(&workspace_id, ide.as_deref()))
+    crate::omniget_ipc::spawn_blocking(move || open_in_ide(&workspace_id, ide.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_ides() -> Result<Vec<&'static str>, String> {
-    tauri::async_runtime::spawn_blocking(installed_ides)
+    crate::omniget_ipc::spawn_blocking(installed_ides)
         .await
         .map_err(|e| e.to_string())
 }
@@ -513,18 +513,18 @@ pub fn session_mark(workspace_id: &str, ok: bool) {
     write_session(&s);
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_session_boot(
     app: AppHandle,
     preferred: Option<String>,
 ) -> Result<Value, String> {
     host().bind(&app);
-    tauri::async_runtime::spawn_blocking(move || session_boot(preferred.as_deref()))
+    crate::omniget_ipc::spawn_blocking(move || session_boot(preferred.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_session_mark(
     app: AppHandle,
     workspace_id: String,
@@ -532,7 +532,7 @@ pub async fn canvas_session_mark(
 ) -> Result<(), String> {
     host().bind(&app);
     let ws = workspace_id.clone();
-    tauri::async_runtime::spawn_blocking(move || session_mark(&workspace_id, ok))
+    crate::omniget_ipc::spawn_blocking(move || session_mark(&workspace_id, ok))
         .await
         .map_err(|e| e.to_string())?;
     if ok {

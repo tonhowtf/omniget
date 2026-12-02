@@ -43,7 +43,7 @@ where
                     )
                         .into_response();
                 }
-                let out = tauri::async_runtime::spawn_blocking(move || {
+                let out = crate::omniget_ipc::spawn_blocking(move || {
                     let st = co::store()?;
                     let args = if body.args.is_null() {
                         json!({})

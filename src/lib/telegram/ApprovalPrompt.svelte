@@ -134,6 +134,15 @@
     })
       .then(keep)
       .catch(() => {});
+    return () => {
+      disposed = true;
+      for (const f of uns) f();
+    };
+  });
+
+  $effect(() => {
+    if (queue.length === 0) return;
+    now = Date.now();
     const timer = setInterval(() => {
       now = Date.now();
       if (queue.some((q) => q.expires_at && q.expires_at <= now / 1000)) {
@@ -141,11 +150,7 @@
       }
       if (queue.length && Math.floor(now / 1000) % 15 === 0) void refresh();
     }, 1000);
-    return () => {
-      disposed = true;
-      for (const f of uns) f();
-      clearInterval(timer);
-    };
+    return () => clearInterval(timer);
   });
 </script>
 

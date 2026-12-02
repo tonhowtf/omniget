@@ -1177,6 +1177,18 @@ pub async fn download_video(
                         client
                     );
                 }
+                let format_blocked_by_cookies = stderr_lower
+                    .contains("requested format is not available")
+                    || stderr_lower.contains("only images are available");
+                if format_blocked_by_cookies
+                    && (use_cfb || base_args.iter().any(|a| a == "--cookies"))
+                {
+                    use_cfb = false;
+                    strip_flag_with_value(&mut base_args, "--cookies");
+                    tracing::warn!(
+                        "[yt-dlp] format unavailable with cookies on YouTube, retrying without cookies"
+                    );
+                }
             }
 
             if stderr_lower.contains("conflicting range") && !drop_chunk_size {
@@ -1289,7 +1301,7 @@ pub async fn download_video(
             {
                 use_cfb = false;
                 tracing::warn!("[yt-dlp] cookies-from-browser failed. Use the browser extension or set a cookie file in Settings.");
-                COOKIE_ERROR_FLAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                mark_cookie_error();
             }
 
             if (stderr_lower.contains("sign in") || stderr_lower.contains("login required"))
@@ -1893,6 +1905,20 @@ pub(super) fn move_file_best_effort(from: &Path, to: &Path) -> bool {
         return true;
     }
     false
+}
+
+fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            args.remove(i);
+            if i < args.len() {
+                args.remove(i);
+            }
+        } else {
+            i += 1;
+        }
+    }
 }
 
 #[cfg(test)]

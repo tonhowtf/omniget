@@ -2,7 +2,7 @@
 set -euo pipefail
 src="${1:?path to a privacy.sexy checkout}"
 here="$(cd "$(dirname "$0")" && pwd)"
-dest="$here/../../src-tauri/omniget-core/data/washmybelly/privacy-sexy"
+dest="$here/../../src-tauri/crates/omniget-washmybelly/data/washmybelly/privacy-sexy"
 mkdir -p "$dest"
 for os in windows macos linux; do
   cp "$src/src/application/collections/$os.yaml" "$dest/$os.yaml"

@@ -448,7 +448,7 @@ pub async fn install_runtime(
                     Some("checking sha256".into()),
                 );
                 let tmp_check = tmp.clone();
-                let got = tokio::task::spawn_blocking(move || sha256_of(&tmp_check))
+                let got = crate::core::blocking::spawn_blocking(move || sha256_of(&tmp_check))
                     .await
                     .map_err(|e| anyhow!("verification task failed: {e}"))??;
                 if got == source.sha256 {
@@ -485,7 +485,7 @@ pub async fn install_runtime(
     let dir_for_task = dir.clone();
     let tmp_for_task = tmp.clone();
     let p = progress.clone();
-    let out = tokio::task::spawn_blocking(move || -> anyhow::Result<PathBuf> {
+    let out = crate::core::blocking::spawn_blocking(move || -> anyhow::Result<PathBuf> {
         crate::core::tools::report(
             &p,
             "onnxruntime",
@@ -513,7 +513,7 @@ pub async fn install_runtime(
 #[cfg(target_os = "macos")]
 async fn strip_quarantine(path: &Path) {
     let p = path.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = crate::core::blocking::spawn_blocking(move || {
         crate::core::process::std_command("xattr")
             .args(["-d", "com.apple.quarantine"])
             .arg(&p)

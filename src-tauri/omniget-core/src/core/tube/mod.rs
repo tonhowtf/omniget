@@ -1,3 +1,4 @@
+pub mod client;
 pub mod extras;
 pub mod filters;
 pub mod imports;

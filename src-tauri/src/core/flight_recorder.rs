@@ -319,17 +319,21 @@ fn next_secret(hay: &str) -> Option<(usize, usize, &'static str)> {
 fn redact_home_paths(line: &str) -> String {
     let mut out = line.to_string();
     for prefix in ["/Users/", "/home/", "\\Users\\"] {
-        while let Some(i) = out.find(prefix) {
+        let mut cursor = 0;
+        let sep = if prefix.contains('\\') { '\\' } else { '/' };
+        while let Some(rel) = out[cursor..].find(prefix) {
+            let i = cursor + rel;
             let after = i + prefix.len();
-            let sep = if prefix.contains('\\') { '\\' } else { '/' };
             let end = out[after..]
                 .find(|c: char| c == sep || c.is_whitespace())
                 .map(|e| after + e)
                 .unwrap_or(out.len());
             if end == after {
-                break;
+                cursor = after;
+                continue;
             }
             out.replace_range(i..end, "~");
+            cursor = i + 1;
         }
     }
     out
@@ -375,4 +379,25 @@ pub fn record(event: &str) {
 
 pub fn dump() -> Vec<String> {
     buffer().lock().map(|b| b.dump()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redact_home_paths_continues_past_bare_prefixes() {
+        assert_eq!(
+            redact_home_paths("dir /Users/ and /Users/alice/Downloads/a.mp4"),
+            "dir /Users/ and ~/Downloads/a.mp4"
+        );
+        assert_eq!(
+            redact_home_paths("/home/ /home/bob/a and /home/carol/b"),
+            "/home/ ~/a and ~/b"
+        );
+        assert_eq!(
+            redact_home_paths(r"C:\Users\ C:\Users\dave\file.bin"),
+            r"C:\Users\ C:~\file.bin"
+        );
+    }
 }

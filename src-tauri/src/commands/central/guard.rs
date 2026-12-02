@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
-use omniget_core::core::guard::{self, GuardOptions, GuardReport};
+use omniget_devtools::guard::{self, GuardOptions, GuardReport};
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| format!("GUARD_TASK: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn guard_scan_path(
     path: String,
     kind: Option<String>,

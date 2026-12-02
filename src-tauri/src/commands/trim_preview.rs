@@ -160,7 +160,7 @@ async fn frame(ffmpeg: &Path, input: &Path, at: f64, height: u32) -> Result<Stri
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn trim_strip(input: String) -> Result<TrimStrip, String> {
     let input = ensure_input(&input)?;
     let ffmpeg = ffmpeg().await?;
@@ -177,14 +177,14 @@ pub async fn trim_strip(input: String) -> Result<TrimStrip, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn trim_frame(input: String, at: f64) -> Result<String, String> {
     let input = ensure_input(&input)?;
     frame(&ffmpeg().await?, &input, at, PREVIEW_HEIGHT).await
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn trim_export(
     input: String,
     start: f64,

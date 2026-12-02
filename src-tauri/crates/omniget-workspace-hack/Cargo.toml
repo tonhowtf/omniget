@@ -1,0 +1,111 @@
+[package]
+name = "omniget-workspace-hack"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Unifies shared Cargo dependency features across workspace members to avoid redundant recompilations"
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = [
+    "aead",
+    "aes-gcm",
+    "axum",
+    "block2",
+    "bstr",
+    "bytemuck",
+    "cbc",
+    "cipher",
+    "constant_time_eq",
+    "crossbeam-epoch",
+    "dashmap",
+    "derive_more",
+    "digest",
+    "dispatch2",
+    "displaydoc",
+    "ed25519-dalek",
+    "either",
+    "fastrand",
+    "futures-io",
+    "getrandom",
+    "hyper-util",
+    "icu_properties",
+    "ipnet",
+    "lazy_static",
+    "log",
+    "num-bigint",
+    "num-traits",
+    "objc2",
+    "objc2-core-foundation",
+    "once_cell",
+    "portable-atomic",
+    "proc-macro2",
+    "scopeguard",
+    "semver",
+    "serde",
+    "serde_json",
+    "simdutf8",
+    "smallvec",
+    "syn",
+    "time",
+    "tokio-rustls",
+    "tokio-util",
+    "tracing",
+    "tracing-subscriber",
+    "uuid",
+    "yoke",
+    "zerofrom",
+]
+
+[dependencies]
+aead = { version = "0.6.1", default-features = false, features = ["alloc", "rand_core"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query", "ws"] }
+bstr = { version = "1.12", features = ["unicode"] }
+bytemuck = { version = "1", features = ["aarch64_simd", "bytemuck_derive", "derive", "min_const_generics"] }
+cbc = { version = "0.2", features = ["alloc"] }
+cipher = { version = "0.5", default-features = false, features = ["alloc", "block-buffer", "block-padding", "rand_core", "stream-wrapper"] }
+constant_time_eq = "0.4"
+crossbeam-epoch = "0.9"
+dashmap = { version = "6", features = ["serde"] }
+derive_more = { version = "2", features = ["add", "add_assign", "display"] }
+digest = { version = "0.10", features = ["oid"] }
+displaydoc = "0.2"
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+either = { version = "1", features = ["use_std"] }
+fastrand = "2"
+futures-io = "0.3"
+getrandom = { version = "0.3", features = ["std", "wasm_js"] }
+hyper-util = { version = "0.1", features = ["client", "client-legacy", "client-proxy", "client-proxy-system", "http1", "http2", "server", "service", "tokio"] }
+icu_properties = { version = "2", features = ["compiled_data"] }
+ipnet = { version = "2", features = ["serde"] }
+lazy_static = { version = "1", features = ["spin_no_std"] }
+log = { version = "0.4", features = ["release_max_level_info"] }
+num-bigint = { version = "0.4", features = ["rand"] }
+num-traits = { version = "0.2", features = ["i128", "libm"] }
+once_cell = { version = "1", features = ["critical-section", "portable-atomic"] }
+portable-atomic = { version = "1", features = ["fallback", "require-cas"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+scopeguard = { version = "1", features = ["use_std"] }
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["alloc", "derive", "rc"] }
+serde_json = { version = "1", features = ["alloc", "raw_value", "unbounded_depth"] }
+simdutf8 = { version = "0.1", features = ["public_imp", "std"] }
+smallvec = { version = "1", features = ["const_generics", "const_new", "serde", "union"] }
+syn = { version = "3", features = ["clone-impls", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+tracing = { version = "0.1", features = ["release_max_level_info"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+yoke = { version = "0.8", features = ["alloc", "derive"] }
+zerofrom = { version = "0.1", features = ["alloc", "derive"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", features = ["alloc", "std"] }
+dispatch2 = { version = "0.3", features = ["alloc", "block2", "libc", "objc2", "std"] }
+objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
+objc2-core-foundation = { version = "0.3", features = ["CFUserNotification"] }

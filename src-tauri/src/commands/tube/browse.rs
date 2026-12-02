@@ -87,7 +87,7 @@ async fn resolve_channel(id: &str) -> Result<String, String> {
         .ok_or_else(|| "channel not found".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_home(chip_token: Option<String>) -> Result<Page, String> {
     if http::settings().hide_home_feed {
         return Ok(Page::default());
@@ -200,7 +200,7 @@ async fn local_home() -> Vec<Shelf> {
     shelves
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_search(query: String, filter: Option<String>) -> Result<Page, String> {
     let query = query.trim().to_string();
     if query.is_empty() {
@@ -216,7 +216,7 @@ pub async fn tube_search(query: String, filter: Option<String>) -> Result<Page, 
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_suggest(query: String, music: bool) -> Result<Vec<String>, String> {
     let query = query.trim().to_string();
     if query.is_empty() {
@@ -241,7 +241,7 @@ pub async fn tube_suggest(query: String, music: bool) -> Result<Vec<String>, Str
     Ok(web::suggestions(&http::get_text(&url).await?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_continuation(kind: String, token: String) -> Result<Page, String> {
     let music = kind.starts_with("music_");
     let endpoint = match kind.as_str() {
@@ -279,7 +279,7 @@ pub async fn tube_continuation(kind: String, token: String) -> Result<Page, Stri
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_watch(
     video_id: String,
     playlist_id: Option<String>,
@@ -316,7 +316,7 @@ pub async fn tube_watch(
     Ok(info)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_comments(token: String) -> Result<CommentsPage, String> {
     if http::settings().hide_comments {
         return Ok(CommentsPage::default());
@@ -332,7 +332,7 @@ fn sort_index(sort: &str) -> Option<usize> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_channel(
     id: String,
     tab: Option<String>,
@@ -383,7 +383,7 @@ fn vl(id: &str) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_playlist(id: String) -> Result<PlaylistPage, String> {
     let mut page = web::playlist(&browse(&vl(&id), None).await?);
     if page.id.is_empty() {
@@ -393,7 +393,7 @@ pub async fn tube_playlist(id: String) -> Result<PlaylistPage, String> {
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_subscriptions_feed(refresh: bool) -> Result<Page, String> {
     let mut page = if account::is_logged_in() {
         web::feed(&browse("FEsubscriptions", None).await?)
@@ -404,7 +404,7 @@ pub async fn tube_subscriptions_feed(refresh: bool) -> Result<Page, String> {
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_library() -> Result<Page, String> {
     if !account::is_logged_in() {
         return local::local_library_page().await;
@@ -416,7 +416,7 @@ pub async fn tube_library() -> Result<Page, String> {
     Ok(web::feed(&browse("FElibrary", None).await?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_history() -> Result<Page, String> {
     if !account::is_logged_in() {
         return local::local_history_page(200);
@@ -424,7 +424,7 @@ pub async fn tube_history() -> Result<Page, String> {
     Ok(web::feed(&browse("FEhistory", None).await?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_shorts() -> Result<Page, String> {
     if http::settings().hide_shorts {
         return Ok(Page::default());
@@ -476,7 +476,7 @@ fn edit_playlist(playlist_id: &str, action: Value) -> Value {
     json!({ "playlistId": playlist_id, "actions": [action] })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_action(action: String, target: ActionTarget) -> Result<(), String> {
     let logged = account::is_logged_in();
     match action.as_str() {
@@ -602,7 +602,7 @@ pub struct SavePlaylist {
     pub contains: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_save_playlists(video_id: String) -> Result<Vec<SavePlaylist>, String> {
     if !account::is_logged_in() {
         return Ok(Vec::new());
@@ -621,7 +621,7 @@ pub async fn tube_save_playlists(video_id: String) -> Result<Vec<SavePlaylist>, 
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_playlist_create(
     title: String,
     video_ids: Vec<String>,

@@ -1,0 +1,73 @@
+[package]
+name = "omniget-convert"
+version = "1.0.2"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = ["omniget-workspace-hack"]
+
+[features]
+default = ["heic", "rare-formats"]
+heic = ["dep:heic-rs"]
+rare-formats = ["format-cad", "format-psd", "format-jxl", "format-raw"]
+format-cad = ["dep:acadrust"]
+format-psd = ["dep:photocraft-psd"]
+format-jxl = ["dep:jxl-oxide"]
+format-raw = ["dep:rawler"]
+
+[dependencies]
+acadrust = { version = "0.6.8", default-features = false, optional = true }
+anyhow = "1"
+base64 = "0.22.1"
+blake3 = "1"
+chardetng = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+csv = "1"
+dirs = "6"
+encoding_rs = "0.8"
+flate2 = "1"
+futures = "0.3"
+heic-rs = { version = "=0.1.4", optional = true }
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga"] }
+jxl-oxide = { version = "0.12.6", features = ["image", "moxcms"], optional = true }
+kamadak-exif = "0.6.1"
+md-5 = "0.10"
+omniget-core = { path = "../../omniget-core" }
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-27"] }
+pdfcraft-cos = "=0.18.1"
+pdfcraft-filters = "=0.18.1"
+pdfcraft-organize = "=0.18.1"
+photocraft-psd = { version = "=0.20.1", optional = true }
+plist = "1"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+quick-xml = "0.42"
+rawler = { version = "0.8.0", optional = true }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "multipart", "socks"] }
+resvg = "0.49"
+rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
+sanitize-filename = "0.6"
+scraper = "0.27"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9.34"
+sha2 = "0.10"
+tempfile = "=3.27.0"
+thiserror = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = { version = "0.8", features = ["preserve_order"] }
+trash = "5"
+ttf-parser = "0.25"
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+visioncortex = "0.8.10"
+walkdir = "2"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

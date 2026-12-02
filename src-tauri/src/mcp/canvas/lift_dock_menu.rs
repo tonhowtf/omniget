@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use omniget_core::core::canvas::model::{DockedPanel, WorkspacePanels};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::model::{DockedPanel, WorkspacePanels};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 

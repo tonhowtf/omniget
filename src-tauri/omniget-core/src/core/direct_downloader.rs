@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
@@ -7,9 +8,10 @@ use futures::StreamExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::core::http_fetcher::sidecar_path_for;
+use crate::core::bandwidth_limiter;
 use crate::core::http_fetcher::{
-    get_global_max_concurrent_segments, probe_remote, HttpFetcher, HttpFetcherConfig, ServerBusy,
+    apply_last_modified, get_global_max_concurrent_segments, is_paused_error, probe_remote,
+    sidecar_path_for, DownloadPaused, HttpFetcher, HttpFetcherConfig, RemoteProbe, ServerBusy,
 };
 use crate::core::media_signature::{looks_like_html, sniff_media_format};
 use crate::models::progress::ProgressUpdate;
@@ -72,11 +74,6 @@ fn parse_retry_after(raw: &str, now: chrono::DateTime<chrono::Utc>) -> Option<u6
     Some(date.signed_duration_since(now).num_seconds().max(0) as u64)
 }
 
-struct ProbeResult {
-    content_length: Option<u64>,
-    accept_ranges: bool,
-}
-
 pub async fn download_direct(
     client: &reqwest::Client,
     url: &str,
@@ -95,15 +92,41 @@ pub async fn download_direct_with_headers(
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<&CancellationToken>,
 ) -> anyhow::Result<u64> {
+    download_direct_with_options(
+        client,
+        url,
+        output,
+        progress_tx,
+        headers,
+        cancel,
+        None,
+        false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn download_direct_with_options(
+    client: &reqwest::Client,
+    url: &str,
+    output: &Path,
+    progress_tx: mpsc::Sender<ProgressUpdate>,
+    headers: Option<reqwest::header::HeaderMap>,
+    cancel: Option<&CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    preserve_last_modified: bool,
+) -> anyhow::Result<u64> {
     if crate::core::dependencies::worker_mode() {
         let worker_client = build_worker_client()?;
-        return download_attempt(
+        return download_attempt_with_options(
             &worker_client,
             url,
             output,
             &progress_tx,
             headers,
             cancel,
+            pause_flag,
+            preserve_last_modified,
             true,
             &STREAM_POLICY,
         )
@@ -113,9 +136,17 @@ pub async fn download_direct_with_headers(
     let mut attempt: u32 = 0;
     let mut forbidden_retries: u32 = 0;
     let mut requests_made: u32 = 0;
-    let mut effective_headers = headers;
+    let mut effective_headers = Some(crate::core::impersonation::apply_browser_defaults(
+        headers, url,
+    ));
 
     while attempt < MAX_RETRIES {
+        if pause_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+        {
+            return Err(DownloadPaused.into());
+        }
         if let Some(token) = cancel {
             if token.is_cancelled() {
                 return Err(anyhow!("Download cancelled"));
@@ -129,13 +160,15 @@ pub async fn download_direct_with_headers(
         }
 
         requests_made += 1;
-        match download_attempt(
+        match download_attempt_with_options(
             client,
             url,
             output,
             &progress_tx,
             effective_headers.clone(),
             cancel,
+            pause_flag.clone(),
+            preserve_last_modified,
             false,
             &STREAM_POLICY,
         )
@@ -143,7 +176,14 @@ pub async fn download_direct_with_headers(
         {
             Ok(bytes) => return Ok(bytes),
             Err(e) => {
-                if is_forbidden_error(&e) {
+                if is_paused_error(&e)
+                    || pause_flag
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    return Err(DownloadPaused.into());
+                }
+                if is_forbidden_error(&e) && !e.to_string().contains("cf-mitigated") {
                     if let Some(step) = forbidden_retry_step(forbidden_retries) {
                         tracing::warn!("[direct] HTTP 403; retrying with {}", step.describe());
                         effective_headers = Some(headers_for_forbidden_retry(
@@ -171,7 +211,41 @@ pub async fn download_direct_with_headers(
         }
     }
 
-    Err(last_err.unwrap_or_else(|| anyhow!("Download failed after {} attempts", MAX_RETRIES)))
+    let final_err =
+        last_err.unwrap_or_else(|| anyhow!("Download failed after {} attempts", MAX_RETRIES));
+    let err_lower = final_err.to_string().to_lowercase();
+    if crate::core::impersonation::stderr_indicates_fingerprint_block(&err_lower) {
+        if let Some(curl_bin) = crate::core::impersonation::find_impersonate_curl() {
+            tracing::info!(
+                "[direct] retrying with TLS-impersonating curl ({}) after fingerprint/403 block",
+                curl_bin.display()
+            );
+            let proxy = crate::core::http_client::proxy_url();
+            if let Ok(bytes) = crate::core::impersonation::download_with_curl_impersonate(
+                &curl_bin,
+                url,
+                output,
+                effective_headers.as_ref(),
+                proxy.as_deref(),
+                cancel,
+            )
+            .await
+            {
+                let _ = progress_tx
+                    .send(ProgressUpdate::rich(
+                        100.0,
+                        Some(bytes),
+                        Some(bytes),
+                        Some(0.0),
+                        Some(0),
+                    ))
+                    .await;
+                return Ok(bytes);
+            }
+        }
+    }
+
+    Err(final_err)
 }
 
 fn etag_path_for(part_path: &Path) -> PathBuf {
@@ -290,12 +364,9 @@ async fn probe_url(
     url: &str,
     headers: Option<&reqwest::header::HeaderMap>,
     worker: bool,
-) -> anyhow::Result<ProbeResult> {
+) -> anyhow::Result<RemoteProbe> {
     match probe_remote(client, url, headers, Duration::from_secs(12)).await {
-        Ok(p) => Ok(ProbeResult {
-            content_length: p.content_length,
-            accept_ranges: p.accept_ranges,
-        }),
+        Ok(p) => Ok(p),
         Err(e) if e.to_string().starts_with("unreachable") => Err(e),
         Err(e) if e.downcast_ref::<ServerBusy>().is_some() => {
             let busy = e.downcast::<ServerBusy>().expect("checked above");
@@ -319,14 +390,20 @@ async fn probe_url(
         }
         Err(e) => {
             tracing::debug!("[direct] probe failed, streaming without Range: {}", e);
-            Ok(ProbeResult {
+            Ok(RemoteProbe {
                 content_length: None,
                 accept_ranges: false,
+                content_type: None,
+                filename: None,
+                last_modified: None,
+                final_url: None,
+                method: "fallback",
             })
         }
     }
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 async fn download_attempt(
     client: &reqwest::Client,
@@ -335,6 +412,34 @@ async fn download_attempt(
     progress_tx: &mpsc::Sender<ProgressUpdate>,
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<&CancellationToken>,
+    worker: bool,
+    policy: &StreamPolicy,
+) -> anyhow::Result<u64> {
+    download_attempt_with_options(
+        client,
+        url,
+        output,
+        progress_tx,
+        headers,
+        cancel,
+        None,
+        false,
+        worker,
+        policy,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_attempt_with_options(
+    client: &reqwest::Client,
+    url: &str,
+    output: &Path,
+    progress_tx: &mpsc::Sender<ProgressUpdate>,
+    headers: Option<reqwest::header::HeaderMap>,
+    cancel: Option<&CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    preserve_last_modified: bool,
     worker: bool,
     policy: &StreamPolicy,
 ) -> anyhow::Result<u64> {
@@ -362,6 +467,9 @@ async fn download_attempt(
             progress_tx,
             headers.clone(),
             cancel,
+            pause_flag.clone(),
+            Some(probe.clone()),
+            preserve_last_modified,
             max_segments,
             policy.backoff,
         )
@@ -369,6 +477,13 @@ async fn download_attempt(
         {
             Ok(size) => return Ok(size),
             Err(fetch_err) => {
+                if is_paused_error(&fetch_err)
+                    || pause_flag
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    return Err(DownloadPaused.into());
+                }
                 if is_fatal_error(&fetch_err) {
                     return Err(fetch_err);
                 }
@@ -398,6 +513,7 @@ async fn download_attempt(
                     progress_tx,
                     headers,
                     cancel,
+                    pause_flag.as_deref(),
                     worker,
                     policy,
                 )
@@ -420,6 +536,7 @@ async fn download_attempt(
             progress_tx,
             headers,
             cancel,
+            pause_flag.as_deref(),
             worker,
             policy,
         )
@@ -445,6 +562,11 @@ async fn download_attempt(
 
     std::fs::rename(&part_path, output)?;
     let _ = std::fs::remove_file(etag_path_for(&part_path));
+    if preserve_last_modified {
+        if let Some(ref lm) = probe.last_modified {
+            apply_last_modified(output, lm);
+        }
+    }
     let _ = progress_tx.send(ProgressUpdate::percent(100.0)).await;
 
     let size = std::fs::metadata(output)?.len();
@@ -459,6 +581,9 @@ async fn run_http_fetcher(
     progress_tx: &mpsc::Sender<ProgressUpdate>,
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<&CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    pre_probe: Option<RemoteProbe>,
+    preserve_last_modified: bool,
     max_segments: Option<usize>,
     retry_backoff: Duration,
 ) -> anyhow::Result<u64> {
@@ -474,24 +599,36 @@ async fn run_http_fetcher(
             .suggest(h, teto as u32, teto as u32) as usize,
         None => teto,
     };
+    let seg_hint = pre_probe
+        .as_ref()
+        .and_then(|p| p.content_length)
+        .map(|total| (total / concurrent.max(1) as u64).clamp(512 * 1024, CHUNK_SIZE))
+        .unwrap_or(CHUNK_SIZE);
     let inicio = std::time::Instant::now();
     let _active = super::adaptive_concurrency::ActiveDownloadGuard::new();
     let cfg = HttpFetcherConfig {
         min_size_for_chunked: 0,
         concurrent_segments: concurrent,
-        segment_size_hint: CHUNK_SIZE,
+        segment_size_hint: seg_hint,
         use_sidecar_resume: max_segments.is_none(),
         retry_backoff,
         ..Default::default()
     };
 
-    let mut fetcher =
-        HttpFetcher::new(client.clone(), url.to_string(), output.to_path_buf()).with_config(cfg);
+    let mut fetcher = HttpFetcher::new(client.clone(), url.to_string(), output.to_path_buf())
+        .with_config(cfg)
+        .with_preserve_last_modified(preserve_last_modified);
     if let Some(h) = headers {
         fetcher = fetcher.with_headers(h);
     }
     if let Some(c) = cancel {
         fetcher = fetcher.with_cancel(c.clone());
+    }
+    if let Some(pf) = pause_flag {
+        fetcher = fetcher.with_pause_flag(pf);
+    }
+    if let Some(p) = pre_probe {
+        fetcher = fetcher.with_probe(p);
     }
     let result = match fetcher.download(progress_tx.clone()).await {
         Ok(r) => r,
@@ -573,6 +710,7 @@ async fn download_single_stream(
     progress_tx: &mpsc::Sender<ProgressUpdate>,
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<&CancellationToken>,
+    pause_flag: Option<&AtomicBool>,
     worker: bool,
     policy: &StreamPolicy,
 ) -> anyhow::Result<()> {
@@ -594,6 +732,7 @@ async fn download_single_stream(
             progress_tx,
             headers.clone(),
             cancel,
+            pause_flag,
             worker,
             policy,
             &mut state,
@@ -603,6 +742,9 @@ async fn download_single_stream(
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
+        if is_paused_error(&err) || pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            return Err(DownloadPaused.into());
+        }
         let cancelled = cancel.is_some_and(|c| c.is_cancelled());
         if cancelled
             || !state.transient
@@ -644,6 +786,7 @@ async fn stream_once(
     progress_tx: &mpsc::Sender<ProgressUpdate>,
     headers: Option<reqwest::header::HeaderMap>,
     cancel: Option<&CancellationToken>,
+    pause_flag: Option<&AtomicBool>,
     worker: bool,
     policy: &StreamPolicy,
     state: &mut StreamState,
@@ -755,6 +898,10 @@ async fn stream_once(
         return Err(anyhow!("HTTP {} downloading {}", response.status(), url));
     }
 
+    if response.headers().contains_key("cf-mitigated") {
+        return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+    }
+
     if let Some(ct) = response.headers().get("content-type") {
         if let Ok(ct_str) = ct.to_str() {
             if ct_str.contains("text/html") {
@@ -799,6 +946,11 @@ async fn stream_once(
     let mut speed_ema: f64 = 0.0;
 
     loop {
+        if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            file.flush()?;
+            state.written = downloaded;
+            return Err(DownloadPaused.into());
+        }
         if let Some(token) = cancel {
             if token.is_cancelled() {
                 file.flush()?;
@@ -810,6 +962,12 @@ async fn stream_once(
         let chunk_result = tokio::time::timeout(policy.idle, stream.next()).await;
         match chunk_result {
             Ok(Some(Ok(chunk))) => {
+                bandwidth_limiter::throttle(chunk.len(), cancel).await;
+                if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+                    file.flush()?;
+                    state.written = downloaded;
+                    return Err(DownloadPaused.into());
+                }
                 file.write_all(&chunk)
                     .map_err(|e| anyhow!("Write error (disk full?): {}", e))?;
                 downloaded += chunk.len() as u64;

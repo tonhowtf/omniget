@@ -2,9 +2,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use omniget_core::core::canvas::model::NodeKind;
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::{
+use omniget_canvas_core::canvas::model::NodeKind;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::{
     CanvasStore, NoteEvent, PatchEvent, StoreEvent, ORIGIN_SYSTEM, ORIGIN_USER,
 };
 use serde::Serialize;

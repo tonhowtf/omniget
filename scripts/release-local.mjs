@@ -133,7 +133,7 @@ if (dryRun) {
   process.exit(0);
 }
 
-const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
+const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
 const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAND : "";
 const releaseDir = join(cargoTarget, target, "release");
@@ -147,7 +147,8 @@ const BUNDLE_TOKEN = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");
 const BUNDLE_TAG = { nsis: "NSS", msi: "MSI" };
 
 function buildCli() {
-  run("cargo", ["build", "-p", "omniget-cli", "--release", "--target", target], { cwd: join(root, "src-tauri") });
+  const cliBinArgs = ["omniget-cli", "omniget-mcp", "omniget-gateway", "omniget-worker"].flatMap((b) => ["--bin", b]);
+  run("cargo", ["build", "-p", "omniget-cli", ...cliBinArgs, "--release", "--target", target], { cwd: join(root, "src-tauri") });
   for (const b of cliBins) if (!existsSync(join(releaseDir, b))) fail(`missing ${b} in ${releaseDir}`);
   if (!binExt || process.platform === "win32") run(join(releaseDir, `omniget-cli${binExt}`), ["--version"]);
 }
@@ -273,8 +274,9 @@ if (stage === "collect") installSignedInstallers();
 if (stage === "all" && !has("--skip-build")) {
   run("rustup", ["target", "add", target]);
   const bundles = flag("--bundles");
+  const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
-  run("pnpm", ["tauri", "build", "--target", target, ...signConfig, ...(bundles ? ["--bundles", bundles] : [])], { env });
+  run("pnpm", ["tauri", "build", "--target", target, ...signConfig, ...(bundles ? ["--bundles", bundles] : []), ...slimArgs], { env });
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -304,9 +306,9 @@ if (isMac) {
   collect(join(bundleDir, "msi"), (f) => f.endsWith(".msi"), (f) => f);
   if (target.includes("windows")) {
     const exe = join(cargoTarget, target, "release", "omniget.exe");
-    const portable = `omniget_${version}_x64-portable.exe`;
+    const portable = `omniget_${version}_x64-portable.zip`;
     if (existsSync(exe)) {
-      copyFileSync(exe, join(outDir, portable));
+      run("zip", ["-j", "-q", "-9", join(outDir, portable), exe]);
       copied.push(portable);
     }
   }

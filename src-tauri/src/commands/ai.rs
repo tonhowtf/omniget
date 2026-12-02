@@ -1,11 +1,11 @@
 use omniget_core::core::ai::{self, AiConfigView, AiProvider};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn ai_get_config() -> AiConfigView {
     ai::get().view()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn ai_set_config(
     provider: AiProvider,
     kind: Option<String>,
@@ -29,7 +29,7 @@ pub fn ai_set_config(
     .map(|config| config.view())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn ai_test() -> Result<String, String> {
     ai::chat(
         "You are a connectivity test. Reply with the single word: ok.",

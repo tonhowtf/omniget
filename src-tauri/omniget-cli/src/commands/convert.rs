@@ -2,7 +2,7 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
-use omniget_core::core::convert::{self, ConvertOptions};
+use omniget_convert::convert::{self, ConvertOptions};
 use tokio_util::sync::CancellationToken;
 
 use crate::output;
@@ -43,9 +43,8 @@ fn resolve_target(raw: &str) -> Option<&'static str> {
 }
 
 pub async fn execute(args: Args) -> Result<()> {
-    let tools = convert::detect_tools().await;
-
     if args.tools {
+        let tools = convert::detect_tools().await;
         if output::is_json_mode() {
             output::print_json(&tools);
         } else {
@@ -60,6 +59,28 @@ pub async fn execute(args: Args) -> Result<()> {
     if args.files.is_empty() {
         bail!("Pass at least one file. Example: omniget convert notes.md --to html");
     }
+
+    let missing: Vec<&str> = args
+        .files
+        .iter()
+        .map(String::as_str)
+        .filter(|f| !Path::new(f).exists())
+        .collect();
+    if !missing.is_empty() {
+        bail!("File not found: {}", missing.join(", "));
+    }
+
+    if !args.list {
+        if let Some(raw_target) = &args.to {
+            if resolve_target(raw_target).is_none() {
+                bail!(
+                    "Unknown format \"{raw_target}\". Run omniget convert <file> to see the formats it can become."
+                );
+            }
+        }
+    }
+
+    let tools = convert::detect_tools().await;
 
     if args.list || args.to.is_none() {
         let mut all = Vec::new();
@@ -190,7 +211,10 @@ pub async fn execute(args: Args) -> Result<()> {
         output::print_json(&outcomes);
     }
     if failed > 0 {
-        std::process::exit(1);
+        return Err(output::CliError::SilentExit {
+            code: output::EXIT_ERROR,
+        }
+        .into());
     }
     Ok(())
 }

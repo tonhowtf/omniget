@@ -7,9 +7,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
-use omniget_core::core::board::{
-    self, names, store, BoardConfig, BoardEntry, BoardError, SavedInfo,
-};
+use omniget_devtools::board::{self, names, store, BoardConfig, BoardEntry, BoardError, SavedInfo};
 
 static OPENED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
@@ -66,7 +64,7 @@ fn folder() -> Result<(PathBuf, bool), String> {
 async fn blocking<T: Send + 'static>(
     run: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(run)
+    omniget_core::core::blocking::spawn_blocking(run)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -168,12 +166,12 @@ fn read_file(path: &Path, external: bool) -> Result<BoardFile, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_library() -> Result<BoardLibrary, String> {
     blocking(library).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_choose_folder(
     app: AppHandle,
     title: Option<String>,
@@ -211,7 +209,7 @@ pub async fn board_choose_folder(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_reset_folder() -> Result<BoardLibrary, String> {
     blocking(|| {
         board::save_config(&BoardConfig::default()).map_err(err)?;
@@ -220,7 +218,7 @@ pub async fn board_reset_folder() -> Result<BoardLibrary, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_create(name: Option<String>, fallback: String) -> Result<BoardEntry, String> {
     blocking(move || {
         let (dir, _) = folder()?;
@@ -229,7 +227,7 @@ pub async fn board_create(name: Option<String>, fallback: String) -> Result<Boar
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_read(path: String) -> Result<BoardFile, String> {
     blocking(move || {
         let at = place(&path)?;
@@ -238,7 +236,7 @@ pub async fn board_read(path: String) -> Result<BoardFile, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_open_file(
     app: AppHandle,
     title: Option<String>,
@@ -275,7 +273,7 @@ pub async fn board_open_file(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_save(
     path: String,
     contents: String,
@@ -298,7 +296,7 @@ pub async fn board_save(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_rename(path: String, new_name: String) -> Result<BoardEntry, String> {
     blocking(move || {
         let at = place(&path)?;
@@ -312,7 +310,7 @@ pub async fn board_rename(path: String, new_name: String) -> Result<BoardEntry, 
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_duplicate(path: String, suffix: String) -> Result<BoardEntry, String> {
     blocking(move || match place(&path)? {
         Place::Library(lib, file) => store::duplicate(&lib, &file, &suffix).map_err(err),
@@ -324,7 +322,7 @@ pub async fn board_duplicate(path: String, suffix: String) -> Result<BoardEntry,
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_delete(path: String) -> Result<store::Deleted, String> {
     blocking(move || match place(&path)? {
         Place::Library(dir, file) => store::delete(&dir, &file, true).map_err(err),
@@ -333,7 +331,7 @@ pub async fn board_delete(path: String) -> Result<store::Deleted, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_restore(restore_path: String) -> Result<BoardEntry, String> {
     blocking(move || {
         let (dir, _) = folder()?;
@@ -342,7 +340,7 @@ pub async fn board_restore(restore_path: String) -> Result<BoardEntry, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_import(
     app: AppHandle,
     title: Option<String>,
@@ -378,7 +376,7 @@ pub async fn board_import(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_thumbnail(path: String) -> Result<Option<String>, String> {
     blocking(move || {
         let Place::Library(dir, file) = place(&path)? else {
@@ -398,7 +396,7 @@ pub async fn board_thumbnail(path: String) -> Result<Option<String>, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_export(
     app: AppHandle,
     file_name: String,
@@ -449,7 +447,7 @@ pub async fn board_export(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn board_copy_png(app: AppHandle, data: String) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     blocking(move || {

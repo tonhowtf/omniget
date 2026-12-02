@@ -5,11 +5,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use futures::StreamExt;
-use omniget_core::core::canvas::companion::{
+use omniget_canvas_core::canvas::companion::{
     self as core, CompanionEntry, CompanionKind, CompanionSettings, ModelMode, Summary, Tracker,
 };
-use omniget_core::core::canvas::model::{CanvasNode, TerminalData};
-use omniget_core::core::term::agent::AgentState;
+use omniget_canvas_core::canvas::model::{CanvasNode, TerminalData};
+use omniget_canvas_core::term::agent::AgentState;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
@@ -216,7 +216,7 @@ pub fn app_handle() -> Option<&'static AppHandle> {
     app().or_else(super::chat::app)
 }
 
-fn store() -> std::sync::Arc<omniget_core::core::canvas::store::CanvasStore> {
+fn store() -> std::sync::Arc<omniget_canvas_core::canvas::store::CanvasStore> {
     super::doc::host().store().clone()
 }
 
@@ -630,7 +630,7 @@ struct AskScene {
 }
 
 fn focus_context(ws: &str, floor: &str, node: &CanvasNode) -> String {
-    use omniget_core::core::canvas::{chat, notes, roles};
+    use omniget_canvas_core::canvas::{chat, notes, roles};
     let s = store();
     let name = super::cords::node_name(node);
     let (agent, role, _) = node_agent(node);
@@ -659,7 +659,7 @@ fn focus_context(ws: &str, floor: &str, node: &CanvasNode) -> String {
                 .iter()
                 .filter_map(|c| c.other_end(&node.id))
                 .filter_map(|id| d.node(id))
-                .filter(|n| n.kind == omniget_core::core::canvas::model::NodeKind::Note)
+                .filter(|n| n.kind == omniget_canvas_core::canvas::model::NodeKind::Note)
                 .cloned()
                 .collect()
         })
@@ -676,8 +676,8 @@ fn focus_context(ws: &str, floor: &str, node: &CanvasNode) -> String {
 fn is_agent_node(n: &CanvasNode) -> bool {
     matches!(
         n.kind,
-        omniget_core::core::canvas::model::NodeKind::Terminal
-            | omniget_core::core::canvas::model::NodeKind::Agent
+        omniget_canvas_core::canvas::model::NodeKind::Terminal
+            | omniget_canvas_core::canvas::model::NodeKind::Agent
     )
 }
 
@@ -690,7 +690,7 @@ fn fused_word(node_id: &str) -> String {
 }
 
 fn ask_scene(ws: &str, first: Option<&str>) -> Result<AskScene, String> {
-    use omniget_core::core::canvas::notes;
+    use omniget_canvas_core::canvas::notes;
     let s = store();
     let meta = s.workspace(ws)?;
     let term = crate::pty::term();
@@ -768,8 +768,8 @@ fn ask_scene(ws: &str, first: Option<&str>) -> Result<AskScene, String> {
 }
 
 fn omni_note_append(ws: &str, active_floor: &str, item: &str) -> Result<(String, bool), String> {
-    use omniget_core::core::canvas::model::NodeKind;
-    use omniget_core::core::canvas::{layout, notes};
+    use omniget_canvas_core::canvas::model::NodeKind;
+    use omniget_canvas_core::canvas::{layout, notes};
     let s = store();
     let meta = s.workspace(ws)?;
     let mut floors: Vec<String> = meta.floors.iter().map(|f| f.id.clone()).collect();
@@ -791,7 +791,7 @@ fn omni_note_append(ws: &str, active_floor: &str, item: &str) -> Result<(String,
             return Ok((id, false));
         }
     }
-    let size = omniget_core::core::canvas::model::default_size(&NodeKind::Note);
+    let size = omniget_canvas_core::canvas::model::default_size(&NodeKind::Note);
     let at = s.read(ws, active_floor, |d| {
         layout::free_spot_in(d, size.w, size.h, None, &[])
     })?;
@@ -885,14 +885,14 @@ pub async fn ask(
         .or_else(|| cfg.language.clone());
     let pt = lang.as_deref().unwrap_or("en").starts_with("pt");
     let (ws2, first) = (ws.to_string(), node_id.map(str::to_string));
-    let scene = tauri::async_runtime::spawn_blocking(move || ask_scene(&ws2, first.as_deref()))
+    let scene = crate::omniget_ipc::spawn_blocking(move || ask_scene(&ws2, first.as_deref()))
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))??;
     match core::ask_intent(&question) {
         core::AskIntent::Note(item) => {
             let (ws2, fl) = (ws.to_string(), scene.active_floor.clone());
             let (id, created) =
-                tauri::async_runtime::spawn_blocking(move || omni_note_append(&ws2, &fl, &item))
+                crate::omniget_ipc::spawn_blocking(move || omni_note_append(&ws2, &fl, &item))
                     .await
                     .map_err(|e| format!("CANVAS_TASK: {e}"))??;
             let answer = match (created, pt) {

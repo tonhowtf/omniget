@@ -287,7 +287,7 @@ pub async fn list_windows() -> Result<WindowList, String> {
         let own = std::process::id();
         let permission = mac::has_permission();
         let mut windows: Vec<WindowInfo> =
-            tauri::async_runtime::spawn_blocking(|| mac::windows(false))
+            crate::omniget_ipc::spawn_blocking(|| mac::windows(false))
                 .await
                 .map_err(|e| format!("SNAPSHOT_LIST: {e}"))?
                 .into_iter()

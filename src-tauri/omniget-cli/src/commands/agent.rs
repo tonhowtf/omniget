@@ -57,6 +57,10 @@ impl Bridge {
         })
     }
 
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base
+    }
+
     pub(crate) async fn ready(&self) -> bool {
         self.authed(self.http.get(format!("{}/v1/state", self.base)))
             .timeout(Duration::from_secs(2))
@@ -147,6 +151,21 @@ impl Bridge {
     pub(crate) async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
         self.send(self.http.post(format!("{}{path}", self.base)).json(&body))
             .await
+    }
+
+    pub(crate) async fn post_with_timeout(
+        &self,
+        path: &str,
+        body: Value,
+        timeout: Duration,
+    ) -> anyhow::Result<Value> {
+        self.send(
+            self.http
+                .post(format!("{}{path}", self.base))
+                .timeout(timeout)
+                .json(&body),
+        )
+        .await
     }
 }
 
@@ -1141,6 +1160,10 @@ fn workflow_check(file: Option<&str>, json_out: bool) -> anyhow::Result<()> {
         Err(e) => {
             if json_out {
                 println!("{}", json!({"valid": false, "error": e}));
+                return Err(crate::output::CliError::SilentExit {
+                    code: crate::output::EXIT_ERROR,
+                }
+                .into());
             }
             bail!("{}: {e}", path.display())
         }
@@ -1232,7 +1255,11 @@ pub async fn execute(cmd: AgentCommand, json_out: bool) -> anyhow::Result<()> {
             let job = bridge.post("/v1/agent/run-tool", body).await?;
             let id = job["id"].as_str().unwrap_or("").to_string();
             if detach {
-                println!("{id}");
+                if json_out {
+                    println!("{}", serde_json::to_string_pretty(&job)?);
+                } else {
+                    println!("{id}");
+                }
                 return Ok(());
             }
             follow(&bridge, &id, json_out, job["state_seq"].as_i64()).await
@@ -1286,7 +1313,11 @@ pub async fn execute(cmd: AgentCommand, json_out: bool) -> anyhow::Result<()> {
             let receipt = bridge.post("/v1/commands", body).await?;
             let id = receipt["job_id"].as_str().unwrap_or("").to_string();
             if detach {
-                println!("{id}");
+                if json_out {
+                    println!("{}", serde_json::to_string_pretty(&receipt)?);
+                } else {
+                    println!("{id}");
+                }
                 return Ok(());
             }
             follow(&bridge, &id, json_out, receipt["job"]["state_seq"].as_i64()).await
@@ -1373,7 +1404,11 @@ pub async fn execute(cmd: AgentCommand, json_out: bool) -> anyhow::Result<()> {
             let job = bridge
                 .post(&format!("/v1/jobs/{id}/cancel"), json!({}))
                 .await?;
-            print_job_line(&job);
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&job)?);
+            } else {
+                print_job_line(&job);
+            }
             Ok(())
         }
         AgentCommand::Jobs { id: Some(id), .. } => follow(&bridge, &id, json_out, None).await,
@@ -1548,7 +1583,8 @@ pub async fn execute(cmd: AgentCommand, json_out: bool) -> anyhow::Result<()> {
                                     bail!("no valid workflow to trust here");
                                 };
                                 if !std::io::stdin().is_terminal() {
-                                    bail!("stdin is not a terminal: read `omniget agent workflow show`, then pass --sha256 {}", &sha[..12]);
+                                    let short_sha: String = sha.chars().take(12).collect();
+                                    bail!("stdin is not a terminal: read `omniget agent workflow show`, then pass --sha256 {short_sha}");
                                 }
                                 eprint!("Trust these commands of this repository? [y/N] ");
                                 let mut line = String::new();
@@ -1630,12 +1666,16 @@ pub async fn execute(cmd: AgentCommand, json_out: bool) -> anyhow::Result<()> {
         }
         AgentCommand::Agents => {
             let agents = bridge.get("/v1/agents").await?;
-            for a in agents.as_array().into_iter().flatten() {
-                println!(
-                    "{:<24} {}",
-                    a["id"].as_str().unwrap_or(""),
-                    a["name"].as_str().unwrap_or("")
-                );
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&agents)?);
+            } else {
+                for a in agents.as_array().into_iter().flatten() {
+                    println!(
+                        "{:<24} {}",
+                        a["id"].as_str().unwrap_or(""),
+                        a["name"].as_str().unwrap_or("")
+                    );
+                }
             }
             Ok(())
         }

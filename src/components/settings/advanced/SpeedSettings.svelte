@@ -51,6 +51,12 @@
       {@render toggle(id, describedBy, settings.advanced.prevent_sleep, () => toggleBool("advanced", "prevent_sleep", settings.advanced.prevent_sleep))}
     {/snippet}
   </SettingRow>
+  <SettingRow id="setting-advanced-menu_bar_speed" label={$t("settings.advanced.menu_bar_speed")} help={$t("settings.advanced.menu_bar_speed_desc")}
+    settingKey="settings.advanced.menu_bar_speed" status="advanced.menu_bar_speed">
+    {#snippet control({ id, describedBy })}
+      {@render toggle(id, describedBy, settings.advanced.menu_bar_speed ?? false, () => toggleBool("advanced", "menu_bar_speed", settings.advanced.menu_bar_speed ?? false))}
+    {/snippet}
+  </SettingRow>
 
   <AdvancedDisclosure id="settings-speed">
     {#each ADVANCED_NUMBERS as row (row.key)}

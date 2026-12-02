@@ -57,7 +57,7 @@ pub fn podar(
     map
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn check_media_changed(url: String, current: MediaSnapshot) -> Option<String> {
     let mapa = load();
     let anterior = mapa.get(&url)?;
@@ -65,7 +65,7 @@ pub fn check_media_changed(url: String, current: MediaSnapshot) -> Option<String
     summarize(&mudancas)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn record_media_snapshot(url: String, snapshot: MediaSnapshot) {
     let mut mapa = load();
     mapa.insert(url, snapshot);

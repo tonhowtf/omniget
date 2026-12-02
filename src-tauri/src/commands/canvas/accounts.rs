@@ -3,9 +3,9 @@ use tauri::AppHandle;
 
 use crate::portal::sessions::{self, PortalSession};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_accounts_overview() -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+    crate::omniget_ipc::spawn_blocking(|| {
         json!({
             "accounts": crate::canvas::accounts::refs(),
             "sessions": sessions::list(),
@@ -17,7 +17,7 @@ pub async fn canvas_accounts_overview() -> Result<Value, String> {
     .map_err(|e| format!("CANVAS_TASK: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_session_create(
     label: String,
     color: Option<String>,
@@ -25,7 +25,7 @@ pub fn canvas_portal_session_create(
     sessions::create(&label, color)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_session_update(
     id: String,
     label: Option<String>,
@@ -34,12 +34,12 @@ pub fn canvas_portal_session_update(
     sessions::update(&id, label.as_deref(), color.map(Some))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_portal_session_usage(id: String) -> Vec<Value> {
     sessions::users(&id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_portal_session_delete(app: AppHandle, id: String) -> Result<Value, String> {
     crate::portal::bind(&app);
     sessions::delete(&app, &id).await

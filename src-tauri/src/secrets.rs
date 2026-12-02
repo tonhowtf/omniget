@@ -67,6 +67,24 @@ pub const RESEARCH: Namespace = Namespace {
     dir_env: "OMNIGET_RESEARCH_SECRET_DIR",
 };
 
+pub const VIDEO: Namespace = Namespace {
+    service: "wtf.tonho.omniget.video",
+    dir_name: "video",
+    dir_env: "OMNIGET_VIDEO_SECRET_DIR",
+};
+
+pub const SOCIAL: Namespace = Namespace {
+    service: "wtf.tonho.omniget.social",
+    dir_name: "social",
+    dir_env: "OMNIGET_SOCIAL_SECRET_DIR",
+};
+
+pub const DISCORD: Namespace = Namespace {
+    service: "wtf.tonho.omniget.discord",
+    dir_name: "discord_secrets",
+    dir_env: "OMNIGET_DISCORD_SECRET_DIR",
+};
+
 pub fn namespace_by_name(name: &str) -> Option<Namespace> {
     match name {
         n if n == RESEARCH.dir_name => Some(RESEARCH),
@@ -74,7 +92,11 @@ pub fn namespace_by_name(name: &str) -> Option<Namespace> {
         n if n == OMNIDISC.dir_name => Some(OMNIDISC),
         n if n == PROFILE.dir_name => Some(PROFILE),
         n if n == AI_KEYS.dir_name => Some(AI_KEYS),
+        n if n == READ.dir_name => Some(READ),
         n if n == MCP.dir_name => Some(MCP),
+        n if n == VIDEO.dir_name => Some(VIDEO),
+        n if n == SOCIAL.dir_name => Some(SOCIAL),
+        n if n == DISCORD.dir_name => Some(DISCORD),
         _ => None,
     }
 }
