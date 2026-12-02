@@ -114,36 +114,18 @@ pub(crate) fn sanitize_portable(name: &str) -> String {
     )
 }
 
+pub(crate) fn is_windows_device_name(name: &str) -> bool {
+    let first = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    match first.as_bytes() {
+        b"CON" | b"PRN" | b"AUX" | b"NUL" => true,
+        [b'C', b'O', b'M', digit] | [b'L', b'P', b'T', digit] => digit.is_ascii_digit(),
+        _ => false,
+    }
+}
+
 pub fn sanitize_windows_reserved(name: &str) -> String {
     let sanitized = sanitize_portable(name);
-    let (stem, _) = split_stem_ext(&sanitized);
-    let upper = stem.to_ascii_uppercase();
-    let is_reserved = matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    );
-    let named = if is_reserved {
+    let named = if is_windows_device_name(&sanitized) {
         format!("_{}", sanitized)
     } else {
         sanitized
@@ -202,5 +184,9 @@ mod tests {
         assert_eq!(sanitize_windows_reserved("CON.txt"), "_CON.txt");
         assert_eq!(sanitize_windows_reserved("nul.tar.gz"), "_nul.tar.gz");
         assert_eq!(sanitize_windows_reserved("report.pdf"), "report.pdf");
+        assert_eq!(sanitize_windows_reserved("CON.min.js"), "_CON.min.js");
+        assert_eq!(sanitize_windows_reserved("lpt0"), "_lpt0");
+        assert_eq!(sanitize_windows_reserved("console.log"), "console.log");
+        assert_eq!(sanitize_windows_reserved("com10.txt"), "com10.txt");
     }
 }
