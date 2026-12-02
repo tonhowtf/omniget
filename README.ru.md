@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Последний релиз" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="Звёзды на GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Загрузки на GitHub" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Состояние CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Лицензия GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -48,8 +49,6 @@
 <p align="center">
   <a href="#подключение-за-минуту">Подключение агента</a> · <a href="#что-может-ваш-агент">Инструменты агента</a> · <a href="#контроль-остаётся-у-вас">Безопасность</a> · <a href="#canvas">Canvas</a> · <a href="#загрузчик">Загрузчик</a> · <a href="#ваше-остаётся-у-вас">Курсы</a> · <a href="#инструменты">Инструменты</a> · <a href="#установка">Установка</a> · <a href="#частые-вопросы">FAQ</a> · <a href="#официальные-каналы">Официальные каналы</a>
 </p>
-
-https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
 
 ---
 
@@ -380,12 +379,6 @@ brew install --cask omniget
 curl -fsSL https://getomniget.com/install.sh | sh
 ```
 
-На Linux одна строка выбирает `.deb`, `.rpm` или AppImage для вашей системы и проверяет SHA-256 перед установкой:
-
-```bash
-curl -fsSL https://getomniget.com/install.sh | sh
-```
-
 <details>
 <summary>Предупреждения при первом запуске и антивирус</summary>
 
@@ -532,19 +525,6 @@ OmniGet скачивает то, что ваша собственная сесс
 [Руководство для участников](CONTRIBUTING.md) · [Архитектура](ARCHITECTURE.md) · [Управление проектом](GOVERNANCE.md) · [Получить помощь](SUPPORT.md) · [Политика безопасности](SECURITY.md) · [Кодекс поведения](CODE_OF_CONDUCT.md)
 
 [Сообщить о проблеме](https://getomniget.com/contact) · [Перевести](https://hosted.weblate.org/engage/omniget/) · [Сообщество](https://getomniget.com/community) · [Список изменений](CHANGELOG.md) · [Медиа-кит](MEDIA-KIT.md)
-
-<p align="center">
-  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="Люди, которые внесли вклад в OmniGet" /></a>
-</p>
-
-<p align="center">
-  <a href="https://star-history.com/#tonhowtf/omniget&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
-      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="Рост звёзд OmniGet на GitHub" width="640" />
-    </picture>
-  </a>
-</p>
 
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="Люди, которые внесли вклад в OmniGet" /></a>

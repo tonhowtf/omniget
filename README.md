@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub stars" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -48,8 +49,6 @@
 <p align="center">
   <a href="#connect-in-one-minute">Connect an agent</a> · <a href="#what-your-agent-can-do">Agent tools</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#tools">Tools</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a> · <a href="#official-channels">Official channels</a>
 </p>
-
-https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
 
 ---
 
@@ -380,12 +379,6 @@ On Linux, one line picks the `.deb`, `.rpm` or AppImage for your system and chec
 curl -fsSL https://getomniget.com/install.sh | sh
 ```
 
-On Linux, one line picks the `.deb`, `.rpm` or AppImage for your system and checks its SHA-256 before installing:
-
-```bash
-curl -fsSL https://getomniget.com/install.sh | sh
-```
-
 <details>
 <summary>First launch warnings and antivirus</summary>
 
@@ -532,19 +525,6 @@ OmniGet downloads what your own session can already open. It does not bypass DRM
 [Contributing guide](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Governance](GOVERNANCE.md) · [Get help](SUPPORT.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 [Report a problem](https://getomniget.com/contact) · [Translate](https://hosted.weblate.org/engage/omniget/) · [Community](https://getomniget.com/community) · [Changelog](CHANGELOG.md) · [Media kit](MEDIA-KIT.md)
-
-<p align="center">
-  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="People who contributed to OmniGet" /></a>
-</p>
-
-<p align="center">
-  <a href="https://star-history.com/#tonhowtf/omniget&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
-      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="OmniGet GitHub stars over time" width="640" />
-    </picture>
-  </a>
-</p>
 
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="People who contributed to OmniGet" /></a>

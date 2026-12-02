@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub 星标" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -48,8 +49,6 @@
 <p align="center">
   <a href="#一分钟完成连接">连接智能体</a> · <a href="#你的智能体能做什么">智能体工具</a> · <a href="#控制权在你手里">安全</a> · <a href="#canvas">Canvas</a> · <a href="#下载器">下载器</a> · <a href="#属于你的就留在你手里">课程</a> · <a href="#工具">工具</a> · <a href="#安装">安装</a> · <a href="#常见问题">FAQ</a> · <a href="#官方渠道">官方渠道</a>
 </p>
-
-https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
 
 ---
 
@@ -380,12 +379,6 @@ brew install --cask omniget
 curl -fsSL https://getomniget.com/install.sh | sh
 ```
 
-在 Linux 上，一行命令会为你的系统选择 `.deb`、`.rpm` 或 AppImage，并在安装前核对 SHA-256：
-
-```bash
-curl -fsSL https://getomniget.com/install.sh | sh
-```
-
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
@@ -532,19 +525,6 @@ OmniGet 只下载你自己的会话本来就能打开的内容。它不绕过 DR
 [贡献指南](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [治理](GOVERNANCE.md) · [获取帮助](SUPPORT.md) · [安全策略](SECURITY.md) · [行为准则](CODE_OF_CONDUCT.md)
 
 [报告问题](https://getomniget.com/contact) · [翻译](https://hosted.weblate.org/engage/omniget/) · [社区](https://getomniget.com/community) · [更新日志](CHANGELOG.md) · [媒体资料包](MEDIA-KIT.md)
-
-<p align="center">
-  <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="为 OmniGet 做出贡献的人" /></a>
-</p>
-
-<p align="center">
-  <a href="https://star-history.com/#tonhowtf/omniget&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date&theme=dark" />
-      <img src="https://api.star-history.com/svg?repos=tonhowtf/omniget&type=Date" alt="OmniGet 的 GitHub 星标增长曲线" width="640" />
-    </picture>
-  </a>
-</p>
 
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/graphs/contributors"><img src="https://contrib.rocks/image?repo=tonhowtf/omniget&max=48" alt="为 OmniGet 做出贡献的人" /></a>
