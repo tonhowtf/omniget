@@ -57,10 +57,18 @@ if (!["all", "compile", "bundle", "collect"].includes(stage)) fail(`unknown stag
 if (stage !== "all" && !target.includes("windows")) fail("--stage only applies to the Windows targets");
 
 function run(cmd, cmdArgs, opts = {}) {
-  const { shown = cmdArgs, ...spawnOpts } = opts;
+  console.log(`$ ${cmd} ${cmdArgs.join(" ")}`);
+  spawnChecked(cmd, cmdArgs, opts);
+}
+
+function runMasked(cmd, cmdArgs, shown, opts = {}) {
   console.log(`$ ${cmd} ${shown.join(" ")}`);
+  spawnChecked(cmd, cmdArgs, opts);
+}
+
+function spawnChecked(cmd, cmdArgs, opts) {
   const shell = process.platform === "win32" && cmd === "pnpm";
-  const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: "inherit", shell, ...spawnOpts });
+  const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: "inherit", shell, ...opts });
   if (r.status !== 0) fail(`${cmd} exited with ${r.status}${r.error ? ` (${r.error.message})` : ""}`);
 }
 
@@ -166,7 +174,7 @@ function notaryCredentials() {
 
 function signMacBinaries(files) {
   const codesign = ["--force", "--options", "runtime", "--timestamp", "--sign"];
-  for (const f of files) run("codesign", [...codesign, env.APPLE_SIGNING_IDENTITY, f], { shown: [...codesign, "<identity>", f] });
+  for (const f of files) runMasked("codesign", [...codesign, env.APPLE_SIGNING_IDENTITY, f], [...codesign, "<identity>", f]);
   const credentials = notaryCredentials();
   if (!credentials) {
     console.warn("warning: no notarization credentials (APPLE_API_* or APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID); the CLI is signed but not notarized");
@@ -281,7 +289,7 @@ if (stage === "all" && !has("--skip-build")) {
   const buildArgs = ["tauri", "build", "--target", target];
   const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
   const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
-  run("pnpm", [...buildArgs, ...signConfig, ...buildTail], { env, shown: [...buildArgs, ...shownSign, ...buildTail] });
+  runMasked("pnpm", [...buildArgs, ...signConfig, ...buildTail], [...buildArgs, ...shownSign, ...buildTail], { env });
 }
 
 mkdirSync(outDir, { recursive: true });
