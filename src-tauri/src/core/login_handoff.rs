@@ -112,9 +112,92 @@ pub fn cancel(token: &str) -> bool {
     false
 }
 
+fn bare_domain(domain: &str) -> String {
+    domain.trim().trim_start_matches('.').to_ascii_lowercase()
+}
+
+fn within(host: &str, base: &str) -> bool {
+    host == base
+        || host
+            .strip_suffix(base)
+            .is_some_and(|rest| rest.ends_with('.'))
+}
+
+pub fn cookie_scope(url: &str, domains: &[String], cookie_domains: &[String]) -> Vec<String> {
+    let mut bases: Vec<String> = domains
+        .iter()
+        .map(|d| bare_domain(d))
+        .filter(|d| d.contains('.'))
+        .collect();
+    let host = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(bare_domain));
+    if let Some(host) = host {
+        let floor = crate::cookies::root_domain_of(&host);
+        let widest = cookie_domains
+            .iter()
+            .map(|d| bare_domain(d))
+            .filter(|d| d.contains('.') && within(&host, d) && within(d, &floor))
+            .min_by_key(|d| d.len())
+            .unwrap_or_else(|| host.clone());
+        bases.push(widest);
+    }
+    bases
+}
+
+pub fn cookie_in_scope(domain: &str, bases: &[String]) -> bool {
+    let domain = bare_domain(domain);
+    bases.iter().any(|base| within(&domain, base))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn scope_never_widens_to_a_public_suffix() {
+        let sent = strings(&[
+            ".example.co.uk",
+            "co.uk",
+            ".other.co.uk",
+            "shop.other.co.uk",
+        ]);
+        let bases = cookie_scope("https://example.co.uk/login", &[], &sent);
+        assert_eq!(bases, strings(&["example.co.uk"]));
+        assert!(cookie_in_scope(".example.co.uk", &bases));
+        assert!(cookie_in_scope("www.example.co.uk", &bases));
+        assert!(!cookie_in_scope("co.uk", &bases));
+        assert!(!cookie_in_scope(".other.co.uk", &bases));
+        assert!(!cookie_in_scope("notexample.co.uk", &bases));
+    }
+
+    #[test]
+    fn scope_covers_parent_cookies_and_session_domains() {
+        let sent = strings(&[".example.com", "accounts.example.com", "www.example.com"]);
+        let bases = cookie_scope(
+            "https://accounts.example.com/signin",
+            &strings(&["Example.net", ".media.example.org"]),
+            &sent,
+        );
+        assert!(cookie_in_scope("www.example.com", &bases));
+        assert!(cookie_in_scope(".example.com", &bases));
+        assert!(cookie_in_scope("cdn.example.net", &bases));
+        assert!(cookie_in_scope("media.example.org", &bases));
+        assert!(!cookie_in_scope("example.org", &bases));
+        assert!(!cookie_in_scope("evil.com", &bases));
+    }
+
+    #[test]
+    fn scope_stays_on_the_host_without_a_parent_cookie() {
+        let sent = strings(&["accounts.example.com", "www.example.com"]);
+        let bases = cookie_scope("https://accounts.example.com/", &[], &sent);
+        assert_eq!(bases, strings(&["accounts.example.com"]));
+        assert!(!cookie_in_scope("www.example.com", &bases));
+    }
 
     #[test]
     fn lifecycle_begin_complete_and_single_use() {
