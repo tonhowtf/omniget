@@ -81,7 +81,7 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "@sveltekit-i18n/extension-stores": "^3.2.1",
-    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-notification": "^2.8.1",
@@ -104,18 +104,18 @@
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.4.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@tauri-apps/cli": "^2.12.6",
+    "@sveltejs/kit": "^3.4.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^25.6.0",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "clsx": "^2.1.1",
     "jsdom": "^31.0.1",
     "svelte": "^5.59.1",
     "svelte-check": "^4.7.8",
     "typescript": "~6.0.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vitest": "^4.1.12"
   },
   "overrides": {
