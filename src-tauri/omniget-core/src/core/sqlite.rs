@@ -68,6 +68,7 @@ pub fn open_connection(
     if !is_memory {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
+                #[cfg(unix)]
                 let existed = parent.exists();
                 std::fs::create_dir_all(parent)?;
                 #[cfg(unix)]
