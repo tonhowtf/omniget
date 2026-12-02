@@ -39,7 +39,6 @@ const DENIED: &[&str] = &[
     "llm_budget_resolve",
     "canvas_checkpoint_restore",
     "canvas_checkpoint_undo",
-    "branding_connect",
     "branding_delete",
     "peer_host_pair_code",
     "peer_pair",

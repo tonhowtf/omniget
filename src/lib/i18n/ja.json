@@ -3633,7 +3633,7 @@
     "research_desc": "自分の ScrapeCreators キーで TikTok、Instagram、YouTube、Reddit、広告ライブラリなどの公開データを取得し、クリエイター・コンテンツ概要・広告・リールを調べます。",
     "turn_on": "オンにする",
     "tag_mcp": "エージェント対応",
-    "branding_desc": "色、書体、ロゴ、ボイスをまとめたブランドキット。blueperiod と同期します。",
+    "branding_desc": "色、書体、ロゴ、ボイスをまとめたブランドキット。",
     "gallery_desc": "AIカテゴリ分類、文字起こし検索、オフラインWebアーカイブ、AI送信を備えた統合メディアライブラリ。"
   },
   "devtools": {
@@ -14149,14 +14149,14 @@
   },
   "branding": {
     "title": "ブランディング",
-    "subtitle": "ブランドをひとつの場所に：色、書体、ロゴ、ボイス、戦略。blueperiod と同期します。",
+    "subtitle": "ブランドをひとつの場所に：色、書体、ロゴ、ボイス、戦略。",
     "loading": "ブランドを開いています…",
     "load_error_title": "ブランドを開けませんでした",
     "retry": "再試行",
     "moved_aside": "保存されたブランドファイルが壊れていたため、{{path}} に移動して新しいファイルを作成しました。",
     "dismiss": "閉じる",
     "first_title": "最初のブランドを作成",
-    "first_body": "ブランドには色、フォント、ロゴ、ボイス、戦略が入ります。blueperiod はカルーセルとリールで同じブランドを使います。",
+    "first_body": "ブランドには色、フォント、ロゴ、ボイス、戦略が入ります。",
     "first_create": "ブランドを作成",
     "new": "新しいブランド",
     "new_name": "新しいブランド",
@@ -14201,7 +14201,6 @@
     "choose_image": "画像を選択",
     "remove_image": "削除",
     "image_too_big": "画像が 600 KB を超えています。小さめの PNG、SVG、WebP を使ってください。",
-    "image_local": "この画像は blueperiod に追加したブラウザにしかありません。ここでもう一度選ぶと一緒に持ってこられます。",
     "art_direction": "アートディレクション",
     "voice": {
       "tagline": "タグライン",
@@ -14226,25 +14225,7 @@
       "concorrentes": "競合"
     },
     "preview_label": "カルーセル表紙のプレビュー",
-    "mcp_key": "blueperiod の MCP キー：",
-    "cancel": "キャンセル",
-    "sync": {
-      "title": "blueperiod",
-      "off": "blueperiod アカウントを接続すると、ここのブランドを送り、向こうのブランドを取り込めます。",
-      "connect": "接続",
-      "url": "blueperiod のアドレス",
-      "user": "ユーザー",
-      "password": "パスワード",
-      "password_hint": "OmniGet が保存するのはセッションだけで、パスワードは保存しません。",
-      "connecting": "接続中…",
-      "on": "{{user}} として接続中",
-      "last": "{{time}} に同期",
-      "never": "まだ同期していません",
-      "now": "今すぐ同期",
-      "syncing": "同期中…",
-      "disconnect": "接続を解除",
-      "error": "同期に失敗しました：{{error}}"
-    }
+    "cancel": "キャンセル"
   },
   "peerRemote": {
     "title": "LAN リモート操作 (Peer)",

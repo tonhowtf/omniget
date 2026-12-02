@@ -3633,7 +3633,7 @@
     "research_desc": "用你的 ScrapeCreators 金鑰取得 TikTok、Instagram、YouTube、Reddit、廣告檔案庫等公開資料，並做創作者、內容簡報、廣告和 Reels 調研。",
     "turn_on": "開啟",
     "tag_mcp": "支援代理",
-    "branding_desc": "包含顏色、字體、Logo 和語氣的品牌套件，與 blueperiod 同步。",
+    "branding_desc": "包含顏色、字體、Logo 和語氣的品牌套件。",
     "gallery_desc": "統一媒體庫：支援 AI 自動分類、字幕轉錄搜尋、離線網頁/整站歸檔與一鍵傳送給 AI。"
   },
   "devtools": {
@@ -14149,14 +14149,14 @@
   },
   "branding": {
     "title": "品牌",
-    "subtitle": "所有品牌集中在一處：顏色、字體、Logo、語氣和策略，並與 blueperiod 同步。",
+    "subtitle": "所有品牌集中在一處：顏色、字體、Logo、語氣和策略。",
     "loading": "正在開啟你的品牌…",
     "load_error_title": "品牌無法開啟",
     "retry": "重試",
     "moved_aside": "已儲存的品牌檔案已損壞，因此已移至 {{path}} 並建立新的檔案。",
     "dismiss": "關閉",
     "first_title": "建立你的第一個品牌",
-    "first_body": "一個品牌包含顏色、字體、Logo、語氣和策略。blueperiod 會在輪播和短影音中使用同一個品牌。",
+    "first_body": "一個品牌包含顏色、字體、Logo、語氣和策略。",
     "first_create": "建立品牌",
     "new": "新品牌",
     "new_name": "新品牌",
@@ -14201,7 +14201,6 @@
     "choose_image": "選擇圖片",
     "remove_image": "移除",
     "image_too_big": "圖片超過 600 KB。請使用較小的 PNG、SVG 或 WebP。",
-    "image_local": "這張圖片只存在於在 blueperiod 加入它的瀏覽器裡。在這裡重新選擇即可一起帶過來。",
     "art_direction": "藝術指導",
     "voice": {
       "tagline": "標語",
@@ -14226,25 +14225,7 @@
       "concorrentes": "競爭對手"
     },
     "preview_label": "輪播封面預覽",
-    "mcp_key": "blueperiod 上的 MCP 金鑰：",
-    "cancel": "取消",
-    "sync": {
-      "title": "blueperiod",
-      "off": "連結你的 blueperiod 帳號，把這些品牌傳過去，並把那邊的品牌帶過來。",
-      "connect": "連結",
-      "url": "blueperiod 網址",
-      "user": "使用者",
-      "password": "密碼",
-      "password_hint": "OmniGet 只保存工作階段，從不保存密碼。",
-      "connecting": "連結中…",
-      "on": "已以 {{user}} 身分連結",
-      "last": "{{time}}同步",
-      "never": "尚未同步",
-      "now": "立即同步",
-      "syncing": "同步中…",
-      "disconnect": "中斷連結",
-      "error": "同步失敗：{{error}}"
-    }
+    "cancel": "取消"
   },
   "peerRemote": {
     "title": "區域網路遠端控制 (Peer)",

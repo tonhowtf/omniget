@@ -43,7 +43,6 @@ fn unicode_fold(s: &str) -> String {
         .collect()
 }
 
-// WHY: same shape and defaults as blueperiod's novaBrand (src/lib/brandkit.ts), so both apps read the same file.
 pub fn new_brand(name: &str) -> Value {
     let year = chrono::Utc::now().format("%Y");
     let t = now_iso();
@@ -182,10 +181,7 @@ pub fn upsert(file: &mut Value, patch: &Value) -> Result<Value, String> {
     let keep_created = brand["criado"].clone();
     let mut clean = Map::new();
     for (k, v) in patch {
-        if !matches!(
-            k.as_str(),
-            "id" | "criado" | "alterado" | "slug" | "chaveMcp"
-        ) {
+        if !matches!(k.as_str(), "id" | "criado" | "alterado" | "slug") {
             clean.insert(k.clone(), v.clone());
         }
     }
@@ -234,7 +230,6 @@ pub fn brand_summary(b: &Value) -> Value {
     json!({
         "id": b["id"], "slug": b["slug"], "nome": b["nome"], "subtitulo": b["subtitulo"],
         "grupo": b["grupo"], "padrao": b["padrao"], "alterado": b["alterado"],
-        "chaveMcp": b.get("chaveMcp").cloned().unwrap_or(Value::Null),
         "cores": b["visual"]["cores"], "fontes": b["visual"]["fontes"],
         "tagline": b["verbal"]["tagline"]
     })
@@ -249,8 +244,8 @@ mod tests {
     }
 
     #[test]
-    fn slug_matches_blueperiod() {
-        assert_eq!(slug_of("Verde Norte Soluções"), "verde-norte-solucoes");
+    fn slug_drops_accents_and_symbols() {
+        assert_eq!(slug_of("Padaria Aurora Pães"), "padaria-aurora-paes");
         assert_eq!(slug_of("  --  "), "marca");
         assert_eq!(slug_of("Tonho & Cia!"), "tonho-cia");
     }
@@ -262,11 +257,15 @@ mod tests {
         assert_eq!(b["padrao"], true);
         assert_eq!(b["visual"]["fontes"]["corpo"], "Geist");
         let id = b["id"].as_str().unwrap().to_string();
-        let b2 = upsert(&mut f, &json!({"id": id, "visual": {"cores": {"destaque": "#ff0000"}}, "chaveMcp": "bkb_fake"})).unwrap();
+        let b2 = upsert(
+            &mut f,
+            &json!({"id": id, "visual": {"cores": {"destaque": "#ff0000"}}, "slug": "forged"}),
+        )
+        .unwrap();
         assert_eq!(b2["visual"]["cores"]["destaque"], "#ff0000");
         assert_eq!(b2["visual"]["cores"]["fundo"], "#f5f5f7");
         assert_eq!(b2["nome"], "Tonho");
-        assert!(b2.get("chaveMcp").is_none());
+        assert_eq!(b2["slug"], "tonho");
         assert_eq!(f["brands"].as_array().unwrap().len(), 1);
     }
 

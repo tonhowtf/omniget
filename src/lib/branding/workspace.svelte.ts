@@ -1,17 +1,13 @@
 import * as api from "./api";
-import type { Brand, SyncReport, SyncStatus } from "./api";
+import type { Brand } from "./api";
 
 export type Tab = "visual" | "voice" | "strategy";
 export const TABS: Tab[] = ["visual", "voice", "strategy"];
 
 type Phase = "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved" | "error";
-type SyncState = "idle" | "syncing" | "done" | "error";
 
 const SAVE_DELAY = 450;
-const SYNC_DELAY = 2500;
-
-const OFFLINE: SyncStatus = { connected: false, url: "", user: "", lastSync: null, lastError: null };
 
 class BrandingWorkspace {
   phase = $state<Phase>("loading");
@@ -22,12 +18,7 @@ class BrandingWorkspace {
   tab = $state<Tab>("visual");
   saveState = $state<SaveState>("idle");
   saveError = $state<string | null>(null);
-  status = $state<SyncStatus>(OFFLINE);
-  syncState = $state<SyncState>("idle");
-  syncError = $state<string | null>(null);
-  report = $state<SyncReport | null>(null);
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
-  private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<void> = Promise.resolve();
   private dirty = new Set<string>();
 
@@ -37,12 +28,10 @@ class BrandingWorkspace {
     this.phase = "loading";
     this.loadError = null;
     try {
-      const [out, st] = await Promise.all([api.load(), api.status().catch(() => OFFLINE)]);
+      const out = await api.load();
       this.apply(out.data.brands ?? []);
       this.movedAside = out.moved_aside;
-      this.status = st;
       this.phase = "ready";
-      if (st.connected) void this.syncNow();
     } catch (e) {
       this.loadError = api.errorText(e);
       this.phase = "error";
@@ -66,7 +55,6 @@ class BrandingWorkspace {
       this.brands = [b, ...this.brands.map((x) => (b.padrao ? { ...x, padrao: false } : x))];
       this.activeId = b.id;
       this.tab = "visual";
-      this.scheduleSync();
     } catch (e) {
       this.saveState = "error";
       this.saveError = api.errorText(e);
@@ -117,7 +105,6 @@ class BrandingWorkspace {
         return;
       }
     }
-    this.scheduleSync();
   }
 
   makeDefault(id: string) {
@@ -133,61 +120,13 @@ class BrandingWorkspace {
       const left = this.brands.filter((b) => b.id !== id);
       if (left.length && !left.some((b) => b.padrao)) left[0].padrao = true;
       this.apply(left);
-      this.scheduleSync();
     } catch (e) {
       this.saveState = "error";
       this.saveError = api.errorText(e);
     }
   }
 
-  private scheduleSync() {
-    if (!this.status.connected) return;
-    if (this.syncTimer) clearTimeout(this.syncTimer);
-    this.syncTimer = setTimeout(() => void this.syncNow(), SYNC_DELAY);
-  }
-
-  async syncNow() {
-    if (this.syncState === "syncing") return;
-    if (this.syncTimer) clearTimeout(this.syncTimer);
-    await this.flush();
-    this.syncState = "syncing";
-    this.syncError = null;
-    try {
-      this.report = await api.sync();
-      if (!this.dirty.size) {
-        const out = await api.load();
-        this.apply(out.data.brands ?? []);
-      }
-      this.syncState = "done";
-    } catch (e) {
-      this.syncError = api.errorText(e);
-      this.syncState = "error";
-    }
-    this.status = await api.status().catch(() => this.status);
-  }
-
-  async connect(url: string, user: string, password: string): Promise<string | null> {
-    try {
-      this.status = await api.connect(url, user, password);
-      void this.syncNow();
-      return null;
-    } catch (e) {
-      return api.errorText(e);
-    }
-  }
-
-  async disconnect() {
-    try {
-      this.status = await api.disconnect();
-      this.syncState = "idle";
-      this.report = null;
-    } catch (e) {
-      this.syncError = api.errorText(e);
-    }
-  }
-
   dispose() {
-    if (this.syncTimer) clearTimeout(this.syncTimer);
     void this.flush();
   }
 }
