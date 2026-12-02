@@ -6937,6 +6937,7 @@ dependencies = [
  "urlencoding",
  "uuid 1.29.2",
  "walkdir",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "zip",
 ]

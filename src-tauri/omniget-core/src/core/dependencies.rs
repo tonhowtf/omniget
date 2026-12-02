@@ -7,7 +7,7 @@ pub fn is_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists() || std::env::var("FLATPAK_ID").is_ok()
 }
 
-pub(crate) fn managed_bin_dir() -> Option<PathBuf> {
+pub fn managed_bin_dir() -> Option<PathBuf> {
     Some(crate::core::paths::app_data_dir()?.join("bin"))
 }
 
