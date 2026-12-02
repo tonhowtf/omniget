@@ -1906,6 +1906,54 @@ fn parse_proxy_url(raw: &str) -> Result<omniget_core::models::settings::ProxySet
     })
 }
 
+const PARTIAL_SUFFIXES: [&str; 3] = [".part", ".part.resume.json", ".part.etag"];
+
+fn with_suffix(base: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("{}{}", base.display(), suffix))
+}
+
+fn copy_then_remove(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    if let Err(e) = std::fs::copy(src, dst) {
+        let _ = std::fs::remove_file(dst);
+        return Err(e);
+    }
+    let _ = std::fs::remove_file(src);
+    Ok(())
+}
+
+fn move_file(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    if std::fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    copy_then_remove(src, dst)
+}
+
+fn move_partial_files(
+    src_base: &std::path::Path,
+    dst_base: &std::path::Path,
+) -> Result<(), String> {
+    if let Some(dir) = dst_base.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Could not create the destination folder: {e}"))?;
+    }
+    let mut moved: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    for suffix in PARTIAL_SUFFIXES {
+        let src = with_suffix(src_base, suffix);
+        if !src.exists() {
+            continue;
+        }
+        let dst = with_suffix(dst_base, suffix);
+        if let Err(e) = move_file(&src, &dst) {
+            for (from, to) in moved.iter().rev() {
+                let _ = move_file(to, from);
+            }
+            return Err(format!("Could not move the partial download: {e}"));
+        }
+        moved.push((src, dst));
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(root = "omniget_ipc")]
@@ -2021,6 +2069,7 @@ pub async fn edit_download_task(
         .map(sanitize_filename::sanitize)
         .filter(|s| !s.is_empty());
 
+    let mut moved_base = None;
     if (next_dir.is_some() || next_name.is_some()) && part_path.exists() {
         let dst_dir = next_dir.as_deref().unwrap_or(&old_dir);
         let dst_name = next_name
@@ -2029,15 +2078,8 @@ pub async fn edit_download_task(
             .unwrap_or(&old_title);
         let dst_base = std::path::PathBuf::from(dst_dir).join(dst_name);
         if dst_base != candidate_base {
-            let _ = std::fs::create_dir_all(dst_dir);
-            for suffix in [".part", ".part.resume.json", ".part.etag"] {
-                let src =
-                    std::path::PathBuf::from(format!("{}{}", candidate_base.display(), suffix));
-                let dst = std::path::PathBuf::from(format!("{}{}", dst_base.display(), suffix));
-                if src.exists() {
-                    let _ = std::fs::rename(&src, &dst);
-                }
-            }
+            move_partial_files(&candidate_base, &dst_base)?;
+            moved_base = Some(dst_base);
         }
     }
 
@@ -2077,7 +2119,13 @@ pub async fn edit_download_task(
             item.output_dir = dir;
         }
         if let Some(name) = next_name {
+            if let Some(info) = item.media_info.as_mut() {
+                info.title = name.clone();
+            }
             item.title = name;
+        }
+        if let (Some(base), true) = (moved_base, item.file_path.is_some()) {
+            item.file_path = Some(base.to_string_lossy().into_owned());
         }
         if let Some(hdrs) = headers {
             item.extra_headers = if hdrs.is_empty() { None } else { Some(hdrs) };
@@ -2112,6 +2160,80 @@ pub async fn edit_download_task(
         relinked_partial,
         requeued: want_requeue,
     })
+}
+
+#[cfg(test)]
+mod move_partial_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("omniget-move-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn partial_files_follow_the_new_name() {
+        let root = scratch("rename");
+        let old = root.join("old.zip");
+        std::fs::write(with_suffix(&old, ".part"), b"bytes").unwrap();
+        std::fs::write(with_suffix(&old, ".part.resume.json"), b"{}").unwrap();
+
+        let new = root.join("sub").join("new.zip");
+        move_partial_files(&old, &new).unwrap();
+
+        assert_eq!(std::fs::read(with_suffix(&new, ".part")).unwrap(), b"bytes");
+        assert!(with_suffix(&new, ".part.resume.json").exists());
+        assert!(!with_suffix(&old, ".part").exists());
+        assert!(!with_suffix(&old, ".part.resume.json").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn failed_move_reports_the_error_and_keeps_the_partial() {
+        let root = scratch("blocked");
+        let old = root.join("old.zip");
+        std::fs::write(with_suffix(&old, ".part"), b"bytes").unwrap();
+        std::fs::write(root.join("not-a-folder"), b"x").unwrap();
+
+        let err = move_partial_files(&old, &root.join("not-a-folder").join("new.zip"));
+
+        assert!(err.is_err());
+        assert_eq!(std::fs::read(with_suffix(&old, ".part")).unwrap(), b"bytes");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_later_failure_moves_the_earlier_files_back() {
+        let root = scratch("rollback");
+        let old = root.join("old.zip");
+        std::fs::write(with_suffix(&old, ".part"), b"bytes").unwrap();
+        std::fs::write(with_suffix(&old, ".part.resume.json"), b"{}").unwrap();
+        let new = root.join("new.zip");
+        std::fs::create_dir_all(with_suffix(&new, ".part.resume.json").join("in-the-way")).unwrap();
+
+        assert!(move_partial_files(&old, &new).is_err());
+
+        assert!(with_suffix(&old, ".part").exists());
+        assert!(with_suffix(&old, ".part.resume.json").exists());
+        assert!(!with_suffix(&new, ".part").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn copy_fallback_moves_a_file_and_removes_the_source() {
+        let root = scratch("copy");
+        let src = root.join("a.part");
+        let dst = root.join("b.part");
+        std::fs::write(&src, b"bytes").unwrap();
+
+        copy_then_remove(&src, &dst).unwrap();
+
+        assert_eq!(std::fs::read(&dst).unwrap(), b"bytes");
+        assert!(!src.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 #[cfg(test)]
