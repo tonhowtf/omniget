@@ -3,6 +3,7 @@ import {
   submitLoginCookiesViaBridge,
 } from "../src/bridge-client.js";
 import { hasRecognizedLoginCookie } from "../src/site-signin-prefs.js";
+import { isInLoginScope, loginCookieBases, toBridgeCookie } from "../src/login-cookie-scope.js";
 
 let pollTimer = null;
 let finished = false;
@@ -21,33 +22,30 @@ function setStatus(text, isError = false) {
   statusEl.classList.toggle("error", isError);
 }
 
+function getCookies(query) {
+  return new Promise((resolve) => {
+    try {
+      chrome.cookies.getAll(query, (res) => resolve(res || []));
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
 async function collectDomainCookies(domains, sourceUrl) {
   const all = new Map();
-  const hosts = new Set(domains || []);
-  try {
-    const u = new URL(sourceUrl);
-    hosts.add(u.hostname);
-    const parts = u.hostname.split(".");
-    if (parts.length >= 2) {
-      hosts.add(parts.slice(-2).join("."));
-    }
-  } catch {}
+  const urlCookies = await getCookies({ url: sourceUrl });
+  const bases = loginCookieBases(domains, sourceUrl, urlCookies);
+  const lists = [urlCookies];
+  for (const domain of bases) {
+    lists.push(await getCookies({ domain }));
+  }
 
-  for (const domain of hosts) {
-    const list = await new Promise((resolve) =>
-      chrome.cookies.getAll({ domain }, (res) => resolve(res || []))
-    );
+  for (const list of lists) {
     for (const c of list) {
+      if (!isInLoginScope(c.domain, bases)) continue;
       const key = `${c.domain}|${c.path}|${c.name}`;
-      all.set(key, {
-        name: c.name,
-        value: c.value,
-        domain: c.domain,
-        path: c.path,
-        secure: Boolean(c.secure),
-        httpOnly: Boolean(c.httpOnly),
-        expirationDate: c.expirationDate ?? null,
-      });
+      all.set(key, toBridgeCookie(c));
     }
   }
   return Array.from(all.values());
