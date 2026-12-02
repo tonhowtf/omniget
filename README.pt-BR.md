@@ -38,6 +38,10 @@
 </p>
 
 <p align="center">
+  Apoiado por <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 

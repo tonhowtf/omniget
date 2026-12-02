@@ -38,6 +38,10 @@
 </p>
 
 <p align="center">
+  При поддержке <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   Это оригинальный OmniGet. Официальные сборки выходят только из этого репозитория и с <a href="https://getomniget.com">getomniget.com</a>. См. <a href="#официальные-каналы">официальные каналы</a>.
 </p>
 
