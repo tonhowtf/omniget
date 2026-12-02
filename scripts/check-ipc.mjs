@@ -298,7 +298,7 @@ export function lexSvelte(src) {
     mask[nl] = 10;
     nl = src.indexOf("\n", nl + 1);
   }
-  const tok = /<!--|<(?:script|style)\b[^>]*>|\{/g;
+  const tok = /<!--|<(?:script|style)\b[^>]*>|\{/gi;
   let m;
   while ((m = tok.exec(src))) {
     const i = m.index;
@@ -315,9 +315,10 @@ export function lexSvelte(src) {
         tok.lastIndex = end + 1;
       }
     } else {
-      const isScript = hit.charCodeAt(1) === 115 && hit.charCodeAt(2) === 99;
-      const closeTag = isScript ? "</script>" : "</style>";
-      const close = src.indexOf(closeTag, i + hit.length);
+      const isScript = hit.slice(1, 7).toLowerCase() === "script";
+      const closeTag = isScript ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+      closeTag.lastIndex = i + hit.length;
+      const close = closeTag.exec(src)?.index ?? -1;
       const bodyStart = i + hit.length;
       const bodyEnd = close < 0 ? L : close;
       if (isScript) {
@@ -855,7 +856,7 @@ export async function runIpcCheck(rootDir = ROOT) {
   function* callSites(f, callee, { member = "none" } = {}) {
     if (!f.mask.includes(callee)) return;
     const lead = member === "only" ? "(?<=\\.)" : member === "also" ? "(?<![\\w$])" : "(?<![\\w$.])";
-    const re = new RegExp(`${lead}${callee.replace(/\$/g, "\\$")}\\s*(?=[<(])`, "g");
+    const re = new RegExp(`${lead}${callee.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(?=[<(])`, "g");
     let m;
     while ((m = re.exec(f.mask))) {
       const before = f.mask.slice(Math.max(0, m.index - 40), m.index);
@@ -1003,7 +1004,7 @@ export async function runIpcCheck(rootDir = ROOT) {
 
   const rustConsts = new Map();
   const constDecls = [];
-  const constPre = /\b(?:const|static)\s+(?:\/\*[\s\S]*?\*\/\s*)*[A-Z_][A-Z0-9_]*\s*:\s*&(?:'static\s+)?str\s*=\s*"/;
+  const constPre = /\b(?:const|static)\s+(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*)*[A-Z_][A-Z0-9_]*\s*:\s*&(?:'static\s+)?str\s*=\s*"/;
   for (const r of rust) {
     if (!r.src.includes("str") || !constPre.test(r.src)) {
       continue;

@@ -5,9 +5,7 @@ export function scanImagesInDocument(doc = globalThis.document, win = globalThis
   const normalize = (raw) => {
     if (typeof raw !== "string") return null;
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("blob:") || trimmed.startsWith("javascript:")) {
-      return null;
-    }
+    if (!trimmed) return null;
     try {
       const u = new URL(trimmed, baseHref);
       if (u.protocol !== "http:" && u.protocol !== "https:") return null;

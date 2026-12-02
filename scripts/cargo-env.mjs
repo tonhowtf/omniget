@@ -29,5 +29,10 @@ export function cargoEnv(base = process.env) {
 }
 
 export function cargoEnvSummary(env) {
-  return `${env.RUSTC_WRAPPER ? " (sccache)" : ""}${env.CARGO_TARGET_DIR ? ` target=${env.CARGO_TARGET_DIR}` : ""}`;
+  const target = !env.CARGO_TARGET_DIR
+    ? ""
+    : env.CARGO_TARGET_DIR === sharedTargetDir
+      ? ` target=${sharedTargetDir}`
+      : " target=custom";
+  return `${env.RUSTC_WRAPPER ? " (sccache)" : ""}${target}`;
 }
