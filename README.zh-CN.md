@@ -59,7 +59,7 @@
     <td><img src="assets/readme/paste-link.gif" alt="在主页粘贴一个链接，视频卡片出现，点击“下载视频”，“下载”页面显示它下载完成" /></td>
   </tr>
   <tr>
-    <td valign="top">粘贴一行就能连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI。智能体可以下载、转写、读取需要登录的页面和你的聊天，任何破坏性操作之前都会等你点击确认。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
+    <td valign="top">粘贴一行就能连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI。智能体可以下载、转写、读取需要登录的页面和你的聊天。新的连接和清理操作会在 OmniGet 窗口里等你点击确认。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
     <td valign="top">粘贴链接，选好画质，按回车。视频、音频、图集、种子和你买过的课程都能下。不用开终端，不用装 Python，也不用再装别的。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
   </tr>
 </table>

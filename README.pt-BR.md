@@ -59,7 +59,7 @@
     <td><img src="assets/readme/paste-link.gif" alt="Um link é colado na tela inicial, o cartão do vídeo aparece, Baixar vídeo é clicado e a tela Downloads mostra o download terminar" /></td>
   </tr>
   <tr>
-    <td valign="top">Uma linha colada conecta o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI. O agente baixa, transcreve, lê páginas logadas e as suas conversas, e espera o seu clique antes de qualquer ação destrutiva.<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
+    <td valign="top">Uma linha colada conecta o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI. O agente baixa, transcreve, lê páginas logadas e as suas conversas. Conexões novas e limpezas esperam o seu clique na janela do OmniGet.<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
     <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Vídeo, áudio, galerias, torrents e os cursos que você comprou. Sem terminal, sem Python, nada mais para instalar.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
   </tr>
 </table>

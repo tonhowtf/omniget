@@ -59,7 +59,7 @@
     <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, the video card appears, Download video is clicked and the Downloads page shows it finish" /></td>
   </tr>
   <tr>
-    <td valign="top">One pasted line connects Claude Code, Codex, Cursor, VS Code or Gemini CLI. The agent downloads, transcribes, reads logged-in pages and your chats, and waits for your click before anything destructive.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
+    <td valign="top">One pasted line connects Claude Code, Codex, Cursor, VS Code or Gemini CLI. The agent downloads, transcribes, reads logged-in pages and your chats. New connections and cleanups wait for your click in the OmniGet window.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
     <td valign="top">Paste a link, pick a quality, press Enter. Video, audio, galleries, torrents and the courses you bought. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
   </tr>
 </table>
