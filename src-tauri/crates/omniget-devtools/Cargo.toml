@@ -12,7 +12,7 @@ ignored = ["omniget-workspace-hack"]
 
 [dependencies]
 async-trait = "0.1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 encoding_rs = "0.8"
