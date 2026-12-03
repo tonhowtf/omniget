@@ -54,7 +54,7 @@ tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 tower-http = { version = "0.6", features = ["cors"] }
-constant_time_eq = "0.4"
+constant_time_eq = "0.6"
 socket2 = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
