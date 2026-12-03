@@ -51,7 +51,7 @@ walkdir = "2"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-libunftp = { version = "0.24", default-features = false, features = ["ring"] }
+libunftp = { version = "0.25", default-features = false, features = ["ring"] }
 unftp-sbe-fs = "0.4"
 unftp-core = "0.1"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
