@@ -162,7 +162,7 @@ async fn serve(
     if !host_ok {
         return not_found();
     }
-    if !omniget_core::core::canvas::model::is_safe_id(&ws) || !super::artifacts::valid_id(&id) {
+    if !omniget_canvas_core::canvas::model::is_safe_id(&ws) || !super::artifacts::valid_id(&id) {
         return not_found();
     }
     let rel = PathBuf::from(&file);
@@ -178,7 +178,7 @@ async fn serve(
         return not_found();
     }
     let base = super::artifacts::root(&s, &ws).join(&id);
-    let found = tokio::task::spawn_blocking(move || {
+    let found = omniget_core::core::blocking::spawn_blocking(move || {
         let base = base.canonicalize().ok()?;
         let target = base.join(rel).canonicalize().ok()?;
         if !target.starts_with(&base) {

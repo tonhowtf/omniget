@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use super::policy::Principal;
-use omniget_core::core::washmybelly::{approvals, plan::Source, store::Ctx, tools};
+use omniget_washmybelly::{approvals, plan::Source, store::Ctx, tools};
 
 pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Result<Value, String> {
     match name {
@@ -17,7 +17,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if target.is_empty() {
                 return Err("INVALID_ARGUMENTS".into());
             }
-            let approval = tauri::async_runtime::spawn_blocking(move || {
+            let approval = crate::omniget_ipc::spawn_blocking(move || {
                 let ctx = Ctx::app()?;
                 if is_exec {
                     approvals::request_execute(&ctx, &target, &client)

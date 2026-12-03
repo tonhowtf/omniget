@@ -288,5 +288,51 @@ pub fn classify_download_error(error: &str) -> (&str, &str) {
         );
     }
 
+    if lower.contains("preview only")
+        || lower.contains("only a preview")
+        || lower.contains("members-only")
+        || lower.contains("join this channel")
+    {
+        return (
+            "auth_required",
+            "This video only offers a preview without signing in.",
+        );
+    }
+
+    if lower.contains("is live") || lower.contains("live event will begin") {
+        return (
+            "live_stream",
+            "This link is a live stream. Use Live Record to capture it.",
+        );
+    }
+
     ("unknown", error)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorAction {
+    SignIn,
+    Verify,
+    RecordLive,
+    UseExtension,
+    CheckProxy,
+    Retry,
+    RepairTools,
+    None,
+}
+
+pub fn classify_download_error_action(error: &str) -> (&str, &str, ErrorAction) {
+    let (cat, msg) = classify_download_error(error);
+    let action = match cat {
+        "auth_required" => ErrorAction::SignIn,
+        "captcha_required" | "bot_check" => ErrorAction::Verify,
+        "live_stream" => ErrorAction::RecordLive,
+        "extractor_failure" | "unsupported_url" | "format_unavailable" => ErrorAction::UseExtension,
+        "egress_failed" | "geo_blocked" | "access_denied" => ErrorAction::CheckProxy,
+        "rate_limited" | "network" | "timeout" => ErrorAction::Retry,
+        "ffmpeg_needed" | "ytdlp_needed" | "ytdlp_outdated" => ErrorAction::RepairTools,
+        _ => ErrorAction::None,
+    };
+    (cat, msg, action)
 }

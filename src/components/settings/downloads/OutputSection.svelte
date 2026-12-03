@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { getSettings, saveSettings, chooseFolder, toggleBool } from "../settings-helpers";
+  import type { ConflictPolicy, HeaderPreset } from "$lib/stores/settings-v3-types";
   import { createSettingsDraft } from "$lib/stores/settings-drafts.svelte";
   import SettingGroup from "../rebrand/SettingGroup.svelte";
   import SettingRow from "../rebrand/SettingRow.svelte";
@@ -80,6 +81,61 @@
     const value = speedNum && speedNum > 0 ? `${speedNum}${speedUnit}` : "";
     void saveSettings({ download: { speed_limit: value } });
   }
+
+  let githubMirrorsText = $state("");
+  let hfMirrorText = $state("");
+  let newPresetName = $state("");
+  let newPresetHost = $state("");
+  let newPresetHeaders = $state("");
+  let newPresetUa = $state("");
+
+  $effect(() => {
+    githubMirrorsText = (settings?.download.github_mirrors ?? []).join("\n");
+    hfMirrorText = settings?.download.huggingface_mirror ?? "";
+  });
+
+  function saveMirrors() {
+    const mirrors = githubMirrorsText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    void saveSettings({
+      download: {
+        github_mirrors: mirrors,
+        huggingface_mirror: hfMirrorText.trim(),
+      },
+    });
+  }
+
+  function addHeaderPreset() {
+    const name = newPresetName.trim();
+    if (!name) return;
+    const headers: [string, string][] = [];
+    for (const line of newPresetHeaders.split(/\r?\n/)) {
+      const idx = line.indexOf(":");
+      if (idx <= 0) continue;
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (k) headers.push([k, v]);
+    }
+    const existing = settings?.download.header_presets ?? [];
+    const next: HeaderPreset[] = [
+      ...existing.filter((p) => p.name.toLowerCase() !== name.toLowerCase()),
+      { name, host_pattern: newPresetHost.trim(), headers, user_agent: newPresetUa.trim() },
+    ];
+    void saveSettings({ download: { header_presets: next } });
+    newPresetName = "";
+    newPresetHost = "";
+    newPresetHeaders = "";
+    newPresetUa = "";
+  }
+
+  function removeHeaderPreset(name: string) {
+    const existing = settings?.download.header_presets ?? [];
+    void saveSettings({
+      download: { header_presets: existing.filter((p) => p.name !== name) },
+    });
+  }
 </script>
 
 {#snippet folderArt()}
@@ -136,6 +192,25 @@
     <SettingRow id="dl-skip-existing" label={$t("settings.download.skip_existing")} help={$t("settings.download.skip_existing_desc")} settingKey="settings.download.skip_existing" status="download.skip_existing">
       {#snippet control(c)}<Toggle id={c.id} describedBy={c.describedBy} on={d.skip_existing} onclick={() => toggleBool("download", "skip_existing", d.skip_existing)} />{/snippet}
     </SettingRow>
+    <SettingRow id="dl-conflict-policy" label={$t("settings.download.conflict_policy")} help={$t("settings.download.conflict_policy_desc")} settingKey="settings.download.conflict_policy" status="download.conflict_policy">
+      {#snippet control(c)}
+        <select
+          id={c.id}
+          class="select"
+          aria-describedby={c.describedBy}
+          value={d.conflict_policy ?? "keep_both"}
+          onchange={(e) => saveSettings({ download: { conflict_policy: e.currentTarget.value as ConflictPolicy } })}
+        >
+          <option value="keep_both">{$t("settings.download.conflict_keep_both")}</option>
+          <option value="overwrite_trash">{$t("settings.download.conflict_overwrite_trash")}</option>
+          <option value="overwrite">{$t("settings.download.conflict_overwrite")}</option>
+          <option value="skip">{$t("settings.download.conflict_skip")}</option>
+        </select>
+      {/snippet}
+    </SettingRow>
+    <SettingRow id="dl-preserve-mtime" label={$t("settings.download.preserve_last_modified")} help={$t("settings.download.preserve_last_modified_desc")} settingKey="settings.download.preserve_last_modified" status="download.preserve_last_modified">
+      {#snippet control(c)}<Toggle id={c.id} describedBy={c.describedBy} on={d.preserve_last_modified ?? true} onclick={() => toggleBool("download", "preserve_last_modified", d.preserve_last_modified ?? true)} />{/snippet}
+    </SettingRow>
 
     <MoreOptions id="files" bind:open={moreOpen}>
       <form class="template-form" onsubmit={(e) => { e.preventDefault(); saveTemplate(); }}>
@@ -190,6 +265,36 @@
       <div data-setting-key="omnibox.adv.templates_title">
         <ManagerLink href={"/?panel=download-advanced"} titleKey={"omnibox.adv.templates_title"} hintKey={"omnibox.adv.templates_empty"} />
       </div>
+      <SettingRow id="dl-github-mirrors" label={$t("settings.download.github_mirrors")} help={$t("settings.download.github_mirrors_desc")} settingKey="settings.download.github_mirrors">
+        {#snippet control(c)}
+          <textarea id={c.id} class="input-text" rows="2" dir="ltr" spellcheck="false" bind:value={githubMirrorsText} onblur={saveMirrors} placeholder="https://mirror.example.com/"></textarea>
+        {/snippet}
+      </SettingRow>
+      <SettingRow id="dl-hf-mirror" label={$t("settings.download.huggingface_mirror")} help={$t("settings.download.huggingface_mirror_desc")} settingKey="settings.download.huggingface_mirror">
+        {#snippet control(c)}
+          <input id={c.id} type="text" class="input-text" dir="ltr" spellcheck="false" bind:value={hfMirrorText} onblur={saveMirrors} placeholder="https://hf-mirror.com" />
+        {/snippet}
+      </SettingRow>
+      <div class="presets-box">
+        <span class="presets-title">{$t("settings.download.header_presets")}</span>
+        {#if (d.header_presets ?? []).length > 0}
+          <ul class="presets-list">
+            {#each d.header_presets ?? [] as preset (preset.name)}
+              <li class="preset-item">
+                <span><strong>{preset.name}</strong>{#if preset.host_pattern} · <code dir="ltr">{preset.host_pattern}</code>{/if} ({preset.headers.length})</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick={() => removeHeaderPreset(preset.name)}>{$t("settings.rebrand.downloads.remove")}</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <div class="preset-form">
+          <input type="text" class="input-text" bind:value={newPresetName} placeholder={$t("settings.download.preset_name_placeholder") as string} />
+          <input type="text" class="input-text" dir="ltr" spellcheck="false" bind:value={newPresetHost} placeholder="*.example.com" />
+          <textarea class="input-text" rows="2" dir="ltr" spellcheck="false" bind:value={newPresetHeaders} placeholder="Authorization: Bearer …"></textarea>
+          <input type="text" class="input-text" dir="ltr" spellcheck="false" bind:value={newPresetUa} placeholder={$t("settings.advanced.user_agent_placeholder") as string} />
+          <button type="button" class="btn btn-secondary btn-sm" disabled={!newPresetName.trim()} onclick={addHeaderPreset}>{$t("settings.download.preset_add")}</button>
+        </div>
+      </div>
     </MoreOptions>
   </SettingGroup>
 {/if}
@@ -219,4 +324,9 @@
   .art-line { fill: none; stroke: var(--content-border); }
   .art-button { fill: var(--accent); opacity: 0.8; }
   .art-accent { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .presets-box { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-2); border-block-start: 1px solid var(--separator); }
+  .presets-title { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+  .presets-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .preset-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+  .preset-form { display: grid; gap: var(--space-1); }
 </style>

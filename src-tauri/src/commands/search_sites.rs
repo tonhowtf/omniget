@@ -208,7 +208,7 @@ async fn search_archive(query: &str, n: u32) -> Result<Vec<SiteHit>, String> {
     Ok(parse_archive(&body))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn search_sites(
     query: String,
     sites: Vec<String>,

@@ -181,7 +181,7 @@ pub async fn enqueue(app: &AppHandle, plan: Plan) -> Result<u64, String> {
     Ok(started.id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_download(app: AppHandle, req: TubeDownloadReq) -> Result<String, String> {
     if req.video_id.len() != 11 {
         return Err("Invalid video id".into());

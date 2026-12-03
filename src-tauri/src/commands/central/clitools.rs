@@ -5,7 +5,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| format!("{}: {e}", ct::ERR_FAILED))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn clitools_list() -> Result<Value, String> {
     to_value(&json!({
         "tools": ct::list(),
@@ -14,10 +14,10 @@ pub async fn clitools_list() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn clitools_detect(force: Option<bool>) -> Result<Value, String> {
     let force = force.unwrap_or(false);
-    let list = tauri::async_runtime::spawn_blocking(move || {
+    let list = crate::omniget_ipc::spawn_blocking(move || {
         tauri::async_runtime::block_on(detect::detect_all(force))
     })
     .await

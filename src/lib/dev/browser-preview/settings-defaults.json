@@ -64,7 +64,12 @@
     "bilibili_cdn_prefer_alternatives": false,
     "bilibili_preferred_qn": 200,
     "bilibili_preferred_codec": 20,
-    "bilibili_preferred_audio_qn": 30300
+    "bilibili_preferred_audio_qn": 30300,
+    "conflict_policy": "keep_both",
+    "preserve_last_modified": true,
+    "header_presets": [],
+    "github_mirrors": [],
+    "huggingface_mirror": ""
   },
   "advanced": {
     "max_concurrent_segments": 20,
@@ -76,6 +81,9 @@
     "torrent_auto_trackers": true,
     "torrent_upnp": true,
     "torrent_stop_seeding": false,
+    "torrent_seed_ratio_limit": 0,
+    "torrent_seed_time_limit_minutes": 0,
+    "menu_bar_speed": false,
     "prevent_sleep": true,
     "cookies_from_browser": "",
     "twitter_manual_cookie": "",
@@ -92,7 +100,8 @@
     "host": "",
     "port": 8080,
     "username": "",
-    "password": ""
+    "password": "",
+    "bypass_system_proxy": false
   },
   "onboarding_completed": false,
   "start_with_system": false,
@@ -120,7 +129,10 @@
   "bridge": {
     "enabled": true,
     "port": 0,
-    "token": ""
+    "token": "",
+    "aria2_rpc_enabled": false,
+    "aria2_rpc_port": 16800,
+    "has_aria2_rpc_secret": false
   },
   "league": {
     "enabled": true,

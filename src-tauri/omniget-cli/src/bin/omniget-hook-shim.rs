@@ -8,7 +8,7 @@ fn main() {
         })
         .unwrap_or_default();
     if called_as == "omniget" {
-        std::process::exit(omniget_core::core::canvas::client::multicall_main());
+        std::process::exit(omniget_canvas_core::canvas::client::multicall_main());
     }
     std::process::exit(omniget_core::core::agentkit::convert::hook_shim::main_entry());
 }

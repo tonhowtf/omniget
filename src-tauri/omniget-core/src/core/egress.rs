@@ -36,7 +36,7 @@ pub struct Policy {
 #[derive(Clone)]
 pub struct Upstream {
     proxy: String,
-    route: Option<crate::core::telegram::net::route::Route>,
+    route: Option<crate::core::net_route::route::Route>,
 }
 impl std::fmt::Debug for Upstream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -45,7 +45,7 @@ impl std::fmt::Debug for Upstream {
 }
 impl Upstream {
     pub fn new(proxy: &str) -> Self {
-        use crate::core::telegram::net::route::{Route, RouteKind, RouteSource};
+        use crate::core::net_route::route::{Route, RouteKind, RouteSource};
         let route = url::Url::parse(proxy).ok().and_then(|url| {
             let kind = match url.scheme() {
                 "http" => RouteKind::Http,
@@ -74,7 +74,7 @@ impl Upstream {
     async fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         if self.route.is_some() {
             if let Ok(found) =
-                crate::core::telegram::net::dns::resolve_doh_through(host, &self.proxy).await
+                crate::core::net_route::dns::resolve_doh_through(host, &self.proxy).await
             {
                 return Ok(found
                     .into_iter()
@@ -85,7 +85,7 @@ impl Upstream {
         Ok(tokio::net::lookup_host((host, port)).await?.collect())
     }
     async fn connect(&self, target: SocketAddr) -> io::Result<TcpStream> {
-        use crate::core::telegram::net::{
+        use crate::core::net_route::{
             route::RouteKind,
             tunnel::{self, Target},
         };

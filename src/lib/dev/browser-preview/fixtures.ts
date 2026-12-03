@@ -1,6 +1,7 @@
 import defaults from "./settings-defaults.json";
 import { converterDialog, converterFixtures } from "./converter";
 import { paletteDialog, paletteFixtures } from "./palette";
+import { brandingFixtures } from "./branding";
 import { fontsDialog, fontsFixtures } from "./fonts";
 import { iconsDialog, iconsFixtures } from "./icons";
 import { motionDialog, motionFixtures, motionSaveDialog } from "./motion";
@@ -11,6 +12,7 @@ import { dictationDialog, dictationFixtures } from "./dictation";
 import { componentsDialog, componentsFixtures } from "./components";
 import { phonechatDialog, phonechatFixtures, phonechatSaveDialog } from "./phonechat";
 import { marketFixtures } from "./connector-market";
+import { downloadsFixtures } from "./downloads";
 import { guildchatFixtures } from "./guildchat";
 import { socialFixtures } from "./social";
 import { pdfDialog, pdfFixtures, pdfSaveDialog } from "./pdf";
@@ -22,6 +24,7 @@ import { proxyPoolFixtures } from "./proxy-pool";
 import { transferFixtures } from "./transfer";
 import { researchFixtures } from "./research";
 import { quickPanelFixtures } from "./quick-panel";
+import { galleryFixtures } from "./gallery";
 
 type Args = Record<string, unknown>;
 type Fixture = (args: Args) => unknown;
@@ -58,6 +61,7 @@ const previewChatMessages = [
 
 function merge(target: Json, patch: Json) {
   for (const [key, value] of Object.entries(patch)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const current = target[key];
     if (value && typeof value === "object" && !Array.isArray(value) && current && typeof current === "object") {
       merge(current as Json, value as Json);
@@ -156,6 +160,11 @@ export const fixtures: Record<string, Fixture> = {
   },
 
   settings_import_appearance_v3: () => ({ outcome: "already_imported", snapshot: snapshot() }),
+  mark_onboarding_complete: () => {
+    settings.onboarding_completed = true;
+    commit();
+    return null;
+  },
 
   sync_tray_strings: empty,
   usage_tray_sync_strings: empty,
@@ -203,12 +212,18 @@ export const fixtures: Record<string, Fixture> = {
   washmybelly_capabilities: () => ({ os: "macos", modules: [] }),
   gd_status: () => ({
     browser: { open: false, mode: "embedded", installed: [], tabs: [] },
-    connectors: [],
+    connectors: [
+      { manifest: { id: "hotmart", name: "Hotmart", version: "0.1.4", domains: ["hotmart.com"] }, dir: "/preview/connectors/hotmart", dev: false },
+      { manifest: { id: "udemy", name: "Udemy", version: "0.2.0", domains: ["udemy.com"] }, dir: "/preview/connectors/udemy", dev: false },
+      { manifest: { id: "bunkr", name: "Bunkr", version: "0.1.0", domains: ["bunkr.cr"] }, dir: "/preview/connectors/bunkr", dev: false },
+    ],
     invalid_connectors: [],
     jobs: [],
     out_dir: "/preview/Downloads",
   }),
+  gd_sniffed: () => [],
   ...marketFixtures,
+  ...downloadsFixtures,
   roadmap_get: () => ({
     updated: "2026-11-26",
     next_version: "1.0.2",
@@ -262,6 +277,66 @@ export const fixtures: Record<string, Fixture> = {
   imported_archive_count: () => 2,
   import_ytdlp_archive: () => ({ read: 2, added: 2 }),
   export_ytdlp_archive: () => ({ written: 2, skipped: 0 }),
+  expand_url_pattern: ({ pattern }) => ({
+    urls: [String(pattern ?? "").replace(/\[.*?\]|\{.*?\}/g, "1"), String(pattern ?? "").replace(/\[.*?\]|\{.*?\}/g, "2")],
+    total_count: 2,
+    has_tokens: true,
+  }),
+  remote_zip_inspect: ({ url }) => ({
+    url: String(url ?? ""),
+    filename: "release.zip",
+    total_bytes: 12_582_912,
+    central_offset: 12_580_000,
+    tail_offset: 12_517_376,
+    entries: [
+      { index: 0, path: "docs/README.md", raw_name: "docs/README.md", compressed_size: 2048, uncompressed_size: 4096, local_header_offset: 0, window_end: 2100, is_dir: false, encrypted: false },
+      { index: 1, path: "bin/app.bin", raw_name: "bin/app.bin", compressed_size: 5_242_880, uncompressed_size: 10_485_760, local_header_offset: 2100, window_end: 5_245_000, is_dir: false, encrypted: false },
+    ],
+  }),
+  remote_zip_extract: ({ outputDir }) => ({
+    output_dir: String(outputDir ?? "/preview/Downloads"),
+    extracted_files: ["/preview/Downloads/docs/README.md"],
+    total_bytes_fetched: 2100,
+    archive_total_bytes: 12_582_912,
+  }),
+  remote_clip_probe: () => ({ format: "mp4", duration_seconds: 180.5, total_bytes: 45_000_000 }),
+  remote_clip_download: ({ outputDir, startSec, endSec }) => ({
+    filePath: `${String(outputDir ?? "/preview/Downloads")}/clip_${startSec}s-${endSec}s.mp4`,
+    bytesWritten: 2_500_000,
+    totalBytes: 45_000_000,
+    segStartTime: Number(startSec ?? 0),
+    segDuration: Math.max(1, Number(endSec ?? 10) - Number(startSec ?? 0)),
+  }),
+  compute_download_checksum: ({ algorithm, expected }) => {
+    const alg = String(algorithm ?? "sha256");
+    const hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    return {
+      algorithm: alg,
+      hash,
+      file_size: 1048576,
+      expected: expected ? String(expected) : null,
+      matched: expected ? String(expected).toLowerCase().includes(hash) : null,
+    };
+  },
+  edit_download_task: ({ requeue }) => ({ relinkedPartial: false, requeued: Boolean(requeue) }),
+  torrent_update_files: () => true,
+  cli_install_status: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
+  install_cli_to_path: () => ({ installed: true, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
+  uninstall_cli_from_path: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
+  get_aria2_rpc_info: () => ({
+    enabled: Boolean((settings.bridge as Json | undefined)?.aria2_rpc_enabled),
+    port: Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800),
+    secret: "preview-aria2-secret-token",
+    endpoint: `http://127.0.0.1:${Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800)}/jsonrpc`,
+  }),
+  rotate_aria2_rpc_secret: () => ({
+    enabled: Boolean((settings.bridge as Json | undefined)?.aria2_rpc_enabled),
+    port: Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800),
+    secret: "rotated-preview-aria2-secret",
+    endpoint: `http://127.0.0.1:${Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800)}/jsonrpc`,
+  }),
+  after_downloads_get: () => ({ action: null, pending: 0, saw_work: false, countdown: null }),
+  after_downloads_set: ({ action }) => ({ action: action ?? null, pending: 0, saw_work: false, countdown: null }),
   detect_platform: ({ url }) => {
     const value = String(url ?? "");
     const youtube = /youtube\.com|youtu\.be/.test(value);
@@ -383,7 +458,23 @@ export const fixtures: Record<string, Fixture> = {
   },
   "plugin:dialog|ask": () => confirm("Preview: confirm?"),
   "plugin:dialog|confirm": () => confirm("Preview: confirm?"),
-  "plugin:dialog|message": empty,
+  "plugin:dialog|message": (args) => {
+    const msg = String(args?.message ?? "Preview: confirm?");
+    const buttons = args?.buttons;
+    if (buttons === "OkCancel") return confirm(msg) ? "Ok" : "Cancel";
+    if (buttons === "YesNo") return confirm(msg) ? "Yes" : "No";
+    if (buttons && typeof buttons === "object") {
+      const rec = buttons as Record<string, unknown>;
+      if (Array.isArray(rec.OkCancelCustom) && rec.OkCancelCustom.length >= 2) {
+        return confirm(msg) ? String(rec.OkCancelCustom[0]) : String(rec.OkCancelCustom[1]);
+      }
+      if (Array.isArray(rec.YesNoCancelCustom) && rec.YesNoCancelCustom.length >= 2) {
+        return confirm(msg) ? String(rec.YesNoCancelCustom[0]) : String(rec.YesNoCancelCustom[1]);
+      }
+      if (typeof rec.OkCustom === "string") return rec.OkCustom;
+    }
+    return "Ok";
+  },
   "plugin:clipboard-manager|read_text": () => "",
   "plugin:clipboard-manager|write_text": ({ text }) => navigator.clipboard?.writeText(String(text ?? "")).catch(() => null) ?? null,
   "plugin:shell|open": ({ path }) => {
@@ -392,6 +483,7 @@ export const fixtures: Record<string, Fixture> = {
   },
   ...converterFixtures,
   ...paletteFixtures,
+  ...brandingFixtures,
   ...fontsFixtures,
   ...iconsFixtures,
   ...motionFixtures,
@@ -412,4 +504,79 @@ export const fixtures: Record<string, Fixture> = {
   ...transferFixtures,
   ...researchFixtures,
   ...quickPanelFixtures,
+  phone_status: () => ({
+    enabled: false,
+    running: false,
+    port: 47863,
+    hosts: [],
+    name: "Preview Mac",
+    fingerprint: null,
+    advertised: false,
+    error: null,
+    devices: 0,
+    pairing: null,
+  }),
+  phone_devices: () => [],
+  peer_host_status: () => ({
+    host: {
+      enabled: false,
+      running: false,
+      bindIp: "192.168.1.42",
+      port: 47740,
+      bound: null,
+      interfaces: [{ ip: "192.168.1.42", kind: "lan" }],
+      endpoints: [],
+      devices: 0,
+      pendingPairs: 0,
+      tailscaleHttpsPort: 8443,
+      tailscaleServeUrl: null,
+      privateOnly: true,
+      lastRefused: null,
+      lastError: null,
+      tls: { pin: "sha256/PREVIEWPIN000000000000000000000000000000000=" },
+    },
+    killSwitch: false,
+    desktopPermissions: { os: "macos", accessibility: true, screenRecording: true, guide: [] },
+    hostname: "notebook-a",
+  }),
+  peer_host_start: ({ bindIp }) => ({
+    enabled: true,
+    running: true,
+    bindIp: String(bindIp ?? "192.168.1.42"),
+    port: 47740,
+    bound: `${String(bindIp ?? "192.168.1.42")}:47740`,
+    interfaces: [{ ip: "192.168.1.42", kind: "lan" }],
+    endpoints: [{ kind: "direct", url: "http://192.168.1.42:47740" }],
+    devices: 0,
+    pendingPairs: 0,
+    tailscaleHttpsPort: 8443,
+    tailscaleServeUrl: null,
+    privateOnly: true,
+    lastRefused: null,
+    lastError: null,
+    tls: { pin: "sha256/PREVIEWPIN000000000000000000000000000000000=" },
+  }),
+  peer_host_stop: () => ({ enabled: false, running: false, bindIp: "192.168.1.42", port: 47740, bound: null, interfaces: [{ ip: "192.168.1.42", kind: "lan" }], endpoints: [], devices: 0, pendingPairs: 0, tailscaleHttpsPort: 8443, tailscaleServeUrl: null, privateOnly: true, lastRefused: null, lastError: null, tls: null }),
+  peer_host_pair_code: () => ({ code: "482910", scope: "drive", label: null, expiresAt: new Date(Date.now() + 300000).toISOString() }),
+  peer_kill_switch_set: ({ on }) => Boolean(on),
+  peer_discover: () => [
+    { hostname: "notebook-b", os: "macos", arch: "aarch64", ip: "192.168.1.55", port: 47740, baseUrl: "https://192.168.1.55:47740", pin: "sha256/PREVIEWPEERB0000000000000000000000000000000=", version: "1.0.2" },
+  ],
+  peer_list: () => [],
+  peer_pair: ({ url, name }) => ({
+    id: "preview-peer-1",
+    name: String(name ?? "notebook-b"),
+    baseUrl: String(url ?? "https://192.168.1.55:47740"),
+    pin: "sha256/PREVIEWPEERB0000000000000000000000000000000=",
+    scope: "drive",
+    hostname: "notebook-b",
+    os: "macos",
+    arch: "aarch64",
+    pairedAt: new Date().toISOString(),
+    lastSeenMs: Date.now(),
+  }),
+  peer_ping: () => ({ ok: true, rttMs: 2, hostname: "notebook-b", os: "macos", arch: "aarch64", killSwitch: false }),
+  peer_remove: () => true,
+  peer_desktop_permissions: () => ({ os: "macos", accessibility: true, screenRecording: true, guide: [] }),
+  ...galleryFixtures,
 };

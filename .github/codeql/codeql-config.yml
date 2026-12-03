@@ -1,0 +1,6 @@
+name: OmniGet CodeQL
+
+# Vendored third-party code is reviewed upstream; PDF encryption constants and
+# RC4 there are required by the PDF specification.
+paths-ignore:
+  - src-tauri/vendor

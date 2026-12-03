@@ -8,6 +8,7 @@
     platformVisual,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
+  import PlatformLogo from "./PlatformLogo.svelte";
   import SpotlightCard from "./SpotlightCard.svelte";
 
   let {
@@ -30,6 +31,11 @@
   let lessonCount = $derived(collectDownloadable(course).length);
   let moduleCount = $derived(countModules(course));
   let drmCount = $derived(countDrm(course));
+
+  $effect(() => {
+    void cover;
+    imgFailed = false;
+  });
 </script>
 
 <SpotlightCard accent={visual.color} class="course-card-wrap">
@@ -52,22 +58,26 @@
         {:else}
           <div class="cover-art" aria-hidden="true">
             <div class="cover-grid"></div>
-            <div class="cover-emblem" style:--emblem-color={visual.color}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                {@html visual.iconPaths}
-              </svg>
+            <div class="cover-emblem">
+              <PlatformLogo id={connectorId} name="" size={52} rounded="lg" />
             </div>
           </div>
         {/if}
 
         <div class="cover-scrim" aria-hidden="true"></div>
 
+        {#if cover && !imgFailed && connectorId}
+          <div class="cover-corner-logo" aria-hidden="true">
+            <PlatformLogo id={connectorId} name="" size={26} rounded="md" />
+          </div>
+        {/if}
+
         <div class="cover-badges">
           <span class="badge-glass">
             {$t("global_dl.items_count", { count: lessonCount })}
           </span>
           {#if drmCount > 0}
-            <span class="badge-drm" title={$t("global_dl.drm_tooltip")}>
+            <span class="badge-drm" title={$t("global_dl.drm_tooltip") as string}>
               {$t("global_dl.drm")} · {drmCount}
             </span>
           {/if}
@@ -141,7 +151,7 @@
     aspect-ratio: 16 / 9;
     width: 100%;
     overflow: hidden;
-    border-bottom: 1px solid var(--hairline);
+    border-bottom: var(--hairline, 1px) solid var(--content-border);
   }
 
   .cover img {
@@ -175,15 +185,6 @@
 
   .cover-emblem {
     position: relative;
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    display: grid;
-    place-items: center;
-    color: var(--emblem-color);
-    background: color-mix(in srgb, var(--emblem-color) 16%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--emblem-color) 35%, transparent);
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--emblem-color) 20%, transparent);
     transition: transform 220ms var(--ease-out, ease-out);
   }
 
@@ -191,9 +192,11 @@
     transform: scale(1.06);
   }
 
-  .cover-emblem svg {
-    width: 24px;
-    height: 24px;
+  .cover-corner-logo {
+    position: absolute;
+    top: 8px;
+    inset-inline-start: 8px;
+    z-index: 2;
   }
 
   .cover-scrim {
@@ -217,10 +220,10 @@
 
   .badge-glass,
   .badge-drm {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     padding: 2px 8px;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
   }
@@ -232,7 +235,7 @@
   }
 
   .badge-drm {
-    background: rgba(217, 70, 62, 0.82);
+    background: color-mix(in srgb, var(--error) 84%, black);
     color: #fff;
   }
 
@@ -253,7 +256,7 @@
   .title-btn:focus-visible {
     outline: var(--focus-ring);
     outline-offset: 2px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
   }
 
   h3 {

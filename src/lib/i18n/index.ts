@@ -1,20 +1,17 @@
 import { I18n } from "sveltekit-i18n";
 import stores from "@sveltekit-i18n/extension-stores";
 import { derived, type Readable, type Writable } from "svelte/store";
-import en from "./en.json";
 
 const config = {
   initLocale: "en",
   fallbackLocale: "en",
-  translations: { en },
   loaders: [
-    
     {
       locale: "en",
       namespace: "",
       loader: async () => (await import("./en.json")).default,
     },
-	{
+    {
       locale: "ru",
       namespace: "",
       loader: async () => (await import("./ru.json")).default,

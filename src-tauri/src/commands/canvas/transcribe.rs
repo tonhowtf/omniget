@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_audio_extract(
     app: AppHandle,
     workspace_id: String,
@@ -15,7 +15,7 @@ pub async fn canvas_audio_extract(
     crate::mcp::canvas::media_tool(&app, "canvas_media_to_audio", a).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_transcribe_start(
     app: AppHandle,
     workspace_id: String,

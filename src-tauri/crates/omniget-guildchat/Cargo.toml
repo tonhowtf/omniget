@@ -1,0 +1,33 @@
+[package]
+name = "omniget-guildchat"
+version = "1.0.2"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = ["omniget-workspace-hack"]
+
+[dependencies]
+base64 = "0.22.1"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = "1"
+futures = "0.3"
+omniget-app-hooks = { path = "../omniget-app-hooks" }
+omniget-core = { path = "../../omniget-core" }
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand = "0.10.0"
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "socks"] }
+rsa = "0.9"
+sanitize-filename = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.30.0", features = ["native-tls"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+tracing = "0.1"

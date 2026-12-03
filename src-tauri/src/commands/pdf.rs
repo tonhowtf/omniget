@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter};
 
-use omniget_core::core::pdf::{
+use omniget_convert::pdf::{
     self, files, Control, ImageLayout, PageSpec, PdfError, PdfFailure, PdfInfo, Preset,
 };
 
@@ -77,7 +77,7 @@ impl Drop for Job {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, PdfError> + Send + 'static,
 ) -> Result<T, PdfFailure> {
-    match tokio::task::spawn_blocking(work).await {
+    match omniget_core::core::blocking::spawn_blocking(work).await {
         Ok(result) => result.map_err(PdfFailure::from),
         Err(e) => Err(PdfFailure {
             code: "io",
@@ -93,20 +93,22 @@ fn saved(path: PathBuf, size_bytes: u64) -> SavedFile {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_inspect(paths: Vec<String>) -> Vec<PdfInfo> {
-    tokio::task::spawn_blocking(move || paths.iter().map(|p| pdf::inspect(Path::new(p))).collect())
-        .await
-        .unwrap_or_default()
+    omniget_core::core::blocking::spawn_blocking(move || {
+        paths.iter().map(|p| pdf::inspect(Path::new(p))).collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_bytes(path: String) -> Result<Response, PdfFailure> {
     let bytes = blocking(move || files::read_pdf_bytes(Path::new(&path))).await?;
     Ok(Response::new(bytes))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_save(
     sources: Vec<String>,
     outputs: Vec<OutputPlan>,
@@ -124,7 +126,7 @@ pub async fn pdf_save(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_compress(
     app: AppHandle,
     job_id: String,
@@ -172,9 +174,9 @@ pub async fn pdf_compress(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_expand_images(paths: Vec<String>) -> Vec<String> {
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
         pdf::expand_images(&paths)
             .into_iter()
@@ -185,7 +187,7 @@ pub async fn pdf_expand_images(paths: Vec<String>) -> Vec<String> {
     .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_image_thumb(path: String) -> Result<Response, PdfFailure> {
     let bytes = blocking(move || {
         let failed = || PdfError::Image(path.clone());
@@ -212,7 +214,7 @@ pub async fn pdf_image_thumb(path: String) -> Result<Response, PdfFailure> {
     Ok(Response::new(bytes))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn pdf_from_images(
     app: AppHandle,
     job_id: String,
@@ -244,7 +246,7 @@ pub async fn pdf_from_images(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn pdf_cancel(job_id: String) {
     if let Ok(map) = JOBS.lock() {
         if let Some(flag) = map.as_ref().and_then(|m| m.get(&job_id)) {

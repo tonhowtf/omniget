@@ -44,9 +44,28 @@ for (const [suffix, platform] of PLATFORMS) {
     console.error(`missing ${bundle} next to ${sig}`);
     process.exit(1);
   }
+  const deltas = [];
+  for (const df of files) {
+    if (!df.startsWith(`${bundle}.from-`) || !df.endsWith(".omnidelta.json")) continue;
+    const meta = JSON.parse(readFileSync(join(dir, df), "utf8"));
+    const sigFile = `${meta.patch_file}.sig`;
+    deltas.push({
+      from_version: meta.from_version,
+      from_sha256: meta.from_sha256,
+      to_sha256: meta.to_sha256,
+      patch_sha256: meta.patch_sha256,
+      patch_size: meta.patch_size,
+      algorithm: meta.algorithm,
+      url: `${base}/v${version}/${meta.patch_file}`,
+      ...(files.includes(sigFile)
+        ? { signature: readFileSync(join(dir, sigFile), "utf8").trim() }
+        : {}),
+    });
+  }
   manifest.platforms[platform] = {
     signature: readFileSync(join(dir, sig), "utf8").trim(),
     url: `${base}/v${version}/${bundle}`,
+    ...(deltas.length > 0 ? { deltas } : {}),
   };
 }
 

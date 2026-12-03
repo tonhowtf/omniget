@@ -2,6 +2,14 @@
 
 What changed in each OmniGet release, newest first. Downloads and checksums are on [getomniget.com/download](https://getomniget.com/download).
 
+## 1.0.3 (2026-12-02)
+
+OmniGet 1.0.3 is a downloads release. Every download has a details panel with its segments, a checksum check and a way to replace an expired link without losing what is already saved, the list can be searched, sorted and cleared in bulk, and a bell keeps finished downloads and errors in one place. You choose what happens when a file already exists, keep the server's modified date, limit the speed, save header presets and use them in rules, and stop seeding a torrent at a ratio or after a time. Links to GitHub releases, Hugging Face models and datasets, arXiv papers and FTP servers download directly, with optional mirrors for GitHub and Hugging Face, and a ZIP on a server can be opened to take only the files you pick.
+
+An Aria2 JSON-RPC server, off by default and bound to this computer, takes tasks from AriaNg and scripts. The omniget command installs to your PATH from Settings and gains doctor, queue, schema, serve and tube commands. Gallery joins the superpowers as one library for finished downloads, saved pages and cloned sites, and Branding keeps brand kits with colors, type, logo and voice. The browser extension shows a download button over media, can take over the browser's downloads and saves a page or a whole site to the Gallery. Two computers on the same network can pair over pinned TLS so an agent on one can use the other. The first run asks whether to connect a coding agent or just download, and store helpers update themselves when used. A Phone app section in Settings, off by default, lets a paired phone on the same Wi-Fi send links to this computer, follow downloads and save files from the library, paired by QR code or a 6-digit code over pinned TLS. Agents can send an image or any other file to a phone chat, with an optional caption.
+
+Fixes: the local bridge no longer registers the same route twice, and the Read directory login is dropped by clearing it.
+
 ## 1.0.2 (2026-11-27)
 
 OmniGet 1.0.2 lets you choose the audio language of a download and gives a compatible H.264 MP4 from every download engine, direct downloads included. A proxy pool serves downloads, Scrape and the HTTP tool, a Downloads only switch hides Tools and the Canvas, and Quick tools in the menu bar or tray paste a link to download, keep the computer awake, show CPU, memory, disk and network, set the volume per app and keep a clipboard history in memory only. Phone Chats can reply, react, send files, tag chats and answer by itself with your rules, the Canvas gains return points before every agent turn, a list of agents waiting for you, a spending limit meter and a lead terminal, and About & community shows the roadmap and takes ideas.

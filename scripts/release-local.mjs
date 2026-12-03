@@ -58,6 +58,15 @@ if (stage !== "all" && !target.includes("windows")) fail("--stage only applies t
 
 function run(cmd, cmdArgs, opts = {}) {
   console.log(`$ ${cmd} ${cmdArgs.join(" ")}`);
+  spawnChecked(cmd, cmdArgs, opts);
+}
+
+function runMasked(cmd, cmdArgs, shown, opts = {}) {
+  console.log(`$ ${cmd} ${shown.join(" ")}`);
+  spawnChecked(cmd, cmdArgs, opts);
+}
+
+function spawnChecked(cmd, cmdArgs, opts) {
   const shell = process.platform === "win32" && cmd === "pnpm";
   const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: "inherit", shell, ...opts });
   if (r.status !== 0) fail(`${cmd} exited with ${r.status}${r.error ? ` (${r.error.message})` : ""}`);
@@ -133,7 +142,7 @@ if (dryRun) {
   process.exit(0);
 }
 
-const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
+const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
 const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAND : "";
 const releaseDir = join(cargoTarget, target, "release");
@@ -147,7 +156,8 @@ const BUNDLE_TOKEN = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");
 const BUNDLE_TAG = { nsis: "NSS", msi: "MSI" };
 
 function buildCli() {
-  run("cargo", ["build", "-p", "omniget-cli", "--release", "--target", target], { cwd: join(root, "src-tauri") });
+  const cliBinArgs = ["omniget-cli", "omniget-mcp", "omniget-gateway", "omniget-worker"].flatMap((b) => ["--bin", b]);
+  run("cargo", ["build", "-p", "omniget-cli", ...cliBinArgs, "--release", "--target", target], { cwd: join(root, "src-tauri") });
   for (const b of cliBins) if (!existsSync(join(releaseDir, b))) fail(`missing ${b} in ${releaseDir}`);
   if (!binExt || process.platform === "win32") run(join(releaseDir, `omniget-cli${binExt}`), ["--version"]);
 }
@@ -163,7 +173,8 @@ function notaryCredentials() {
 }
 
 function signMacBinaries(files) {
-  for (const f of files) run("codesign", ["--force", "--options", "runtime", "--timestamp", "--sign", env.APPLE_SIGNING_IDENTITY, f]);
+  const codesign = ["--force", "--options", "runtime", "--timestamp", "--sign"];
+  for (const f of files) runMasked("codesign", [...codesign, env.APPLE_SIGNING_IDENTITY, f], [...codesign, "<identity>", f]);
   const credentials = notaryCredentials();
   if (!credentials) {
     console.warn("warning: no notarization credentials (APPLE_API_* or APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID); the CLI is signed but not notarized");
@@ -273,8 +284,12 @@ if (stage === "collect") installSignedInstallers();
 if (stage === "all" && !has("--skip-build")) {
   run("rustup", ["target", "add", target]);
   const bundles = flag("--bundles");
+  const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
-  run("pnpm", ["tauri", "build", "--target", target, ...signConfig, ...(bundles ? ["--bundles", bundles] : [])], { env });
+  const buildArgs = ["tauri", "build", "--target", target];
+  const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
+  const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
+  runMasked("pnpm", [...buildArgs, ...signConfig, ...buildTail], [...buildArgs, ...shownSign, ...buildTail], { env });
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -304,9 +319,9 @@ if (isMac) {
   collect(join(bundleDir, "msi"), (f) => f.endsWith(".msi"), (f) => f);
   if (target.includes("windows")) {
     const exe = join(cargoTarget, target, "release", "omniget.exe");
-    const portable = `omniget_${version}_x64-portable.exe`;
+    const portable = `omniget_${version}_x64-portable.zip`;
     if (existsSync(exe)) {
-      copyFileSync(exe, join(outDir, portable));
+      run("zip", ["-j", "-q", "-9", join(outDir, portable), exe]);
       copied.push(portable);
     }
   }

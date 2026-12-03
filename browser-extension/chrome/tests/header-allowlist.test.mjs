@@ -1,7 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { extractSendableHeaders, isAllowedHeader } from "../src/header-allowlist.js";
+import {
+  extractSendableHeaders,
+  isAllowedHeader,
+  isCredentialHeader,
+  stripCredentialHeaders,
+} from "../src/header-allowlist.js";
+
+test("stripCredentialHeaders removes sign-in headers and keeps the rest", () => {
+  const stripped = stripCredentialHeaders({
+    Referer: "https://example.com/watch",
+    Origin: "https://example.com",
+    Cookie: "sid=secret",
+    AUTHORIZATION: "Bearer secret",
+    "X-Auth-Token": "secret",
+    "x-csrf-token": "secret",
+    "Session-Id": "secret",
+    "X-Amz-Signature": "abc",
+    "X-Playback-Nonce": "n1",
+  });
+
+  assert.deepEqual(stripped, {
+    Referer: "https://example.com/watch",
+    Origin: "https://example.com",
+    "X-Amz-Signature": "abc",
+    "X-Playback-Nonce": "n1",
+  });
+  assert.equal(stripCredentialHeaders({ Cookie: "sid=secret" }), null);
+  assert.equal(stripCredentialHeaders(undefined), null);
+  assert.equal(isCredentialHeader("x-api-key"), true);
+  assert.equal(isCredentialHeader("referer"), false);
+});
 
 test("isAllowedHeader accepts the named auth headers regardless of case", () => {
   assert.equal(isAllowedHeader("Referer"), true);

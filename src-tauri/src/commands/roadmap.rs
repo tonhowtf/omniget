@@ -15,7 +15,7 @@ fn edge_error(e: RoadmapError) -> String {
     .to_string()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn roadmap_get(status: Option<String>) -> Result<Value, String> {
     let all = roadmap::fetch().await.map_err(edge_error)?;
     let shown = match status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {

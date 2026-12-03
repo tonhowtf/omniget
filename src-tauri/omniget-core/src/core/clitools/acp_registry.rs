@@ -543,7 +543,7 @@ async fn install_binary(
         .to_string();
     let dir2 = dir.clone();
     let name2 = name.clone();
-    tokio::task::spawn_blocking(move || extract(&bytes, &name2, &dir2))
+    crate::core::blocking::spawn_blocking(move || extract(&bytes, &name2, &dir2))
         .await
         .map_err(|e| format!("{ERR_ACP}: {e}"))??;
     emit(

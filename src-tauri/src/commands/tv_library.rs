@@ -304,7 +304,7 @@ pub fn arrange(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 #[allow(clippy::too_many_arguments)]
 pub async fn tv_library_sync(
     app: tauri::AppHandle,
@@ -430,7 +430,7 @@ async fn run(
         .unwrap_or_else(|| "yt-dlp could not read this channel".to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tv_library_cancel() -> bool {
     match CURRENT.lock() {
         Ok(cur) => cur.as_ref().map(|t| t.cancel()).is_some(),

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use omniget_core::core::canvas::model::{new_id, CanvasNode, NodeKind};
+use omniget_canvas_core::canvas::model::{new_id, CanvasNode, NodeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -204,7 +204,7 @@ pub struct Target {
     pub agent: String,
 }
 
-fn store() -> std::sync::Arc<omniget_core::core::canvas::store::CanvasStore> {
+fn store() -> std::sync::Arc<omniget_canvas_core::canvas::store::CanvasStore> {
     super::doc::host().store().clone()
 }
 
@@ -292,7 +292,7 @@ async fn crop(app: &AppHandle, ws: &str, portal_id: &str, p: &Pick) -> Result<St
     let (Some(b), Some(vp)) = (p.box_.clone(), p.viewport.clone()) else {
         return Err("DESIGN_PAGE: the page gave no box".into());
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         let img = image::load_from_memory(&bytes).map_err(|e| format!("DESIGN_CROP: {e}"))?;
         let (iw, ih) = (img.width() as f64, img.height() as f64);
         let scale = if vp.w > 0.0 { iw / vp.w } else { 1.0 };

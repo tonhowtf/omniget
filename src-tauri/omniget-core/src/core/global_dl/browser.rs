@@ -532,7 +532,7 @@ async fn discover(base: &str) -> Result<String, String> {
 
 async fn running_chrome_ws(base: &str) -> Option<String> {
     let port = url::Url::parse(base).ok()?.port()?;
-    let dirs = tokio::task::spawn_blocking(super::profiles::sources)
+    let dirs = crate::core::blocking::spawn_blocking(super::profiles::sources)
         .await
         .ok()?;
     dirs.iter()

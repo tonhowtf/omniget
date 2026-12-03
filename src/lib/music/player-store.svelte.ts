@@ -111,10 +111,10 @@ let radioConnectedAt = 0;
 let radioTimer: ReturnType<typeof setInterval> | null = null;
 const needsTranscode = new Set<number>();
 
-function newAudio(): HTMLAudioElement {
+function newAudio(routed = true): HTMLAudioElement {
   const el = new Audio();
-  el.crossOrigin = "anonymous";
-  el.preload = "auto";
+  if (routed) el.crossOrigin = "anonymous";
+  el.preload = routed ? "auto" : "none";
   return el;
 }
 
@@ -169,7 +169,7 @@ function replaceElement(d: Deck, routed: boolean) {
   d.el.load();
   d.source?.disconnect();
   d.source = null;
-  d.el = newAudio();
+  d.el = newAudio(routed);
   wireDeck(d);
   if (routed) routeDeck(d);
   applyVolume();

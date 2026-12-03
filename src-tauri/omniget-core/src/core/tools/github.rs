@@ -114,7 +114,7 @@ pub fn make_executable(_path: &Path) {}
 #[cfg(target_os = "macos")]
 pub async fn strip_quarantine(dir: &Path) {
     let target = dir.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = crate::core::blocking::spawn_blocking(move || {
         crate::core::process::std_command("xattr")
             .args(["-dr", "com.apple.quarantine"])
             .arg(&target)

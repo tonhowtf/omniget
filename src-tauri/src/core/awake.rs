@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 struct Held {
     downloads: bool,
     manual: bool,
-    guard: Option<(keepawake::KeepAwake, bool)>,
+    guard: Option<(Box<dyn Send>, bool)>,
 }
 
 fn cell() -> &'static Mutex<Held> {
@@ -24,18 +24,12 @@ fn apply(held: &mut Held) -> bool {
         return true;
     }
     held.guard = None;
-    match keepawake::Builder::default()
-        .display(display)
-        .idle(true)
-        .sleep(true)
-        .app_name("OmniGet")
-        .reason(if display {
-            "Keep awake"
-        } else {
-            "Active downloads"
-        })
-        .create()
-    {
+    let reason = if display {
+        "Keep awake"
+    } else {
+        "Active downloads"
+    };
+    match omniget_washmybelly::power::acquire_awake(display, reason) {
         Ok(g) => {
             held.guard = Some((g, display));
             tracing::debug!("[awake] sleep prevention engaged");

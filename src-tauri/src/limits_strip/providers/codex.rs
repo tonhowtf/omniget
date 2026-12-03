@@ -28,12 +28,9 @@ impl Codex {
     }
 }
 
+// WHY: canvas terminals drop an inherited CODEX_HOME before they start a default-profile
+// account, so the default profile read here is the CLI's own home too.
 pub fn codex_home() -> Option<PathBuf> {
-    if let Some(v) = std::env::var_os("CODEX_HOME") {
-        if !v.is_empty() {
-            return Some(PathBuf::from(v));
-        }
-    }
     crate::limits_strip::home().map(|h| h.join(".codex"))
 }
 
@@ -245,7 +242,7 @@ impl UsageProvider for Codex {
     async fn read(&self) -> Result<Reading, ReadError> {
         let home = self.home();
         let Some(cred) = credential(home.as_deref()) else {
-            return tokio::task::spawn_blocking(move || from_rollout(home))
+            return omniget_core::core::blocking::spawn_blocking(move || from_rollout(home))
                 .await
                 .ok()
                 .flatten()
@@ -279,10 +276,13 @@ impl UsageProvider for Codex {
                     ..Default::default()
                 })
             }
-            Err(e) => match tokio::task::spawn_blocking(move || from_rollout(home)).await {
-                Ok(Some(r)) => Ok(r),
-                _ => Err(e),
-            },
+            Err(e) => {
+                match omniget_core::core::blocking::spawn_blocking(move || from_rollout(home)).await
+                {
+                    Ok(Some(r)) => Ok(r),
+                    _ => Err(e),
+                }
+            }
         }
     }
 }

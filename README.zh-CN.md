@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub 星标" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -38,12 +39,23 @@
 </p>
 
 <p align="center">
+  支持方：<a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   这是 OmniGet 原版。官方版本只来自本仓库和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
 </p>
 
 <p align="center">
   <a href="#一分钟完成连接">连接智能体</a> · <a href="#你的智能体能做什么">智能体工具</a> · <a href="#控制权在你手里">安全</a> · <a href="#canvas">Canvas</a> · <a href="#下载器">下载器</a> · <a href="#属于你的就留在你手里">课程</a> · <a href="#工具">工具</a> · <a href="#安装">安装</a> · <a href="#常见问题">FAQ</a> · <a href="#官方渠道">官方渠道</a>
 </p>
+
+---
+
+- **一个本地 MCP 服务器，代替十个。** 粘贴一行命令、点一次按钮，即可连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI。
+- **使用你自己的会话，不走云端。** 所有功能都在轻量的 Rust/Tauri 应用中于 `127.0.0.1` 本地运行——你的 Cookie、令牌和文件都留在硬盘上。
+- **控制权始终在你手里。** 每个工具独立令牌、按需勾选权限，破坏性操作必须在 OmniGet 窗口里由你明确批准。
+- **内置完整的原生下载器。** 粘贴链接或用浏览器扩展下载视频、音频、图集、BT 种子和你买过的课程——只想下载时，一键开启**只留下载**模式。
 
 ---
 
@@ -275,6 +287,7 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 | **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，播放器打不开新编码时可在设置里把视频格式选为**兼容性最佳**，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
 | **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集和主页 |
 | **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
+| **论文和模型** | arXiv 链接会保存 PDF，并在旁边生成公式保留为 LaTeX 的 Markdown，方便智能体直接阅读。还能下载 Hugging Face 的模型和数据集文件以及 GitHub Releases 附件，支持断点续传 |
 | **Telegram** | 用你自己的账号下载消息、相册、指定范围和整个聊天 |
 | **队列** | 断点续传，退避重试，按网站设置规则，关注频道，限速，代理池，重启后队列还在 |
 | **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：带着你的登录状态，把页面或其中的媒体发给 OmniGet |

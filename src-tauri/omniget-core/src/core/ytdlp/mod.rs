@@ -1060,6 +1060,20 @@ static JS_RUNTIME_CACHE: std::sync::RwLock<Option<Option<String>>> = std::sync::
 static RATE_LIMIT_429_COUNT: AtomicU64 = AtomicU64::new(0);
 static RATE_LIMIT_429_LAST_TS: AtomicU64 = AtomicU64::new(0);
 static COOKIE_ERROR_FLAG: AtomicBool = AtomicBool::new(false);
+static COOKIE_ERROR_SINK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+pub fn set_cookie_error_sink(f: impl Fn() + Send + Sync + 'static) {
+    let _ = COOKIE_ERROR_SINK.set(Box::new(f));
+}
+
+pub(crate) fn mark_cookie_error() {
+    let was_set = COOKIE_ERROR_FLAG.swap(true, std::sync::atomic::Ordering::Relaxed);
+    if !was_set {
+        if let Some(sink) = COOKIE_ERROR_SINK.get() {
+            sink();
+        }
+    }
+}
 
 pub fn has_cookie_error() -> bool {
     COOKIE_ERROR_FLAG.load(std::sync::atomic::Ordering::Relaxed)
@@ -1123,7 +1137,7 @@ async fn impersonate_targets() -> Option<Vec<super::impersonation::ImpersonateTa
 
     let bin = ensure_ytdlp().await.ok()?;
     let _slot = acquire_ytdlp_slot("impersonate targets").await;
-    let output = tokio::task::spawn_blocking(move || {
+    let output = crate::core::blocking::spawn_blocking(move || {
         ytdlp_std_command(&bin)
             .arg("--list-impersonate-targets")
             .stdout(Stdio::piped())
@@ -1201,7 +1215,7 @@ pub async fn check_ytdlp_update_detailed(ytdlp: &Path) -> anyhow::Result<UpdateC
     };
     let ytdlp = ytdlp.to_path_buf();
     let _slot = acquire_ytdlp_slot("update check").await;
-    let output = tokio::task::spawn_blocking(move || {
+    let output = crate::core::blocking::spawn_blocking(move || {
         ytdlp_std_command(&ytdlp)
             .args(["--update-to", channel])
             .stdout(Stdio::piped())

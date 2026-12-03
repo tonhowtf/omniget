@@ -47,7 +47,7 @@ fn local_window(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn native_agent_register(window: WebviewWindow, epoch: String) -> Result<(), String> {
     local_window(&window)?;
     uuid::Uuid::parse_str(&epoch).map_err(|_| "INVALID_ARGUMENT: epoch")?;
@@ -59,7 +59,7 @@ pub fn native_agent_register(window: WebviewWindow, epoch: String) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn native_agent_reply(
     window: WebviewWindow,
     id: String,

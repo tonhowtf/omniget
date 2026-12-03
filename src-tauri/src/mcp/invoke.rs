@@ -39,6 +39,12 @@ const DENIED: &[&str] = &[
     "llm_budget_resolve",
     "canvas_checkpoint_restore",
     "canvas_checkpoint_undo",
+    "branding_delete",
+    "peer_host_pair_code",
+    "peer_pair",
+    "peer_kill_switch_set",
+    "phone_set_enabled",
+    "phone_pair_open",
 ];
 const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipboard"];
 /// Screen commands that speak for the person; the tool beside each one asks the owner first.

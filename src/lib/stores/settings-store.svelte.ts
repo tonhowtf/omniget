@@ -444,6 +444,7 @@ const failedIntents = new Map<string, unknown>();
 
 function mergeInto(target: Patch, source: Patch) {
   for (const [key, value] of Object.entries(source)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (isPlainObject(value) && isPlainObject(target[key])) mergeInto(target[key] as Patch, value);
     else target[key] = isPlainObject(value) ? clonePatch(value) : value;
   }

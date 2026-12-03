@@ -20,6 +20,7 @@
     password: string;
     passwordOp: "keep" | "set" | "remove";
     hasPassword: boolean;
+    bypass_system_proxy: boolean;
   };
 
   const draft = createSettingsDraft<ProxyDraft & Record<string, unknown>>({
@@ -33,9 +34,17 @@
       password: "",
       passwordOp: "keep",
       hasPassword: s.proxy?.has_password ?? false,
+      bypass_system_proxy: s.proxy?.bypass_system_proxy ?? false,
     }),
     toPatch: (d) => ({
-      proxy: { enabled: d.enabled, proxy_type: d.proxy_type, host: d.host.trim(), port: d.port, username: d.username },
+      proxy: {
+        enabled: d.enabled,
+        proxy_type: d.proxy_type,
+        host: d.host.trim(),
+        port: d.port,
+        username: d.username,
+        bypass_system_proxy: d.bypass_system_proxy,
+      },
     }),
     secretOperations: (d) => ({
       proxyPassword: d.passwordOp === "set" ? { op: "set", value: d.password } : { op: d.passwordOp },
@@ -141,6 +150,26 @@
             </button>
           {/if}
         </span>
+      {/snippet}
+    </SettingRow>
+  {:else}
+    <SettingRow id="settings-proxy-bypass-system" label={$t("settings.proxy.bypass_system_proxy")} help={$t("settings.proxy.bypass_system_proxy_desc")} settingKey="settings.proxy.bypass_system_proxy" status="proxy.bypass_system_proxy">
+      {#snippet control({ id, describedBy })}
+        <button
+          {id}
+          type="button"
+          class="toggle"
+          class:on={proxy.bypass_system_proxy}
+          role="switch"
+          aria-checked={proxy.bypass_system_proxy}
+          aria-labelledby={`${id}-label`}
+          aria-describedby={describedBy}
+          onclick={() => {
+            const next = !proxy.bypass_system_proxy;
+            draft.value.bypass_system_proxy = next;
+            void updateSettings({ proxy: { bypass_system_proxy: next } });
+          }}
+        ><span class="toggle-knob"></span></button>
       {/snippet}
     </SettingRow>
   {/if}

@@ -11,9 +11,9 @@
 }
 
 .mac-titlebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
   height: var(--titlebar-height);
   padding: 0 calc(var(--pane-inset) + var(--space-2)) 0 var(--space-4);
@@ -27,6 +27,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -50,7 +51,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .mac-titlebar-actions {
@@ -58,6 +61,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  flex: 0 0 auto;
   min-width: 0;
 }
 
@@ -177,11 +181,7 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-@media (max-width: 980px) {
-  .mac-titlebar-center {
-    display: none;
-  }
-
+@media (max-width: 1120px) {
   .mac-search-field {
     min-width: 28px;
     width: 28px;
@@ -191,6 +191,12 @@
 
   .mac-search-label,
   .mac-search-field .kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .mac-titlebar-center {
     display: none;
   }
 }

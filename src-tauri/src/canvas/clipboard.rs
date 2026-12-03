@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use omniget_core::core::canvas::assets;
-use omniget_core::core::canvas::clipboard::{self as clip, Clip, ClipSelection, Placement};
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::assets;
+use omniget_canvas_core::canvas::clipboard::{self as clip, Clip, ClipSelection, Placement};
+use omniget_canvas_core::canvas::model::{
     default_size, new_id, CanvasNode, NodeKind, Point, Size, GRID,
 };
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;

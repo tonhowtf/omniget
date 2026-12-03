@@ -112,18 +112,30 @@ function tick() {
   if (plan.play === false) companion.pause();
 }
 
+export function setKaraokeTimerActive(active: boolean) {
+  if (active) {
+    if (!timer) {
+      tick();
+      timer = setInterval(tick, 200);
+    }
+    return;
+  }
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  stopCompanion();
+}
+
 export function startKaraokeSync() {
-  if (timer) return;
-  timer = setInterval(tick, 200);
+  if (unlisten) return;
   unlisten = listen<StemJob>(PROGRESS_EVENT, (e) => {
     if (e.payload.state === "done") void loadStemSets();
   }).catch(() => () => {});
 }
 
 export function stopKaraokeSync() {
-  if (timer) clearInterval(timer);
-  timer = null;
+  setKaraokeTimerActive(false);
   void unlisten?.then((u) => u());
   unlisten = null;
-  stopCompanion();
 }

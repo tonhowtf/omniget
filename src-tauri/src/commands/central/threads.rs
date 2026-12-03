@@ -3,7 +3,7 @@ use tauri::AppHandle;
 
 use crate::threads_host::{self};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn threads_import_external(
     app: AppHandle,
     tool: String,

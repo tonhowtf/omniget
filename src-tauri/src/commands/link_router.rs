@@ -103,7 +103,7 @@ async fn route_one(registry: &PlatformRegistry, url: String) -> RoutedLink {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn route_links(
     state: tauri::State<'_, crate::AppState>,
     text: String,

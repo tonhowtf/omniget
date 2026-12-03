@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
-use omniget_core::core::devtools::DevError;
 use omniget_core::core::proxy_pool::{self, ProxyError, Rotation};
+use omniget_devtools::devtools::DevError;
 
 pub const DEFAULT_ROWS: usize = 100;
 
@@ -20,7 +20,7 @@ pub fn wire(error: ProxyError) -> String {
 async fn stored<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ProxyError> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(work)
+    omniget_core::core::blocking::spawn_blocking(work)
         .await
         .map_err(|e| e.to_string())?
         .map_err(wire)
@@ -71,7 +71,7 @@ pub async fn set(
 pub async fn check(ids: Vec<String>, url: Option<String>, limit: usize) -> Result<Value, String> {
     let target = match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
         Some(raw) => {
-            Some(omniget_core::core::devtools::http::checked_url(raw).map_err(|e| e.wire())?)
+            Some(omniget_devtools::devtools::http::checked_url(raw).map_err(|e| e.wire())?)
         }
         None => None,
     };
@@ -98,23 +98,23 @@ pub async fn detect() -> Value {
     out
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_status() -> Value {
     status(proxy_pool::MAX_PROXIES)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_add(text: String) -> Result<Value, String> {
     let lines = text.lines().map(str::to_string).collect();
     add(lines, proxy_pool::MAX_PROXIES).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_remove(ids: Vec<String>, failing: bool) -> Result<Value, String> {
     remove(ids, failing, proxy_pool::MAX_PROXIES).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_set(
     enabled: Option<bool>,
     rotation: Option<Rotation>,
@@ -122,12 +122,12 @@ pub async fn proxy_pool_set(
     set(enabled, rotation, proxy_pool::MAX_PROXIES).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_check(ids: Vec<String>, url: Option<String>) -> Result<Value, String> {
     check(ids, url, proxy_pool::MAX_PROXIES).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn proxy_pool_detect() -> Value {
     detect().await
 }

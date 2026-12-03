@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use omniget_core::core::canvas::model::CanvasNode;
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::roles::{self, RoleInput, Scope};
-use omniget_core::core::canvas::store::{agent_origin, CanvasStore};
+use omniget_canvas_core::canvas::model::CanvasNode;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::roles::{self, RoleInput, Scope};
+use omniget_canvas_core::canvas::store::{agent_origin, CanvasStore};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -115,7 +115,7 @@ pub fn unassign_all(ws: &str, role_id: &str, origin: &str) -> Result<usize, Stri
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
@@ -290,7 +290,7 @@ fn rpc_sync(ctx: &NodeCtx, method: &str, args: &Value) -> Result<Value, String> 
                 icon: arg(args, &["icon"]).map(str::to_string),
                 color: arg(args, &["color"]).map(str::to_string),
                 agent: arg(args, &["agent"])
-                    .map(omniget_core::core::canvas::model::AgentKind::parse),
+                    .map(omniget_canvas_core::canvas::model::AgentKind::parse),
             };
             if input.prompt.trim().is_empty() {
                 return Err("CANVAS_INVALID: role prompt is required".into());

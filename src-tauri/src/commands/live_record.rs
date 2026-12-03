@@ -106,7 +106,7 @@ async fn resolve_page(
     Err("Paste the address of an .m3u8 playlist".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn live_record_start(
     app: tauri::AppHandle,
     url: String,
@@ -159,7 +159,7 @@ pub async fn live_record_start(
     result
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn live_record_stop() -> bool {
     match CURRENT.lock() {
         Ok(cur) => cur.as_ref().map(|t| t.cancel()).is_some(),

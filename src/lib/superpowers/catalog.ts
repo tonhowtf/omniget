@@ -81,6 +81,16 @@ export const SUPERPOWERS: Superpower[] = [
     settingsKey: "read",
   },
   {
+    id: "gallery",
+    icon: "photos",
+    titleKey: "gallery.title",
+    descKey: "superpowers.gallery_desc",
+    keywords: "gallery galeria library biblioteca media mídia downloads videos audio images web pages sites clone ai organize categories tags transcript subtitles share enviar ia",
+    href: "/gallery",
+    category: "media",
+    tags: ["mcp", "local"],
+  },
+  {
     id: "photos",
     icon: "photos",
     titleKey: "photos.title",
@@ -170,6 +180,16 @@ export const SUPERPOWERS: Superpower[] = [
     href: "/dictation",
     category: "create",
     tags: ["local"],
+  },
+  {
+    id: "branding",
+    icon: "branding",
+    titleKey: "branding.title",
+    descKey: "superpowers.branding_desc",
+    keywords: "branding brand marca marcas brand kit kit de marca identidade identity logo logotipo voz voice tom tagline cores fontes",
+    href: "/branding",
+    category: "design",
+    tags: ["account"],
   },
   {
     id: "palette",

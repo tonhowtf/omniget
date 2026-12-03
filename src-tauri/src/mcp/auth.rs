@@ -276,16 +276,6 @@ pub(crate) fn now_secs() -> i64 {
         .as_secs() as i64
 }
 
-fn db() -> Result<rusqlite::Connection, String> {
-    let c = policy::db()?;
-    c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS auth_requests(id TEXT PRIMARY KEY, principal TEXT NOT NULL, target TEXT NOT NULL, platform TEXT NOT NULL, host TEXT, reason TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, updated INTEGER NOT NULL);
-         CREATE INDEX IF NOT EXISTS auth_requests_principal ON auth_requests(principal, state);",
-    )
-    .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    Ok(c)
-}
-
 fn expire_stale(c: &rusqlite::Connection, now: i64) -> Result<(), String> {
     c.execute(
         "UPDATE auth_requests SET state='expired', updated=expires WHERE state='pending' AND expires<=?1",
@@ -328,121 +318,126 @@ pub fn create_request(
     now: i64,
 ) -> Result<(Request, bool), String> {
     policy::active(p)?;
-    let mut c = db()?;
-    let tx = c
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|_| "AUTH_REQUESTS_BUSY")?;
-    expire_stale(&tx, now)?;
-    let existing = tx
-        .query_row(
-            &format!("SELECT {COLUMNS} FROM auth_requests WHERE principal=?1 AND target=?2 AND state='pending'"),
-            params![p.id, t.key()],
-            row,
+    policy::with_db(|c| {
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| "AUTH_REQUESTS_BUSY")?;
+        expire_stale(&tx, now)?;
+        let existing = tx
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM auth_requests WHERE principal=?1 AND target=?2 AND state='pending'"),
+                params![p.id, t.key()],
+                row,
+            )
+            .optional()
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        if let Some(found) = existing {
+            return Ok((found, true));
+        }
+        let pending: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM auth_requests WHERE principal=?1 AND state='pending'",
+                [&p.id],
+                |r| r.get(0),
+            )
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        if pending >= MAX_PENDING {
+            return Err(
+                "AUTH_REQUEST_LIMIT: too many pending requests; wait for the person or for expiry"
+                    .into(),
+            );
+        }
+        let request = Request {
+            request_id: format!("authreq_{}", uuid::Uuid::new_v4().simple()),
+            state: "pending".into(),
+            platform: t.platform.clone(),
+            host: t.host.clone(),
+            created_at: now,
+            expires_at: now + REQUEST_TTL_SECS,
+            updated_at: now,
+        };
+        tx.execute(
+            "INSERT INTO auth_requests(id,principal,target,platform,host,reason,state,created,expires,updated) VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,?8,?7)",
+            params![request.request_id, p.id, t.key(), request.platform, request.host, clean_reason(reason), now, request.expires_at],
         )
-        .optional()
         .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    if let Some(found) = existing {
-        return Ok((found, true));
-    }
-    let pending: i64 = tx
-        .query_row(
-            "SELECT count(*) FROM auth_requests WHERE principal=?1 AND state='pending'",
-            [&p.id],
-            |r| r.get(0),
-        )
-        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    if pending >= MAX_PENDING {
-        return Err(
-            "AUTH_REQUEST_LIMIT: too many pending requests; wait for the person or for expiry"
-                .into(),
-        );
-    }
-    let request = Request {
-        request_id: format!("authreq_{}", uuid::Uuid::new_v4().simple()),
-        state: "pending".into(),
-        platform: t.platform.clone(),
-        host: t.host.clone(),
-        created_at: now,
-        expires_at: now + REQUEST_TTL_SECS,
-        updated_at: now,
-    };
-    tx.execute(
-        "INSERT INTO auth_requests(id,principal,target,platform,host,reason,state,created,expires,updated) VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,?8,?7)",
-        params![request.request_id, p.id, t.key(), request.platform, request.host, clean_reason(reason), now, request.expires_at],
-    )
-    .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    tx.commit().map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    Ok((request, false))
+        tx.commit().map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        Ok((request, false))
+    })
 }
 
 pub fn get_request(p: &Principal, id: &str, now: i64) -> Result<Request, String> {
     policy::active(p)?;
-    let c = db()?;
-    expire_stale(&c, now)?;
-    c.query_row(
-        &format!("SELECT {COLUMNS} FROM auth_requests WHERE id=?1 AND principal=?2"),
-        params![id, p.id],
-        row,
-    )
-    .optional()
-    .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?
-    .ok_or_else(|| "AUTH_REQUEST_NOT_FOUND".into())
+    policy::with_db(|c| {
+        expire_stale(c, now)?;
+        c.query_row(
+            &format!("SELECT {COLUMNS} FROM auth_requests WHERE id=?1 AND principal=?2"),
+            params![id, p.id],
+            row,
+        )
+        .optional()
+        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?
+        .ok_or_else(|| "AUTH_REQUEST_NOT_FOUND".into())
+    })
 }
 
 fn latest_for(p: &Principal, t: &Target, now: i64) -> Result<Option<Request>, String> {
-    let c = db()?;
-    expire_stale(&c, now)?;
-    c.query_row(
-        &format!("SELECT {COLUMNS} FROM auth_requests WHERE principal=?1 AND target=?2 ORDER BY created DESC LIMIT 1"),
-        params![p.id, t.key()],
-        row,
-    )
-    .optional()
-    .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE".into())
+    policy::with_db(|c| {
+        expire_stale(c, now)?;
+        c.query_row(
+            &format!("SELECT {COLUMNS} FROM auth_requests WHERE principal=?1 AND target=?2 ORDER BY created DESC LIMIT 1"),
+            params![p.id, t.key()],
+            row,
+        )
+        .optional()
+        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE".into())
+    })
 }
 
 pub fn pending_for_ui(now: i64) -> Result<Vec<UiRequest>, String> {
-    let c = db()?;
-    expire_stale(&c, now)?;
-    let mut stmt = c
-        .prepare(
-            "SELECT a.id,c.name,a.platform,a.host,a.reason,a.created,a.expires FROM auth_requests a JOIN clients c ON c.id=a.principal WHERE a.state='pending' AND c.revoked=0 ORDER BY a.created",
-        )
-        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(UiRequest {
-                id: r.get(0)?,
-                client: r.get(1)?,
-                platform: r.get(2)?,
-                host: r.get(3)?,
-                reason: r.get(4)?,
-                created_at: r.get(5)?,
-                expires_at: r.get(6)?,
+    policy::with_db(|c| {
+        expire_stale(c, now)?;
+        let mut stmt = c
+            .prepare(
+                "SELECT a.id,c.name,a.platform,a.host,a.reason,a.created,a.expires FROM auth_requests a JOIN clients c ON c.id=a.principal WHERE a.state='pending' AND c.revoked=0 ORDER BY a.created",
+            )
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(UiRequest {
+                    id: r.get(0)?,
+                    client: r.get(1)?,
+                    platform: r.get(2)?,
+                    host: r.get(3)?,
+                    reason: r.get(4)?,
+                    created_at: r.get(5)?,
+                    expires_at: r.get(6)?,
+                })
             })
-        })
-        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE".into())
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE".into())
+    })
 }
 
 pub fn answer(id: &str, outcome: &str, now: i64) -> Result<(), String> {
     if !matches!(outcome, "resolved" | "denied") {
         return Err("INVALID_OUTCOME".into());
     }
-    let c = db()?;
-    expire_stale(&c, now)?;
-    let changed = c
-        .execute(
-            "UPDATE auth_requests SET state=?2, updated=?3 WHERE id=?1 AND state='pending' AND expires>?3 AND principal IN (SELECT id FROM clients WHERE revoked=0)",
-            params![id, outcome, now],
-        )
-        .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
-    if changed == 1 {
-        Ok(())
-    } else {
-        Err("AUTH_REQUEST_NOT_PENDING".into())
-    }
+    policy::with_db(|c| {
+        expire_stale(c, now)?;
+        let changed = c
+            .execute(
+                "UPDATE auth_requests SET state=?2, updated=?3 WHERE id=?1 AND state='pending' AND expires>?3 AND principal IN (SELECT id FROM clients WHERE revoked=0)",
+                params![id, outcome, now],
+            )
+            .map_err(|_| "AUTH_REQUESTS_UNAVAILABLE")?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("AUTH_REQUEST_NOT_PENDING".into())
+        }
+    })
 }
 
 fn globals(app: &tauri::AppHandle) -> GlobalSources {
@@ -547,12 +542,12 @@ fn notify(app: &tauri::AppHandle, p: &Principal, r: &Request) {
         .show();
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_auth_requests() -> Result<Vec<UiRequest>, String> {
     pending_for_ui(now_secs())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn tool_mcp_auth_request_answer(
     app: tauri::AppHandle,
     id: String,
@@ -792,6 +787,7 @@ mod tests {
             .iter()
             .all(|r| r.client != "B"));
         assert!(create_request(&b, &extra, "r", 10_300).is_err());
+        policy::close_test_db();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

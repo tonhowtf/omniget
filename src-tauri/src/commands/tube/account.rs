@@ -184,7 +184,7 @@ async fn fetch_account() -> Result<Account, String> {
     Ok(acc)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_status(app: AppHandle) -> Result<TubeStatus, String> {
     let account = match jar() {
         Some(jar) => cached_account(&identity(&jar)).unwrap_or(Account {
@@ -210,7 +210,7 @@ pub async fn tube_status(app: AppHandle) -> Result<TubeStatus, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_account() -> Result<Account, String> {
     fetch_account().await
 }
@@ -233,7 +233,7 @@ fn to_extension_cookie(c: crate::commands::auth_webview::AuthCookie) -> Extensio
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_login(app: AppHandle) -> Result<Account, String> {
     let request = AuthWebviewRequest {
         url: LOGIN_URL.to_string(),
@@ -292,7 +292,7 @@ fn netscape(cookies: &[ExtensionCookie]) -> String {
     s
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_logout() -> Result<(), String> {
     crate::cookies::storage::move_to_trash(DOMAIN, SLOT)
         .map_err(|e| format!("could not remove the account: {e}"))?;

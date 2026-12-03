@@ -35,12 +35,12 @@ fn save_to_disk(rules: &[Rule]) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn list_rules() -> Vec<Rule> {
     load_rules()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn save_rules(rules: Vec<Rule>) -> Result<(), String> {
     for r in &rules {
         if r.name.trim().is_empty() {
@@ -50,7 +50,7 @@ pub fn save_rules(rules: Vec<Rule>) -> Result<(), String> {
     save_to_disk(&rules)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn preview_rule_match(url: String, platform: Option<String>) -> Option<Rule> {
     let rules = load_rules();
     first_match(&rules, &url, platform.as_deref()).cloned()

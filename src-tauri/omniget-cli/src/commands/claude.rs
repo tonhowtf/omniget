@@ -438,14 +438,7 @@ pub fn execute(account: Option<String>, flags: Flags, extra: Vec<String>) -> any
                 .with_context(|| format!("could not create {}", a.config_dir.display()))?;
         }
     }
-    if let Ok(me) = std::env::current_exe() {
-        let _ = Command::new(me)
-            .args(["claude", "--sync"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
+    let _ = super::claude_sync::sync_quiet(None, main_account().as_ref());
     let mut cmd = claude_command(chosen.as_ref());
     cmd.args(claude_args(flags.safe, &extra));
     if let Some(a) = &chosen {

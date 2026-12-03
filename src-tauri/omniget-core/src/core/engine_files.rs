@@ -92,6 +92,13 @@ async fn metadata(path: &Path) -> Result<String, String> {
 }
 #[cfg(target_os = "macos")]
 fn expand(raw: &str, owner: &Path, executable: &Path) -> Option<PathBuf> {
+    // bare "@loader_path" (no slash) is a valid rpath, used by Homebrew's abseil since 27/11/2026
+    if raw == "@loader_path" {
+        return Some(owner.parent()?.to_path_buf());
+    }
+    if raw == "@executable_path" {
+        return Some(executable.parent()?.to_path_buf());
+    }
     if let Some(tail) = raw.strip_prefix("@loader_path/") {
         Some(owner.parent()?.join(tail))
     } else if let Some(tail) = raw.strip_prefix("@executable_path/") {

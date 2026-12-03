@@ -31,7 +31,7 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:

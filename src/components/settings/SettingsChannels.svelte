@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
   import { t, locale as i18nLocale } from "$lib/i18n";
   import { get } from "svelte/store";
@@ -77,7 +78,7 @@
   }
 
   async function removeChannel(id: string) {
-    if (busyIds.includes(id) || !(await confirm($t("settings.channels.remove_confirm"))) || !begin(id)) return;
+    if (busyIds.includes(id) || !(await confirmDialog($t("settings.channels.remove_confirm") as string)) || !begin(id)) return;
     try {
       await invoke("channel_remove", { id });
       await load();

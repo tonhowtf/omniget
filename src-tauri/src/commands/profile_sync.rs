@@ -88,12 +88,12 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn profile_sync_list() -> Result<Vec<SyncedProfile>, String> {
     Ok(load(&store_dir()?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn profile_sync_add(url: String) -> Result<Vec<SyncedProfile>, String> {
     let url = url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -117,7 +117,7 @@ pub fn profile_sync_add(url: String) -> Result<Vec<SyncedProfile>, String> {
     Ok(list)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn profile_sync_remove(url: String) -> Result<Vec<SyncedProfile>, String> {
     let dir = store_dir()?;
     let key = normalize_url(&url);
@@ -128,7 +128,7 @@ pub fn profile_sync_remove(url: String) -> Result<Vec<SyncedProfile>, String> {
     Ok(list)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncResult, String> {
     if output_dir.trim().is_empty() {
         return Err("Choose a download folder first".to_string());

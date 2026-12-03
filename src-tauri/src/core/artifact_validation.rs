@@ -67,7 +67,7 @@ async fn snapshot_authorized(
         path
     };
     let (root, identity, relative) = (root.to_path_buf(), identity.clone(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let opened =
             Root::open(&root, Some(&identity)).map_err(|_| "OUTPUT_SNAPSHOT_DENIED".to_owned())?;
         if let Ok(meta) = std::fs::symlink_metadata(root.join(&relative)) {

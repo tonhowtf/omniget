@@ -1,13 +1,15 @@
 <script lang="ts">
   import "../app.css";
+  import { syncDocumentHiddenClass } from "$lib/visibility";
   import { startNativeAgentBridge } from "$lib/native-agent/bridge";
   onMount(() => {
+    const stopHidden = syncDocumentHiddenClass();
     let disposed = false;
     let stop: (() => void) | undefined;
     startNativeAgentBridge().then(cleanup => {
       if (disposed) cleanup(); else stop = cleanup;
     }).catch(() => {});
-    return () => { disposed = true; stop?.(); };
+    return () => { disposed = true; stop?.(); stopHidden(); };
   });
   import "$lib/style/workspace-design.css";
   onMount(() => {
@@ -48,7 +50,8 @@
   import { refreshUpdateInfo } from "$lib/stores/update-store.svelte";
   import { startClipboardMonitor, stopClipboardMonitor, onClipboardUrl } from "$lib/stores/clipboard-monitor";
   import { readText } from "@tauri-apps/plugin-clipboard-manager";
-  import { initChangelog } from "$lib/stores/changelog-store.svelte";
+  import { getChangelogVisible, initChangelog } from "$lib/stores/changelog-store.svelte";
+  import { createModalTriggers } from "$lib/shell/modal-triggers.svelte";
   import { needsOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { isYtdlpAvailable, isDepsChecked, refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
   import { showToast } from "$lib/stores/toast-store.svelte";
@@ -65,7 +68,6 @@
   import { currentPins, pinnedNavItems } from "$lib/superpowers/pins";
   import { isBareWindow } from "$lib/bare-window";
   import type { Snippet } from "svelte";
-  import type { Component } from "svelte";
 
   holdFocusUntilNavigated();
   afterNavigate(() => { setTimeout(releaseFocusAfterNavigation, 0); });
@@ -159,8 +161,10 @@
     page.url.pathname.startsWith("/read") ||
     page.url.pathname.startsWith("/converter") ||
     page.url.pathname.startsWith("/pdf") ||
+    page.url.pathname.startsWith("/gallery") ||
     page.url.pathname.startsWith("/photos") ||
     page.url.pathname.startsWith("/cutout") ||
+    page.url.pathname.startsWith("/branding") ||
     page.url.pathname.startsWith("/palette") ||
     page.url.pathname.startsWith("/fonts") ||
     page.url.pathname.startsWith("/icons") ||
@@ -210,6 +214,56 @@
   let LegalDialog = $state<any>(null);
   let RecoveryDialog = $state<any>(null);
 
+  const modalTriggers = createModalTriggers({
+    getPathname: () => page.url.pathname,
+    navigate: (href) => { void goto(href); },
+    wmbEnabled: () => getSettings()?.washmybelly?.enabled ?? true,
+    telegramEnabled: () => getSettings()?.telegram?.enabled ?? true,
+  });
+
+  let loadingModals = new Set<string>();
+  function ensureModal(key: string, loader: () => Promise<{ default: any }>, assign: (c: any) => void) {
+    if (loadingModals.has(key)) return;
+    loadingModals.add(key);
+    loader()
+      .then((m) => assign(m.default))
+      .catch(() => loadingModals.delete(key));
+  }
+
+  $effect(() => {
+    if (bareWindow) return;
+    if (showOnboarding && !OnboardingWizard) {
+      ensureModal("onboarding", () => import("#components/onboarding/OnboardingWizard.svelte"), (c) => { OnboardingWizard = c; });
+    }
+    if (getChangelogVisible() && !ChangelogDialog) {
+      ensureModal("changelog", () => import("#components/dialog/ChangelogDialog.svelte"), (c) => { ChangelogDialog = c; });
+    }
+    if (settings?.onboarding_completed && !settings?.legal_acknowledged && !LegalDialog) {
+      ensureModal("legal", () => import("#components/dialog/LegalDialog.svelte"), (c) => { LegalDialog = c; });
+    }
+    if (modalTriggers.state.wmbRequested && (settings?.washmybelly?.enabled ?? true) && !WmbApprovalPrompt) {
+      ensureModal("wmb", () => import("#components/washmybelly/ApprovalPrompt.svelte"), (c) => { WmbApprovalPrompt = c; });
+    }
+    if (modalTriggers.state.connectRequested && !ConnectPrompt) {
+      ensureModal("connect", () => import("#components/agents/ConnectPrompt.svelte"), (c) => { ConnectPrompt = c; });
+    }
+    if (modalTriggers.state.telegramRequested && (settings?.telegram?.enabled ?? true) && !TelegramApprovalPrompt) {
+      ensureModal("telegram", () => import("$lib/telegram/ApprovalPrompt.svelte"), (c) => { TelegramApprovalPrompt = c; });
+    }
+    if (modalTriggers.state.socialRequested && !SocialApprovalPrompt) {
+      ensureModal("social", () => import("$lib/social/ApprovalPrompt.svelte"), (c) => { SocialApprovalPrompt = c; });
+    }
+    if (modalTriggers.state.confirmCloseRequested && !ConfirmCloseDialog) {
+      ensureModal("confirmClose", () => import("#components/dialog/ConfirmCloseDialog.svelte"), (c) => { ConfirmCloseDialog = c; });
+    }
+    if (modalTriggers.state.shortcutsRequested && !ShortcutsDialog) {
+      ensureModal("shortcuts", () => import("#components/dialog/ShortcutsDialog.svelte"), (c) => { ShortcutsDialog = c; });
+    }
+    if (modalTriggers.state.recoveryRequested && !RecoveryDialog) {
+      ensureModal("recovery", () => import("#components/dialog/RecoveryDialog.svelte"), (c) => { RecoveryDialog = c; });
+    }
+  });
+
   function handleExternalUrlEvent(event: Omit<ExternalUrlEvent, "id">) {
     if (event.action === "prefill") {
       queueExternalPrefill(event);
@@ -248,42 +302,12 @@
       setTimeout(retry, 500);
     }
 
+    const stopModalTriggers = modalTriggers.start();
     if (import.meta.env.DEV) {
       import("#components/debug/DebugPanel.svelte").then((m) => {
         DebugPanel = m.default;
       });
     }
-
-    import("#components/onboarding/OnboardingWizard.svelte").then((m) => {
-      OnboardingWizard = m.default;
-    });
-    import("#components/dialog/ChangelogDialog.svelte").then((m) => {
-      ChangelogDialog = m.default;
-    });
-    import("#components/washmybelly/ApprovalPrompt.svelte").then((m) => {
-      WmbApprovalPrompt = m.default;
-    });
-    import("#components/agents/ConnectPrompt.svelte").then((m) => {
-      ConnectPrompt = m.default;
-    });
-    import("$lib/telegram/ApprovalPrompt.svelte").then((m) => {
-      TelegramApprovalPrompt = m.default;
-    });
-    import("$lib/social/ApprovalPrompt.svelte").then((m) => {
-      SocialApprovalPrompt = m.default;
-    });
-    import("#components/dialog/ConfirmCloseDialog.svelte").then((m) => {
-      ConfirmCloseDialog = m.default;
-    });
-    import("#components/dialog/ShortcutsDialog.svelte").then((m) => {
-      ShortcutsDialog = m.default;
-    });
-    import("#components/dialog/LegalDialog.svelte").then((m) => {
-      LegalDialog = m.default;
-    });
-    import("#components/dialog/RecoveryDialog.svelte").then((m) => {
-      RecoveryDialog = m.default;
-    });
 
     refreshYtdlpStatus();
     refreshUpdateInfo();
@@ -322,6 +346,7 @@
 
     return () => {
       disposed = true;
+      stopModalTriggers();
       stopDownloads?.();
       if (unlistenExternalUrl) unlistenExternalUrl();
       unlistenVideoLink?.();
@@ -525,11 +550,14 @@
   <SocialApprovalPrompt />
 {/if}
 {#if ConfirmCloseDialog}
-  <ConfirmCloseDialog />
+  <ConfirmCloseDialog
+    initialOpen={modalTriggers.state.confirmCloseRequested}
+    initialActiveCount={modalTriggers.state.confirmCloseCount}
+  />
 {/if}
 
 {#if ShortcutsDialog}
-  <ShortcutsDialog />
+  <ShortcutsDialog bind:isOpen={modalTriggers.state.shortcutsOpen} />
 {/if}
 
 {#if LegalDialog}

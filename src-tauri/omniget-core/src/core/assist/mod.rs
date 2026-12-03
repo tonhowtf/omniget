@@ -6,7 +6,7 @@ pub mod external_config;
 pub mod external_files;
 pub mod groups;
 pub mod media_provider;
-pub(crate) mod media_retrieval;
+pub mod media_retrieval;
 pub mod media_tools;
 pub mod memory;
 pub mod missions;

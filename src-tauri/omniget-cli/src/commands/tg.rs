@@ -9,7 +9,7 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-use omniget_core::core::telegram::{commands, host, net};
+use omniget_telegram::{commands, host, net};
 
 use super::agent::Bridge;
 

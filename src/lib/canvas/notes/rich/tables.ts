@@ -26,7 +26,7 @@ export function toTsv(t: TableData): string {
   return [t.header, ...t.rows].map((r) => r.map(tsvCell).join('\t')).join('\n');
 }
 
-const mdCell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const mdCell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 export function toMarkdown(t: TableData): string {
   const cols = Math.max(t.header.length, ...t.rows.map((r) => r.length));

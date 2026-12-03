@@ -2,7 +2,7 @@ use tauri::AppHandle;
 
 use crate::canvas::activity::{self, Entry};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_activity(
     app: AppHandle,
     workspace_id: String,

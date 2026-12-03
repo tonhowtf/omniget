@@ -1,9 +1,9 @@
-use omniget_core::core::canvas::envs::{self, EnvRecord, EnvTest};
-use omniget_core::core::canvas::floors::{
+use omniget_canvas_core::canvas::envs::{self, EnvRecord, EnvTest};
+use omniget_canvas_core::canvas::floors::{
     self, CreateFloor, CreateResult, DiscardOptions, DiscardOutcome, FloorHooks, FloorView,
     HookKind, HookRun, LandOptions, LandOutcome, LandPreview,
 };
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use tauri::AppHandle;
 
 use crate::canvas::floors as host;
@@ -13,7 +13,7 @@ fn store(app: &AppHandle) -> std::sync::Arc<CanvasStore> {
     crate::canvas::doc::host().bind(app).store().clone()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_list(
     app: AppHandle,
     workspace_id: String,
@@ -22,7 +22,7 @@ pub async fn canvas_floor_list(
     floors::list(&s, &workspace_id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_create(
     app: AppHandle,
     workspace_id: String,
@@ -37,13 +37,13 @@ pub fn canvas_floor_pending(app: AppHandle, workspace_id: String) -> Vec<host::P
     host::pending_floors(&workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn canvas_floor_activity(app: AppHandle, workspace_id: String) -> Vec<host::FloorActivity> {
     store(&app);
     host::activity(&workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_land_preview(
     app: AppHandle,
     workspace_id: String,
@@ -54,7 +54,7 @@ pub async fn canvas_floor_land_preview(
     floors::land_preview(&s, &workspace_id, &floor_id, into.as_deref()).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_land(
     app: AppHandle,
     workspace_id: String,
@@ -65,7 +65,7 @@ pub async fn canvas_floor_land(
     host::land(&workspace_id, &floor_id, options).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_discard(
     app: AppHandle,
     workspace_id: String,
@@ -76,7 +76,7 @@ pub async fn canvas_floor_discard(
     host::discard(&workspace_id, &floor_id, options).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_run_hook(
     app: AppHandle,
     workspace_id: String,
@@ -91,7 +91,7 @@ pub async fn canvas_floor_run_hook(
     Ok(runs)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_hooks_get(
     app: AppHandle,
     workspace_id: String,
@@ -101,7 +101,7 @@ pub async fn canvas_floor_hooks_get(
     Ok(floors::load_config(&s, &workspace_id).hooks)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_floor_hooks_set(
     app: AppHandle,
     workspace_id: String,
@@ -122,14 +122,14 @@ pub async fn canvas_floor_update(
     floors::update_meta(&s, &workspace_id, &floor_id, name, color)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_get(app: AppHandle, workspace_id: String) -> Result<EnvRecord, String> {
     let s = store(&app);
     s.workspace(&workspace_id)?;
     Ok(envs::load(&s, &workspace_id))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_set(
     app: AppHandle,
     workspace_id: String,
@@ -139,14 +139,14 @@ pub async fn canvas_env_set(
     envs::save(&s, &workspace_id, env)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_test(app: AppHandle, env: EnvRecord) -> Result<EnvTest, String> {
     let s = store(&app);
     let port = crate::local_bridge::ensure_running_for_canvas(&app).ok();
     Ok(envs::test_bridge(&envs::resolve(&s, env), port).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_ssh_hosts() -> Result<Vec<serde_json::Value>, String> {
     Ok(envs::ssh_config_hosts())
 }
@@ -158,7 +158,7 @@ fn node_env(s: &CanvasStore, node_id: &str) -> Result<EnvRecord, String> {
     Ok(envs::load_for(s, &ws, Some(node_id)))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_files(
     app: AppHandle,
     node_id: String,
@@ -179,7 +179,7 @@ pub async fn canvas_env_files(
     }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_drop(
     app: AppHandle,
     node_id: String,
@@ -194,13 +194,13 @@ pub async fn canvas_env_drop(
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_providers_get(app: AppHandle) -> Result<envs::EnvProviders, String> {
     let s = store(&app);
     Ok(envs::providers(&s))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_providers_set(
     app: AppHandle,
     patch: serde_json::Value,
@@ -209,13 +209,13 @@ pub async fn canvas_env_providers_set(
     envs::set_providers(&s, &patch)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_sessions(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
     let s = store(&app);
     Ok(envs::sessions(&s).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_env_session_kill(
     app: AppHandle,
     session: String,
@@ -225,7 +225,7 @@ pub async fn canvas_env_session_kill(
     envs::session_kill(&s, &session, env.as_deref()).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_skills_info(
     app: AppHandle,
     install: Option<bool>,

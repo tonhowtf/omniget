@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use omniget_core::core::canvas::clipboard::ClipSelection;
-use omniget_core::core::canvas::model::Point;
+use omniget_canvas_core::canvas::clipboard::ClipSelection;
+use omniget_canvas_core::canvas::model::Point;
 
 use super::{blocking, list, locate, num, ready, st, ws_floor};
 use crate::canvas::clipboard::{self as clip, Where};

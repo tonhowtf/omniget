@@ -356,7 +356,7 @@ impl ThreadsEngine {
 
     pub async fn snapshot(self: &Arc<Self>) -> Result<Snapshot, String> {
         let this = self.clone();
-        tokio::task::spawn_blocking(move || this.snapshot_blocking())
+        crate::core::blocking::spawn_blocking(move || this.snapshot_blocking())
             .await
             .map_err(|e| format!("{ERR_THREADS_ENGINE}: {e}"))?
     }
@@ -367,7 +367,7 @@ impl ThreadsEngine {
         limit: i64,
     ) -> Result<EventsPage, String> {
         let this = self.clone();
-        tokio::task::spawn_blocking(move || this.events_after_blocking(after, limit))
+        crate::core::blocking::spawn_blocking(move || this.events_after_blocking(after, limit))
             .await
             .map_err(|e| format!("{ERR_THREADS_ENGINE}: {e}"))?
     }
@@ -379,7 +379,7 @@ impl ThreadsEngine {
         limit: u32,
     ) -> Result<TurnsPage, String> {
         let this = self.clone();
-        tokio::task::spawn_blocking(move || {
+        crate::core::blocking::spawn_blocking(move || {
             this.turns_page_blocking(&thread_id, before_turn, limit)
         })
         .await

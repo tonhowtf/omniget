@@ -141,7 +141,7 @@ pub async fn kb_search(a: Value) -> Result<Value, String> {
     let embedded = if !crate::core::embed::is_ready() {
         None
     } else {
-        tokio::task::spawn_blocking(move || {
+        crate::core::blocking::spawn_blocking(move || {
             let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
             crate::core::embed::embed_batch(&refs).ok()
         })

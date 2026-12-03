@@ -129,7 +129,7 @@ async fn normalize_one(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn normalize_loudness(
     inputs: Vec<String>,
     target_lufs: f64,

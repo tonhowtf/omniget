@@ -204,12 +204,12 @@ async fn describe(app: &AppHandle, p: &StripPrefs) -> serde_json::Value {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_get_prefs(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(describe(&app, &load_adopted()).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_set_prefs(
     app: AppHandle,
     prefs: StripPrefs,
@@ -246,7 +246,7 @@ fn apply(app: &AppHandle, p: &StripPrefs) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_close(app: AppHandle) -> Result<serde_json::Value, String> {
     let mut p = load_adopted();
     p.enabled = false;
@@ -262,19 +262,19 @@ pub async fn limits_strip_close(app: AppHandle) -> Result<serde_json::Value, Str
     Ok(describe(&app, &p).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_state(app: AppHandle) -> Result<engine::Snapshot, String> {
     Ok(engine::snapshot(&app))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_refresh(provider_id: Option<String>) -> Result<Vec<String>, String> {
     let ids = engine::refresh(provider_id.as_deref());
     engine::wake();
     Ok(ids)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn limits_strip_set_expanded(
     app: AppHandle,
     expanded: bool,

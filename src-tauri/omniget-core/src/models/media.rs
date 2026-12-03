@@ -61,6 +61,11 @@ pub struct DownloadOptions {
     pub torrent_upnp: bool,
     pub torrent_stop_seeding: bool,
     pub playlist_number_files: bool,
+    pub pause_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub conflict_policy: Option<crate::core::conflict::ConflictPolicy>,
+    pub preserve_last_modified: bool,
+    pub torrent_seed_ratio_limit: f64,
+    pub torrent_seed_time_limit_minutes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

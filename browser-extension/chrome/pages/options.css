@@ -352,3 +352,33 @@ input:focus {
   white-space: nowrap;
   border: 0;
 }
+
+.takeover-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #d9deea;
+  cursor: pointer;
+}
+
+.check-row .rule-toggle { margin: 0; }
+
+#download-takeover input[type="number"],
+#download-takeover select,
+#download-takeover textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f5f7fb;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font: inherit;
+  font-size: 13px;
+}

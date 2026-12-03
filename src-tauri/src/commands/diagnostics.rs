@@ -1,14 +1,14 @@
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn diagnose_download_error(stderr: String) -> Option<crate::core::root_cause::Diagnosis> {
     crate::core::root_cause::diagnose(&stderr)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn flight_recorder_dump() -> Vec<String> {
     crate::core::flight_recorder::dump()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn preflight_batch(
     state: tauri::State<'_, crate::AppState>,
     urls: Vec<String>,

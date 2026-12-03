@@ -93,10 +93,11 @@ fn spawn_external_agent_watcher(
             if manager.active_turns() > 0 {
                 continue;
             }
-            let active =
-                tokio::task::spawn_blocking(|| activity::poll(std::time::Duration::from_secs(20)))
-                    .await
-                    .unwrap_or_default();
+            let active = omniget_core::core::blocking::spawn_blocking(|| {
+                activity::poll(std::time::Duration::from_secs(20))
+            })
+            .await
+            .unwrap_or_default();
             match active.first() {
                 Some(a) => {
                     was_active = true;

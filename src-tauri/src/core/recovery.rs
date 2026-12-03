@@ -140,6 +140,18 @@ impl RecoveryLog {
         }
     }
 
+    pub fn remove_many(&mut self, ids: &[u64]) {
+        let mut removed = Vec::new();
+        for &id in ids {
+            if self.items.remove(&id).is_some() {
+                removed.push(WalRecord::Removed { id });
+            }
+        }
+        if !removed.is_empty() {
+            append_records(&self.wal_path, &removed);
+        }
+    }
+
     pub fn list(&self) -> Vec<RecoveryItem> {
         self.items.values().cloned().collect()
     }
@@ -161,7 +173,7 @@ fn default_paths() -> Option<(PathBuf, PathBuf)> {
 }
 
 fn with_default_log<R>(f: impl FnOnce(&mut RecoveryLog) -> R) -> Option<R> {
-    let mut guard = store().lock().unwrap();
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
         let (wal, legacy) = default_paths()?;
         *guard = Some(RecoveryLog::open(wal, Some(legacy)));
@@ -270,22 +282,36 @@ fn needs_rewrite(stale: bool, records: &[WalRecord], live_len: usize) -> bool {
 }
 
 fn append_record(path: &Path, record: &WalRecord) {
+    append_records(path, std::slice::from_ref(record));
+}
+
+fn append_records(path: &Path, records: &[WalRecord]) {
+    if records.is_empty() {
+        return;
+    }
     let Some(parent) = path.parent() else { return };
     if let Err(e) = std::fs::create_dir_all(parent) {
         tracing::warn!("[recovery] create_dir_all failed: {}", e);
         return;
     }
-    let Some(line) = encode_record(record) else {
-        tracing::warn!("[recovery] encode failed");
+    let mut buf = String::new();
+    for record in records {
+        if let Some(line) = encode_record(record) {
+            buf.push_str(&line);
+            buf.push('\n');
+        } else {
+            tracing::warn!("[recovery] encode failed");
+        }
+    }
+    if buf.is_empty() {
         return;
-    };
+    }
     let result = (|| -> std::io::Result<()> {
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)?;
-        f.write_all(line.as_bytes())?;
-        f.write_all(b"\n")?;
+        f.write_all(buf.as_bytes())?;
         f.sync_all()?;
         Ok(())
     })();
@@ -337,9 +363,7 @@ fn migrate_from_json(wal_path: &Path, json_path: &Path) -> Vec<RecoveryItem> {
     if records.is_empty() && !content.trim().is_empty() {
         tracing::warn!("[recovery] recovery.json unreadable or empty, nothing migrated");
     }
-    for r in &records {
-        append_record(wal_path, r);
-    }
+    append_records(wal_path, &records);
     let (items, _) = replay_items(&records);
     let dest = json_path.with_extension("json.migrated");
     if let Err(e) = std::fs::rename(json_path, &dest) {
@@ -353,7 +377,7 @@ fn migrate_from_json(wal_path: &Path, json_path: &Path) -> Vec<RecoveryItem> {
 }
 
 pub fn init_from_disk() {
-    let mut guard = store().lock().unwrap();
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((wal, legacy)) = default_paths() {
         *guard = Some(RecoveryLog::open(wal, Some(legacy)));
     } else {
@@ -367,6 +391,10 @@ pub fn persist(item: RecoveryItem) {
 
 pub fn remove(id: u64) {
     let _ = with_default_log(|log| log.remove(id));
+}
+
+pub fn remove_many(ids: &[u64]) {
+    let _ = with_default_log(|log| log.remove_many(ids));
 }
 
 pub fn list() -> Vec<RecoveryItem> {

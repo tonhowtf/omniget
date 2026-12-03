@@ -1,4 +1,4 @@
-use omniget_core::core::canvas::companion::{CompanionEntry, CompanionSettings};
+use omniget_canvas_core::canvas::companion::{CompanionEntry, CompanionSettings};
 use serde_json::Value;
 use tauri::AppHandle;
 
@@ -9,13 +9,13 @@ fn ready(app: &AppHandle) {
     companion::start(app);
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_settings_get(app: AppHandle) -> Result<CompanionSettings, String> {
     ready(&app);
     Ok(companion::settings())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_settings_set(
     app: AppHandle,
     settings: CompanionSettings,
@@ -24,7 +24,7 @@ pub async fn canvas_companion_settings_set(
     Ok(companion::set_settings(settings))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_history(
     app: AppHandle,
     workspace_id: Option<String>,
@@ -39,13 +39,13 @@ pub async fn canvas_companion_history(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_dismiss(app: AppHandle, id: String) -> Result<bool, String> {
     ready(&app);
     Ok(companion::dismiss(&id))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_act(
     app: AppHandle,
     id: String,
@@ -53,12 +53,12 @@ pub async fn canvas_companion_act(
     text: Option<String>,
 ) -> Result<Value, String> {
     ready(&app);
-    tauri::async_runtime::spawn_blocking(move || companion::act(&id, index, text))
+    crate::omniget_ipc::spawn_blocking(move || companion::act(&id, index, text))
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_summarize(
     app: AppHandle,
     node_id: String,
@@ -67,18 +67,18 @@ pub async fn canvas_companion_summarize(
     companion::summarize_node(&app, &node_id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_models(app: AppHandle) -> Result<Vec<String>, String> {
     ready(&app);
     let url = companion::settings().ollama_url;
-    let mut m = omniget_core::core::canvas::companion::ollama_models(&url)
+    let mut m = omniget_canvas_core::canvas::companion::ollama_models(&url)
         .await
         .unwrap_or_default();
     m.sort_by_key(|(_, s)| *s);
     Ok(m.into_iter().map(|(n, _)| n).collect())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_companion_ask(
     app: AppHandle,
     workspace_id: String,
@@ -89,7 +89,7 @@ pub async fn canvas_companion_ask(
     companion::ask(&app, &workspace_id, &question, node_id.as_deref()).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_omni_window(app: AppHandle, show: Option<bool>) -> Result<bool, String> {
     crate::canvas::companion::start(&app);
     crate::canvas::companion::toggle_window(&app, show)

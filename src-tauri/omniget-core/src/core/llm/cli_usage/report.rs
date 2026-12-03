@@ -305,7 +305,7 @@ pub async fn report(
     let modified_since = std::time::SystemTime::UNIX_EPOCH
         + std::time::Duration::from_millis(opts.now_ms.max(0) as u64)
         - std::time::Duration::from_secs(reach_days * 86_400);
-    let scanned = tokio::task::spawn_blocking(move || {
+    let scanned = crate::core::blocking::spawn_blocking(move || {
         let mut state = ScanState::default();
         let outcome = super::scan::scan_roots_since(&roots, &mut state, Some(modified_since));
         (state, outcome)

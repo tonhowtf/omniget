@@ -3,11 +3,8 @@ use std::time::{Duration, Instant};
 use omniget_core::core::app_launch::{
     self, AppLaunch, BACKGROUND_FLAG, BRIDGE_WAIT_S, ERR_APP_NOT_RUNNING,
 };
-use serde_json::json;
 
 use super::agent::{job_context, Bridge};
-
-pub const EXIT_APP_NOT_RUNNING: i32 = 69;
 
 #[derive(Debug)]
 pub struct AppNotRunning {
@@ -26,12 +23,6 @@ impl std::fmt::Display for AppNotRunning {
 }
 
 impl std::error::Error for AppNotRunning {}
-
-impl AppNotRunning {
-    pub fn to_json(&self) -> serde_json::Value {
-        json!({ "error": { "code": ERR_APP_NOT_RUNNING, "message": self.message, "launch": self.launch } })
-    }
-}
 
 fn command_line(l: &AppLaunch) -> String {
     std::iter::once(l.program.as_str())
@@ -91,7 +82,11 @@ pub async fn connect() -> anyhow::Result<Bridge> {
         return Ok(b);
     }
     if job_context().is_some() {
-        return Bridge::open();
+        return Err(AppNotRunning {
+            message: "the OmniGet app bridge did not answer inside job context".into(),
+            launch: None,
+        }
+        .into());
     }
     let dir = omniget_core::core::paths::app_data_dir();
     let candidates = app_launch::candidates(dir.as_deref());

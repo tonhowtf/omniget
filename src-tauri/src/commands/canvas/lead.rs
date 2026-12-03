@@ -1,6 +1,6 @@
 use tauri::AppHandle;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_lead_set(
     app: AppHandle,
     workspace_id: String,
@@ -10,7 +10,7 @@ pub async fn canvas_lead_set(
 ) -> Result<(), String> {
     crate::canvas::routines::start(&app);
     crate::canvas::doc::host().bind(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::omniget_ipc::spawn_blocking(move || {
         crate::canvas::lead::set_lead(&workspace_id, &floor_id, &node_id, on)
     })
     .await

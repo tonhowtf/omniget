@@ -6,5 +6,11 @@
 	<string>OmniGet uses the microphone only while you dictate or record your screen with sound. Audio is processed on this computer.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>OmniGet pastes dictated text into the app you are using.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>OmniGet uses the local network so the phone app and other paired devices on the same Wi-Fi can find and reach this computer.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_omniget._tcp</string>
+	</array>
 </dict>
 </plist>

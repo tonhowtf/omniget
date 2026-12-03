@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="GitHub stars" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -38,12 +39,23 @@
 </p>
 
 <p align="center">
+  Supported by <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
 <p align="center">
   <a href="#connect-in-one-minute">Connect an agent</a> · <a href="#what-your-agent-can-do">Agent tools</a> · <a href="#you-stay-in-control">Safety</a> · <a href="#the-canvas">Canvas</a> · <a href="#the-downloader">Downloader</a> · <a href="#keep-what-is-yours">Courses</a> · <a href="#tools">Tools</a> · <a href="#install">Install</a> · <a href="#faq">FAQ</a> · <a href="#official-channels">Official channels</a>
 </p>
+
+---
+
+- **One local MCP server instead of ten.** Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI with one pasted line and one click.
+- **Your own sessions, never the cloud.** Everything runs locally on `127.0.0.1` in a lightweight Rust/Tauri app — your cookies, tokens and files stay on your disk.
+- **You stay in control.** Per-tool tokens, scoped permissions and explicit approval in the OmniGet window before destructive actions.
+- **A full native downloader built in.** Paste any link or use the browser extension for video, audio, galleries, torrents and the courses you bought — toggle **Downloads only** when you just want the downloader.
 
 ---
 
@@ -275,6 +287,7 @@ Paste a link, pick a quality, press Enter. No link yet? Type a few words in the 
 | **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, with a **Most compatible** video format in Settings for players that cannot open newer codecs, or audio as M4A, MP3, Opus, FLAC, WAV |
 | **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
 | **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
+| **Papers and models** | arXiv links save the PDF plus a Markdown copy with the formulas as LaTeX, ready for your agent. Hugging Face model and dataset files and GitHub release assets, with resume |
 | **Telegram** | Messages, albums, ranges and whole chats with your own account |
 | **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, a pool of proxies, survives a restart |
 | **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |

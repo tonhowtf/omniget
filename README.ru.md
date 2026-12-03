@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Последний релиз" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="Звёзды на GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Загрузки на GitHub" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Состояние CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Лицензия GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -38,12 +39,23 @@
 </p>
 
 <p align="center">
+  При поддержке <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   Это оригинальный OmniGet. Официальные сборки выходят только из этого репозитория и с <a href="https://getomniget.com">getomniget.com</a>. См. <a href="#официальные-каналы">официальные каналы</a>.
 </p>
 
 <p align="center">
   <a href="#подключение-за-минуту">Подключение агента</a> · <a href="#что-может-ваш-агент">Инструменты агента</a> · <a href="#контроль-остаётся-у-вас">Безопасность</a> · <a href="#canvas">Canvas</a> · <a href="#загрузчик">Загрузчик</a> · <a href="#ваше-остаётся-у-вас">Курсы</a> · <a href="#инструменты">Инструменты</a> · <a href="#установка">Установка</a> · <a href="#частые-вопросы">FAQ</a> · <a href="#официальные-каналы">Официальные каналы</a>
 </p>
+
+---
+
+- **Один локальный MCP-сервер вместо десяти.** Подключите Claude Code, Codex, Cursor, VS Code или Gemini CLI одной вставленной строкой и одним кликом.
+- **Ваши собственные сессии, никакого облака.** Всё работает локально на `127.0.0.1` в лёгком приложении на Rust/Tauri — ваши куки, токены и файлы остаются на диске.
+- **Контроль остаётся у вас.** Отдельный токен на каждый инструмент, точечные разрешения и явное подтверждение в окне OmniGet перед разрушительными действиями.
+- **Полноценный нативный загрузчик внутри.** Вставьте ссылку или используйте расширение для браузера для видео, аудио, галерей, торрентов и купленных курсов — переключитесь на **Только загрузки**, если нужен только загрузчик.
 
 ---
 
@@ -275,6 +287,7 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 | **Видео и аудио** | Собственные экстракторы для YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo и других, плюс все сайты, которые поддерживает [yt-dlp](https://github.com/yt-dlp/yt-dlp). До 4K, с форматом видео **Максимальная совместимость** в настройках для плееров, которые не открывают новые кодеки, или только аудио в M4A, MP3, Opus, FLAC, WAV |
 | **Галереи** | Галереи и профили целиком через [gallery-dl](https://github.com/mikf/gallery-dl) |
 | **Файлы** | Magnet-ссылки и `.torrent`, прямые ссылки параллельными частями, HLS-потоки, запись прямых эфиров |
+| **Статьи и модели** | Ссылки arXiv сохраняют PDF и рядом копию в Markdown с формулами в LaTeX, готовую для вашего агента. Файлы моделей и датасетов Hugging Face и вложения релизов GitHub, с докачкой |
 | **Telegram** | Сообщения, альбомы, диапазоны и чаты целиком через ваш собственный аккаунт |
 | **Очередь** | Докачка, повторы с растущей паузой, правила для каждого сайта, отслеживаемые каналы, ограничение скорости, пул прокси, переживает перезапуск |
 | **Расширение для браузера** | Chrome, Edge, Brave и Firefox: отправьте страницу или её медиа в OmniGet со своим входом |

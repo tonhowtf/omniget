@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
 mod commands;
 mod cookies;
@@ -13,6 +13,20 @@ struct Cli {
 
     #[arg(long, global = true, help = "Proxy URL (e.g. http://127.0.0.1:7897)")]
     proxy: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        help = "Remote OmniGet server URL (or env OMNIGET_SERVER_URL)"
+    )]
+    server: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        help = "Access token for --server (or env OMNIGET_SERVER_TOKEN)"
+    )]
+    token: Option<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -41,15 +55,27 @@ enum Commands {
     },
     #[command(about = "Preview media info without downloading")]
     Info { url: String },
-    #[command(about = "Batch download from a file (one URL per line)")]
+    #[command(about = "Batch download from a file (one URL per line) or a --pattern template")]
     Batch {
-        file: String,
+        #[arg(help = "File containing URLs (optional if --pattern is given)")]
+        file: Option<String>,
+
+        #[arg(
+            long,
+            help = "URL pattern to expand (e.g. https://example.com/ep-[01-10].mp4)"
+        )]
+        pattern: Option<String>,
 
         #[arg(short, long, default_value = "3")]
         max_concurrent: usize,
 
         #[arg(short, long)]
         output: Option<String>,
+    },
+    #[command(about = "Control the download queue of the running OmniGet desktop app")]
+    Queue {
+        #[command(subcommand)]
+        command: commands::queue::QueueCommand,
     },
     #[command(
         about = "Agents of the desktop app: run a task, loop until a check passes, list jobs"
@@ -92,6 +118,20 @@ enum Commands {
         name: Option<String>,
         #[arg(help = "Input as key=value pairs or one JSON object")]
         args: Vec<String>,
+        #[arg(
+            long,
+            help = "List available tools (falls back to bundled catalog when app is offline)"
+        )]
+        list: bool,
+        #[arg(long, help = "Include every MCP catalog tool when listing offline")]
+        all: bool,
+    },
+    #[command(
+        about = "Emit the machine-readable JSON schema of CLI commands, flags, and exit codes"
+    )]
+    Schema {
+        #[arg(help = "Optional subcommand path (e.g. `download` or `queue add`)")]
+        command: Vec<String>,
     },
     #[command(
         about = "washmybelly: scan, plan and clean this computer through the running app (execute asks in the window)"
@@ -261,6 +301,43 @@ enum Commands {
         #[arg(long, help = "Preview without importing")]
         dry_run: bool,
     },
+    #[command(
+        about = "Run OmniGet as a headless HTTP server with Web UI and REST API (YouTube, YouTube Music, Downloads)"
+    )]
+    Serve(commands::serve::ServeArgs),
+    #[command(
+        about = "Check data directory, managed tools (yt-dlp, ffmpeg, gallery-dl), cookies, and remote server health"
+    )]
+    Doctor,
+    #[command(
+        about = "Install or update managed server dependencies (yt-dlp, ffmpeg, gallery-dl)"
+    )]
+    Deps {
+        #[command(subcommand)]
+        command: commands::deps::DepsCommand,
+    },
+    #[command(about = "Headless YouTube: home feed, search, watch metadata, and direct streams")]
+    Tube {
+        #[arg(
+            long,
+            default_value = "en-US",
+            help = "Language/region (e.g. pt-BR, en-US)"
+        )]
+        lang: String,
+        #[command(subcommand)]
+        command: commands::tube::TubeCommand,
+    },
+    #[command(about = "Headless YouTube Music: home, search, audio streams, and lyrics")]
+    Music {
+        #[arg(
+            long,
+            default_value = "en-US",
+            help = "Language/region (e.g. pt-BR, en-US)"
+        )]
+        lang: String,
+        #[command(subcommand)]
+        command: commands::tube::MusicCommand,
+    },
 }
 
 #[derive(clap::Subcommand)]
@@ -277,89 +354,28 @@ enum HookCommand {
     },
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    if let Some(code) = omniget_core::core::convert::cad::worker_entry() {
-        std::process::exit(code);
-    }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "omniget_cli=info".into()),
-        )
-        .init();
+fn run_async<F>(fut: F) -> anyhow::Result<()>
+where
+    F: std::future::Future<Output = anyhow::Result<()>>,
+{
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(fut)
+}
 
-    let cli = Cli::parse();
-
-    if cli.json {
-        output::set_json_mode(true);
-    }
+fn dispatch(cli: Cli) -> anyhow::Result<()> {
+    let server = cli
+        .server
+        .or_else(|| std::env::var("OMNIGET_SERVER_URL").ok());
+    let token = cli
+        .token
+        .or_else(|| std::env::var("OMNIGET_SERVER_TOKEN").ok());
 
     match cli.command {
-        Commands::Download {
-            url,
-            quality,
-            output,
-            audio_only,
-            subs,
-            format,
-        } => {
-            commands::download::execute(url, quality, output, audio_only, subs, format, cli.proxy)
-                .await?;
-        }
-        Commands::Convert {
-            files,
-            to,
-            output,
-            list,
-            tools,
-            compact,
-            sort_keys,
-            quality,
-            max_width,
-            max_height,
-            overwrite,
-            style,
-        } => {
-            commands::convert::execute(commands::convert::Args {
-                files,
-                to,
-                output,
-                list,
-                tools,
-                options: omniget_core::core::convert::ConvertOptions {
-                    pretty: Some(!compact),
-                    sort_keys: Some(sort_keys),
-                    quality,
-                    max_width,
-                    max_height,
-                    overwrite: Some(overwrite),
-                    vector_preset: style,
-                },
-            })
-            .await?;
-        }
-        Commands::Info { url } => {
-            commands::info::execute(url, cli.proxy).await?;
-        }
-        Commands::Batch {
-            file,
-            max_concurrent,
-            output,
-        } => {
-            commands::batch::execute(file, max_concurrent, output, cli.proxy).await?;
-        }
-        Commands::Agent { command } => {
-            if let Err(e) = commands::agent::execute(command, cli.json).await {
-                if let Some(down) = e.downcast_ref::<commands::launch::AppNotRunning>() {
-                    if cli.json {
-                        println!("{}", down.to_json());
-                    }
-                    eprintln!("Error: {down}");
-                    std::process::exit(commands::launch::EXIT_APP_NOT_RUNNING);
-                }
-                return Err(e);
-            }
+        Commands::Schema { command } => {
+            commands::schema::execute(&Cli::command(), command)?;
+            Ok(())
         }
         Commands::Hook {
             command: HookCommand::Claude { event, turn },
@@ -375,22 +391,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Guide { topic } => {
             commands::guide::execute(topic)?;
-        }
-        Commands::Company { command } => {
-            commands::company::execute(command, cli.json).await?;
-        }
-        Commands::Tool { name, args } => {
-            commands::tool::execute(name, args, cli.json).await?;
-        }
-        Commands::Wmb { command } => {
-            commands::wmb::execute(command, cli.json).await?;
-        }
-        Commands::Audit {
-            since,
-            action,
-            limit,
-        } => {
-            commands::audit::execute(since, action, limit, cli.json).await?;
+            Ok(())
         }
         Commands::Claude {
             account,
@@ -415,27 +416,209 @@ async fn main() -> anyhow::Result<()> {
                 no_splash,
             };
             commands::claude::execute(account, flags, extra)?;
+            Ok(())
         }
+        Commands::Download {
+            url,
+            quality,
+            output,
+            audio_only,
+            subs,
+            format,
+        } => run_async(commands::download::execute(
+            url, quality, output, audio_only, subs, format, cli.proxy,
+        )),
+        Commands::Convert {
+            files,
+            to,
+            output,
+            list,
+            tools,
+            compact,
+            sort_keys,
+            quality,
+            max_width,
+            max_height,
+            overwrite,
+            style,
+        } => run_async(commands::convert::execute(commands::convert::Args {
+            files,
+            to,
+            output,
+            list,
+            tools,
+            options: omniget_convert::convert::ConvertOptions {
+                pretty: Some(!compact),
+                sort_keys: Some(sort_keys),
+                quality,
+                max_width,
+                max_height,
+                overwrite: Some(overwrite),
+                vector_preset: style,
+            },
+        })),
+        Commands::Info { url } => run_async(commands::info::execute(url, cli.proxy)),
+        Commands::Batch {
+            file,
+            pattern,
+            max_concurrent,
+            output,
+        } => run_async(commands::batch::execute(
+            file,
+            pattern,
+            max_concurrent,
+            output,
+            cli.proxy,
+        )),
+        Commands::Queue { command } => {
+            run_async(commands::queue::execute(command, cli.json, cli.proxy))
+        }
+        Commands::Agent { command } => run_async(commands::agent::execute(command, cli.json)),
+        Commands::Company { command } => run_async(commands::company::execute(command, cli.json)),
+        Commands::Tool {
+            name,
+            args,
+            list,
+            all,
+        } => run_async(commands::tool::execute(name, args, list, all, cli.json)),
+        Commands::Wmb { command } => run_async(commands::wmb::execute(command, cli.json)),
+        Commands::Audit {
+            since,
+            action,
+            limit,
+        } => run_async(commands::audit::execute(since, action, limit, cli.json)),
         Commands::Usage { days, watch } => {
-            commands::usage::execute(days, watch, cli.json).await?;
+            run_async(commands::usage::execute(days, watch, cli.json))
         }
-        Commands::Agentkit { command } => {
-            commands::agentkit::execute(command, cli.json).await?;
-        }
+        Commands::Agentkit { command } => run_async(commands::agentkit::execute(command, cli.json)),
         Commands::Tg { local, command } => {
-            commands::tg::execute(command, local, cli.json).await?;
+            run_async(commands::tg::execute(command, local, cli.json))
         }
-        Commands::Read { command } => {
-            commands::read::execute(command, cli.json).await?;
-        }
+        Commands::Read { command } => run_async(commands::read::execute(command, cli.json)),
         Commands::ImportCookies {
             file,
             name,
             dry_run,
-        } => {
-            commands::import_cookies::execute(file, name, dry_run).await?;
+        } => run_async(commands::import_cookies::execute(file, name, dry_run)),
+        Commands::Serve(args) => run_async(commands::serve::execute(args, cli.proxy)),
+        Commands::Doctor => run_async(commands::doctor::execute(server, token)),
+        Commands::Deps { command } => run_async(commands::deps::execute(command, cli.proxy)),
+        Commands::Tube { lang, command } => run_async(commands::tube::execute_tube(
+            command, lang, cli.proxy, server, token,
+        )),
+        Commands::Music { lang, command } => run_async(commands::tube::execute_music(
+            command, lang, cli.proxy, server, token,
+        )),
+    }
+}
+
+const MAIN_STACK_BYTES: usize = 16 << 20;
+
+// WHY: the command tree needs more than the 1 MB main-thread stack Windows gives a process.
+fn main() {
+    if let Some(code) = omniget_convert::convert::cad::worker_entry() {
+        std::process::exit(code);
+    }
+    let run = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(MAIN_STACK_BYTES)
+        .spawn(run_cli);
+    match run.map(|handle| handle.join()) {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => std::process::exit(101),
+        Err(_) => run_cli(),
+    }
+}
+
+fn run_cli() {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "omniget_cli=info".into()),
+        )
+        .init();
+
+    let raw_json = std::env::args().any(|a| a == "--json");
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            let code = e.exit_code();
+            if code == output::EXIT_OK {
+                let _ = e.print();
+                std::process::exit(output::EXIT_OK);
+            }
+            if raw_json {
+                let env = output::error_envelope(
+                    "ERR_USAGE",
+                    e.to_string().trim(),
+                    Some("Run `omniget schema` or `omniget --help` for valid usage"),
+                    None,
+                );
+                eprintln!("{env}");
+            } else {
+                let _ = e.print();
+            }
+            std::process::exit(output::EXIT_USAGE);
         }
+    };
+
+    if cli.json {
+        output::set_json_mode(true);
+    }
+    let json_mode = cli.json;
+
+    if let Err(err) = dispatch(cli) {
+        std::process::exit(output::emit_error(&err, json_mode));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_covers_root_and_nested_subcommands() {
+        let root = Cli::command();
+        let full = commands::schema::build_schema(&root, &[]).unwrap();
+        assert_eq!(full["name"], "omniget");
+        assert_eq!(full["exitCodes"]["69"], "app_not_running");
+        assert_eq!(full["exitCodes"]["124"], "timeout");
+        let cmds = full["commands"].as_array().unwrap();
+        assert!(cmds.iter().any(|c| c["name"] == "schema"));
+        assert!(cmds.iter().any(|c| c["name"] == "download"));
+        assert!(cmds.iter().any(|c| c["name"] == "tool"));
+
+        let wait =
+            commands::schema::build_schema(&root, &["queue".to_string(), "wait".to_string()])
+                .unwrap();
+        assert_eq!(wait["name"], "wait");
+        assert!(wait["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "timeout"));
+
+        let bad = commands::schema::build_schema(&root, &["nonexistent".to_string()]);
+        assert!(bad.is_err());
+        let (_, code) = output::format_error(&bad.unwrap_err(), true);
+        assert_eq!(code, output::EXIT_USAGE);
     }
 
-    Ok(())
+    #[test]
+    fn cli_parses_schema_and_tool_list_flags() {
+        let cli = Cli::try_parse_from(["omniget", "schema", "queue"]).unwrap();
+        assert!(matches!(cli.command, Commands::Schema { command } if command == ["queue"]));
+
+        let cli = Cli::try_parse_from(["omniget", "--json", "tool", "--list", "--all"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(
+            cli.command,
+            Commands::Tool {
+                list: true,
+                all: true,
+                ..
+            }
+        ));
+    }
 }

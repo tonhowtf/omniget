@@ -365,6 +365,18 @@ fn danmaku_format_from_setting(value: &str) -> danmaku::DanmakuFormat {
     }
 }
 
+fn should_use_api_engine(
+    has_account: bool,
+    media_type: &MediaType,
+    download_mode: Option<&str>,
+    format_id: Option<&str>,
+) -> bool {
+    if !has_account || *media_type == MediaType::Playlist || format_id.is_some() {
+        return false;
+    }
+    !matches!(download_mode, Some("audio") | Some("audio_only"))
+}
+
 #[async_trait]
 impl PlatformDownloader for BilibiliDownloader {
     fn name(&self) -> &str {
@@ -393,7 +405,12 @@ impl PlatformDownloader for BilibiliDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
-        if has_active_account() && info.media_type != MediaType::Playlist {
+        if should_use_api_engine(
+            has_active_account(),
+            &info.media_type,
+            opts.download_mode.as_deref(),
+            opts.format_id.as_deref(),
+        ) {
             tracing::info!("[bilibili] using api-direct engine (account active)");
             match api_engine_download(info, opts, progress.clone()).await {
                 Ok(r) => return Ok(r),
@@ -411,5 +428,40 @@ impl PlatformDownloader for BilibiliDownloader {
             }
         }
         legacy::download(info, opts, progress).await
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn audio_only_skips_api_engine() {
+        assert!(should_use_api_engine(true, &MediaType::Video, None, None));
+        assert!(!should_use_api_engine(
+            true,
+            &MediaType::Video,
+            Some("audio"),
+            None
+        ));
+        assert!(!should_use_api_engine(
+            true,
+            &MediaType::Video,
+            Some("audio_only"),
+            None
+        ));
+        assert!(!should_use_api_engine(
+            true,
+            &MediaType::Video,
+            None,
+            Some("30280")
+        ));
+        assert!(!should_use_api_engine(
+            true,
+            &MediaType::Playlist,
+            None,
+            None
+        ));
+        assert!(!should_use_api_engine(false, &MediaType::Video, None, None));
     }
 }

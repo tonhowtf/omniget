@@ -1,3 +1,4 @@
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod copilot;
@@ -69,6 +70,7 @@ pub fn all_with(accounts: &[CliAccount]) -> Vec<Arc<dyn UsageProvider>> {
     ) {
         out.push(Arc::new(codex::Codex::new(p)));
     }
+    out.push(Arc::new(antigravity::Antigravity));
     let rest: [Arc<dyn UsageProvider>; 7] = [
         Arc::new(cursor::Cursor),
         Arc::new(copilot::Copilot),
@@ -276,4 +278,16 @@ pub fn vscdb_value(conn: &rusqlite::Connection, key: &str) -> Option<String> {
         rusqlite::types::Value::Blob(b) => String::from_utf8(b).ok(),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_is_read_next_to_the_cli_accounts() {
+        let all = all_with(&[]);
+        let reader = all.iter().find(|p| p.id() == "antigravity").unwrap();
+        assert!(!reader.beta(), "checked against the real Antigravity");
+    }
 }

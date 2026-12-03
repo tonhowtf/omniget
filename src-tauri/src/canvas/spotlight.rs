@@ -54,13 +54,12 @@ pub fn open_link(app: &AppHandle, raw: &str) -> bool {
 mod mirror {
     use std::collections::{BTreeMap, HashSet};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::Duration;
 
-    use omniget_core::core::canvas::model::NodeKind;
-    use omniget_core::core::canvas::notes;
-    use omniget_core::core::canvas::store::CanvasStore;
+    use omniget_canvas_core::canvas::model::NodeKind;
+    use omniget_canvas_core::canvas::notes;
+    use omniget_canvas_core::canvas::store::CanvasStore;
 
     const NOTE_TEXT_MAX: usize = 8 * 1024;
     const INDEX: &str = ".index.json";
@@ -305,17 +304,37 @@ mod mirror {
     }
 
     pub fn start(store: Arc<CanvasStore>) {
-        let dirty = Arc::new(AtomicBool::new(true));
-        let d = dirty.clone();
-        store.subscribe(move |_| d.store(true, Ordering::Relaxed));
+        let signal = Arc::new((std::sync::Mutex::new(true), std::sync::Condvar::new()));
+        let s = signal.clone();
+        store.subscribe(move |_| {
+            if let Ok(mut dirty) = s.0.lock() {
+                if !*dirty {
+                    *dirty = true;
+                    s.1.notify_one();
+                }
+            }
+        });
         std::thread::Builder::new()
             .name("canvas-spotlight".into())
             .spawn(move || loop {
-                std::thread::sleep(Duration::from_secs(3));
-                if dirty.swap(false, Ordering::Relaxed) {
-                    if let Err(e) = sync(&store) {
-                        tracing::debug!("[canvas] spotlight mirror: {e}");
+                {
+                    let Ok(mut dirty) = signal.0.lock() else {
+                        break;
+                    };
+                    while !*dirty {
+                        let Ok(guard) = signal.1.wait(dirty) else {
+                            return;
+                        };
+                        dirty = guard;
                     }
+                    *dirty = false;
+                }
+                std::thread::sleep(Duration::from_secs(3));
+                if let Ok(mut dirty) = signal.0.lock() {
+                    *dirty = false;
+                }
+                if let Err(e) = sync(&store) {
+                    tracing::debug!("[canvas] spotlight mirror: {e}");
                 }
             })
             .ok();

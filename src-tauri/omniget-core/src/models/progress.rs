@@ -36,6 +36,13 @@ impl StreamInfo {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SegmentProgress {
+    pub begin: u64,
+    pub downloaded: u64,
+    pub end: u64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ProgressUpdate {
     pub percent: f64,
@@ -50,6 +57,7 @@ pub struct ProgressUpdate {
     pub planned_formats: Option<Vec<String>>,
     pub indeterminate: bool,
     pub peers: Option<u32>,
+    pub segments: Option<Vec<SegmentProgress>>,
 }
 
 impl ProgressUpdate {

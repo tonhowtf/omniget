@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OmniGet Web</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #131722;
+      --panel-2: #1a2030;
+      --border: #262f42;
+      --text: #eef2ff;
+      --muted: #93a0b8;
+      --accent: #6366f1;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding-bottom: 92px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(11, 13, 18, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16);
+      color: var(--accent-2);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+    }
+    nav { display: flex; gap: 6px; flex-wrap: wrap; }
+    nav button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    nav button.active {
+      background: var(--panel-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    main { max-width: 1180px; margin: 0 auto; padding: 20px; }
+    .bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    input, select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font: inherit;
+    }
+    input.grow { flex: 1; min-width: 220px; }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ghost {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .thumb {
+      aspect-ratio: 16 / 9;
+      background: #06080d;
+      width: 100%;
+      object-fit: cover;
+    }
+    .thumb.sq { aspect-ratio: 1 / 1; }
+    .card-body { padding: 11px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .title {
+      font-weight: 600;
+      font-size: 13px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .sub { font-size: 12px; color: var(--muted); }
+    .actions { display: flex; gap: 6px; margin-top: auto; padding-top: 6px; }
+    .video-stage {
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 18px;
+      display: none;
+    }
+    .video-stage.open { display: block; }
+    .video-stage video { width: 100%; max-height: 62vh; display: block; background: #000; }
+    .video-meta {
+      padding: 12px 14px;
+      background: var(--panel);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .job {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .progress {
+      height: 6px;
+      background: var(--panel-2);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+    .progress > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+    .player-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      background: rgba(19, 23, 34, 0.96);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      padding: 10px 20px;
+      display: none;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .player-bar.open { display: flex; }
+    .player-bar audio { flex: 1; min-width: 240px; height: 34px; }
+    .auth-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(7, 9, 14, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .auth-overlay.open { display: flex; }
+    .auth-box {
+      width: 100%;
+      max-width: 380px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    pre {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      overflow: auto;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .hidden { display: none !important; }
+    .err { color: var(--err); font-size: 13px; }
+    .ok { color: var(--ok); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>OmniGet</span>
+      <span class="pill" id="mode-pill">Server Web</span>
+    </div>
+    <nav>
+      <button data-tab="tube" class="active">YouTube</button>
+      <button data-tab="music">YouTube Music</button>
+      <button data-tab="downloads">Downloads</button>
+      <button data-tab="api">API</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-tube">
+      <div class="bar">
+        <input id="tube-q" class="grow" placeholder="Search YouTube or paste a video URL..." />
+        <button class="primary" id="tube-go">Search</button>
+        <button class="ghost" id="tube-home-btn">Home</button>
+      </div>
+      <div class="video-stage" id="video-stage">
+        <video id="video-el" controls playsinline></video>
+        <div class="video-meta">
+          <div>
+            <div id="video-title" style="font-weight:700"></div>
+            <div id="video-author" class="sub"></div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="ghost" id="video-dl-btn">Download to Server</button>
+            <button class="ghost" id="video-close-btn">Close</button>
+          </div>
+        </div>
+      </div>
+      <div id="tube-status" class="sub" style="margin-bottom:10px"></div>
+      <div class="grid" id="tube-grid"></div>
+    </section>
+
+    <section id="tab-music" class="hidden">
+      <div class="bar">
+        <input id="music-q" class="grow" placeholder="Search YouTube Music songs, albums, artists..." />
+        <button class="primary" id="music-go">Search</button>
+        <button class="ghost" id="music-home-btn">Home</button>
+      </div>
+      <div id="music-status" class="sub" style="margin-bottom:10px"></div>
+      <div class="grid" id="music-grid"></div>
+    </section>
+
+    <section id="tab-downloads" class="hidden">
+      <div class="bar">
+        <input id="dl-url" class="grow" placeholder="Paste any URL from 1,800+ supported sites..." />
+        <select id="dl-quality">
+          <option value="">Best quality</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;padding:0 6px;color:var(--muted)">
+          <input type="checkbox" id="dl-audio" /> Audio only
+        </label>
+        <button class="primary" id="dl-start">Download</button>
+      </div>
+      <div id="dl-status" class="sub" style="margin-bottom:10px"></div>
+      <div id="dl-list"></div>
+    </section>
+
+    <section id="tab-api" class="hidden">
+      <h3 style="margin-top:0">HTTP Endpoints (`/api/v1`)</h3>
+      <p class="sub">Use these endpoints directly from curl, Apple Shortcuts, n8n, Raycast, or any web client.</p>
+      <pre id="api-examples"></pre>
+    </section>
+  </main>
+
+  <div class="player-bar" id="music-bar">
+    <img id="music-cover" style="width:44px;height:44px;border-radius:8px;object-fit:cover;background:#000" alt="" />
+    <div style="min-width:150px;max-width:260px">
+      <div id="music-now-title" class="title"></div>
+      <div id="music-now-artist" class="sub"></div>
+    </div>
+    <audio id="audio-el" controls></audio>
+    <button class="ghost" id="music-lyrics-btn">Lyrics</button>
+  </div>
+
+  <div class="auth-overlay" id="auth-overlay">
+    <div class="auth-box">
+      <h3 style="margin:0">Sign in to OmniGet Server</h3>
+      <p class="sub" style="margin:0">Enter the access token printed by <code>omniget serve</code>.</p>
+      <input id="auth-token" type="password" placeholder="Access token" />
+      <div id="auth-err" class="err"></div>
+      <button class="primary" id="auth-submit">Sign in</button>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentVideoId = null;
+    let currentMusicId = null;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (res.status === 401) {
+        $("auth-overlay").classList.add("open");
+        throw new Error("Authentication required");
+      }
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      if (!res.ok) throw new Error((data && data.error) || text || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function extractItems(page) {
+      const items = [];
+      if (!page) return items;
+      if (Array.isArray(page.items)) items.push(...page.items);
+      if (Array.isArray(page.shelves)) {
+        for (const s of page.shelves) {
+          if (Array.isArray(s.items)) items.push(...s.items);
+        }
+      }
+      return items;
+    }
+
+    function normalizeItem(raw) {
+      const inner = raw.video || raw.track || raw.short || raw;
+      const id = inner.id || inner.video_id;
+      const title = inner.title || inner.name || "";
+      const thumb = (inner.thumbs && inner.thumbs[inner.thumbs.length - 1]?.url) || (inner.thumbs && inner.thumbs[0]?.url) || "";
+      const artist =
+        (inner.channel && inner.channel.name) ||
+        (Array.isArray(inner.artists) && inner.artists.map((a) => a.name).join(", ")) ||
+        inner.views_text ||
+        "";
+      return id ? { id, title, thumb, artist } : null;
+    }
+
+    function renderGrid(containerId, page, mode) {
+      const grid = $(containerId);
+      grid.innerHTML = "";
+      const seen = new Set();
+      const items = extractItems(page).map(normalizeItem).filter((x) => {
+        if (!x || seen.has(x.id)) return false;
+        seen.add(x.id);
+        return true;
+      });
+      if (!items.length) {
+        grid.innerHTML = '<div class="sub">No items found.</div>';
+        return;
+      }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          ${item.thumb ? `<img class="thumb ${mode === "music" ? "sq" : ""}" src="${item.thumb}" loading="lazy" alt="" />` : ""}
+          <div class="card-body">
+            <div class="title"></div>
+            <div class="sub"></div>
+            <div class="actions">
+              <button class="primary play-btn">${mode === "music" ? "Play" : "Watch"}</button>
+              <button class="ghost dl-btn">Download</button>
+            </div>
+          </div>
+        `;
+        card.querySelector(".title").textContent = item.title;
+        card.querySelector(".sub").textContent = item.artist;
+        card.querySelector(".play-btn").onclick = () =>
+          mode === "music" ? playMusic(item) : playVideo(item);
+        card.querySelector(".dl-btn").onclick = () =>
+          enqueueDownload(
+            mode === "music"
+              ? `https://music.youtube.com/watch?v=${item.id}`
+              : `https://www.youtube.com/watch?v=${item.id}`,
+            mode === "music",
+          );
+        grid.appendChild(card);
+      }
+    }
+
+    async function playVideo(item) {
+      $("tube-status").textContent = `Loading streams for ${item.title}...`;
+      try {
+        const data = await api(`/api/v1/tube/streams/${encodeURIComponent(item.id)}`);
+        const src = data.proxy_muxed_url || data.proxy_video_url || data.hls_url;
+        if (!src) throw new Error("No browser-playable stream found");
+        currentVideoId = item.id;
+        $("video-title").textContent = data.title || item.title;
+        $("video-author").textContent = data.author || item.artist;
+        $("video-el").src = src;
+        $("video-stage").classList.add("open");
+        $("video-el").play().catch(() => {});
+        $("tube-status").textContent = "";
+      } catch (e) {
+        $("tube-status").textContent = `Error: ${e.message}`;
+      }
+    }
+
+    async function playMusic(item) {
+      $("music-status").textContent = `Loading audio for ${item.title}...`;
+      try {
+        const data = await api(`/api/v1/music/streams/${encodeURIComponent(item.id)}`);
+        const src = data.proxy_audio_url || data.proxy_muxed_url;
+        if (!src) throw new Error("No playable audio stream found");
+        currentMusicId = item.id;
+        $("music-cover").src = item.thumb || (data.thumbs && data.thumbs[0]?.url) || "";
+        $("music-now-title").textContent = data.title || item.title;
+        $("music-now-artist").textContent = data.author || item.artist;
+        $("audio-el").src = src;
+        $("music-bar").classList.add("open");
+        $("audio-el").play().catch(() => {});
+        if ("mediaSession" in navigator) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: data.title || item.title,
+            artist: data.author || item.artist,
+            artwork: item.thumb ? [{ src: item.thumb }] : [],
+          });
+        }
+        $("music-status").textContent = "";
+      } catch (e) {
+        $("music-status").textContent = `Error: ${e.message}`;
+      }
+    }
+
+    async function loadTubeHome() {
+      $("tube-status").textContent = "Loading YouTube home...";
+      try {
+        const page = await api("/api/v1/tube/home");
+        renderGrid("tube-grid", page, "tube");
+        $("tube-status").textContent = "";
+      } catch (e) { $("tube-status").textContent = `Error: ${e.message}`; }
+    }
+
+    async function searchTube() {
+      const q = $("tube-q").value.trim();
+      if (!q) return loadTubeHome();
+      $("tube-status").textContent = `Searching "${q}"...`;
+      try {
+        const page = await api(`/api/v1/tube/search?q=${encodeURIComponent(q)}`);
+        renderGrid("tube-grid", page, "tube");
+        $("tube-status").textContent = "";
+      } catch (e) { $("tube-status").textContent = `Error: ${e.message}`; }
+    }
+
+    async function loadMusicHome() {
+      $("music-status").textContent = "Loading YouTube Music home...";
+      try {
+        const page = await api("/api/v1/music/home");
+        renderGrid("music-grid", page, "music");
+        $("music-status").textContent = "";
+      } catch (e) { $("music-status").textContent = `Error: ${e.message}`; }
+    }
+
+    async function searchMusic() {
+      const q = $("music-q").value.trim();
+      if (!q) return loadMusicHome();
+      $("music-status").textContent = `Searching "${q}"...`;
+      try {
+        const page = await api(`/api/v1/music/search?q=${encodeURIComponent(q)}`);
+        renderGrid("music-grid", page, "music");
+        $("music-status").textContent = "";
+      } catch (e) { $("music-status").textContent = `Error: ${e.message}`; }
+    }
+
+    const jobsMap = new Map();
+    function renderJobs() {
+      const list = $("dl-list");
+      const jobs = [...jobsMap.values()].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+      list.innerHTML = "";
+      if (!jobs.length) {
+        list.innerHTML = '<div class="sub">No downloads yet.</div>';
+        return;
+      }
+      for (const j of jobs) {
+        const el = document.createElement("div");
+        el.className = "job";
+        const pct = Math.round(j.percent || 0);
+        el.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+            <strong></strong>
+            <span class="pill">${j.status} · ${pct}%</span>
+          </div>
+          <div class="sub" style="margin-top:2px;word-break:break-all"></div>
+          <div class="progress"><div style="width:${pct}%"></div></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${j.status === "completed" ? `<a class="ghost" style="text-decoration:none" href="/api/v1/downloads/${encodeURIComponent(j.id)}/file" download>Save file</a>` : ""}
+            <button class="ghost rm-btn">Remove</button>
+            ${j.error ? `<span class="err"></span>` : ""}
+          </div>
+        `;
+        el.querySelector("strong").textContent = j.title || j.url;
+        el.querySelector(".sub").textContent = j.filename || j.url;
+        if (j.error) el.querySelector(".err").textContent = j.error;
+        el.querySelector(".rm-btn").onclick = async () => {
+          await api(`/api/v1/downloads/${encodeURIComponent(j.id)}`, { method: "DELETE" });
+          jobsMap.delete(j.id);
+          renderJobs();
+        };
+        list.appendChild(el);
+      }
+    }
+
+    async function loadJobs() {
+      try {
+        const jobs = await api("/api/v1/downloads");
+        jobsMap.clear();
+        for (const j of jobs) jobsMap.set(j.id, j);
+        renderJobs();
+      } catch {}
+    }
+
+    async function enqueueDownload(url, audioOnly = false, quality = null) {
+      $("dl-status").textContent = "Queueing download...";
+      try {
+        const job = await api("/api/v1/downloads", {
+          method: "POST",
+          body: JSON.stringify({ url, audio_only: audioOnly, quality: quality ? Number(quality) : null }),
+        });
+        jobsMap.set(job.id, job);
+        renderJobs();
+        $("dl-status").textContent = `Queued: ${url}`;
+        switchTab("downloads");
+      } catch (e) {
+        $("dl-status").textContent = `Error: ${e.message}`;
+      }
+    }
+
+    function connectEvents() {
+      const es = new EventSource("/api/v1/events");
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "download_updated" && msg.job) {
+            jobsMap.set(msg.job.id, msg.job);
+            renderJobs();
+          } else if (msg.type === "download_removed" && msg.id) {
+            jobsMap.delete(msg.id);
+            renderJobs();
+          }
+        } catch {}
+      };
+    }
+
+    function switchTab(name) {
+      for (const b of document.querySelectorAll("nav button")) {
+        b.classList.toggle("active", b.dataset.tab === name);
+      }
+      for (const s of ["tube", "music", "downloads", "api"]) {
+        $(`tab-${s}`).classList.toggle("hidden", s !== name);
+      }
+      if (name === "music" && !$("music-grid").children.length) loadMusicHome();
+      if (name === "downloads") loadJobs();
+    }
+
+    for (const b of document.querySelectorAll("nav button")) {
+      b.onclick = () => switchTab(b.dataset.tab);
+    }
+    $("tube-go").onclick = searchTube;
+    $("tube-q").onkeydown = (e) => e.key === "Enter" && searchTube();
+    $("tube-home-btn").onclick = loadTubeHome;
+    $("music-go").onclick = searchMusic;
+    $("music-q").onkeydown = (e) => e.key === "Enter" && searchMusic();
+    $("music-home-btn").onclick = loadMusicHome;
+    $("video-close-btn").onclick = () => { $("video-el").pause(); $("video-stage").classList.remove("open"); };
+    $("video-dl-btn").onclick = () => currentVideoId && enqueueDownload(`https://www.youtube.com/watch?v=${currentVideoId}`);
+    $("music-lyrics-btn").onclick = async () => {
+      if (!currentMusicId) return;
+      try {
+        const l = await api(`/api/v1/music/lyrics/${encodeURIComponent(currentMusicId)}`);
+        alert(l ? (l.plain || (l.lines || []).map((x) => x.text).join("\n")) : "No lyrics available.");
+      } catch (e) { alert(e.message); }
+    };
+    $("dl-start").onclick = () => {
+      const url = $("dl-url").value.trim();
+      if (!url) return;
+      enqueueDownload(url, $("dl-audio").checked, $("dl-quality").value || null);
+      $("dl-url").value = "";
+    };
+    $("auth-submit").onclick = async () => {
+      $("auth-err").textContent = "";
+      try {
+        await api("/api/v1/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ token: $("auth-token").value.trim() }),
+        });
+        $("auth-overlay").classList.remove("open");
+        initApp();
+      } catch (e) {
+        $("auth-err").textContent = e.message;
+      }
+    };
+
+    const origin = location.origin;
+    $("api-examples").textContent = [
+      `# Health & Capabilities`,
+      `curl ${origin}/api/v1/health`,
+      `curl ${origin}/api/v1/capabilities`,
+      ``,
+      `# YouTube Search & Streams`,
+      `curl "${origin}/api/v1/tube/search?q=rust+programming"`,
+      `curl "${origin}/api/v1/tube/streams/dQw4w9WgXcQ"`,
+      ``,
+      `# YouTube Music Search & Lyrics`,
+      `curl "${origin}/api/v1/music/search?q=daft+punk"`,
+      `curl "${origin}/api/v1/music/streams/dQw4w9WgXcQ"`,
+      `curl "${origin}/api/v1/music/lyrics/dQw4w9WgXcQ"`,
+      ``,
+      `# Media Info & Downloads`,
+      `curl "${origin}/api/v1/info?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"`,
+      `curl -X POST ${origin}/api/v1/downloads -H "Content-Type: application/json" \\`,
+      `  -d '{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","audio_only":true}'`,
+      `curl ${origin}/api/v1/downloads`,
+    ].join("\n");
+
+    async function initApp() {
+      const caps = await fetch("/api/v1/capabilities").then((r) => r.json()).catch(() => null);
+      if (caps && caps.version) $("mode-pill").textContent = `Server v${caps.version}`;
+      const auth = await fetch("/api/v1/auth/status", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({ authenticated: true }));
+      if (auth.auth_required && !auth.authenticated) {
+        $("auth-overlay").classList.add("open");
+        return;
+      }
+      connectEvents();
+      loadTubeHome();
+      loadJobs();
+    }
+    initApp();
+  </script>
+</body>
+</html>

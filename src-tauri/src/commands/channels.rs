@@ -1,11 +1,11 @@
 use crate::core::channels::{self, ChannelFollow};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn channels_list() -> Vec<ChannelFollow> {
     channels::list()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn channel_add(url: String, title: Option<String>) -> Result<ChannelFollow, String> {
     let url = url.trim().to_string();
     if url.is_empty() {
@@ -18,7 +18,7 @@ pub fn channel_add(url: String, title: Option<String>) -> Result<ChannelFollow, 
     Ok(channels::add(url, title))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn channel_remove(id: String) -> Result<(), String> {
     if channels::remove(&id) {
         Ok(())
@@ -27,7 +27,7 @@ pub fn channel_remove(id: String) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn channel_update(
     id: String,
     enabled: Option<bool>,
@@ -38,12 +38,12 @@ pub fn channel_update(
         .ok_or_else(|| "Channel not found".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn channel_check_now(app: tauri::AppHandle, id: String) -> Result<usize, String> {
     crate::core::channel_poller::check_now(&app, &id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn sync_channels_tray(
     app: tauri::AppHandle,
     header: String,
@@ -52,7 +52,7 @@ pub fn sync_channels_tray(
     crate::tray::rebuild_menu(&app, header, channels).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn sync_tray_strings(
     app: tauri::AppHandle,
     strings: crate::tray::TrayStrings,

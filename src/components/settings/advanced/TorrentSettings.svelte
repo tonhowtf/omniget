@@ -33,5 +33,19 @@
           value={settings.advanced.torrent_listen_port} onchange={(e) => changeNumber("advanced", "torrent_listen_port", e)} />
       {/snippet}
     </SettingRow>
+    <SettingRow id="setting-advanced-torrent_seed_ratio_limit" label={$t("settings.advanced.torrent_seed_ratio_limit")} help={$t("settings.advanced.torrent_seed_ratio_limit_desc")}
+      settingKey="settings.advanced.torrent_seed_ratio_limit" status="advanced.torrent_seed_ratio_limit">
+      {#snippet control({ id, describedBy })}
+        <input {id} aria-describedby={describedBy} type="number" class="input-number" dir="ltr" min="0" max="100" step="0.1"
+          value={settings.advanced.torrent_seed_ratio_limit ?? 0} onchange={(e) => changeNumber("advanced", "torrent_seed_ratio_limit", e)} />
+      {/snippet}
+    </SettingRow>
+    <SettingRow id="setting-advanced-torrent_seed_time_limit_minutes" label={$t("settings.advanced.torrent_seed_time_limit_minutes")} help={$t("settings.advanced.torrent_seed_time_limit_minutes_desc")}
+      settingKey="settings.advanced.torrent_seed_time_limit_minutes" status="advanced.torrent_seed_time_limit_minutes">
+      {#snippet control({ id, describedBy })}
+        <input {id} aria-describedby={describedBy} type="number" class="input-number" dir="ltr" min="0" max="525600" step="5"
+          value={settings.advanced.torrent_seed_time_limit_minutes ?? 0} onchange={(e) => changeNumber("advanced", "torrent_seed_time_limit_minutes", e)} />
+      {/snippet}
+    </SettingRow>
   </AdvancedDisclosure>
 {/if}

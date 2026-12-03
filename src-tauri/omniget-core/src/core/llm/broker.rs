@@ -776,7 +776,7 @@ impl ToolBroker {
             let conversation = ctx.conversation.clone();
             let bot = agent_id.to_owned();
             let tool = name.to_owned();
-            tokio::task::spawn_blocking(move || {
+            crate::core::blocking::spawn_blocking(move || {
                 crate::core::assist::authority::execute_files(&conversation, &bot, &tool, &input)
             })
             .await

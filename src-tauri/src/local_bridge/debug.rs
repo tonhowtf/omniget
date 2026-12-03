@@ -23,7 +23,7 @@ pub fn enabled() -> bool {
     cfg!(debug_assertions) && std::env::var("OMNIGET_TEST_DRIVER").ok().as_deref() == Some("1")
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn debug_report(window: tauri::WebviewWindow, id: String, value: Value) {
     if !enabled() {
         return;

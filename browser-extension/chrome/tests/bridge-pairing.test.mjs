@@ -89,3 +89,42 @@ test("cookies are not sent before a pairing exists", async () => {
   assert.deepEqual(result, { ok: false, reason: "missing-token" });
   assert.deepEqual(calls, []);
 });
+
+test("offline payloads buffer and flush once bridge returns", async () => {
+  const sessionData = {};
+  const session = {
+    async get(key) {
+      return { [key]: sessionData[key] };
+    },
+    async set(obj) {
+      Object.assign(sessionData, obj);
+    },
+  };
+  const storage = memoryStorage({ bridge_endpoint: "http://127.0.0.1:47720", bridge_token: "tok" });
+  await bridge.bufferOfflinePayload({ type: "enqueue", url: "https://example.com/a.mp4" }, { session, now: 1000 });
+  await bridge.bufferOfflinePayload({ type: "enqueue", url: "https://example.com/b.mp4" }, { session, now: 2000 });
+
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    sent.push(JSON.parse(init.body).url);
+    return json(200, { ok: true });
+  };
+  const res = await bridge.flushOfflinePayloads({ session, fetchImpl, storage, now: 3000 });
+  assert.deepEqual(res, { flushed: 2, remaining: 0 });
+  assert.deepEqual(sent, ["https://example.com/a.mp4", "https://example.com/b.mp4"]);
+});
+
+test("fetchQueueViaBridge rediscovers moved port without changing pairing token", async () => {
+  const storage = memoryStorage({ bridge_endpoint: "http://127.0.0.1:47720", bridge_token: "tok" });
+  const fetchImpl = async (url) => {
+    if (url.startsWith("http://127.0.0.1:47720/")) throw new Error("ECONNREFUSED");
+    if (url === "http://127.0.0.1:47721/v1/health") return json(200, { ok: true, app: "omniget", version: "1.0.2" });
+    if (url === "http://127.0.0.1:47721/v1/queue") return json(200, [{ id: 1, title: "Demo" }]);
+    throw new Error("ECONNREFUSED");
+  };
+  const res = await bridge.fetchQueueViaBridge({ fetchImpl, storage });
+  assert.equal(res.ok, true);
+  assert.equal(res.items.length, 1);
+  assert.equal(storage.data.bridge_endpoint, "http://127.0.0.1:47721");
+  assert.equal(storage.data.bridge_token, "tok");
+});

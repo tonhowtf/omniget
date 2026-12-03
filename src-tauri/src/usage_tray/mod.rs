@@ -118,24 +118,30 @@ pub struct CatalogItem {
     pub shown: bool,
 }
 
+fn catalog_name(
+    label: &str,
+    account: Option<&crate::limits_strip::AccountTag>,
+    default_login: &str,
+) -> String {
+    match account {
+        None => label.to_string(),
+        Some(tag) => {
+            let who = tag.label.as_deref().or(tag.email.as_deref());
+            format!("{label} · {}", who.unwrap_or(default_login))
+        }
+    }
+}
+
 fn catalog(prefs: &TrayPrefs) -> Vec<CatalogItem> {
     let default_login = s("default_login");
     providers::cached()
         .iter()
         .filter(|p| prefs::is_cli_ring(p.id()))
-        .map(|p| {
-            let tag = p.account().cloned().unwrap_or_default();
-            let who = tag.label.or(tag.email);
-            let name = match who {
-                Some(w) => format!("{} · {}", p.label(), w),
-                None => format!("{} · {}", p.label(), default_login),
-            };
-            CatalogItem {
-                id: p.id().to_string(),
-                cli: p.id().split(':').next().unwrap_or("").to_string(),
-                name,
-                shown: prefs.accounts.iter().any(|a| a == p.id()),
-            }
+        .map(|p| CatalogItem {
+            id: p.id().to_string(),
+            cli: p.id().split(':').next().unwrap_or("").to_string(),
+            name: catalog_name(p.label(), p.account(), &default_login),
+            shown: prefs.accounts.iter().any(|a| a == p.id()),
         })
         .collect()
 }
@@ -669,7 +675,7 @@ pub struct Panel {
     pub prefs: TrayPrefs,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_view(app: AppHandle) -> Result<Panel, String> {
     if state().view.is_none() {
         republish(&app);
@@ -688,12 +694,12 @@ fn panel_snapshot(p: TrayPrefs) -> Panel {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_toggle_account(app: AppHandle, id: String) -> Result<(), String> {
     commit(&app, |p| p.toggle_account(&id))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_set(app: AppHandle, patch: serde_json::Value) -> Result<TrayPrefs, String> {
     commit(&app, |p| apply_patch(p, &patch))?;
     Ok(state().prefs.clone())
@@ -724,24 +730,24 @@ fn apply_patch(p: &mut TrayPrefs, patch: &serde_json::Value) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_refresh(app: AppHandle) -> Result<Vec<String>, String> {
     Ok(refresh(&app))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_open_claude(id: Option<String>, add: bool) -> Result<(), String> {
     open_terminal(id.as_deref(), add)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_open_app(app: AppHandle) -> Result<(), String> {
     hide_panel(&app);
     crate::tray::show_window(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_resize(app: AppHandle, height: f64) -> Result<(), String> {
     let Some(w) = app.get_webview_window(PANEL_LABEL) else {
         return Ok(());
@@ -752,13 +758,13 @@ pub async fn usage_tray_resize(app: AppHandle, height: f64) -> Result<(), String
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_close_panel(app: AppHandle) -> Result<(), String> {
     hide_panel(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn usage_tray_sync_strings(
     app: AppHandle,
     strings: HashMap<String, String>,
@@ -775,7 +781,28 @@ pub async fn usage_tray_sync_strings(
 
 #[cfg(test)]
 mod tests {
-    use super::launch_line;
+    use super::{catalog_name, launch_line};
+    use crate::limits_strip::AccountTag;
+
+    #[test]
+    fn only_a_cli_account_without_a_name_is_called_the_terminal_login() {
+        let named = AccountTag {
+            label: Some("Max pessoal".into()),
+            email: None,
+        };
+        assert_eq!(
+            catalog_name("Claude Code", Some(&named), "Terminal login"),
+            "Claude Code · Max pessoal"
+        );
+        assert_eq!(
+            catalog_name("Codex", Some(&AccountTag::default()), "Terminal login"),
+            "Codex · Terminal login"
+        );
+        assert_eq!(
+            catalog_name("Gemini (Antigravity)", None, "Terminal login"),
+            "Gemini (Antigravity)"
+        );
+    }
 
     #[test]
     fn a_known_account_id_goes_on_the_command_line_unquoted() {

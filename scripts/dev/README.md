@@ -14,9 +14,11 @@ reaches a production build or the native window.
 
 # Native development loop
 
-From the repository root, run `pnpm dev:app`. Keep this terminal open. The session
-owns one Vite process and one Cargo lifecycle watcher. Do not also run `tauri dev`
-against that session. Default Vite port: 1430; override with `--port 1431`.
+From the repository root, run `pnpm dev:app` (or `pnpm dev:app:fast` to enable
+`OMNIGET_DEV_DYLIB=1` / `--features dev-dylib` for fast incremental relinks). Keep this
+terminal open. The session owns one Vite process and one Cargo lifecycle watcher. Do not
+also run `tauri dev` against that session. Default Vite port: 1430; override with
+`--port 1431`.
 Build deadline defaults to 900000 ms; override with `--build-timeout`.
 Use `--session /absolute/path` consistently to select a different session.
 The app is real Tauri, with an isolated profile under `docs/dev-experience/session`.
@@ -79,30 +81,11 @@ when adding async surfaces. Loading/streaming/error/blocked states remain inspec
 only ready surfaces can produce accepted screenshots. Readiness does not replace
 assertions about the intended scenario or a visual review of the native image.
 
-## Prepared test runs
+## Verification & caching
 
-`pnpm bench:run --only bn1 --quick` prepares app+core libtests once and passes their
-explicit executables to children. No paid benchmark runs unless explicitly selected.
-For repeated execution:
+No cache is cleaned. Cargo incremental remains enabled (`sccache` and `CARGO_TARGET_DIR`
+are inherited via `scripts/cargo-env.mjs`). Avoid concurrent Cargo builds or benchmark runs
+when collecting performance numbers.
 
-```sh
-pnpm bench:prepare --out /absolute/path/prepared-run
-pnpm bench:run --prepared /absolute/path/prepared-run/prepared.json --only bn1 --quick
-```
-
-Preparation captures Cargo JSON executables, source digests (including untracked
-sources), configuration, toolchain, artifact hashes and runtime loader paths.
-Changed code, changed configuration, missing/changed executables and zero selected
-tests fail closed. Prepared libtests use each package directory as cwd. This is not
-a doctest or integration-test adapter. The full workspace gate remains mandatory.
-Do not reuse iteration results as optimized performance comparisons. The unidentified
-external comparison runner still needs a dedicated integration.
-
-No cache is cleaned. Cargo incremental remains enabled. A relocated checkout may
-rebuild despite a cloned cache. Avoid concurrent benchmark/build activity when
-collecting performance numbers. `pnpm test:dev` checks infrastructure contracts;
-normal `pnpm check`, `pnpm test` and Rust workspace gates remain in place.
-
-Native execution and direct-libtest loader behavior have been validated on macOS
-Apple Silicon. Other platforms require their own native evidence. See
-`docs/dev-experience/execution-report.md` for measurements and remaining limits.
+Use `pnpm verify --changed` for branch-scoped validation, `pnpm verify` for the full local
+workspace gate, or `pnpm verify --json` for machine-readable output.

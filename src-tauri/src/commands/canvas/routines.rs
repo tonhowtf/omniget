@@ -1,15 +1,15 @@
-use omniget_core::core::canvas::routines::{self, Routine, RoutineInput};
+use omniget_canvas_core::canvas::routines::{self, Routine, RoutineInput};
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
 use crate::canvas::routines as host;
 
-fn store(app: &AppHandle) -> std::sync::Arc<omniget_core::core::canvas::store::CanvasStore> {
+fn store(app: &AppHandle) -> std::sync::Arc<omniget_canvas_core::canvas::store::CanvasStore> {
     host::start(app);
     crate::canvas::doc::host().bind(app).store().clone()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_list(
     app: AppHandle,
     workspace_id: Option<String>,
@@ -18,7 +18,7 @@ pub async fn canvas_routine_list(
     Ok(routines::list(&s, workspace_id.as_deref()))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_save(app: AppHandle, input: RoutineInput) -> Result<Routine, String> {
     let s = store(&app);
     let r = routines::save(&s, input)?;
@@ -26,7 +26,7 @@ pub async fn canvas_routine_save(app: AppHandle, input: RoutineInput) -> Result<
     Ok(r)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_set_enabled(
     app: AppHandle,
     id: String,
@@ -38,7 +38,7 @@ pub async fn canvas_routine_set_enabled(
     Ok(r)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_delete(app: AppHandle, id: String) -> Result<(), String> {
     let s = store(&app);
     routines::delete(&s, &id)?;
@@ -46,13 +46,13 @@ pub async fn canvas_routine_delete(app: AppHandle, id: String) -> Result<(), Str
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_run_now(app: AppHandle, id: String) -> Result<Routine, String> {
     store(&app);
     host::run_now(&id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_history(
     app: AppHandle,
     workspace_id: Option<String>,
@@ -69,7 +69,7 @@ pub async fn canvas_routine_history(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_routine_history_clear(
     app: AppHandle,
     workspace_id: Option<String>,

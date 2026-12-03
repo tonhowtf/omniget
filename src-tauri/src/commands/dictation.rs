@@ -9,13 +9,13 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-use omniget_core::core::asr;
-use omniget_core::core::dictation::capture::{self, Capture, Recording};
-use omniget_core::core::dictation::devices::{self, Device, Platform};
-use omniget_core::core::dictation::paste;
-use omniget_core::core::dictation::shortcut as keys;
-use omniget_core::core::dictation::store::{self, Entry, Mode, Output, Settings};
-use omniget_core::core::dictation::text::{self, PostProcess};
+use omniget_audio::asr;
+use omniget_audio::dictation::capture::{self, Capture, Recording};
+use omniget_audio::dictation::devices::{self, Device, Platform};
+use omniget_audio::dictation::paste;
+use omniget_audio::dictation::shortcut as keys;
+use omniget_audio::dictation::store::{self, Entry, Mode, Output, Settings};
+use omniget_audio::dictation::text::{self, PostProcess};
 
 const STATE_EVENT: &str = "dictation-state";
 const LEVEL_EVENT: &str = "dictation-level";
@@ -719,13 +719,13 @@ async fn build_status() -> Status {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_status(app: AppHandle) -> Status {
     init(&app);
     build_status().await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_save_settings(app: AppHandle, settings: Settings) -> Result<Status, String> {
     init(&app);
     let mut next = settings.sanitized();
@@ -751,7 +751,7 @@ pub struct ShortcutCheck {
     pub error: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_check_shortcut(app: AppHandle, shortcut: String) -> ShortcutCheck {
     match check(&app, &shortcut) {
         Ok((normalized, _)) => ShortcutCheck {
@@ -765,7 +765,7 @@ pub fn dictation_check_shortcut(app: AppHandle, shortcut: String) -> ShortcutChe
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_pause_shortcut(app: AppHandle, paused: bool) -> ShortcutStatus {
     reg().paused = paused;
     let settings = current_settings();
@@ -775,7 +775,7 @@ pub async fn dictation_pause_shortcut(app: AppHandle, paused: bool) -> ShortcutS
     shortcut_status(&settings)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_devices() -> Result<Vec<Device>, String> {
     let Some(ffmpeg) = ffmpeg_path().await else {
         return Err("FFMPEG_MISSING".into());
@@ -783,13 +783,13 @@ pub async fn dictation_devices() -> Result<Vec<Device>, String> {
     devices::list(&ffmpeg).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_start(app: AppHandle) -> Result<StateEvent, String> {
     init(&app);
     start(&app, Source::Page).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_stop(app: AppHandle) {
     let session = state().live.as_ref().map(|l| l.session);
     if let Some(session) = session {
@@ -797,7 +797,7 @@ pub async fn dictation_stop(app: AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_cancel(app: AppHandle) {
     let session = state().live.as_ref().map(|l| l.session);
     if let Some(session) = session {
@@ -805,7 +805,7 @@ pub async fn dictation_cancel(app: AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_history() -> Vec<Entry> {
     let Ok(dir) = data_dir() else {
         return Vec::new();
@@ -814,28 +814,28 @@ pub fn dictation_history() -> Vec<Entry> {
     store::load_history(&dir)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_history_delete(id: String) -> Result<Vec<Entry>, String> {
     let dir = data_dir()?;
     let _g = STORE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     store::delete_history(&dir, &id).map_err(|e| format!("SAVE_FAILED: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_history_clear() -> Result<(), String> {
     let dir = data_dir()?;
     let _g = STORE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     store::clear_history(&dir).map_err(|e| format!("SAVE_FAILED: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_copy(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard()
         .write_text(text)
         .map_err(|e| format!("CLIPBOARD_FAILED: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn dictation_preview(
     text: String,
     settings: Settings,
@@ -865,7 +865,7 @@ fn preview_language(chosen: &str, fallback: Option<&str>) -> String {
         .to_string()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_open_privacy(pane: String) -> Result<(), String> {
     let platform = Platform::current();
     let url = paste::privacy_url(platform, &pane).ok_or_else(|| "UNSUPPORTED".to_string())?;
@@ -891,7 +891,7 @@ struct ModelProgress<'a> {
     fraction: f64,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn dictation_install_model(
     app: AppHandle,
     model: Option<String>,

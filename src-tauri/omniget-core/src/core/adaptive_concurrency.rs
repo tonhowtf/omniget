@@ -209,7 +209,8 @@ impl ConcurrencyTuner {
     }
 
     pub fn suggest(&self, host: &str, current: u32, ceiling: u32) -> u32 {
-        let shared = per_download_ceiling(GLOBAL_CONNECTION_BUDGET, active_downloads());
+        let budget = crate::core::hardware_profile::global_connection_budget();
+        let shared = per_download_ceiling(budget, active_downloads());
         self.suggest_with_ceiling(host, current, ceiling.min(shared))
     }
 

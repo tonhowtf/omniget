@@ -7,7 +7,7 @@ pub fn is_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists() || std::env::var("FLATPAK_ID").is_ok()
 }
 
-pub(crate) fn managed_bin_dir() -> Option<PathBuf> {
+pub fn managed_bin_dir() -> Option<PathBuf> {
     Some(crate::core::paths::app_data_dir()?.join("bin"))
 }
 
@@ -262,7 +262,7 @@ pub async fn find_tool_with_source(tool: &str) -> Option<(PathBuf, &'static str)
             let check = {
                 let managed = managed_path.clone();
                 let vf = version_flag.to_string();
-                tokio::task::spawn_blocking(move || {
+                crate::core::blocking::spawn_blocking(move || {
                     crate::core::process::std_command(&managed)
                         .arg(&vf)
                         .stdout(Stdio::null())
@@ -284,7 +284,7 @@ pub async fn find_tool_with_source(tool: &str) -> Option<(PathBuf, &'static str)
     let result = {
         let name2 = name.clone();
         let vf = version_flag.to_string();
-        tokio::task::spawn_blocking(move || {
+        crate::core::blocking::spawn_blocking(move || {
             crate::core::process::std_command(&name2)
                 .arg(&vf)
                 .stdout(Stdio::null())
@@ -365,7 +365,7 @@ async fn check_version_at_path_uncached(path: &std::path::Path, tool: &str) -> O
     let version_flag = version_flag_for(tool);
     let path = path.to_path_buf();
     let vf = version_flag.to_string();
-    let output = tokio::task::spawn_blocking(move || {
+    let output = crate::core::blocking::spawn_blocking(move || {
         crate::core::ytdlp::ytdlp_std_command(&path)
             .arg(&vf)
             .stdout(Stdio::piped())
@@ -542,7 +542,7 @@ async fn install_staged_binary(
 }
 
 async fn check_staged_binary(path: PathBuf, version_arg: &'static str) -> anyhow::Result<()> {
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -726,7 +726,7 @@ async fn stage_ffmpeg(
             ));
         }
         let temp_clone = temp_path.clone();
-        tokio::task::spawn_blocking(move || std::fs::write(&temp_clone, &data))
+        crate::core::blocking::spawn_blocking(move || std::fs::write(&temp_clone, &data))
             .await
             .map_err(|e| anyhow!("spawn_blocking failed: {}", e))??;
 
@@ -814,7 +814,7 @@ async fn extract_zip_ffmpeg(
     let ffmpeg_name = ffmpeg_name.to_string();
     let ffprobe_name = ffprobe_name.to_string();
 
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         let file = std::fs::File::open(&archive_path)
             .map_err(|e| anyhow!("Failed to open archive: {}", e))?;
         let mut archive =
@@ -864,7 +864,7 @@ async fn extract_tar_xz_ffmpeg(
     let ffmpeg_name = ffmpeg_name.to_string();
     let ffprobe_name = ffprobe_name.to_string();
 
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         let file = std::fs::File::open(&archive_path)
             .map_err(|e| anyhow!("Failed to open archive: {}", e))?;
         let decompressor = xz2::read::XzDecoder::new(file);
@@ -964,7 +964,7 @@ async fn download_deno() -> anyhow::Result<PathBuf> {
     let staged_clone = staged.clone();
     let deno_name_clone = deno_name.clone();
 
-    let extracted = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+    let extracted = crate::core::blocking::spawn_blocking(move || -> anyhow::Result<()> {
         let cursor = std::io::Cursor::new(&data);
         let mut archive =
             zip::ZipArchive::new(cursor).map_err(|e| anyhow!("Failed to open Deno zip: {}", e))?;
@@ -1035,7 +1035,7 @@ async fn download_gallerydl() -> anyhow::Result<PathBuf> {
     let data = download_github_release_asset(url, "gallery-dl").await?;
     let staged = bin_dir.join(format!("{}.new", bin_name("gallery-dl")));
     let staged_clone = staged.clone();
-    let written = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+    let written = crate::core::blocking::spawn_blocking(move || -> anyhow::Result<()> {
         use std::io::Write;
         let mut out = std::fs::File::create(&staged_clone)?;
         out.write_all(&data)?;
@@ -1114,7 +1114,7 @@ async fn download_aria2c() -> anyhow::Result<PathBuf> {
     let bin_dir_clone = bin_dir.clone();
     let aria2c_name_clone = aria2c_name.clone();
 
-    tokio::task::spawn_blocking(move || {
+    crate::core::blocking::spawn_blocking(move || {
         let cursor = std::io::Cursor::new(&data);
         let mut archive = zip::ZipArchive::new(cursor)
             .map_err(|e| anyhow!("Failed to open aria2c zip: {}", e))?;

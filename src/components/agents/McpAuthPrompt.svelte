@@ -6,6 +6,7 @@
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
+  import { visibleInterval } from "$lib/visibility";
 
   type AuthRequest = { id: string; client: string; platform: string; host: string | null; reason: string; created_at: number; expires_at: number };
   const PLATFORM_LABELS: Record<string, string> = {
@@ -41,8 +42,8 @@
     void refresh();
     let unlisten: (() => void) | null = null;
     listen("mcp-auth-request", () => void refresh()).then((un) => { unlisten = un; });
-    const timer = setInterval(() => void refresh(), 60_000);
-    return () => { unlisten?.(); clearInterval(timer); };
+    const stopTimer = visibleInterval(() => void refresh(), 60_000, { runOnVisible: true });
+    return () => { unlisten?.(); stopTimer(); };
   });
 </script>
 

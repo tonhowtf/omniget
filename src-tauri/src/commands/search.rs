@@ -13,7 +13,7 @@ pub struct SearchResult {
     pub platform: String,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn search_videos(
     query: String,
     platform: String,

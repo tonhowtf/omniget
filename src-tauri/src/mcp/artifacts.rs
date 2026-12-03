@@ -17,55 +17,49 @@ pub fn admit() -> Result<tokio::sync::OwnedSemaphorePermit, String> {
         .try_acquire_owned()
         .map_err(|_| "ARTIFACT_BUSY".into())
 }
-fn db() -> Result<rusqlite::Connection, String> {
-    let c = policy::db()?;
-    c.execute_batch("CREATE TABLE IF NOT EXISTS file_roots(id TEXT PRIMARY KEY, principal TEXT NOT NULL, path TEXT NOT NULL, identity TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS artifact_grants(id TEXT PRIMARY KEY, principal TEXT NOT NULL, root TEXT NOT NULL, relative TEXT NOT NULL, digest TEXT NOT NULL, bytes INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);").map_err(|_|"ARTIFACT_STORE_UNAVAILABLE")?;
-    Ok(c)
-}
-
 pub fn grant_root(principal: &str, path: &Path) -> Result<String, String> {
-    let c = db()?;
-    let valid: bool = c
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM clients WHERE id=?1 AND revoked=0)",
-            [principal],
-            |r| r.get(0),
-        )
-        .map_err(|_| "INVALID_CLIENT")?;
-    if !valid {
-        return Err("INVALID_CLIENT".into());
-    }
     let path = path.canonicalize().map_err(|_| "INVALID_ROOT")?;
     let root = Root::open(&path, None).map_err(|_| "INVALID_ROOT")?;
     let identity = serde_json::to_string(root.identity()).map_err(|_| "INVALID_ROOT")?;
-    use rusqlite::OptionalExtension;
-    let existing: Option<String> = c.query_row(
-        "SELECT id FROM file_roots WHERE principal=?1 AND path=?2 AND identity=?3 AND revoked=0 LIMIT 1",
-        params![principal,path.to_str().ok_or("INVALID_ROOT")?,identity],
-        |row|row.get(0),
-    ).optional().map_err(|_|"ROOT_GRANT_FAILED")?;
-    if let Some(id) = existing {
-        return Ok(id);
-    }
-    let id = uuid::Uuid::new_v4().to_string();
-    c.execute(
-        "INSERT INTO file_roots(id,principal,path,identity) VALUES(?1,?2,?3,?4)",
-        params![
-            id,
-            principal,
-            path.to_str().ok_or("INVALID_ROOT")?,
-            serde_json::to_string(root.identity()).map_err(|_| "INVALID_ROOT")?
-        ],
-    )
-    .map_err(|_| "ROOT_GRANT_FAILED")?;
-    Ok(id)
+    let path_str = path.to_str().ok_or("INVALID_ROOT")?.to_string();
+    policy::with_db(|c| {
+        let valid: bool = c
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM clients WHERE id=?1 AND revoked=0)",
+                [principal],
+                |r| r.get(0),
+            )
+            .map_err(|_| "INVALID_CLIENT")?;
+        if !valid {
+            return Err("INVALID_CLIENT".into());
+        }
+        use rusqlite::OptionalExtension;
+        let existing: Option<String> = c
+            .query_row(
+                "SELECT id FROM file_roots WHERE principal=?1 AND path=?2 AND identity=?3 AND revoked=0 LIMIT 1",
+                params![principal, &path_str, &identity],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| "ROOT_GRANT_FAILED")?;
+        if let Some(id) = existing {
+            return Ok(id);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        c.execute(
+            "INSERT INTO file_roots(id,principal,path,identity) VALUES(?1,?2,?3,?4)",
+            params![id, principal, &path_str, &identity],
+        )
+        .map_err(|_| "ROOT_GRANT_FAILED")?;
+        Ok(id)
+    })
 }
 pub fn revoke_root(id: &str) -> Result<(), String> {
-    db()?
-        .execute("UPDATE file_roots SET revoked=1 WHERE id=?1", [id])
-        .map_err(|_| "ROOT_REVOKE_FAILED")?;
-    Ok(())
+    policy::with_db(|c| {
+        c.execute("UPDATE file_roots SET revoked=1 WHERE id=?1", [id])
+            .map_err(|_| "ROOT_REVOKE_FAILED")?;
+        Ok(())
+    })
 }
 
 pub fn exec_root(
@@ -74,30 +68,27 @@ pub fn exec_root(
     path: &Path,
     identity: &Identity,
 ) -> Result<String, String> {
-    let c = db()?;
     let id = format!("exec:{grant_id}");
     let identity_text = serde_json::to_string(identity).map_err(|_| "INVALID_ROOT")?;
-    c.execute(
-        "INSERT OR IGNORE INTO file_roots(id,principal,path,identity) VALUES(?1,?2,?3,?4)",
-        params![
-            id,
-            principal,
-            path.to_str().ok_or("INVALID_ROOT")?,
-            identity_text
-        ],
-    )
-    .map_err(|_| "ROOT_GRANT_FAILED")?;
-    let (owner, stored, revoked): (String, String, i64) = c
-        .query_row(
-            "SELECT principal,identity,revoked FROM file_roots WHERE id=?1",
-            [&id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    let path_str = path.to_str().ok_or("INVALID_ROOT")?.to_string();
+    policy::with_db(|c| {
+        c.execute(
+            "INSERT OR IGNORE INTO file_roots(id,principal,path,identity) VALUES(?1,?2,?3,?4)",
+            params![&id, principal, &path_str, &identity_text],
         )
         .map_err(|_| "ROOT_GRANT_FAILED")?;
-    if owner != principal || stored != identity_text || revoked != 0 {
-        return Err("ROOT_NOT_GRANTED".into());
-    }
-    Ok(id)
+        let (owner, stored, revoked): (String, String, i64) = c
+            .query_row(
+                "SELECT principal,identity,revoked FROM file_roots WHERE id=?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|_| "ROOT_GRANT_FAILED")?;
+        if owner != principal || stored != identity_text || revoked != 0 {
+            return Err("ROOT_NOT_GRANTED".into());
+        }
+        Ok(id)
+    })
 }
 fn exec_grant_alive(principal: &str, root: &str) -> bool {
     let Some(grant) = root.strip_prefix("exec:") else {
@@ -126,13 +117,12 @@ pub fn register(p: &Principal, path: &Path) -> Result<Artifact, String> {
     if !p.scopes.iter().any(|s| s == "transfer") {
         return Err("TRANSFER_NOT_GRANTED".into());
     }
-    let c = db()?;
-    c.execute(
-        "DELETE FROM artifact_grants WHERE expires<=?1",
-        [now_secs()],
-    )
-    .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
-    let roots = {
+    let roots = policy::with_db(|c| {
+        c.execute(
+            "DELETE FROM artifact_grants WHERE expires<=?1",
+            [now_secs()],
+        )
+        .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
         let mut stmt = c
             .prepare("SELECT id,path,identity FROM file_roots WHERE principal=?1 AND revoked=0")
             .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
@@ -146,8 +136,8 @@ pub fn register(p: &Principal, path: &Path) -> Result<Artifact, String> {
             })
             .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
         rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?
-    };
+            .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE".into())
+    })?;
     let (root_id, relative, root) = first_open(roots, |(_, root_path, identity)| {
         let relative = path.strip_prefix(root_path).ok()?.to_path_buf();
         let Ok(identity) = serde_json::from_str::<Identity>(identity) else {
@@ -168,16 +158,14 @@ pub fn register(p: &Principal, path: &Path) -> Result<Artifact, String> {
     let snap = root
         .snapshot(relative, MAX_BYTES)
         .map_err(|_| "ARTIFACT_UNSAFE_OR_CHANGED")?;
-    c.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|_| "ARTIFACT_STORE_BUSY")?;
-    let issued = issue(&c, p, &root_id, relative, &snap);
-    let end = if issued.is_ok() { "COMMIT" } else { "ROLLBACK" };
-    if c.execute_batch(end).is_err() {
-        let _ = c.execute_batch("ROLLBACK");
-        issued?;
-        return Err("ARTIFACT_STORE_UNAVAILABLE".into());
-    }
-    issued
+    policy::with_db(|c| {
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| "ARTIFACT_STORE_BUSY")?;
+        let issued = issue(&tx, p, &root_id, relative, &snap)?;
+        tx.commit().map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
+        Ok(issued)
+    })
 }
 
 fn first_open<R, T>(
@@ -272,15 +260,20 @@ pub fn authorized(p: &Principal, id: &str) -> Result<(), String> {
     if !p.scopes.iter().any(|s| s == "transfer") {
         return Err("TRANSFER_NOT_GRANTED".into());
     }
-    let yes:bool=db()?.query_row("SELECT EXISTS(SELECT 1 FROM artifact_grants a JOIN file_roots r ON r.id=a.root WHERE a.id=?1 AND a.principal=?2 AND r.principal=?2 AND a.revoked=0 AND r.revoked=0 AND a.expires>?3)",params![id,p.id,now_secs()],|r|r.get(0)).map_err(|_|"ARTIFACT_STORE_UNAVAILABLE")?;
-    if !yes {
+    use rusqlite::OptionalExtension;
+    let root: Option<String> = policy::with_db(|c| {
+        let mut stmt = c
+            .prepare_cached(
+                "SELECT a.root FROM artifact_grants a JOIN file_roots r ON r.id=a.root WHERE a.id=?1 AND a.principal=?2 AND r.principal=?2 AND a.revoked=0 AND r.revoked=0 AND a.expires>?3",
+            )
+            .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
+        stmt.query_row(params![id, p.id, now_secs()], |r| r.get(0))
+            .optional()
+            .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE".into())
+    })?;
+    let Some(root) = root else {
         return Err("ARTIFACT_NOT_FOUND_OR_EXPIRED".into());
-    }
-    let root: String = db()?
-        .query_row("SELECT root FROM artifact_grants WHERE id=?1", [id], |r| {
-            r.get(0)
-        })
-        .map_err(|_| "ARTIFACT_STORE_UNAVAILABLE")?;
+    };
     if exec_grant_alive(&p.id, &root) {
         Ok(())
     } else {
@@ -289,7 +282,14 @@ pub fn authorized(p: &Principal, id: &str) -> Result<(), String> {
 }
 pub fn describe(p: &Principal, id: &str) -> Result<Artifact, String> {
     authorized(p, id)?;
-    let (relative,digest,bytes,expires):(String,String,u64,i64)=db()?.query_row("SELECT relative,digest,bytes,expires FROM artifact_grants WHERE id=?1 AND principal=?2",params![id,p.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|"ARTIFACT_NOT_FOUND_OR_EXPIRED")?;
+    let (relative, digest, bytes, expires): (String, String, u64, i64) = policy::with_db(|c| {
+        c.query_row(
+            "SELECT relative,digest,bytes,expires FROM artifact_grants WHERE id=?1 AND principal=?2",
+            params![id, p.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(|_| "ARTIFACT_NOT_FOUND_OR_EXPIRED".into())
+    })?;
     let name = Path::new(&relative)
         .file_name()
         .unwrap_or_default()
@@ -307,7 +307,15 @@ pub fn describe(p: &Principal, id: &str) -> Result<Artifact, String> {
 }
 pub fn open(p: &Principal, id: &str, digest: &str) -> Result<Snapshot, String> {
     authorized(p, id)?;
-    let (path,identity,relative,expected,bytes):(String,String,String,String,u64)=db()?.query_row("SELECT r.path,r.identity,a.relative,a.digest,a.bytes FROM artifact_grants a JOIN file_roots r ON r.id=a.root WHERE a.id=?1 AND a.principal=?2",params![id,p.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|_|"ARTIFACT_NOT_FOUND")?;
+    let (path, identity, relative, expected, bytes): (String, String, String, String, u64) =
+        policy::with_db(|c| {
+            c.query_row(
+                "SELECT r.path,r.identity,a.relative,a.digest,a.bytes FROM artifact_grants a JOIN file_roots r ON r.id=a.root WHERE a.id=?1 AND a.principal=?2",
+                params![id, p.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|_| "ARTIFACT_NOT_FOUND".into())
+        })?;
     if digest != expected {
         return Err("ARTIFACT_REVISION_MISMATCH".into());
     }
@@ -329,13 +337,14 @@ pub fn preflight(
     range_header: Option<&str>,
 ) -> Result<(u64, u64), String> {
     authorized(p, id)?;
-    let (expected, bytes): (String, u64) = db()?
-        .query_row(
+    let (expected, bytes): (String, u64) = policy::with_db(|c| {
+        c.query_row(
             "SELECT digest,bytes FROM artifact_grants WHERE id=?1 AND principal=?2",
             params![id, p.id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .map_err(|_| "ARTIFACT_NOT_FOUND")?;
+        .map_err(|_| "ARTIFACT_NOT_FOUND".into())
+    })?;
     if expected != digest {
         return Err("ARTIFACT_REVISION_MISMATCH".into());
     }

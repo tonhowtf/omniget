@@ -21,7 +21,10 @@ function walk(dir, out = []) {
   }
   return out;
 }
-const sources = walk(join(root, "src")).concat(walk(join(root, "omniget-core/src"))).map((p) => ({ p, t: readFileSync(p, "utf8") }));
+const sources = walk(join(root, "src"))
+  .concat(walk(join(root, "omniget-core/src")))
+  .concat(walk(join(root, "crates")))
+  .map((p) => ({ p, t: readFileSync(p, "utf8") }));
 
 const INJECTED = /^&?\s*(?:tauri::)?(?:ipc::)?(?:AppHandle|Window|WebviewWindow|Webview|State|Request)\b/;
 const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());

@@ -5,7 +5,18 @@ const params = new URLSearchParams(window.location.search);
 const code = params.get("code") ?? "LAUNCH_FAILED";
 const message = params.get("message") ?? "";
 const url = params.get("url") ?? "";
-const installUrl = params.get("installUrl") ?? "https://getomniget.com/download";
+const DEFAULT_INSTALL_URL = "https://getomniget.com/download";
+
+function safeInstallUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" ? parsed.href : DEFAULT_INSTALL_URL;
+  } catch {
+    return DEFAULT_INSTALL_URL;
+  }
+}
+
+const installUrl = safeInstallUrl(params.get("installUrl") ?? DEFAULT_INSTALL_URL);
 
 const eyebrow = document.getElementById("eyebrow");
 const title = document.getElementById("title");

@@ -9,6 +9,7 @@ import { formatBytes } from "../src/format-size.js";
 import { isListableMedia } from "../src/media-list.js";
 import { captureCookiesForTab } from "../src/cookie-capture.js";
 import { bridgeFailureMessageKey } from "../src/bridge-client.js";
+import { isSiteSignInEnabled, setSiteSignInEnabled } from "../src/site-signin-prefs.js";
 
 const APP_URL = "https://getomniget.com/download";
 
@@ -27,6 +28,12 @@ const SVG = {
 let currentData = null;
 let pageTitle = "";
 let pageThumbnail = "";
+let activeTabName = "page";
+let queuePollTimer = null;
+let scannedImages = [];
+let selectedImages = new Set();
+let imageMinSize = 100;
+let imageTabUrl = "";
 
 function localizeStatic() {
   const openApp = tr("popup_open_app_label");
@@ -49,6 +56,12 @@ function localizeStatic() {
   if (ckLabel) ckLabel.textContent = tr("popup_ck_btn");
   const ckHint = document.getElementById("cookie-capture-hint");
   if (ckHint) ckHint.textContent = tr("popup_ck_hint");
+  const tabPage = document.getElementById("tab-page");
+  if (tabPage) tabPage.textContent = tr("popup_tab_page");
+  const tabDownloads = document.getElementById("tab-downloads");
+  if (tabDownloads) tabDownloads.textContent = tr("popup_tab_downloads");
+  const tabImages = document.getElementById("tab-images");
+  if (tabImages) tabImages.textContent = tr("popup_tab_images");
 }
 
 async function init() {
@@ -82,6 +95,9 @@ async function init() {
   });
 
   initDeepSearchToggle();
+  initQuickActions(activeTab);
+  initSiteSignInToggle(activeTab);
+  initTabs();
 
   chrome.runtime.sendMessage({ type: "getDetectedMedia" }, (response) => {
     if (!response) return;
@@ -118,6 +134,63 @@ async function init() {
   });
 }
 
+function initSiteSignInToggle(activeTab) {
+  const cb = document.getElementById("site-signin-toggle");
+  const row = document.getElementById("site-signin-row");
+  if (!cb || !row) return;
+  if (!activeTab?.url || !/^https?:\/\//i.test(activeTab.url)) {
+    row.hidden = true;
+    return;
+  }
+  isSiteSignInEnabled(activeTab.url).then((on) => {
+    cb.checked = on;
+  });
+  cb.addEventListener("change", () => {
+    setSiteSignInEnabled(activeTab.url, cb.checked);
+  });
+}
+
+function initQuickActions(activeTab) {
+  const bind = (id, msgBuilder, busyLabel, doneLabel) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const idleLabel = btn.textContent;
+    btn.addEventListener("click", () => {
+      btn.disabled = true;
+      btn.textContent = busyLabel;
+      chrome.runtime.sendMessage(msgBuilder(), (res) => {
+        btn.disabled = false;
+        if (res?.ok) {
+          btn.classList.add("ok");
+          btn.textContent = doneLabel;
+        } else {
+          btn.classList.add("err");
+          btn.textContent = res?.reason === "permission_denied" ? "Denied" : "Failed";
+        }
+        setTimeout(() => {
+          btn.classList.remove("ok", "err");
+          btn.textContent = idleLabel;
+        }, 2000);
+      });
+    });
+  };
+
+  bind("btn-save-page", () => ({ type: "saveWebPage" }), "Saving…", "Saved!");
+  bind("btn-clone-site", () => ({ type: "cloneSiteOffline" }), "Cloning…", "Cloned!");
+  bind(
+    "btn-share-ai",
+    () => ({ type: "shareVideoToAi", url: activeTab?.url || "" }),
+    "Preparing…",
+    "Copied!"
+  );
+  bind(
+    "btn-subtitles",
+    () => ({ type: "downloadSubtitles", url: activeTab?.url || "", title: activeTab?.title || "" }),
+    "Sending…",
+    "Sent!"
+  );
+}
+
 function initDeepSearchToggle() {
   const group = document.getElementById("deep-search-group");
   const toggle = document.getElementById("deep-search-toggle");
@@ -141,6 +214,40 @@ function initDeepSearchToggle() {
   });
 }
 
+function initTabs() {
+  const buttons = document.querySelectorAll(".tab-btn");
+  for (const btn of buttons) {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.tab || "page";
+      if (next === activeTabName) return;
+      activeTabName = next;
+      for (const b of buttons) {
+        const isCurrent = b.dataset.tab === next;
+        b.classList.toggle("active", isCurrent);
+        b.setAttribute("aria-selected", String(isCurrent));
+      }
+      stopQueuePolling();
+      if (next === "downloads") {
+        renderDownloadsTab();
+        queuePollTimer = setInterval(renderDownloadsTab, 1500);
+      } else if (next === "images") {
+        scanAndRenderImages();
+      } else {
+        render();
+      }
+    });
+  }
+}
+
+function stopQueuePolling() {
+  if (queuePollTimer !== null) {
+    clearInterval(queuePollTimer);
+    queuePollTimer = null;
+  }
+}
+
+window.addEventListener("unload", stopQueuePolling);
+
 function determineState(data) {
   if (!data) return "loading";
   if (data.pageDetected?.platform) return "known_platform";
@@ -150,6 +257,7 @@ function determineState(data) {
 }
 
 function render() {
+  if (activeTabName !== "page") return;
   const state = determineState(currentData);
   const content = document.getElementById("content");
   document.querySelector(".popup").classList.toggle("dimmed", state === "sniffer_off");
@@ -163,6 +271,198 @@ function render() {
   };
 
   (renderers[state] || renderListening)(content);
+}
+
+function renderDownloadsTab() {
+  if (activeTabName !== "downloads") return;
+  const content = document.getElementById("content");
+  document.querySelector(".popup").classList.remove("dimmed");
+  chrome.runtime.sendMessage({ type: "getBridgeQueue" }, (res) => {
+    if (activeTabName !== "downloads") return;
+    content.innerHTML = "";
+    if (!res?.ok) {
+      content.innerHTML = `
+        <div class="state-empty" role="status">
+          <span class="state-title">${escapeHtml(tr("popup_queue_offline"))}</span>
+        </div>
+      `;
+      return;
+    }
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (items.length === 0) {
+      content.innerHTML = `
+        <div class="state-empty" role="status">
+          <span class="state-title">${escapeHtml(tr("popup_queue_empty"))}</span>
+        </div>
+      `;
+      return;
+    }
+    const list = document.createElement("div");
+    list.className = "queue-list";
+    for (const item of items.slice(0, 30)) {
+      const statusType = item?.status?.type || "Queued";
+      const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
+      const card = document.createElement("div");
+      card.className = "queue-card";
+      const badgeClass =
+        statusType === "Active" ? "active" :
+        statusType === "Complete" ? "complete" :
+        statusType === "Error" ? "error" : "";
+      const metaParts = [];
+      if (item.speed) metaParts.push(item.speed);
+      if (item.size_bytes > 0) metaParts.push(formatBytes(item.size_bytes));
+      if (pct > 0 && statusType === "Active") metaParts.push(`${pct.toFixed(0)}%`);
+      const title = item.title || item.url || `#${item.id}`;
+      card.innerHTML = `
+        <div class="queue-top">
+          <span class="queue-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+          <span class="queue-badge ${badgeClass}">${escapeHtml(statusType)}</span>
+        </div>
+        <div class="queue-bar"><div class="queue-bar-fill" style="width:${pct}%"></div></div>
+        <div class="queue-bottom">
+          <span class="queue-meta">${escapeHtml(metaParts.join(" · "))}</span>
+          <div class="queue-actions"></div>
+        </div>
+      `;
+      const actions = card.querySelector(".queue-actions");
+      const addAction = (label, action, cls = "") => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `mini-btn ${cls}`.trim();
+        b.textContent = label;
+        b.addEventListener("click", () => {
+          b.disabled = true;
+          chrome.runtime.sendMessage({ type: "queueAction", id: item.id, action }, () => {
+            renderDownloadsTab();
+          });
+        });
+        actions.appendChild(b);
+      };
+      if (statusType === "Active" || statusType === "Queued") {
+        addAction("Pause", "pause");
+        addAction("Cancel", "cancel");
+      } else if (statusType === "Paused") {
+        addAction("Resume", "resume", "accent");
+        addAction("Cancel", "cancel");
+      } else if (statusType === "Error" || statusType === "Cancelled") {
+        addAction("Retry", "retry", "accent");
+        addAction("Remove", "remove");
+      } else if (statusType === "Complete") {
+        addAction("Remove", "remove");
+      }
+      list.appendChild(card);
+    }
+    content.appendChild(list);
+  });
+}
+
+function scanAndRenderImages() {
+  if (activeTabName !== "images") return;
+  const content = document.getElementById("content");
+  document.querySelector(".popup").classList.remove("dimmed");
+  content.innerHTML = `<div class="state-empty"><div class="listening-dot"></div></div>`;
+  chrome.runtime.sendMessage({ type: "scanPageImages", minSize: imageMinSize }, (res) => {
+    if (activeTabName !== "images") return;
+    scannedImages = Array.isArray(res?.images) ? res.images : [];
+    imageTabUrl = res?.tabUrl || currentData?.tabUrl || "";
+    selectedImages = new Set(scannedImages.map((i) => i.url));
+    renderImagesList();
+  });
+}
+
+function renderImagesList() {
+  if (activeTabName !== "images") return;
+  const content = document.getElementById("content");
+  content.innerHTML = "";
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "image-toolbar";
+  const select = document.createElement("select");
+  select.className = "image-filter";
+  for (const [val, lbl] of [[0, "All sizes"], [100, "≥ 100px"], [400, "≥ 400px"], [800, "≥ 800px"]]) {
+    const opt = document.createElement("option");
+    opt.value = String(val);
+    opt.textContent = lbl;
+    opt.selected = imageMinSize === val;
+    select.appendChild(opt);
+  }
+  select.addEventListener("change", () => {
+    imageMinSize = Number(select.value) || 0;
+    scanAndRenderImages();
+  });
+
+  const toggleAllBtn = document.createElement("button");
+  toggleAllBtn.type = "button";
+  toggleAllBtn.className = "mini-btn";
+  toggleAllBtn.textContent = selectedImages.size === scannedImages.length ? "Clear" : "Select all";
+  toggleAllBtn.addEventListener("click", () => {
+    if (selectedImages.size === scannedImages.length) {
+      selectedImages.clear();
+    } else {
+      selectedImages = new Set(scannedImages.map((i) => i.url));
+    }
+    renderImagesList();
+  });
+
+  toolbar.append(select, toggleAllBtn);
+  content.appendChild(toolbar);
+
+  if (scannedImages.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "state-empty";
+    empty.innerHTML = `<span class="state-title">${escapeHtml(tr("popup_images_empty"))}</span>`;
+    content.appendChild(empty);
+    return;
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "image-grid";
+  for (const img of scannedImages) {
+    const card = document.createElement("div");
+    card.className = "image-card" + (selectedImages.has(img.url) ? " selected" : "");
+    card.title = img.alt || img.url;
+    const el = document.createElement("img");
+    el.src = img.url;
+    el.loading = "lazy";
+    card.appendChild(el);
+    if (img.width > 0 && img.height > 0) {
+      const dim = document.createElement("span");
+      dim.className = "image-dim";
+      dim.textContent = `${img.width}×${img.height}`;
+      card.appendChild(dim);
+    }
+    card.addEventListener("click", () => {
+      if (selectedImages.has(img.url)) selectedImages.delete(img.url);
+      else selectedImages.add(img.url);
+      renderImagesList();
+    });
+    grid.appendChild(card);
+  }
+  content.appendChild(grid);
+
+  const footer = document.createElement("div");
+  footer.className = "image-footer";
+  const sendBtn = document.createElement("button");
+  sendBtn.type = "button";
+  sendBtn.className = "primary-btn";
+  sendBtn.disabled = selectedImages.size === 0;
+  sendBtn.innerHTML = `<span class="btn-label">${escapeHtml(tr("popup_images_send", selectedImages.size))}</span>`;
+  sendBtn.addEventListener("click", async () => {
+    if (sendBtn.dataset.busy || selectedImages.size === 0) return;
+    sendBtn.dataset.busy = "1";
+    sendBtn.classList.add("sending");
+    let sent = 0;
+    for (const url of selectedImages) {
+      const r = await sendToApp(url, "generic", { mediaType: "image" });
+      if (r.ok) sent++;
+    }
+    sendBtn.classList.remove("sending");
+    sendBtn.classList.add("success");
+    sendBtn.querySelector(".btn-label").textContent = tr("popup_sent_n", sent);
+    setTimeout(() => window.close(), 1000);
+  });
+  footer.appendChild(sendBtn);
+  content.appendChild(footer);
 }
 
 function renderKnownPlatform(container) {
@@ -314,6 +614,50 @@ function appendMediaList(container, hlsGroups, directMedia, totalItems) {
     list.appendChild(createMediaItem(name, meta, () => sendToApp(entry.url, "generic", entry)));
   }
 
+  const videoSingles = singles.filter((e) => e.mediaType === "video");
+  const audioSingles = singles.filter((e) => e.mediaType === "audio");
+  if (videoSingles.length > 0 && audioSingles.length > 0) {
+    const bar = document.createElement("div");
+    bar.className = "merge-bar";
+    const row = document.createElement("div");
+    row.className = "merge-selects";
+    const vSel = document.createElement("select");
+    vSel.className = "merge-select";
+    videoSingles.forEach((v, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = getFilenameFromUrl(v.url);
+      vSel.appendChild(o);
+    });
+    const aSel = document.createElement("select");
+    aSel.className = "merge-select";
+    audioSingles.forEach((a, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = getFilenameFromUrl(a.url);
+      aSel.appendChild(o);
+    });
+    row.append(vSel, aSel);
+    const mergeBtn = document.createElement("button");
+    mergeBtn.type = "button";
+    mergeBtn.className = "mini-btn accent";
+    mergeBtn.textContent = tr("popup_merge_av");
+    mergeBtn.addEventListener("click", async () => {
+      mergeBtn.disabled = true;
+      const v = videoSingles[Number(vSel.value)] || videoSingles[0];
+      const a = audioSingles[Number(aSel.value)] || audioSingles[0];
+      const res = await sendPair({ video: v, audio: a });
+      if (res.ok) {
+        mergeBtn.textContent = tr("popup_sent");
+        setTimeout(() => window.close(), 800);
+      } else {
+        mergeBtn.disabled = false;
+      }
+    });
+    bar.append(row, mergeBtn);
+    list.appendChild(bar);
+  }
+
   toggleBtn.addEventListener("click", () => {
     const expanded = list.classList.toggle("expanded");
     toggleBtn.classList.toggle("expanded", expanded);
@@ -457,10 +801,32 @@ function sendToApp(url, platform, mediaEntry) {
   });
 }
 
-async function sendPair(pair) {
-  const video = await sendToApp(pair.video.url, "generic", pair.video);
-  const audio = await sendToApp(pair.audio.url, "generic", pair.audio);
-  return { ok: video.ok && audio.ok, cookieSummary: video.cookieSummary ?? audio.cookieSummary };
+function sendPair(pair) {
+  return new Promise((resolve) => {
+    const msg = {
+      type: "sendToOmniGet",
+      url: pair.video.url,
+      platform: "generic",
+      mediaType: "video",
+      audioUrl: pair.audio.url,
+      openApp: isOpenAppEnabled(),
+    };
+    if (pageTitle) msg.title = pageTitle;
+    if (pageThumbnail) msg.thumbnail = pageThumbnail;
+    if (currentData?.tabUrl) msg.referer = currentData.tabUrl;
+    if (pair.video?.contentType) msg.contentType = pair.video.contentType;
+    const vHeaders = extractSendableHeaders(pair.video?.requestHeaders);
+    if (vHeaders) msg.headers = vHeaders;
+    const aHeaders = extractSendableHeaders(pair.audio?.requestHeaders);
+    if (aHeaders) msg.audioHeaders = aHeaders;
+    chrome.runtime.sendMessage(msg, (response) => {
+      resolve({
+        ok: response?.ok ?? false,
+        reason: response?.reason ?? null,
+        cookieSummary: response?.cookieSummary ?? null,
+      });
+    });
+  });
 }
 
 function attachHlsSizeEstimate(item, master, fallbackMeta) {
@@ -582,16 +948,32 @@ function getDownloadLabel(contentType) {
   }
 }
 
+const RANGE_QUERY_KEYS = new Set(["range", "bytestart", "byteend", "rn", "rbuf", "alr"]);
+
+function canonicalMediaKey(url, mediaType) {
+  try {
+    const u = new URL(url);
+    const kept = [];
+    for (const [k, v] of u.searchParams.entries()) {
+      if (!RANGE_QUERY_KEYS.has(k.toLowerCase())) kept.push(`${k}=${v}`);
+    }
+    kept.sort();
+    return `${u.hostname}${u.pathname}?${kept.join("&")}#${mediaType || ""}`;
+  } catch {
+    return `${url}#${mediaType || ""}`;
+  }
+}
+
 function deduplicateMedia(media) {
   const seen = new Map();
   for (const m of media) {
-    const key = getDomainFromUrl(m.url) + "_" + m.mediaType;
+    const key = canonicalMediaKey(m.url, m.mediaType);
     const existing = seen.get(key);
-    if (!existing || m.contentLength > existing.contentLength) {
+    if (!existing || (m.contentLength || 0) > (existing.contentLength || 0)) {
       seen.set(key, m);
     }
   }
-  return [...seen.values()].sort((a, b) => b.contentLength - a.contentLength);
+  return [...seen.values()].sort((a, b) => (b.contentLength || 0) - (a.contentLength || 0));
 }
 
 function getDomainFromUrl(url) {

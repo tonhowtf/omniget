@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 
-use omniget_core::core::canvas::envs;
-use omniget_core::core::canvas::export::{self, ExportOptions, Selection};
-use omniget_core::core::canvas::floors;
-use omniget_core::core::canvas::layout;
-use omniget_core::core::canvas::lead::{self as core_lead, RecruitSpec, NOTIFY_MAX, NOT_LEAD};
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::envs;
+use omniget_canvas_core::canvas::export::{self, ExportOptions, Selection};
+use omniget_canvas_core::canvas::floors;
+use omniget_canvas_core::canvas::layout;
+use omniget_canvas_core::canvas::lead::{self as core_lead, RecruitSpec, NOTIFY_MAX, NOT_LEAD};
+use omniget_canvas_core::canvas::model::{
     new_id, CanvasNode, FloorDoc, NodeKind, Point, WorkspaceInput, GROUND_FLOOR_ID,
 };
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::partituras;
-use omniget_core::core::canvas::store::{self, CanvasStore};
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::partituras;
+use omniget_canvas_core::canvas::store::{self, CanvasStore};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -88,7 +88,7 @@ pub async fn rpc(ctx: &NodeCtx, method: &str, a: Value) -> RpcResult {
 
 fn preset_list() -> Result<Value, String> {
     let mut text = String::from("Built-in agents:\n");
-    for a in omniget_core::core::canvas::model::AgentKind::KNOWN {
+    for a in omniget_canvas_core::canvas::model::AgentKind::KNOWN {
         text.push_str(&format!("  {a}\n"));
     }
     let mut presets = Vec::new();
@@ -110,7 +110,7 @@ fn preset_list() -> Result<Value, String> {
         }
     }
     Ok(json!({
-        "builtins": omniget_core::core::canvas::model::AgentKind::KNOWN,
+        "builtins": omniget_canvas_core::canvas::model::AgentKind::KNOWN,
         "presets": presets,
         "text": text,
     }))
@@ -243,7 +243,7 @@ async fn recruit(ctx: &NodeCtx, a: Value) -> Result<Value, String> {
         .and_then(user_preset_patch);
     if user_preset.is_none() {
         if let Some(p) = a.preset.as_deref() {
-            if !omniget_core::core::canvas::model::AgentKind::parse(p).is_known() {
+            if !omniget_canvas_core::canvas::model::AgentKind::parse(p).is_known() {
                 return Err(format!(
                     "CANVAS_INVALID: unknown preset '{p}' (run `omniget canvas preset list`)"
                 ));
@@ -498,12 +498,12 @@ fn connect(ctx: &NodeCtx, a: Value) -> Result<Value, String> {
     let kinds = |id: &str| doc.node(id).map(|n| n.kind.clone());
     let mut c = core_lead::cord(&from, &to);
     if matches!(kinds(&from), Some(NodeKind::Note)) || matches!(kinds(&to), Some(NodeKind::Note)) {
-        c.kind = omniget_core::core::canvas::model::ConnectionKind::Note;
+        c.kind = omniget_canvas_core::canvas::model::ConnectionKind::Note;
         c.perms = vec!["read".into(), "write".into()];
     } else if matches!(kinds(&from), Some(NodeKind::Portal))
         || matches!(kinds(&to), Some(NodeKind::Portal))
     {
-        c.kind = omniget_core::core::canvas::model::ConnectionKind::Portal;
+        c.kind = omniget_canvas_core::canvas::model::ConnectionKind::Portal;
         c.perms = vec!["drive".into()];
     }
     let id = c.id.clone();
@@ -617,7 +617,7 @@ fn dismiss(ctx: &NodeCtx, a: Value) -> Result<Value, String> {
         &store::agent_origin(&ctx.node_id),
         None,
     )?;
-    let _ = omniget_core::core::canvas::routines::forget_node(&s, &target.id);
+    let _ = omniget_canvas_core::canvas::routines::forget_node(&s, &target.id);
     Ok(json!({ "dismissed": core_lead::name_of(&target) }))
 }
 

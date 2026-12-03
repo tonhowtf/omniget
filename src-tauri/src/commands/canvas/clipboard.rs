@@ -1,5 +1,5 @@
-use omniget_core::core::canvas::clipboard::ClipSelection;
-use omniget_core::core::canvas::model::Point;
+use omniget_canvas_core::canvas::clipboard::ClipSelection;
+use omniget_canvas_core::canvas::model::Point;
 use serde_json::Value;
 use tauri::AppHandle;
 
@@ -8,12 +8,12 @@ use crate::canvas::clipboard::{self, Where};
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_clipboard_copy(
     app: AppHandle,
     workspace_id: String,
@@ -30,7 +30,7 @@ pub async fn canvas_clipboard_copy(
         .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_clipboard_paste(
     app: AppHandle,
     workspace_id: String,
@@ -41,7 +41,7 @@ pub async fn canvas_clipboard_paste(
     blocking(move || clipboard::paste(&app, &workspace_id, &floor_id, Where { at, center })).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_clipboard_read(app: AppHandle) -> Result<Value, String> {
     blocking(move || Ok(clipboard::read(&app))).await
 }

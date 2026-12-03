@@ -206,23 +206,37 @@ export async function sendViaBridge(
 
   const body = { ...payload, protocolVersion: PROTOCOL_VERSION };
 
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  let response;
-  try {
-    response = await withTimeout(
-      fetchImpl(`${endpoint}/v1/enqueue`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller?.signal,
-      }),
-      timeoutMs,
-      controller
-    );
-  } catch (error) {
+  const attemptPost = async (targetEndpoint) => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    try {
+      const response = await withTimeout(
+        fetchImpl(`${targetEndpoint}/v1/enqueue`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(body),
+          signal: controller?.signal,
+        }),
+        timeoutMs,
+        controller
+      );
+      return { response };
+    } catch (error) {
+      return { error };
+    }
+  };
+
+  let { response, error } = await attemptPost(endpoint);
+  if (error && !config) {
+    const discovered = await discoverBridgeEndpoint({ fetchImpl }).catch(() => null);
+    if (discovered?.endpoint && discovered.endpoint !== endpoint) {
+      await saveBridgeConfig({ endpoint: discovered.endpoint, token }, { storage });
+      ({ response, error } = await attemptPost(discovered.endpoint));
+    }
+  }
+  if (error) {
     return {
       ok: false,
       reason: "fetch-failed",
@@ -351,4 +365,263 @@ export async function sendCookiesViaBridge(
     code: parsed?.code ?? null,
     message: parsed?.message ?? null,
   };
+}
+
+export async function fetchQueueViaBridge({
+  fetchImpl = (typeof fetch !== "undefined" ? fetch : null),
+  storage = globalThis.chrome?.storage?.local,
+  timeoutMs = HEALTH_TIMEOUT_MS,
+  config = null,
+} = {}) {
+  if (!fetchImpl) return { ok: false, reason: "no-fetch", items: [] };
+  const resolved = config ?? (await loadBridgeConfig({ storage }));
+  const endpoint = trimEndpoint(resolved.endpoint);
+  const token = typeof resolved.token === "string" ? resolved.token.trim() : "";
+  if (!endpoint) return { ok: false, reason: "missing-endpoint", items: [] };
+  if (!token) return { ok: false, reason: "missing-token", items: [] };
+
+  const attempt = async (target) => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    try {
+      const response = await withTimeout(
+        fetchImpl(`${target}/v1/queue`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller?.signal,
+        }),
+        timeoutMs,
+        controller
+      );
+      return { response };
+    } catch (error) {
+      return { error };
+    }
+  };
+
+  let { response, error } = await attempt(endpoint);
+  if (error && !config) {
+    const discovered = await discoverBridgeEndpoint({ fetchImpl }).catch(() => null);
+    if (discovered?.endpoint && discovered.endpoint !== endpoint) {
+      await saveBridgeConfig({ endpoint: discovered.endpoint, token }, { storage });
+      ({ response, error } = await attempt(discovered.endpoint));
+    }
+  }
+  if (error) return { ok: false, reason: "fetch-failed", items: [] };
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, reason: "unauthorized", items: [] };
+  }
+  if (!response.ok) return { ok: false, reason: "http-error", items: [] };
+  const items = await response.json().catch(() => []);
+  return { ok: true, items: Array.isArray(items) ? items : [] };
+}
+
+export async function sendQueueActionViaBridge(
+  id,
+  action,
+  {
+    deleteFile = false,
+    fetchImpl = (typeof fetch !== "undefined" ? fetch : null),
+    storage = globalThis.chrome?.storage?.local,
+    timeoutMs = ENQUEUE_TIMEOUT_MS,
+    config = null,
+  } = {}
+) {
+  if (!fetchImpl) return { ok: false, reason: "no-fetch" };
+  const resolved = config ?? (await loadBridgeConfig({ storage }));
+  const endpoint = trimEndpoint(resolved.endpoint);
+  const token = typeof resolved.token === "string" ? resolved.token.trim() : "";
+  if (!endpoint) return { ok: false, reason: "missing-endpoint" };
+  if (!token) return { ok: false, reason: "missing-token" };
+
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  try {
+    const response = await withTimeout(
+      fetchImpl(`${endpoint}/v1/queue/${encodeURIComponent(String(id))}/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action, delete_file: deleteFile }),
+        signal: controller?.signal,
+      }),
+      timeoutMs,
+      controller
+    );
+    const parsed = await response.json().catch(() => null);
+    return {
+      ok: response.ok && Boolean(parsed?.ok),
+      message: parsed?.message ?? null,
+    };
+  } catch (error) {
+    return { ok: false, reason: "fetch-failed", message: error?.message ?? String(error) };
+  }
+}
+
+const OFFLINE_QUEUE_KEY = "omniget_offline_enqueue_buffer";
+const OFFLINE_TTL_MS = 5 * 60 * 1000;
+const OFFLINE_MAX_ITEMS = 20;
+
+export async function bufferOfflinePayload(
+  payload,
+  { session = globalThis.chrome?.storage?.session, now = Date.now() } = {}
+) {
+  if (!session?.get || !session?.set) return false;
+  try {
+    const data = await session.get(OFFLINE_QUEUE_KEY);
+    const list = Array.isArray(data?.[OFFLINE_QUEUE_KEY]) ? data[OFFLINE_QUEUE_KEY] : [];
+    const fresh = list.filter((e) => e && now - (e.queuedAt || 0) <= OFFLINE_TTL_MS);
+    fresh.push({ payload, queuedAt: now });
+    const bounded = fresh.slice(-OFFLINE_MAX_ITEMS);
+    await session.set({ [OFFLINE_QUEUE_KEY]: bounded });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function flushOfflinePayloads({
+  session = globalThis.chrome?.storage?.session,
+  fetchImpl = (typeof fetch !== "undefined" ? fetch : null),
+  storage = globalThis.chrome?.storage?.local,
+  now = Date.now(),
+} = {}) {
+  if (!session?.get || !session?.set) return { flushed: 0, remaining: 0 };
+  let list = [];
+  try {
+    const data = await session.get(OFFLINE_QUEUE_KEY);
+    list = Array.isArray(data?.[OFFLINE_QUEUE_KEY]) ? data[OFFLINE_QUEUE_KEY] : [];
+  } catch {
+    return { flushed: 0, remaining: 0 };
+  }
+  const fresh = list.filter((e) => e && now - (e.queuedAt || 0) <= OFFLINE_TTL_MS);
+  if (fresh.length === 0) return { flushed: 0, remaining: 0 };
+
+  let flushed = 0;
+  const remaining = [];
+  for (const item of fresh) {
+    const res = await sendViaBridge(item.payload, { fetchImpl, storage });
+    if (res?.ok) {
+      flushed++;
+    } else {
+      remaining.push(item);
+      if (res?.reason === "fetch-failed") {
+        const idx = fresh.indexOf(item);
+        remaining.push(...fresh.slice(idx + 1));
+        break;
+      }
+    }
+  }
+  try {
+    await session.set({ [OFFLINE_QUEUE_KEY]: remaining });
+  } catch {}
+  return { flushed, remaining: remaining.length };
+}
+
+async function bridgeJsonRequest(
+  path,
+  {
+    method = "GET",
+    body = undefined,
+    fetchImpl = typeof fetch !== "undefined" ? fetch : null,
+    storage = globalThis.chrome?.storage?.local,
+    timeoutMs = ENQUEUE_TIMEOUT_MS,
+    config = null,
+  } = {}
+) {
+  if (!fetchImpl) return { ok: false, reason: "no-fetch" };
+  const resolved = config ?? (await loadBridgeConfig({ storage }));
+  const endpoint = trimEndpoint(resolved.endpoint);
+  const token = typeof resolved.token === "string" ? resolved.token.trim() : "";
+  if (!endpoint) return { ok: false, reason: "missing-endpoint" };
+  if (!token) return { ok: false, reason: "missing-token" };
+
+  const attempt = async (target) => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const response = await withTimeout(
+        fetchImpl(`${target}${path}`, {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          signal: controller?.signal,
+        }),
+        timeoutMs,
+        controller
+      );
+      return { response };
+    } catch (error) {
+      return { error };
+    }
+  };
+
+  let { response, error } = await attempt(endpoint);
+  if (error && !config) {
+    const discovered = await discoverBridgeEndpoint({ fetchImpl }).catch(() => null);
+    if (discovered?.endpoint && discovered.endpoint !== endpoint) {
+      await saveBridgeConfig({ endpoint: discovered.endpoint, token }, { storage });
+      ({ response, error } = await attempt(discovered.endpoint));
+    }
+  }
+  if (error) return { ok: false, reason: "fetch-failed", message: error?.message ?? String(error) };
+  const parsed = await response.json().catch(() => null);
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, reason: "unauthorized", status: response.status, message: parsed?.message };
+  }
+  if (!response.ok) {
+    return { ok: false, reason: "http-error", status: response.status, message: parsed?.message };
+  }
+  return parsed && typeof parsed === "object" ? parsed : { ok: true };
+}
+
+export async function checkDownloadedViaBridge(url, opts = {}) {
+  return bridgeJsonRequest(`/v1/library/check?url=${encodeURIComponent(url)}`, {
+    method: "GET",
+    timeoutMs: HEALTH_TIMEOUT_MS,
+    ...opts,
+  });
+}
+
+export async function savePageViaBridge({ url, title, html }, opts = {}) {
+  return bridgeJsonRequest("/v1/library/page", {
+    method: "POST",
+    body: { url, title, html },
+    timeoutMs: 30000,
+    ...opts,
+  });
+}
+
+export async function saveSiteViaBridge({ url, title, resources }, opts = {}) {
+  return bridgeJsonRequest("/v1/library/site", {
+    method: "POST",
+    body: { url, title, resources },
+    timeoutMs: 60000,
+    ...opts,
+  });
+}
+
+export async function shareToAiViaBridge(payload, opts = {}) {
+  return bridgeJsonRequest("/v1/library/share-ai", {
+    method: "POST",
+    body: payload,
+    timeoutMs: 60000,
+    ...opts,
+  });
+}
+
+export async function fetchLoginSessionViaBridge(token, opts = {}) {
+  return bridgeJsonRequest(`/v1/login/session?token=${encodeURIComponent(token)}`, {
+    method: "GET",
+    ...opts,
+  });
+}
+
+export async function submitLoginCookiesViaBridge({ token, cookies, sourceUrl }, opts = {}) {
+  return bridgeJsonRequest("/v1/login/cookies", {
+    method: "POST",
+    body: { token, cookies, sourceUrl },
+    ...opts,
+  });
 }

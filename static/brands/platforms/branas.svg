@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" ry="7" fill="#050507" />
+  <g transform="translate(4 7.34) scale(0.1714285714)">
+    <path
+      fill="#ffffff"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M54.4513 0L27.6366 101H0L26.8146 0H54.4585H54.4513Z"
+    />
+    <path
+      fill="#ffffff"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M122.198 74.7784V82.3909L129.387 75.135L137.022 82.8494L129.834 90.098H140V101H93.5953V90.098H103.762L96.5731 82.8494L104.209 75.1423L111.397 82.3909V72.1366H122.198V74.7784Z"
+    />
+    <path
+      fill="#ffffff"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M57.5444 101H34.7531L52.2449 35.1149C63.6442 35.1149 72.0297 35.7845 80.7035 44.5323C86.6447 50.5291 90.3291 58.8039 90.3291 67.9083C90.3291 77.0127 86.6447 85.2874 80.7035 91.2843C74.7623 97.2811 66.5644 101 57.5444 101Z"
+    />
+  </g>
+</svg>

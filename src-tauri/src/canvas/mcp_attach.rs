@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use omniget_core::core::canvas::model::CanvasNode;
+use omniget_canvas_core::canvas::model::CanvasNode;
 use omniget_core::core::llm::drivers::acp::McpServerSpec;
 use omniget_core::core::llm::drivers::claude::protocol::mcp_config_json;
 use omniget_core::core::llm::drivers::codex::launch::{with_mcp, LaunchSpec};

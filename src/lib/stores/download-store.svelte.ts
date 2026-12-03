@@ -45,6 +45,12 @@ export type CommandRecord = {
   overridden: boolean;
 };
 
+export type SegmentProgress = {
+  begin: number;
+  downloaded: number;
+  end: number;
+};
+
 export type GenericDownloadItem = BaseItem & {
   kind: "generic";
   platform: string;
@@ -69,6 +75,7 @@ export type GenericDownloadItem = BaseItem & {
   fragmentCount?: number | null;
   startedAtMs?: number | null;
   command?: CommandRecord | null;
+  segments?: SegmentProgress[] | null;
 };
 
 type GenericProgressExtra = {
@@ -77,6 +84,7 @@ type GenericProgressExtra = {
   fragmentCount?: number | null;
   plannedFormats?: string[] | null;
   peers?: number | null;
+  segments?: SegmentProgress[] | null;
 };
 
 export type DownloadItem = GenericDownloadItem;
@@ -105,6 +113,13 @@ function isPending(item: DownloadItem): boolean {
 }
 
 function updateAggregateBatch() {
+  if (downloads.size === 0) {
+    if (aggregateBatch.size > 0) aggregateBatch = new Map();
+    if (acknowledgedFailures.size > 0) acknowledgedFailures = new Set();
+    batchWasPending = false;
+    batchCancelled = false;
+    return;
+  }
   const pending = [...downloads.values()].some(isPending);
   let next = new Map(aggregateBatch);
   if (pending && !batchWasPending) {
@@ -323,7 +338,7 @@ export function getAggregate(): DownloadAggregate {
 export function getFinishedCount(): number {
   let n = 0;
   for (const item of downloads.values()) {
-    if (item.status === "complete") n++;
+    if (item.status === "complete" || item.status === "error") n++;
   }
   return n;
 }
@@ -356,6 +371,7 @@ type QueueItemInfo = {
   fragment_count?: number | null;
   started_at_ms?: number | null;
   command?: CommandRecord | null;
+  segments?: SegmentProgress[] | null;
 };
 
 export function knownPercent(value: number | null | undefined): number | null {
@@ -393,6 +409,10 @@ export function syncQueueState(items: QueueItemInfo[]) {
       downloads.delete(id);
       clearSpeedHistory(id);
       suppressedGenericIds.add(id);
+      if (suppressedGenericIds.size > 500) {
+        const oldest = suppressedGenericIds.values().next().value;
+        if (oldest !== undefined) suppressedGenericIds.delete(oldest);
+      }
     }
   }
 
@@ -439,6 +459,7 @@ export function syncQueueState(items: QueueItemInfo[]) {
       fragmentCount: qi.fragment_count ?? null,
       startedAtMs: qi.started_at_ms ?? null,
       command: qi.command ?? null,
+      segments: qi.segments ?? (existing?.kind === "generic" ? existing.segments : null) ?? null,
     });
 
     if (dlStatus === "downloading" || dlStatus === "seeding") {
@@ -509,6 +530,7 @@ export function upsertGenericProgress(
     fragmentCount: extra?.fragmentCount ?? prev?.fragmentCount ?? null,
     plannedFormats: extra?.plannedFormats ?? prev?.plannedFormats ?? null,
     peers: extra?.peers ?? prev?.peers ?? null,
+    segments: extra?.segments ?? prev?.segments ?? null,
   });
 
   if (resolvedStatus === "downloading") {

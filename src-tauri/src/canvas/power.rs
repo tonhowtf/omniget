@@ -3,7 +3,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::term::agent::state::AgentState;
+use omniget_canvas_core::term::agent::state::AgentState;
 use omniget_core::models::settings::CanvasSettings;
 use tauri::AppHandle;
 use tokio::sync::Notify;
@@ -63,10 +63,16 @@ pub fn start(app: &AppHandle) {
             loop {
                 let canvas = crate::storage::config::load_settings(&app).canvas;
                 let app2 = app.clone();
-                let _ = tauri::async_runtime::spawn_blocking(move || tick(&app2, &canvas)).await;
-                tokio::select! {
-                    _ = tokio::time::sleep(TICK) => {}
-                    _ = wake().notified() => {}
+                let any_alive = crate::omniget_ipc::spawn_blocking(move || tick(&app2, &canvas))
+                    .await
+                    .unwrap_or(false);
+                if any_alive {
+                    tokio::select! {
+                        _ = tokio::time::sleep(TICK) => {}
+                        _ = wake().notified() => {}
+                    }
+                } else {
+                    wake().notified().await;
                 }
             }
         });
@@ -96,12 +102,13 @@ pub fn wants_hold(mode: &str, any_working: bool) -> bool {
     }
 }
 
-fn tick(app: &AppHandle, canvas: &CanvasSettings) {
+fn tick(app: &AppHandle, canvas: &CanvasSettings) -> bool {
     let term = super::term::host(app);
     let infos = term.list();
+    let any_alive = infos.iter().any(|i| i.alive);
     let any_working = infos.iter().any(|i| i.alive && working(i.agent.state));
     set_hold(wants_hold(&canvas.power.prevent_sleep, any_working));
-    if canvas.terminal.memory_limit_mb > 0 {
+    if any_alive && canvas.terminal.memory_limit_mb > 0 {
         let roots: Vec<u32> = infos
             .iter()
             .filter(|i| i.alive)
@@ -109,6 +116,7 @@ fn tick(app: &AppHandle, canvas: &CanvasSettings) {
             .collect();
         enforce_memory(&roots, canvas.terminal.memory_limit_mb as u64 * 1024);
     }
+    any_alive
 }
 
 fn drop_dead(h: &mut Hold) {

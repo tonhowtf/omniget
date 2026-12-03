@@ -338,6 +338,7 @@ fn sync_mcp_logins(
     main: Option<usize>,
     base: Option<&[String]>,
     gone_servers: &[String],
+    quiet: bool,
 ) -> anyhow::Result<Vec<String>> {
     let creds: Vec<Option<Map<String, Value>>> = accounts
         .iter()
@@ -388,11 +389,13 @@ fn sync_mcp_logins(
         }
         c.insert("mcpOAuth".into(), Value::Object(own));
         write_creds(&a.config_dir, &serde_json::to_string(&c)?)?;
-        if !added.is_empty() {
-            println!("{}: MCP logins copied ({})", a.label, added.join(", "));
-        }
-        if !removed.is_empty() {
-            println!("{}: MCP logins removed ({})", a.label, removed.join(", "));
+        if !quiet {
+            if !added.is_empty() {
+                println!("{}: MCP logins copied ({})", a.label, added.join(", "));
+            }
+            if !removed.is_empty() {
+                println!("{}: MCP logins removed ({})", a.label, removed.join(", "));
+            }
         }
     }
     Ok(keep)
@@ -454,6 +457,18 @@ fn link_shared(source: &Path, dest: &Path) -> anyhow::Result<Vec<String>> {
 }
 
 pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Result<()> {
+    sync_inner(only, main, false)
+}
+
+pub fn sync_quiet(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Result<()> {
+    sync_inner(only, main, true)
+}
+
+fn sync_inner(
+    only: Option<&CliAccount>,
+    main: Option<&CliAccount>,
+    quiet: bool,
+) -> anyhow::Result<()> {
     let store =
         AccountStore::default_store().ok_or_else(|| anyhow!("OmniGet data folder not found"))?;
     let home = home()?;
@@ -469,14 +484,20 @@ pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Res
         if super::claude::in_temp_dir(&a.config_dir) && a.config_dir.exists() {
             match adopt(&store, a) {
                 Ok(moved) => {
-                    println!(
-                        "{}: login moved from the temporary folder to {}",
-                        a.label,
-                        moved.config_dir.display()
-                    );
+                    if !quiet {
+                        println!(
+                            "{}: login moved from the temporary folder to {}",
+                            a.label,
+                            moved.config_dir.display()
+                        );
+                    }
                     *a = moved;
                 }
-                Err(e) => println!("{}: still in the temporary folder ({e})", a.label),
+                Err(e) => {
+                    if !quiet {
+                        println!("{}: still in the temporary folder ({e})", a.label);
+                    }
+                }
             }
         }
     }
@@ -489,14 +510,16 @@ pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Res
             continue;
         }
         let linked = link_shared(&source, &a.config_dir)?;
-        if linked.is_empty() {
-            println!("{}: files already shared", a.label);
-        } else {
-            println!(
-                "{}: now uses the ones from ~/.claude → {}",
-                a.label,
-                linked.join(", ")
-            );
+        if !quiet {
+            if linked.is_empty() {
+                println!("{}: files already shared", a.label);
+            } else {
+                println!(
+                    "{}: now uses the ones from ~/.claude → {}",
+                    a.label,
+                    linked.join(", ")
+                );
+            }
         }
     }
 
@@ -565,7 +588,9 @@ pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Res
         if what.is_empty() {
             what.push("configuration updated".into());
         }
-        println!("{}: MCPs {}", a.label, what.join(" "));
+        if !quiet {
+            println!("{}: MCPs {}", a.label, what.join(" "));
+        }
     }
     let base_logins: Option<Vec<String>> = base.as_ref().map(|b| {
         b.get("mcpOAuth")
@@ -577,7 +602,14 @@ pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Res
             })
             .unwrap_or_default()
     });
-    let logins = sync_mcp_logins(&accounts, &voters, main_ix, base_logins.as_deref(), &gone)?;
+    let logins = sync_mcp_logins(
+        &accounts,
+        &voters,
+        main_ix,
+        base_logins.as_deref(),
+        &gone,
+        quiet,
+    )?;
     let mut snapshot = Map::new();
     snapshot.insert(
         "accounts".into(),
@@ -586,8 +618,10 @@ pub fn sync(only: Option<&CliAccount>, main: Option<&CliAccount>) -> anyhow::Res
     snapshot.insert("mcpServers".into(), Value::Object(merged.clone()));
     snapshot.insert("mcpOAuth".into(), Value::from(logins));
     write_json(&base_file, &snapshot)?;
-    let names: Vec<&str> = merged.keys().map(String::as_str).collect();
-    println!("MCPs on all accounts: {}", names.join(", "));
+    if !quiet {
+        let names: Vec<&str> = merged.keys().map(String::as_str).collect();
+        println!("MCPs on all accounts: {}", names.join(", "));
+    }
     Ok(())
 }
 

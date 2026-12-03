@@ -27,6 +27,11 @@ export const load = async ({ url }) => {
     await loadTranslations(lang, url.pathname);
   } catch (e) {
     console.warn(`[i18n] could not load "${lang}":`, e);
+    if (lang !== "en") {
+      try {
+        await loadTranslations("en", url.pathname);
+      } catch {}
+    }
   }
   return {};
 };

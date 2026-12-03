@@ -294,7 +294,7 @@ impl WorkerDownloader {
             tokio::time::timeout(Duration::from_secs(5),input.write_all(&bytes)).await.map_err(|_|anyhow!("WORKER_INPUT_TIMEOUT"))?.map_err(|_|anyhow!("WORKER_INPUT_FAILED"))?;
             drop(input);
             let mut reader=BufReader::new(stdout);let mut pending_line=Vec::new();let mut total=0usize;let mut final_result=None;
-            let mut tick=tokio::time::interval(Duration::from_millis(250));
+            let mut tick=tokio::time::interval(Duration::from_secs(1));
             loop{
                 tokio::select!{
                     _=cancel.cancelled()=>return Err(anyhow!("CANCELLED")),

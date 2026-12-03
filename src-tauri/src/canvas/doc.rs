@@ -1,15 +1,15 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::canvas::notes;
-use omniget_core::core::canvas::store::{self, CanvasStore, StoreEvent};
+use omniget_canvas_core::canvas::notes;
+use omniget_canvas_core::canvas::store::{self, CanvasStore, StoreEvent};
 use tauri::{AppHandle, Emitter};
 
 pub const EVENT_PATCH: &str = "canvas://patch";
 pub const EVENT_WORKSPACES: &str = "canvas://workspaces";
 pub const EVENT_NOTE: &str = "canvas://note";
 
-const NOTE_POLL: Duration = Duration::from_secs(2);
+const NOTE_POLL: Duration = Duration::from_secs(5);
 
 pub struct CanvasDocHost {
     store: Arc<CanvasStore>,

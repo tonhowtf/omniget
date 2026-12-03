@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Mutex, OnceLock};
 
-use omniget_core::core::canvas::store::agent_origin;
+use omniget_canvas_core::canvas::store::agent_origin;
 
 use super::super::policy::Principal;
 

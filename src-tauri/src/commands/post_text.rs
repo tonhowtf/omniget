@@ -145,7 +145,7 @@ fn write_sidecars(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn save_post_text(
     urls: Vec<String>,
     output_dir: String,

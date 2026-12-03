@@ -383,7 +383,7 @@ impl Session {
                 if let Some(f) = last.filter(|f| f.hash == hash) {
                     return Ok((Vec::new(), hash, f.w, f.h));
                 }
-                tauri::async_runtime::spawn_blocking(move || {
+                crate::omniget_ipc::spawn_blocking(move || {
                     let r = android::parse_raw_header(&raw)?;
                     let px = &raw[r.offset..];
                     let mut rgb = Vec::with_capacity((r.w * r.h * 3) as usize);
@@ -528,10 +528,9 @@ impl Session {
             return Ok(v);
         }
         let from = f.path.clone();
-        let (w, h) =
-            tauri::async_runtime::spawn_blocking(move || shrink_jpeg(&from, &to, max_side))
-                .await
-                .map_err(|e| format!("DEVICE_FRAME: {e}"))??;
+        let (w, h) = crate::omniget_ipc::spawn_blocking(move || shrink_jpeg(&from, &to, max_side))
+            .await
+            .map_err(|e| format!("DEVICE_FRAME: {e}"))??;
         v["w"] = json!(w);
         v["h"] = json!(h);
         v["full"] = json!({"w": f.w, "h": f.h});
@@ -1386,7 +1385,7 @@ pub fn mark_closed(node_id: &str) {
     };
     let mut patch = serde_json::Map::new();
     patch.insert("data".into(), json!({"deviceOpen": false}));
-    let op = omniget_core::core::canvas::ops::Op::UpdateNode {
+    let op = omniget_canvas_core::canvas::ops::Op::UpdateNode {
         id: node_id.to_string(),
         patch,
     };
@@ -1408,7 +1407,7 @@ pub fn remember(s: &Session) {
         "data".into(),
         json!({"portalKind": s.platform.as_str(), "deviceId": id, "deviceName": s.name, "deviceOpen": true}),
     );
-    let op = omniget_core::core::canvas::ops::Op::UpdateNode {
+    let op = omniget_canvas_core::canvas::ops::Op::UpdateNode {
         id: s.node_id.clone(),
         patch,
     };

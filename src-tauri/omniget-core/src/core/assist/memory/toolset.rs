@@ -143,10 +143,12 @@ impl AssistToolset for MemoryTools {
                     .unwrap_or(8)
                     .min(20) as usize;
                 let q2 = q.clone();
-                let qvec = tokio::task::spawn_blocking(move || super::retrieve::embed_query(&q2))
-                    .await
-                    .ok()
-                    .flatten();
+                let qvec = crate::core::blocking::spawn_blocking(move || {
+                    super::retrieve::embed_query(&q2)
+                })
+                .await
+                .ok()
+                .flatten();
                 let now = super::super::now_ms();
                 let probe = super::retrieve::hybrid(&db, ctx, &q, qvec.as_deref(), limit, now)?;
                 let ids: Vec<String> = probe.hits.iter().map(|h| h.record.id.clone()).collect();
@@ -419,7 +421,9 @@ pub(super) fn spawn_upkeep(db: Arc<AssistDb>) {
     };
     rt.spawn(async move {
         let d = db.clone();
-        let _ = tokio::task::spawn_blocking(move || super::retain::backfill_vectors(&d, 256)).await;
+        let _ =
+            crate::core::blocking::spawn_blocking(move || super::retain::backfill_vectors(&d, 256))
+                .await;
         if super::retain::setting(&db, "consolidate") {
             if let Err(e) = super::consolidate::run(db, super::retain::default_llm()).await {
                 tracing::debug!("[memory] consolidation: {e}");

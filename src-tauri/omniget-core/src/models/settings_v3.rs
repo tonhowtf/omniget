@@ -147,6 +147,9 @@ pub struct AdvancedPublic {
     pub torrent_auto_trackers: bool,
     pub torrent_upnp: bool,
     pub torrent_stop_seeding: bool,
+    pub torrent_seed_ratio_limit: f64,
+    pub torrent_seed_time_limit_minutes: u64,
+    pub menu_bar_speed: bool,
     pub prevent_sleep: bool,
     pub cookies_from_browser: String,
     pub has_twitter_manual_cookie: bool,
@@ -162,6 +165,7 @@ pub struct ProxyPublic {
     pub port: u16,
     pub username: String,
     pub has_password: bool,
+    pub bypass_system_proxy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -171,6 +175,9 @@ pub struct BridgePublic {
     pub has_token: bool,
     pub legacy_agent_routes: bool,
     pub canvas_port: u16,
+    pub aria2_rpc_enabled: bool,
+    pub aria2_rpc_port: u16,
+    pub has_aria2_rpc_secret: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -248,6 +255,9 @@ impl AppSettings {
                 torrent_auto_trackers: adv.torrent_auto_trackers,
                 torrent_upnp: adv.torrent_upnp,
                 torrent_stop_seeding: adv.torrent_stop_seeding,
+                torrent_seed_ratio_limit: adv.torrent_seed_ratio_limit,
+                torrent_seed_time_limit_minutes: adv.torrent_seed_time_limit_minutes,
+                menu_bar_speed: adv.menu_bar_speed,
                 prevent_sleep: adv.prevent_sleep,
                 cookies_from_browser: adv.cookies_from_browser.clone(),
                 has_twitter_manual_cookie: !adv.twitter_manual_cookie.is_empty(),
@@ -262,6 +272,7 @@ impl AppSettings {
                 port: self.proxy.port,
                 username: self.proxy.username.clone(),
                 has_password: !self.proxy.password.is_empty(),
+                bypass_system_proxy: self.proxy.bypass_system_proxy,
             },
             onboarding_completed: self.onboarding_completed,
             start_with_system: self.start_with_system,
@@ -279,6 +290,9 @@ impl AppSettings {
                 has_token: !self.bridge.token.is_empty(),
                 legacy_agent_routes: self.bridge.legacy_agent_routes,
                 canvas_port: self.bridge.canvas_port,
+                aria2_rpc_enabled: self.bridge.aria2_rpc_enabled,
+                aria2_rpc_port: self.bridge.aria2_rpc_port,
+                has_aria2_rpc_secret: !self.bridge.aria2_rpc_secret.is_empty(),
             },
             league: self.league.clone(),
             music: self.music.clone(),
@@ -328,7 +342,7 @@ pub fn set_path(v: &mut Value, path: &str, new: Value) {
     }
 }
 
-const PROTECTED: [&str; 8] = [
+const PROTECTED: [&str; 9] = [
     "schema_version",
     "appearance.migration_version",
     "appearance.legacy_theme",
@@ -337,11 +351,18 @@ const PROTECTED: [&str; 8] = [
     "bridge.token",
     "bridge.port",
     "bridge.canvas_port",
+    "bridge.aria2_rpc_secret",
 ];
+
+const CONFLICT_POLICIES: [&str; 4] = ["keep_both", "overwrite_trash", "overwrite", "skip"];
 
 const APPEARANCE_GATED: [&str; 3] = ["appearance.theme", "appearance.mode", "appearance.preset"];
 
-const FINITE_FLOATS: [&str; 2] = ["typography.line_height_base", "typography.spacing_scale"];
+const FINITE_FLOATS: [&str; 3] = [
+    "typography.line_height_base",
+    "typography.spacing_scale",
+    "advanced.torrent_seed_ratio_limit",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchError {
@@ -482,6 +503,29 @@ pub fn apply_patch(current: &AppSettings, patch: &Value) -> Result<AppSettings, 
             FieldErrorCode::OutOfRange,
         ));
     }
+    if touched("download.conflict_policy")
+        && !CONFLICT_POLICIES.contains(&next.download.conflict_policy.as_str())
+    {
+        errors.push(FieldError::new(
+            "download.conflict_policy",
+            FieldErrorCode::InvalidEnum,
+        ));
+    }
+    if touched("advanced.torrent_seed_ratio_limit")
+        && (!next.advanced.torrent_seed_ratio_limit.is_finite()
+            || next.advanced.torrent_seed_ratio_limit < 0.0)
+    {
+        errors.push(FieldError::new(
+            "advanced.torrent_seed_ratio_limit",
+            FieldErrorCode::OutOfRange,
+        ));
+    }
+    if touched("bridge.aria2_rpc_port") && next.bridge.aria2_rpc_port < 1024 {
+        errors.push(FieldError::new(
+            "bridge.aria2_rpc_port",
+            FieldErrorCode::OutOfRange,
+        ));
+    }
     if touched("proxy.proxy_type") && !PROXY_TYPES.contains(&next.proxy.proxy_type.as_str()) {
         errors.push(FieldError::new(
             "proxy.proxy_type",
@@ -572,6 +616,7 @@ pub enum SecretOperation {
 pub struct SecretOperations {
     pub proxy_password: SecretOperation,
     pub twitter_manual_cookie: SecretOperation,
+    pub aria2_rpc_secret: SecretOperation,
 }
 
 impl SecretOperations {}
@@ -656,6 +701,7 @@ pub fn parse_secret_operations(v: Option<&Value>) -> Result<SecretOperations, Ve
         let slot = match key.as_str() {
             "proxyPassword" => &mut ops.proxy_password,
             "twitterManualCookie" => &mut ops.twitter_manual_cookie,
+            "aria2RpcSecret" => &mut ops.aria2_rpc_secret,
             _ => {
                 errors.push(FieldError::new(path, FieldErrorCode::UnknownField));
                 continue;
@@ -686,9 +732,10 @@ pub fn apply_secret_operations(s: &mut AppSettings, ops: &SecretOperations) {
         &mut s.advanced.twitter_manual_cookie,
         &ops.twitter_manual_cookie,
     );
+    apply(&mut s.bridge.aria2_rpc_secret, &ops.aria2_rpc_secret);
 }
 
-pub const RESET_ALLOWLIST: [(&str, SettingsSection); 119] = [
+pub const RESET_ALLOWLIST: [(&str, SettingsSection); 129] = [
     ("appearance.theme", SettingsSection::Appearance),
     ("appearance.language", SettingsSection::General),
     ("download.default_output_dir", SettingsSection::Downloads),
@@ -865,6 +912,25 @@ pub const RESET_ALLOWLIST: [(&str, SettingsSection); 119] = [
     ("appearance.mode", SettingsSection::Appearance),
     ("appearance.preset", SettingsSection::Appearance),
     ("appearance.legacy_theme", SettingsSection::Appearance),
+    ("download.conflict_policy", SettingsSection::Downloads),
+    (
+        "download.preserve_last_modified",
+        SettingsSection::Downloads,
+    ),
+    ("download.github_mirrors", SettingsSection::Downloads),
+    ("download.huggingface_mirror", SettingsSection::Downloads),
+    (
+        "advanced.torrent_seed_ratio_limit",
+        SettingsSection::Advanced,
+    ),
+    (
+        "advanced.torrent_seed_time_limit_minutes",
+        SettingsSection::Advanced,
+    ),
+    ("advanced.menu_bar_speed", SettingsSection::Advanced),
+    ("proxy.bypass_system_proxy", SettingsSection::Advanced),
+    ("bridge.aria2_rpc_enabled", SettingsSection::Integrations),
+    ("bridge.aria2_rpc_port", SettingsSection::Integrations),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -979,6 +1045,7 @@ mod tests {
                 "proxy.password" => "proxy.has_password".into(),
                 "advanced.twitter_manual_cookie" => "advanced.has_twitter_manual_cookie".into(),
                 "bridge.token" => "bridge.has_token".into(),
+                "bridge.aria2_rpc_secret" => "bridge.has_aria2_rpc_secret".into(),
                 _ => p,
             })
             .collect();
@@ -995,14 +1062,17 @@ mod tests {
         s.proxy.password = "sentinel-proxy-secret".into();
         s.advanced.twitter_manual_cookie = "sentinel-cookie-secret".into();
         s.bridge.token = "sentinel-bridge-secret".into();
+        s.bridge.aria2_rpc_secret = "sentinel-aria2-secret".into();
         let text = serde_json::to_string(&s.to_public()).unwrap();
         assert!(!text.contains("sentinel"));
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["proxy"]["has_password"], json!(true));
         assert_eq!(v["advanced"]["has_twitter_manual_cookie"], json!(true));
         assert_eq!(v["bridge"]["has_token"], json!(true));
+        assert_eq!(v["bridge"]["has_aria2_rpc_secret"], json!(true));
         assert!(v["proxy"].get("password").is_none());
         assert!(v["bridge"].get("token").is_none());
+        assert!(v["bridge"].get("aria2_rpc_secret").is_none());
     }
 
     #[test]

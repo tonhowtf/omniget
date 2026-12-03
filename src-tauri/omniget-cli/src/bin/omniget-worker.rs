@@ -242,6 +242,7 @@ fn registry() -> PlatformRegistry {
     r.register(Arc::new(VimeoDownloader::new()));
     r.register(Arc::new(BilibiliDownloader::new()));
     r.register(Arc::new(DouyinDownloader::new()));
+    r.register(Arc::new(omniget_core::platforms::FtpDownloader::new()));
     r.register(Arc::new(DirectFileDownloader::new()));
     r.register(Arc::new(GenericYtdlpDownloader::new()));
     r
@@ -320,6 +321,7 @@ fn setup(r: &Request, port: u16) -> Result<(), &'static str> {
             .password()
             .ok_or("INVALID_PROXY")?
             .to_owned(),
+        bypass_system_proxy: false,
     });
     ytdlp::set_global_cookie_file_fn(|| None);
     ytdlp::set_per_domain_cookie_fn(|_| None);
@@ -472,6 +474,11 @@ async fn run(r: Request) -> Result<(), &'static str> {
         torrent_upnp: false,
         torrent_stop_seeding: false,
         playlist_number_files: false,
+        pause_flag: None,
+        conflict_policy: None,
+        preserve_last_modified: false,
+        torrent_seed_ratio_limit: 0.0,
+        torrent_seed_time_limit_minutes: 0,
     };
     let (tx, mut rx) =
         tokio::sync::mpsc::channel::<omniget_core::models::progress::ProgressUpdate>(32);

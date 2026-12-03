@@ -10,7 +10,7 @@ fn ready(app: &AppHandle) {
     lbr::hub().set_app(app);
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_remote_status(app: AppHandle) -> Result<Value, String> {
     ready(&app);
     let status = lbr::hub().status();
@@ -22,7 +22,7 @@ pub async fn canvas_remote_status(app: AppHandle) -> Result<Value, String> {
     Ok(json!({ "status": status, "canvasUrls": urls }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_remote_pair_code(
     app: AppHandle,
     scope: String,
@@ -46,12 +46,12 @@ pub async fn canvas_remote_pair_code(
     Ok(json!({ "pair": code, "urls": urls, "qrSvg": qr }))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_status() -> Result<Value, String> {
     Ok(visit::state_json())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_open(
     app: AppHandle,
     workspace_id: String,
@@ -62,12 +62,12 @@ pub async fn canvas_visit_open(
     visit::open(&app, workspace_id, floor_id, server).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_close(app: AppHandle) -> Result<Value, String> {
     Ok(visit::close(&app))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_share(
     app: AppHandle,
     node_id: String,
@@ -77,7 +77,7 @@ pub async fn canvas_visit_share(
     visit::share(&app, &node_id, shared)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_join(
     app: AppHandle,
     code: String,
@@ -87,17 +87,17 @@ pub async fn canvas_visit_join(
     visit::join(&app, code, server).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_leave(app: AppHandle) -> Result<Value, String> {
     Ok(visit::leave(&app))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_chat(text: String) -> Result<(), String> {
     visit::chat(&text)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_react(
     kind: String,
     x: Option<f64>,
@@ -107,7 +107,7 @@ pub async fn canvas_visit_react(
     visit::react(&kind, x, y, emoji)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_visit_refresh() -> Result<(), String> {
     visit::interest()
 }

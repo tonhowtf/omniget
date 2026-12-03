@@ -161,7 +161,7 @@ async fn ensure_binary(app: &AppHandle) -> Result<PathBuf, String> {
     }
     let dir = target.parent().ok_or("TUNNEL_PATH")?.to_path_buf();
     let target_clone = target.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    omniget_core::core::blocking::spawn_blocking(move || -> Result<(), String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let tmp = target_clone.with_extension("part");
         if tgz {

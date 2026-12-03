@@ -6,11 +6,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::capture::errors::{self, code_message};
-use omniget_core::core::capture::history::{self, EntryKind, HistoryEntry};
-use omniget_core::core::capture::probe::{self, ProbeResult};
-use omniget_core::core::capture::runner::{self, RecordOutcome, Recorder};
-use omniget_core::core::capture::{
+use omniget_devtools::capture::errors::{self, code_message};
+use omniget_devtools::capture::history::{self, EntryKind, HistoryEntry};
+use omniget_devtools::capture::probe::{self, ProbeResult};
+use omniget_devtools::capture::runner::{self, RecordOutcome, Recorder};
+use omniget_devtools::capture::{
     args, devices, naming, ExportMode, ExportRequest, ExportResult, Platform, RecordOptions,
     Segment, Sources,
 };
@@ -105,18 +105,18 @@ fn finalize(id: &str, outcome: &RecordOutcome, app: &AppHandle) {
     );
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_sources() -> Sources {
     omniget_core::core::ffmpeg::reset_ffmpeg_available_cache();
     devices::list_sources().await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn capture_default_dir(app: AppHandle) -> String {
     default_dir(&app).to_string_lossy().to_string()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_status() -> Option<RecordingInfo> {
     let guard = ACTIVE.lock().await;
     guard.as_ref().map(|a| RecordingInfo {
@@ -126,7 +126,7 @@ pub async fn capture_status() -> Option<RecordingInfo> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_start(
     app: AppHandle,
     options: RecordOptions,
@@ -180,7 +180,7 @@ pub async fn capture_start(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_stop(app: AppHandle) -> Result<RecordOutcome, String> {
     let active = ACTIVE.lock().await.take();
     let Some(active) = active else {
@@ -196,7 +196,7 @@ pub async fn capture_stop(app: AppHandle) -> Result<RecordOutcome, String> {
     Ok(outcome)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_probe(app: AppHandle, path: String) -> Result<ProbeResult, String> {
     let p = PathBuf::from(&path);
     let result = probe::probe(&p).await?;
@@ -221,7 +221,7 @@ fn unregister(job_id: &str) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn capture_cancel(job_id: String) {
     if let Ok(map) = JOBS.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&job_id)) {
@@ -347,7 +347,7 @@ async fn export_inner(
     result
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_export(
     app: AppHandle,
     job_id: String,
@@ -416,7 +416,7 @@ pub async fn capture_export(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn capture_snapshot(
     app: AppHandle,
     path: String,
@@ -444,17 +444,17 @@ pub async fn capture_snapshot(
     Ok(out.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn capture_history() -> Result<Vec<HistoryEntry>, String> {
     Ok(history::list(&history_file()?))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn capture_history_remove(id: String) -> Result<Vec<HistoryEntry>, String> {
     history::remove(&history_file()?, &id)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn capture_open_privacy(kind: String) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         let pane = if kind == "mic" {

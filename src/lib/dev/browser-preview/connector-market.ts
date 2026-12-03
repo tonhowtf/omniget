@@ -18,14 +18,16 @@ let entries: Entry[] = [
     id: "hotmart",
     name: "Hotmart",
     description: "Hotmart Club courses you bought: videos, audio, attachments and lesson texts, by module. Locked lessons are marked. DRM protected items are listed and skipped.",
-    version: "0.1.0",
+    version: "0.1.4",
     author: "tonhowtf",
     match: ["https://*.club.hotmart.com/**"],
     domains: ["hotmart.com", "pandavideo.com.br"],
     login: { url: "https://consumer.hotmart.com/" },
-    package: "https://getomniget.com/connectors/packages/hotmart-0.1.0.omniconnector",
+    package: "https://getomniget.com/connectors/packages/hotmart-0.1.4.omniconnector",
     permissions: ["page_eval"],
-    state: "not_installed",
+    state: "installed",
+    installed_version: "0.1.4",
+    has_options: true,
   },
   {
     ...base,
@@ -48,33 +50,116 @@ let entries: Entry[] = [
   },
   {
     ...base,
+    id: "branas",
+    name: "Branas",
+    description: "Courses you are enrolled in at branas.io and other LaunchLab schools: videos, PDFs, audio, files and text lessons, by module.",
+    version: "0.1.0",
+    author: "tonhowtf",
+    match: ["https://branas.io/**"],
+    domains: ["branas.io", "launchlab.app"],
+    login: { url: "https://app.branas.io/public/login" },
+    package: "https://getomniget.com/connectors/packages/branas-0.1.0.omniconnector",
+    permissions: ["cookies", "page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "100tasks",
+    name: "100 Tasks",
+    description: "What your account can open at 100tasks.com: the 100 tasks and overviews as Markdown, plus unlocked course lessons.",
+    version: "0.1.0",
+    author: "tonhowtf",
+    match: ["https://www.100tasks.com/dashboard"],
+    domains: ["100tasks.com", "wistia.com"],
+    login: { url: "https://www.100tasks.com/login" },
+    package: "https://getomniget.com/connectors/packages/100tasks-0.1.0.omniconnector",
+    permissions: ["page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "entregadigital",
+    name: "Entrega Digital",
+    description: "Member areas on *.entregadigital.app.br: videos, transcripts, PDFs, spreadsheets and links, by product and module.",
+    version: "0.1.0",
+    author: "tonhowtf",
+    match: ["https://*.entregadigital.app.br/**"],
+    domains: ["entregadigital.app.br", "pandavideo.com.br"],
+    login: { url: "https://reservatoriodedopamina.entregadigital.app.br/login" },
+    package: "https://getomniget.com/connectors/packages/entregadigital-0.1.0.omniconnector",
+    permissions: ["page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "fisicacomrenatobrito",
+    name: "Física com Renato Brito",
+    description: "Courses you are enrolled in at app.fisicacomrenatobrito.com.br: videos, module PDFs and descriptions, by section and module.",
+    version: "0.1.0",
+    author: "tonhowtf",
+    match: ["https://app.fisicacomrenatobrito.com.br/**"],
+    domains: ["fisicacomrenatobrito.com.br"],
+    login: { url: "https://app.fisicacomrenatobrito.com.br/perfil/" },
+    package: "https://getomniget.com/connectors/packages/fisicacomrenatobrito-0.1.0.omniconnector",
+    permissions: ["page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "ggcheckout",
+    name: "ggCheckout",
+    description: "Members areas you have access to at ggcheckout.app: lessons, texts, files and attachments, by module and section.",
+    version: "0.1.0",
+    author: "tonhowtf",
+    match: ["https://ggcheckout.app/**"],
+    domains: ["ggcheckout.app"],
+    login: { url: "https://ggcheckout.app/my-purchases" },
+    package: "https://getomniget.com/connectors/packages/ggcheckout-0.1.0.omniconnector",
+    permissions: ["page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "tle-eliminators",
+    name: "TLE Eliminators",
+    description: "Your TLE Eliminators course dashboard: modules, subtitles, slides, code, editorials and problem lists.",
+    version: "0.3.0",
+    author: "tonhowtf",
+    match: ["https://dashboard.tle-eliminators.com/**"],
+    domains: ["tle-eliminators.com"],
+    login: { url: "https://dashboard.tle-eliminators.com/" },
+    package: "https://getomniget.com/connectors/packages/tle-eliminators-0.3.0.omniconnector",
+    permissions: ["page_eval"],
+    state: "not_installed",
+  },
+  {
+    ...base,
+    id: "courseflix",
+    name: "CourseFlix",
+    description: "Downloads a CourseFlix course: every lesson video, optional subtitles, and course attachments.",
+    version: "0.1.1",
+    author: "tonhowtf",
+    match: ["https://courseflix.net/course/**"],
+    domains: ["courseflix.net"],
+    login: { url: "https://courseflix.net/login" },
+    package: "https://getomniget.com/connectors/packages/courseflix-0.1.1.omniconnector",
+    permissions: [],
+    state: "not_installed",
+  },
+  {
+    ...base,
     id: "bunkr",
     name: "Bunkr",
-    description: "Whole Bunkr albums (every page) or single files.",
+    description: "Whole Bunkr albums (every page) or single files at original quality.",
     version: "0.1.0",
     author: "tonhowtf",
     match: ["https://bunkr.si/**"],
-    domains: ["bunkr.si", "bunkr.cr", "bunkr.su", "bunkr.ph", "scdn.st"],
+    domains: ["bunkr.cr", "bunkr.si", "bunkr.su"],
     package: "https://getomniget.com/connectors/packages/bunkr-0.1.0.omniconnector",
     category: "files",
     permissions: [],
     state: "installed",
     installed_version: "0.1.0",
-  },
-  {
-    ...base,
-    id: "future",
-    name: "Needs a newer app",
-    description: "Shows the state of a helper that needs a newer OmniGet.",
-    version: "1.0.0",
-    author: "tonhowtf",
-    match: ["https://future.test/**"],
-    domains: ["future.test"],
-    min_omniget: "9.0.0",
-    package: "https://getomniget.com/connectors/packages/future-1.0.0.omniconnector",
-    permissions: [],
-    state: "not_installed",
-    compatible: false,
   },
 ];
 
@@ -88,7 +173,7 @@ function wait(ms: number) {
 
 async function list() {
   const mode = scenario();
-  await wait(mode === "loading" ? 60_000 : 300);
+  await wait(mode === "loading" ? 60_000 : 120);
   const shared = { invalid: [], rejected: [], fetched_at: 1793800000 };
   if (mode === "empty") return { ...shared, entries: [], source: "network", error: null };
   if (mode === "error") return { ...shared, entries: [], source: "none", fetched_at: null, error: "signature: the catalog signature is not valid: preview" };
@@ -98,7 +183,7 @@ async function list() {
 }
 
 async function install(args: Args) {
-  await wait(1200);
+  await wait(600);
   if (scenario() === "install-fails") throw "hash: the package does not match the catalog (expected abc, got def)";
   entries = entries.map((e) => (e.id === args.id ? { ...e, state: "installed", installed_version: e.version } : e));
   return { id: args.id };
@@ -107,7 +192,7 @@ async function install(args: Args) {
 function lookup(args: Args) {
   const url = String(args.url ?? "");
   if (/kiwify/.test(url)) return { opted_out: true, installed: null, catalog: null };
-  const id = /hotmart\.com/.test(url) ? "hotmart" : /udemy\.com/.test(url) ? "udemy" : /bunkr/.test(url) ? "bunkr" : null;
+  const id = /hotmart\.com/.test(url) ? "hotmart" : /udemy\.com/.test(url) ? "udemy" : /bunkr/.test(url) ? "bunkr" : /branas\.io/.test(url) ? "branas" : null;
   const entry = entries.find((e) => e.id === id) ?? null;
   const installed = entry && entry.state !== "not_installed"
     ? { id: entry.id, name: entry.name, login_url: (entry.login as { url: string } | undefined)?.url ?? null, dev: false }
@@ -122,7 +207,7 @@ export const marketFixtures: Record<string, (args: Args) => unknown> = {
     if (scenario() === "auth-error") {
       throw `resolve: Error: Not signed in. Sign in in the browser, then try again. (${url})`;
     }
-    const connector = /udemy/i.test(url) ? "udemy" : "hotmart";
+    const connector = /udemy/i.test(url) ? "udemy" : /branas/i.test(url) ? "branas" : "hotmart";
     return {
       connector,
       ms: 420,
@@ -131,7 +216,7 @@ export const marketFixtures: Record<string, (args: Args) => unknown> = {
       logs: [`preview: resolved ${url}`],
       tree: {
         id: "library",
-        title: connector === "udemy" ? "Udemy" : "Hotmart Club",
+        title: connector === "udemy" ? "Udemy" : connector === "branas" ? "Branas" : "Hotmart Club",
         kind: "folder",
         children: [
           {

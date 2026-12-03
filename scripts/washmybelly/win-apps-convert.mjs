@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
-const DATA = join(ROOT, 'src-tauri', 'omniget-core', 'data', 'washmybelly');
+const DATA = join(ROOT, 'src-tauri', 'crates', 'omniget-washmybelly', 'data', 'washmybelly');
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');

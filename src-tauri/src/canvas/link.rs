@@ -1,11 +1,11 @@
 use std::sync::{Arc, OnceLock};
 
-use omniget_core::core::canvas::layout;
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::layout;
+use omniget_canvas_core::canvas::model::{
     new_id, CanvasNode, Connection, ConnectionKind, FloorDoc, NodeKind, Point,
 };
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::store::{CanvasStore, StoreEvent};
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::store::{CanvasStore, StoreEvent};
 use serde_json::{json, Value};
 
 const CHIP_W: f64 = 160.0;

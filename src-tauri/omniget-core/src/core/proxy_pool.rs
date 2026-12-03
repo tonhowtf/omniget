@@ -517,7 +517,7 @@ pub struct Detected {
 }
 
 pub async fn detect() -> Vec<Detected> {
-    use crate::core::telegram::net::{detect, route::RouteKind};
+    use crate::core::net_route::{detect, route::RouteKind};
     let found = detect::detect_all().await;
     let known = with(|pool| pool.config.proxies.clone());
     let mut out: Vec<Detected> = Vec::new();

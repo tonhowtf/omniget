@@ -40,6 +40,7 @@ impl PlatformDownloader for MagnetDownloader {
 
     fn can_handle(&self, url: &str) -> bool {
         url.starts_with("magnet:")
+            || omniget_core::platforms::is_bare_info_hash(url)
             || url.ends_with(".torrent")
             || (std::path::Path::new(url).exists()
                 && std::path::Path::new(url)
@@ -49,6 +50,12 @@ impl PlatformDownloader for MagnetDownloader {
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
+        let normalized_url = if omniget_core::platforms::is_bare_info_hash(url) {
+            format!("magnet:?xt=urn:btih:{}", url.trim())
+        } else {
+            url.to_string()
+        };
+        let url = normalized_url.as_str();
         let mut title = "Torrent Download".to_string();
 
         if url.starts_with("magnet:") {
@@ -192,7 +199,15 @@ impl PlatformDownloader for MagnetDownloader {
             tracing::info!("[magnet] selective download: {} file(s)", sel.len());
         }
         let trackers = if opts.torrent_auto_trackers {
-            let list = crate::core::trackers::extra_trackers();
+            let tracker_client =
+                crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+                    .timeout(std::time::Duration::from_secs(6))
+                    .build()
+                    .ok();
+            let list = match tracker_client {
+                Some(ref c) => crate::core::trackers::extra_trackers_async(c).await,
+                None => crate::core::trackers::extra_trackers(),
+            };
             tracing::info!("[magnet] injecting {} public trackers", list.len());
             Some(list)
         } else {
@@ -351,6 +366,46 @@ impl PlatformDownloader for MagnetDownloader {
             }
             None
         } else {
+            let ratio_limit = opts.torrent_seed_ratio_limit;
+            let time_limit_min = opts.torrent_seed_time_limit_minutes;
+            if ratio_limit > 0.0 || time_limit_min > 0 {
+                let mon_session = session.clone();
+                let mon_handle = managed_torrent.clone();
+                let downloaded_baseline = total_size.max(1);
+                tokio::spawn(async move {
+                    let started = std::time::Instant::now();
+                    let time_cap = if time_limit_min > 0 {
+                        Some(std::time::Duration::from_secs(
+                            time_limit_min.saturating_mul(60),
+                        ))
+                    } else {
+                        None
+                    };
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                        if mon_session.get(TorrentIdOrHash::Id(torrent_id)).is_none() {
+                            break;
+                        }
+                        let time_exceeded = time_cap.is_some_and(|cap| started.elapsed() >= cap);
+                        let stats = mon_handle.stats();
+                        let ratio_exceeded = ratio_limit > 0.0
+                            && (stats.uploaded_bytes as f64 / downloaded_baseline as f64)
+                                >= ratio_limit;
+                        if time_exceeded || ratio_exceeded {
+                            tracing::info!(
+                                "[magnet] seeding limit reached for id={} (time={}, ratio={}), stopping",
+                                torrent_id,
+                                time_exceeded,
+                                ratio_exceeded
+                            );
+                            let _ = mon_session
+                                .delete(TorrentIdOrHash::Id(torrent_id), false)
+                                .await;
+                            break;
+                        }
+                    }
+                });
+            }
             Some(torrent_id)
         };
 

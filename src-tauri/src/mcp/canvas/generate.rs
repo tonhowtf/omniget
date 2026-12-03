@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use omniget_core::core::canvas::media::Actor;
-use omniget_core::core::canvas::model::Point;
+use omniget_canvas_core::canvas::media::Actor;
+use omniget_canvas_core::canvas::model::Point;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 

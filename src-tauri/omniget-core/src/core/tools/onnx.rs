@@ -138,7 +138,7 @@ pub async fn ensure_model(id: &str, progress: &ProgressFn) -> anyhow::Result<Pat
     let dest2 = dest.clone();
     let p = progress.clone();
     let pid2 = pid.clone();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+    crate::core::blocking::spawn_blocking(move || -> anyhow::Result<()> {
         super::report(&p, &pid2, "verify", 0, None, Some("checking sha256".into()));
         let got = sha256_of(&tmp2)?;
         if got != expected {

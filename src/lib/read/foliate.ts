@@ -108,7 +108,8 @@ const URL_ATTRS = new Set(["href", "src", "action", "formaction", "data", "poste
 
 function badUrl(v: string) {
   const s = v.replace(/[\u0000- ]/g, "").toLowerCase();
-  return s.startsWith("javascript:") || s.startsWith("vbscript:") || s.startsWith("data:text/html") || s.startsWith("data:application/");
+  if (s.startsWith("data:")) return !/^data:(image|audio|video)\//.test(s);
+  return s.startsWith("javascript:") || s.startsWith("vbscript:");
 }
 
 function clean(root: Element) {

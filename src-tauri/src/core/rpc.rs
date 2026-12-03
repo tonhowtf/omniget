@@ -174,7 +174,7 @@ pub async fn test_connection(settings: RpcSettings) -> Result<Value, String> {
     }
     let app_id = settings.app_id.clone();
     let img = settings.large_image_key.clone();
-    let ok = tokio::task::spawn_blocking(move || -> bool {
+    let ok = omniget_core::core::blocking::spawn_blocking(move || -> bool {
         if !ensure_connected_with(&app_id) {
             return false;
         }
@@ -218,7 +218,7 @@ pub async fn set_idle_stats(
     }
     let app_id = settings.app_id.clone();
     let default_img = settings.large_image_key.clone();
-    let outcome = tokio::task::spawn_blocking(move || -> bool {
+    let outcome = omniget_core::core::blocking::spawn_blocking(move || -> bool {
         if let Ok(mut state) = RPC.lock() {
             state.idle_stats = IdleStats {
                 downloads_count,
@@ -239,7 +239,7 @@ pub async fn handle_settings_changed(new_settings: RpcSettings, previous_app_id:
     let id_changed = previous_app_id != new_settings.app_id;
     let disabled = !new_settings.enabled || new_settings.app_id.is_empty();
     if id_changed || disabled {
-        let _ = tokio::task::spawn_blocking(|| {
+        let _ = omniget_core::core::blocking::spawn_blocking(|| {
             if let Ok(mut state) = RPC.lock() {
                 disconnect_locked(&mut state);
                 state.session_start_ts = 0;
@@ -250,7 +250,7 @@ pub async fn handle_settings_changed(new_settings: RpcSettings, previous_app_id:
     if !disabled {
         let app_id = new_settings.app_id.clone();
         let default_img = new_settings.large_image_key.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let _ = omniget_core::core::blocking::spawn_blocking(move || {
             if !ensure_connected_with(&app_id) {
                 return;
             }

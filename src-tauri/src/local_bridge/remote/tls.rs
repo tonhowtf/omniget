@@ -143,15 +143,27 @@ fn load_or_create() -> Result<Identity, String> {
             (seed, cert)
         }
     };
-    let key = ed25519_dalek::SigningKey::from_bytes(&seed);
+    Ok(identity_from(&seed, cert))
+}
+
+fn identity_from(seed: &[u8; 32], cert: Vec<u8>) -> Identity {
+    let key = ed25519_dalek::SigningKey::from_bytes(seed);
     let spki = spki(&key.verifying_key().to_bytes());
     let digest = Sha256::digest(&spki);
-    Ok(Identity {
+    Identity {
         cert_der: cert,
-        key_pkcs8: pkcs8(&seed),
-        pin: b64.encode(digest),
+        key_pkcs8: pkcs8(seed),
+        pin: base64::engine::general_purpose::STANDARD.encode(digest),
         pin_hex: hex::encode(digest),
-    })
+    }
+}
+
+#[cfg(test)]
+pub fn ephemeral() -> Identity {
+    let mut seed = [0u8; 32];
+    rand::Rng::fill_bytes(&mut rand::rng(), &mut seed);
+    let cert = build_cert(&ed25519_dalek::SigningKey::from_bytes(&seed));
+    identity_from(&seed, cert)
 }
 
 pub fn identity() -> Result<&'static Identity, String> {
@@ -166,7 +178,7 @@ pub fn acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
     ACC.get_or_init(|| {
         let id = identity()?;
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+        let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("REMOTE_TLS: {e}"))?
             .with_no_client_auth()
@@ -177,6 +189,7 @@ pub fn acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
                 ),
             )
             .map_err(|e| format!("REMOTE_TLS: {e}"))?;
+        cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Ok(tokio_rustls::TlsAcceptor::from(Arc::new(cfg)))
     })
     .clone()
@@ -253,10 +266,12 @@ impl rustls::client::danger::ServerCertVerifier for Pinned {
 pub fn pinned_client(pin: &str) -> rustls::ClientConfig {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let pin = pin.trim_start_matches("sha256/").to_string();
-    rustls::ClientConfig::builder_with_provider(provider.clone())
+    let mut cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .expect("default versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pinned { pin, provider }))
-        .with_no_client_auth()
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    cfg
 }

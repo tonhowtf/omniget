@@ -279,7 +279,7 @@ pub async fn create(
         .await
         .ok()
         .and_then(|i| serde_json::to_value(i).ok());
-    let (evidence, timeline) = tokio::task::spawn_blocking(move || {
+    let (evidence, timeline) = omniget_core::core::blocking::spawn_blocking(move || {
         (
             crate::core::download_journal::diagnosis_page(id).map(|p| p.events),
             crate::core::download_journal::page(id, 0, TIMELINE_MAX_EVENTS, TIMELINE_BUDGET),

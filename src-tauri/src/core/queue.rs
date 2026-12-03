@@ -1,9 +1,22 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 static EMIT_COUNT: AtomicU64 = AtomicU64::new(0);
+static QUEUE_BROADCAST: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
+
+fn queue_broadcast() -> &'static tokio::sync::broadcast::Sender<String> {
+    QUEUE_BROADCAST.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+}
+
+pub fn subscribe_queue_snapshots() -> tokio::sync::broadcast::Receiver<String> {
+    queue_broadcast().subscribe()
+}
+
+fn is_native_http_pausable(platform: &str) -> bool {
+    matches!(platform, "direct_file" | "arxiv" | "huggingface" | "github")
+}
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -41,7 +54,7 @@ use crate::models::media::MediaInfo;
 use crate::platforms::traits::PlatformDownloader;
 use crate::storage::config;
 use omniget_core::core::ytdlp::CommandRecord;
-use omniget_core::models::progress::StreamInfo;
+use omniget_core::models::progress::{SegmentProgress, StreamInfo};
 
 struct CachedInfo {
     info: MediaInfo,
@@ -57,11 +70,96 @@ fn info_cache() -> &'static tokio::sync::Mutex<HashMap<String, CachedInfo>> {
 const INFO_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
 
 static IN_FLIGHT_FETCHES: OnceLock<
-    tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    tokio::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 > = OnceLock::new();
 
-fn in_flight_map() -> &'static tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
+fn in_flight_map(
+) -> &'static tokio::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>> {
     IN_FLIGHT_FETCHES.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
+}
+
+enum PersistOp {
+    PersistRecovery(crate::core::recovery::RecoveryItem),
+    RemoveRecovery(u64),
+    RemoveRecoveryAndHistory(u64),
+    RemoveManyRecoveryAndHistory(Vec<u64>),
+    RecordHistory(crate::core::queue_history::HistoryEntry),
+    IngestLibrary(omniget_core::core::media_library::UpsertItemInput),
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+static PERSIST_TX: OnceLock<std::sync::mpsc::Sender<PersistOp>> = OnceLock::new();
+
+fn persist_tx() -> &'static std::sync::mpsc::Sender<PersistOp> {
+    PERSIST_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<PersistOp>();
+        let _ = std::thread::Builder::new()
+            .name("queue-persist".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    let mut batch = vec![first];
+                    while let Ok(next) = rx.try_recv() {
+                        batch.push(next);
+                    }
+                    let mut remove_rec = Vec::new();
+                    let mut remove_both = Vec::new();
+                    let flush_removes = |rr: &mut Vec<u64>, rb: &mut Vec<u64>| {
+                        if !rr.is_empty() {
+                            crate::core::recovery::remove_many(rr);
+                            rr.clear();
+                        }
+                        if !rb.is_empty() {
+                            crate::core::recovery::remove_many(rb);
+                            crate::core::queue_history::remove_many(rb);
+                            rb.clear();
+                        }
+                    };
+                    for op in batch {
+                        match op {
+                            PersistOp::RemoveRecovery(id) => remove_rec.push(id),
+                            PersistOp::RemoveRecoveryAndHistory(id) => remove_both.push(id),
+                            PersistOp::RemoveManyRecoveryAndHistory(ids) => remove_both.extend(ids),
+                            PersistOp::PersistRecovery(item) => {
+                                flush_removes(&mut remove_rec, &mut remove_both);
+                                crate::core::recovery::persist(item);
+                            }
+                            PersistOp::RecordHistory(entry) => {
+                                flush_removes(&mut remove_rec, &mut remove_both);
+                                crate::core::queue_history::record(entry);
+                            }
+                            PersistOp::IngestLibrary(input) => {
+                                flush_removes(&mut remove_rec, &mut remove_both);
+                                if let Err(e) =
+                                    omniget_core::core::media_library::with_default(|conn| {
+                                        omniget_core::core::media_library::upsert_item(conn, &input)
+                                    })
+                                {
+                                    tracing::warn!("[library] auto-ingest failed: {e}");
+                                }
+                            }
+                            PersistOp::Flush(reply) => {
+                                flush_removes(&mut remove_rec, &mut remove_both);
+                                let _ = reply.send(());
+                            }
+                        }
+                    }
+                    flush_removes(&mut remove_rec, &mut remove_both);
+                }
+            });
+        tx
+    })
+}
+
+fn enqueue_persist(op: PersistOp) {
+    let _ = persist_tx().send(op);
+}
+
+pub fn flush_on_exit(timeout: std::time::Duration) {
+    let Some(tx) = PERSIST_TX.get() else { return };
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+    if tx.send(PersistOp::Flush(reply_tx)).is_ok() {
+        let _ = reply_rx.recv_timeout(timeout);
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -223,6 +321,8 @@ pub struct QueueItemInfo {
     pub finished_at_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<CommandRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<SegmentProgress>>,
 }
 
 pub struct QueueItem {
@@ -232,12 +332,15 @@ pub struct QueueItem {
     pub title: String,
     pub status: QueueStatus,
     pub cancel_token: CancellationToken,
+    pub pause_flag: Arc<AtomicBool>,
     pub output_dir: String,
     pub download_mode: Option<String>,
     pub quality: Option<String>,
     pub format_id: Option<String>,
     pub referer: Option<String>,
     pub extra_headers: Option<std::collections::HashMap<String, String>>,
+    pub audio_url: Option<String>,
+    pub audio_headers: Option<std::collections::HashMap<String, String>>,
     pub page_url: Option<String>,
     pub user_agent: Option<String>,
     pub percent: Option<f64>,
@@ -274,6 +377,7 @@ pub struct QueueItem {
     pub started_at_ms: Option<u64>,
     pub finished_at_ms: Option<u64>,
     pub ytdlp_argv_override: Option<Vec<String>>,
+    pub segments: Option<Vec<SegmentProgress>>,
 }
 
 impl QueueItem {
@@ -315,6 +419,7 @@ impl QueueItem {
             started_at_ms: self.started_at_ms,
             finished_at_ms: self.finished_at_ms,
             command: omniget_core::core::ytdlp::get_command(self.id),
+            segments: self.segments.clone(),
         }
     }
 
@@ -400,12 +505,15 @@ impl DownloadQueue {
             title: crate::core::flight_recorder::redact_urls(&title),
             status: QueueStatus::Queued,
             cancel_token: CancellationToken::new(),
+            pause_flag: Arc::new(AtomicBool::new(false)),
             output_dir,
             download_mode,
             quality,
             format_id,
             referer,
             extra_headers,
+            audio_url: None,
+            audio_headers: None,
             page_url,
             user_agent,
             percent: Some(0.0),
@@ -442,18 +550,21 @@ impl DownloadQueue {
             started_at_ms: None,
             finished_at_ms: None,
             ytdlp_argv_override: None,
+            segments: None,
         };
-        crate::core::recovery::persist(crate::core::recovery::RecoveryItem {
-            id: item.id,
-            url: item.url.clone(),
-            title: item.title.clone(),
-            platform: item.platform.clone(),
-            output_dir: item.output_dir.clone(),
-            download_mode: item.download_mode.clone(),
-            quality: item.quality.clone(),
-            format_id: item.format_id.clone(),
-            referer: item.referer.clone(),
-        });
+        enqueue_persist(PersistOp::PersistRecovery(
+            crate::core::recovery::RecoveryItem {
+                id: item.id,
+                url: item.url.clone(),
+                title: item.title.clone(),
+                platform: item.platform.clone(),
+                output_dir: item.output_dir.clone(),
+                download_mode: item.download_mode.clone(),
+                quality: item.quality.clone(),
+                format_id: item.format_id.clone(),
+                referer: item.referer.clone(),
+            },
+        ));
         self.items.push(item);
     }
 
@@ -488,7 +599,7 @@ impl DownloadQueue {
                 expire_redacted_link(item);
             }
         }
-        crate::core::recovery::remove(r.id);
+        enqueue_persist(PersistOp::RemoveRecovery(r.id));
     }
 
     pub fn hydrate_from_history(&mut self) {
@@ -540,6 +651,7 @@ impl DownloadQueue {
             title: entry.title.clone(),
             status,
             cancel_token: CancellationToken::new(),
+            pause_flag: Arc::new(AtomicBool::new(false)),
             output_dir: entry
                 .file_path
                 .as_ref()
@@ -554,6 +666,8 @@ impl DownloadQueue {
             format_id: None,
             referer: None,
             extra_headers: None,
+            audio_url: None,
+            audio_headers: None,
             page_url: None,
             user_agent: None,
             percent,
@@ -590,6 +704,7 @@ impl DownloadQueue {
             started_at_ms: None,
             finished_at_ms: None,
             ytdlp_argv_override: None,
+            segments: None,
         };
         self.items.push(item);
         true
@@ -631,9 +746,18 @@ impl DownloadQueue {
         {
             item.status = QueueStatus::Active;
             item.cancel_token = CancellationToken::new();
+            item.pause_flag.store(false, Ordering::SeqCst);
             item.reset_run_state();
             item.started_at_ms = Some(now_ms());
             super::download_journal::begin_attempt(id);
+        }
+    }
+
+    pub fn update_segments(&mut self, id: u64, segments: Option<Vec<SegmentProgress>>) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+            if item.status == QueueStatus::Active && segments.is_some() {
+                item.segments = segments;
+            }
         }
     }
 
@@ -750,7 +874,7 @@ impl DownloadQueue {
             item.speed_bytes_per_sec = 0.0;
             item.eta_seconds = None;
             item.finished_at_ms = Some(now_ms());
-            crate::core::recovery::remove(id);
+            enqueue_persist(PersistOp::RemoveRecovery(id));
 
             let entry = crate::core::queue_history::HistoryEntry {
                 id: item.id,
@@ -770,7 +894,38 @@ impl DownloadQueue {
                 }),
                 kind: item.kind,
             };
-            crate::core::queue_history::record(entry);
+            let auto_ingest = if success {
+                item.file_path.clone().map(|fp| {
+                    let is_clip = item
+                        .custom_ytdlp_args
+                        .as_ref()
+                        .is_some_and(|args| args.iter().any(|a| a == "--download-sections"));
+                    omniget_core::core::media_library::UpsertItemInput {
+                        kind: None,
+                        title: item.title.clone(),
+                        description: item
+                            .media_info
+                            .as_ref()
+                            .map(|m| m.author.clone())
+                            .unwrap_or_default(),
+                        source_site: item.platform.clone(),
+                        source_url: item.url.clone(),
+                        file_path: fp,
+                        thumb_path: entry.thumbnail_url.clone().unwrap_or_default(),
+                        duration_secs: item.media_info.as_ref().and_then(|m| m.duration_seconds),
+                        size_bytes: item.file_size_bytes.unwrap_or(0) as i64,
+                        is_clip,
+                        is_live: false,
+                        ..Default::default()
+                    }
+                })
+            } else {
+                None
+            };
+            enqueue_persist(PersistOp::RecordHistory(entry));
+            if let Some(input) = auto_ingest {
+                enqueue_persist(PersistOp::IngestLibrary(input));
+            }
         }
     }
 
@@ -802,7 +957,7 @@ impl DownloadQueue {
             item.speed_bytes_per_sec = 0.0;
             item.torrent_id = torrent_id;
             item.finished_at_ms = Some(now_ms());
-            crate::core::recovery::remove(id);
+            enqueue_persist(PersistOp::RemoveRecovery(id));
         }
     }
 
@@ -857,6 +1012,15 @@ impl DownloadQueue {
                 if item.platform != "magnet"
                     && !omniget_core::core::ytdlp::pause_download_process(id)
                 {
+                    if is_native_http_pausable(&item.platform) {
+                        item.pause_flag.store(true, Ordering::SeqCst);
+                        item.cancel_token.cancel();
+                        item.status = QueueStatus::Paused;
+                        item.phase = Some("paused".into());
+                        item.speed_bytes_per_sec = 0.0;
+                        item.eta_seconds = None;
+                        return true;
+                    }
                     return false;
                 }
                 item.status = QueueStatus::Paused;
@@ -873,6 +1037,12 @@ impl DownloadQueue {
             if item.status == QueueStatus::Paused {
                 if item.platform == "mcp_worker" {
                     return false;
+                }
+                if item.pause_flag.swap(false, Ordering::SeqCst) {
+                    item.cancel_token = CancellationToken::new();
+                    item.status = QueueStatus::Queued;
+                    item.phase = None;
+                    return true;
                 }
                 if item.platform != "magnet"
                     && !omniget_core::core::ytdlp::resume_download_process(id)
@@ -898,6 +1068,15 @@ impl DownloadQueue {
                 if item.platform != "magnet"
                     && !omniget_core::core::ytdlp::pause_download_process(item.id)
                 {
+                    if is_native_http_pausable(&item.platform) {
+                        item.pause_flag.store(true, Ordering::SeqCst);
+                        item.cancel_token.cancel();
+                        item.status = QueueStatus::Paused;
+                        item.phase = Some("paused".into());
+                        item.speed_bytes_per_sec = 0.0;
+                        item.eta_seconds = None;
+                        paused.push((item.id, item.torrent_id));
+                    }
                     continue;
                 }
                 item.status = QueueStatus::Paused;
@@ -914,6 +1093,13 @@ impl DownloadQueue {
         for item in self.items.iter_mut() {
             if item.status == QueueStatus::Paused {
                 let tid = item.torrent_id;
+                if item.pause_flag.swap(false, Ordering::SeqCst) {
+                    item.cancel_token = CancellationToken::new();
+                    item.status = QueueStatus::Queued;
+                    item.phase = None;
+                    resumed.push((item.id, tid));
+                    continue;
+                }
                 if item.platform != "magnet"
                     && !omniget_core::core::ytdlp::resume_download_process(item.id)
                 {
@@ -988,7 +1174,7 @@ impl DownloadQueue {
     pub fn cancel(&mut self, id: u64) -> (bool, Option<usize>) {
         let result = self.cancel_inner(id);
         if result.0 {
-            crate::core::recovery::remove(id);
+            enqueue_persist(PersistOp::RemoveRecovery(id));
             if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
                 settle_terminal_run_state(item, "cancelled");
             }
@@ -1129,8 +1315,7 @@ impl DownloadQueue {
     pub fn remove(&mut self, id: u64) -> Option<Option<usize>> {
         let result = self.remove_inner(id);
         if result.is_some() {
-            crate::core::recovery::remove(id);
-            crate::core::queue_history::remove(id);
+            enqueue_persist(PersistOp::RemoveRecoveryAndHistory(id));
             omniget_core::core::ytdlp::clear_command(id);
             omniget_core::core::ytdlp::leftovers::forget_task_destinations(id);
         }
@@ -1156,19 +1341,61 @@ impl DownloadQueue {
         None
     }
 
-    pub fn clear_finished(&mut self) {
+    pub fn clear_finished(&mut self) -> Vec<u64> {
         let to_remove: Vec<u64> = self
             .items
             .iter()
-            .filter(|i| matches!(i.status, QueueStatus::Complete { .. }))
+            .filter(|i| {
+                matches!(
+                    i.status,
+                    QueueStatus::Complete { .. } | QueueStatus::Error { .. }
+                )
+            })
             .map(|i| i.id)
             .collect();
-        for id in &to_remove {
-            crate::core::recovery::remove(*id);
-            crate::core::queue_history::remove(*id);
+        if !to_remove.is_empty() {
+            for &id in &to_remove {
+                omniget_core::core::ytdlp::clear_command(id);
+                omniget_core::core::ytdlp::leftovers::forget_task_destinations(id);
+            }
+            enqueue_persist(PersistOp::RemoveManyRecoveryAndHistory(to_remove.clone()));
         }
-        self.items
-            .retain(|i| !matches!(i.status, QueueStatus::Complete { .. }));
+        self.items.retain(|i| {
+            !matches!(
+                i.status,
+                QueueStatus::Complete { .. } | QueueStatus::Error { .. }
+            )
+        });
+        to_remove
+    }
+
+    pub fn clear_all(&mut self) -> (Vec<u64>, Vec<usize>) {
+        let mut removed_ids = Vec::with_capacity(self.items.len());
+        let mut torrent_ids = Vec::new();
+        for item in &self.items {
+            if matches!(
+                item.status,
+                QueueStatus::Active | QueueStatus::Paused | QueueStatus::Queued
+            ) {
+                item.cancel_token.cancel();
+            }
+            if let Some(tid) = item.torrent_id {
+                if item.status == QueueStatus::Seeding
+                    || (item.platform == "magnet"
+                        && matches!(item.status, QueueStatus::Active | QueueStatus::Paused))
+                {
+                    torrent_ids.push(tid);
+                }
+            }
+            omniget_core::core::ytdlp::clear_command(item.id);
+            omniget_core::core::ytdlp::leftovers::forget_task_destinations(item.id);
+            removed_ids.push(item.id);
+        }
+        if !removed_ids.is_empty() {
+            enqueue_persist(PersistOp::RemoveManyRecoveryAndHistory(removed_ids.clone()));
+        }
+        self.items.clear();
+        (removed_ids, torrent_ids)
     }
 
     pub fn get_state(&self) -> Vec<QueueItemInfo> {
@@ -1197,7 +1424,6 @@ pub fn canonicalize_url_for_dedup(raw: &str) -> String {
     };
     parsed.set_fragment(None);
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    // Normalize common YouTube URL forms to https://www.youtube.com/watch?v=<id>
     if host == "youtu.be" {
         if let Some(id) = parsed.path().trim_matches('/').split('/').next() {
             if !id.is_empty() {
@@ -1339,6 +1565,8 @@ pub struct QueueItemProgress {
     pub planned_formats: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peers: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<SegmentProgress>>,
 }
 
 pub fn openable_source_url(url: &str) -> Result<String, String> {
@@ -1376,6 +1604,9 @@ pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemI
         tracing::debug!("[perf] emit_queue_state called {} times", n);
     }
     let _ = app.emit("queue-state-update", &state);
+    if let Ok(json) = serde_json::to_string(&state) {
+        let _ = queue_broadcast().send(json);
+    }
     let total = crate::tray::compute_total_active(app);
     crate::tray::update_active_count(app, total);
     crate::core::awake::sync(total > 0);
@@ -1384,6 +1615,14 @@ pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemI
         .iter()
         .filter(|i| i.status == QueueStatus::Active)
         .collect();
+    let paused_count = state
+        .iter()
+        .filter(|i| i.status == QueueStatus::Paused)
+        .count() as u32;
+    let error_count = state
+        .iter()
+        .filter(|i| matches!(i.status, QueueStatus::Error { .. }))
+        .count() as u32;
     let known: Vec<f64> = active_items.iter().filter_map(|i| i.percent).collect();
     let avg_percent = if !known.is_empty() {
         let sum: f64 = known.iter().sum();
@@ -1393,7 +1632,14 @@ pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemI
     };
     let total_speed: f64 = active_items.iter().map(|i| i.speed_bytes_per_sec).sum();
     crate::tray::update_speed_tooltip(app, total, total_speed);
-    crate::tray::update_taskbar_badge(app, total, avg_percent);
+    crate::tray::update_taskbar_progress(
+        app,
+        total,
+        paused_count,
+        error_count,
+        avg_percent,
+        !known.is_empty(),
+    );
 
     if let Some(window) = app.get_webview_window("main") {
         let title = if total > 0 {
@@ -1483,7 +1729,7 @@ pub fn spawn_download(
     Box::pin(async move {
         let _timer_start = std::time::Instant::now();
         let slot = ActiveJobSlot::new(app.clone(), queue.clone(), item_id);
-        let _power_hold = omniget_core::core::washmybelly::power::auto_hold_begin("download");
+        let _power_hold = omniget_washmybelly::power::auto_hold_begin("download");
         let external_attempt = {
             let q = queue.lock().await;
             q.items
@@ -1590,19 +1836,22 @@ async fn spawn_download_inner(
 
     let (
         url,
-        output_dir,
+        mut output_dir,
         download_mode,
         quality,
         format_id,
         referer,
         extra_headers,
+        audio_url,
+        audio_headers,
         page_url,
         user_agent,
         cancel_token,
+        pause_flag,
         media_info,
-        platform_name,
-        downloader,
-        ytdlp_path,
+        mut platform_name,
+        mut downloader,
+        mut ytdlp_path,
         from_hotkey,
         cookie_slug,
         custom_ytdlp_args,
@@ -1622,9 +1871,12 @@ async fn spawn_download_inner(
             item.format_id.clone(),
             item.referer.clone(),
             item.extra_headers.clone(),
+            item.audio_url.clone(),
+            item.audio_headers.clone(),
             item.page_url.clone(),
             item.user_agent.clone(),
             item.cancel_token.clone(),
+            item.pause_flag.clone(),
             item.media_info.clone(),
             item.platform.clone(),
             item.downloader.clone(),
@@ -1636,6 +1888,50 @@ async fn spawn_download_inner(
             item.ytdlp_argv_override.clone(),
         )
     };
+
+    if downloader.name() == "external" && platform_name != "mcp_worker" {
+        let app_state = app.state::<crate::AppState>();
+        match crate::core::url_resolver::resolve_downloader(&app_state.registry, &url).await {
+            Some(resolved) => {
+                downloader = resolved.downloader;
+                platform_name = resolved.platform_name;
+                if output_dir.trim().is_empty() {
+                    let settings = crate::storage::config::load_settings(&app);
+                    output_dir = settings
+                        .download
+                        .default_output_dir
+                        .to_string_lossy()
+                        .to_string();
+                }
+                if ytdlp_path.is_none() {
+                    ytdlp_path = omniget_core::core::ytdlp::find_ytdlp_cached().await;
+                }
+                let mut q = queue.lock().await;
+                if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                    item.downloader = downloader.clone();
+                    item.platform = platform_name.clone();
+                    item.output_dir = output_dir.clone();
+                    item.ytdlp_path = ytdlp_path.clone();
+                }
+            }
+            None => {
+                let snapshot = {
+                    let mut q = queue.lock().await;
+                    q.mark_complete(
+                        item_id,
+                        false,
+                        Some("No supported downloader found for this URL".to_string()),
+                        None,
+                        None,
+                    );
+                    q.get_state()
+                };
+                emit_queue_state_from_state(&app, snapshot);
+                try_start_next(app, queue).await;
+                return;
+            }
+        }
+    }
 
     let host_key = crate::core::host_limiter::host_key_for_url(&url);
     let Some(_host_lease) = host_slot_unless_cancelled(&host_key, &cancel_token).await else {
@@ -1990,7 +2286,46 @@ async fn spawn_download_inner(
         torrent_upnp: settings.advanced.torrent_upnp,
         torrent_stop_seeding: settings.advanced.torrent_stop_seeding,
         playlist_number_files: settings.download.playlist_number_files,
+        pause_flag: Some(pause_flag.clone()),
+        conflict_policy: Some(
+            omniget_core::core::conflict::ConflictPolicy::from_str_lossy(
+                &settings.download.conflict_policy,
+            ),
+        ),
+        preserve_last_modified: settings.download.preserve_last_modified,
+        torrent_seed_ratio_limit: settings.advanced.torrent_seed_ratio_limit,
+        torrent_seed_time_limit_minutes: settings.advanced.torrent_seed_time_limit_minutes,
     };
+
+    if platform_name != "mcp_worker" {
+        if let Some(required) = info.file_size_bytes.filter(|b| *b > 0) {
+            let check_dir = if opts.output_dir.exists() {
+                opts.output_dir.clone()
+            } else {
+                opts.output_dir
+                    .parent()
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_else(|| opts.output_dir.clone())
+            };
+            if let Some(free) = crate::core::preflight::available_space(&check_dir) {
+                if required > free {
+                    let msg = format!(
+                        "INSUFFICIENT_DISK_SPACE: need {} bytes, only {} bytes available",
+                        required, free
+                    );
+                    append_download_log(&app, item_id, format!("[omniget] {msg}"));
+                    let state = {
+                        let mut q = queue.lock().await;
+                        q.mark_complete(item_id, false, Some(msg), None, None);
+                        q.get_state()
+                    };
+                    emit_queue_state_from_state(&app, state);
+                    try_start_next(app, queue).await;
+                    return;
+                }
+            }
+        }
+    }
 
     if let Some(intent) = external_intent.as_ref() {
         opts.output_dir = intent.destination.clone().into();
@@ -2227,6 +2562,9 @@ async fn spawn_download_inner(
                     current_fragment,
                     update.planned_formats.as_ref(),
                 );
+                if update.segments.is_some() {
+                    q.update_segments(item_id, update.segments.clone());
+                }
             }
 
             let _ = app_progress.emit(
@@ -2246,6 +2584,7 @@ async fn spawn_download_inner(
                     fragment_count: current_fragment.map(|f| f.1),
                     planned_formats: update.planned_formats.clone(),
                     peers: update.peers,
+                    segments: update.segments.clone(),
                 },
             );
         }
@@ -2316,11 +2655,23 @@ async fn spawn_download_inner(
             .find(|i| i.id == item_id)
             .map(|i| i.status == QueueStatus::Paused)
             .unwrap_or(false)
-    };
+    } || pause_flag.load(Ordering::SeqCst)
+        || result
+            .as_ref()
+            .err()
+            .is_some_and(omniget_core::core::http_fetcher::is_paused_error);
 
     if was_paused {
         let state = {
-            let q = queue.lock().await;
+            let mut q = queue.lock().await;
+            if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                if item.status == QueueStatus::Active {
+                    item.status = QueueStatus::Paused;
+                    item.phase = Some("paused".into());
+                    item.speed_bytes_per_sec = 0.0;
+                    item.eta_seconds = None;
+                }
+            }
             q.get_state()
         };
         emit_queue_state_from_state(&app, state);
@@ -2337,7 +2688,37 @@ async fn spawn_download_inner(
         let _ = crate::mcp::download_intents::unknown(item_id);
     }
     match result {
-        Ok(dl) => {
+        Ok(mut dl) => {
+            if let Some(ref a_url) = audio_url {
+                if dl.file_path.is_file() && platform_name != "mcp_worker" {
+                    append_download_log(
+                        &app,
+                        item_id,
+                        format!("[omniget] downloading paired audio track for merge: {a_url}"),
+                    );
+                    if let Ok(merged) = merge_paired_audio_track(
+                        &dl.file_path,
+                        a_url,
+                        audio_headers.as_ref().or(opts.extra_headers.as_ref()),
+                        opts.referer.as_deref(),
+                        opts.user_agent.as_deref(),
+                        &cancel_token,
+                    )
+                    .await
+                    {
+                        dl.file_path = merged;
+                        if let Ok(m) = tokio::fs::metadata(&dl.file_path).await {
+                            dl.file_size_bytes = m.len();
+                        }
+                    } else {
+                        append_download_log(
+                            &app,
+                            item_id,
+                            "[omniget] paired audio merge failed; keeping primary track",
+                        );
+                    }
+                }
+            }
             append_download_log(
                 &app,
                 item_id,
@@ -2388,6 +2769,14 @@ async fn spawn_download_inner(
                 && platform_name != "magnet"
                 && ffmpeg::is_ffmpeg_available().await
             {
+                let state = {
+                    let mut q = queue.lock().await;
+                    if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                        item.phase = Some("postprocessing".into());
+                    }
+                    q.get_state()
+                };
+                emit_queue_state_from_state(&app, state);
                 let metadata = MetadataEmbed {
                     title: Some(info.title.clone()),
                     artist: Some(info.author.clone()),
@@ -2672,6 +3061,102 @@ fn can_auto_retry_item(
 const OUTPUT_MISSING_ERROR: &str =
     "Download reported success but the file is missing or empty. Check disk space and antivirus exclusions, then retry.";
 
+async fn merge_paired_audio_track(
+    video_path: &std::path::Path,
+    audio_url: &str,
+    headers: Option<&HashMap<String, String>>,
+    referer: Option<&str>,
+    user_agent: Option<&str>,
+    cancel_token: &CancellationToken,
+) -> anyhow::Result<PathBuf> {
+    let ffmpeg_bin = crate::core::dependencies::find_tool("ffmpeg")
+        .await
+        .ok_or_else(|| anyhow::anyhow!("ffmpeg unavailable"))?;
+    let mut builder = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+        .connect_timeout(std::time::Duration::from_secs(20));
+    if let Some(ua) = user_agent {
+        builder = builder.user_agent(ua);
+    }
+    let mut header_map = reqwest::header::HeaderMap::new();
+    if let Some(r) = referer {
+        if let Ok(val) = reqwest::header::HeaderValue::from_str(r) {
+            header_map.insert(reqwest::header::REFERER, val);
+        }
+    }
+    if let Some(hdrs) = headers {
+        for (k, v) in hdrs {
+            if let (Ok(name), Ok(val)) = (
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()),
+                reqwest::header::HeaderValue::from_str(v),
+            ) {
+                header_map.insert(name, val);
+            }
+        }
+    }
+    if !header_map.is_empty() {
+        builder = builder.default_headers(header_map);
+    }
+    let client = builder.build()?;
+
+    let parent = video_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let stem = video_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    let ext = video_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mp4");
+    let pid = std::process::id();
+    let audio_tmp = parent.join(format!(".{stem}.omniget_audio_{pid}.tmp"));
+    let merged_tmp = parent.join(format!(".{stem}.omniget_merged_{pid}.{ext}"));
+
+    let (dummy_tx, _dummy_rx) = mpsc::channel(4);
+    let dl_res = omniget_core::core::direct_downloader::download_direct_with_options(
+        &client,
+        audio_url,
+        &audio_tmp,
+        dummy_tx,
+        None,
+        Some(cancel_token),
+        None,
+        false,
+    )
+    .await;
+    if let Err(e) = dl_res {
+        let _ = tokio::fs::remove_file(&audio_tmp).await;
+        return Err(e);
+    }
+
+    let mut cmd = tokio::process::Command::new(&ffmpeg_bin);
+    cmd.args(["-y", "-i"])
+        .arg(video_path)
+        .arg("-i")
+        .arg(&audio_tmp)
+        .args(["-c", "copy", "-map", "0:v:0", "-map", "1:a:0"])
+        .arg(&merged_tmp)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
+    let status = cmd.status().await;
+    let _ = tokio::fs::remove_file(&audio_tmp).await;
+    match status {
+        Ok(s) if s.success() => {
+            tokio::fs::rename(&merged_tmp, video_path).await?;
+            Ok(video_path.to_path_buf())
+        }
+        _ => {
+            let _ = tokio::fs::remove_file(&merged_tmp).await;
+            anyhow::bail!("ffmpeg mux failed")
+        }
+    }
+}
+
 async fn validate_download_output(path: &std::path::Path) -> Result<(), String> {
     if path.as_os_str().is_empty() {
         return Err(OUTPUT_MISSING_ERROR.to_string());
@@ -2717,9 +3202,14 @@ async fn fetch_and_cache_info(
 
     let url_lock = {
         let mut map = in_flight_map().lock().await;
-        map.entry(url.to_string())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
+        map.retain(|_, w| w.strong_count() > 0);
+        if let Some(existing) = map.get(url).and_then(|w| w.upgrade()) {
+            existing
+        } else {
+            let created = Arc::new(tokio::sync::Mutex::new(()));
+            map.insert(url.to_string(), Arc::downgrade(&created));
+            created
+        }
     };
     let _guard = url_lock.lock().await;
 
@@ -2836,6 +3326,15 @@ pub async fn prefetch_info_with_emit(
                     duration_seconds: info.duration_seconds,
                 };
                 let _ = app.emit("media-info-preview", preview);
+            }
+            if let Some(thumb_url) = info.thumbnail_url.clone() {
+                tokio::spawn(async move {
+                    let _ = omniget_core::core::thumbnail_cache::get_or_fetch(
+                        shared_http_client(),
+                        &thumb_url,
+                    )
+                    .await;
+                });
             }
         }
         Ok(Err(e)) => tracing::warn!(
@@ -3114,5 +3613,99 @@ mod cancelled_run_tests {
                 .await
                 .is_some()
         );
+    }
+}
+
+#[cfg(test)]
+mod clear_queue_tests {
+    use super::*;
+
+    fn enqueue_sample(queue: &mut DownloadQueue, id: u64, platform: &str) {
+        let downloader = Arc::new(crate::platforms::magnet::MagnetDownloader::new(Arc::new(
+            tokio::sync::Mutex::new(None),
+        )));
+        queue.enqueue(
+            id,
+            format!("https://example.com/video/{id}"),
+            platform.to_string(),
+            format!("Video {id}"),
+            "/tmp".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            downloader,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+
+    #[test]
+    fn clear_finished_removes_both_complete_and_errored_items() {
+        let mut queue = DownloadQueue::new(3);
+        enqueue_sample(&mut queue, 1, "youtube");
+        enqueue_sample(&mut queue, 2, "youtube");
+        enqueue_sample(&mut queue, 3, "youtube");
+        enqueue_sample(&mut queue, 4, "youtube");
+        enqueue_sample(&mut queue, 5, "youtube");
+
+        queue.items[0].status = QueueStatus::Complete { success: true };
+        queue.items[1].status = QueueStatus::Error {
+            message: "HTTP 403".into(),
+            retryable: true,
+        };
+        queue.items[2].status = QueueStatus::Active;
+        queue.items[3].status = QueueStatus::Paused;
+        queue.items[4].status = QueueStatus::Queued;
+
+        let removed = queue.clear_finished();
+        assert_eq!(removed, vec![1, 2]);
+        let remaining_ids: Vec<u64> = queue.items.iter().map(|i| i.id).collect();
+        assert_eq!(remaining_ids, vec![3, 4, 5]);
+    }
+
+    #[test]
+    fn clear_all_removes_every_status_and_cancels_active_tokens() {
+        let mut queue = DownloadQueue::new(3);
+        enqueue_sample(&mut queue, 10, "youtube");
+        enqueue_sample(&mut queue, 11, "youtube");
+        enqueue_sample(&mut queue, 12, "youtube");
+        enqueue_sample(&mut queue, 13, "youtube");
+        enqueue_sample(&mut queue, 14, "youtube");
+        enqueue_sample(&mut queue, 15, "magnet");
+
+        queue.items[0].status = QueueStatus::Complete { success: true };
+        queue.items[1].status = QueueStatus::Error {
+            message: "Network failed".into(),
+            retryable: false,
+        };
+        queue.items[2].status = QueueStatus::Active;
+        queue.items[3].status = QueueStatus::Paused;
+        queue.items[4].status = QueueStatus::Queued;
+        queue.items[5].status = QueueStatus::Seeding;
+        queue.items[5].torrent_id = Some(99);
+
+        let active_token = queue.items[2].cancel_token.clone();
+        let paused_token = queue.items[3].cancel_token.clone();
+        let queued_token = queue.items[4].cancel_token.clone();
+
+        let (removed, torrents) = queue.clear_all();
+        assert_eq!(removed, vec![10, 11, 12, 13, 14, 15]);
+        assert_eq!(torrents, vec![99]);
+        assert!(queue.items.is_empty());
+        assert!(active_token.is_cancelled());
+        assert!(paused_token.is_cancelled());
+        assert!(queued_token.is_cancelled());
     }
 }

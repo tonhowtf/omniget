@@ -5,6 +5,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { t, locale } from "$lib/i18n";
+  import { visibleInterval } from "$lib/visibility";
   import { acceptAsk, resolveAsk, type PendingAsk } from "$lib/omni/tool-ask-queue";
 
   type Decision = "accept" | "accept_session" | "accept_always" | "decline" | "cancel";
@@ -39,8 +40,7 @@
   $effect(() => {
     if (!current || (current.askedMs === null && current.deadlineMs === null)) return;
     now = Date.now();
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    return visibleInterval(() => (now = Date.now()), 1000, { runOnVisible: true });
   });
 
   function take(raw: unknown) {

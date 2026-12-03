@@ -143,7 +143,7 @@ pub fn sync_at_startup(app: &tauri::AppHandle, wanted: bool) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn autostart_status(app: tauri::AppHandle) -> AutostartStatus {
     if is_portable() {
         return AutostartStatus {

@@ -36,6 +36,7 @@ import {
   isUrlHostBlocked,
 } from "./blocked-hosts.js";
 import { isStoreExcludedUrl } from "./store-policy.js";
+import { recordRequestHeaders } from "./header-cache.js";
 
 let activeBlocklist = mergeBlocklists(DEFAULT_BLOCKED_HOSTS, []);
 
@@ -135,9 +136,33 @@ function isBlockedPath(url) {
   } catch { return false; }
 }
 
-function getContentLength(headers) {
+export function parseContentRangeTotal(headers) {
+  const header = headers?.find(h => h.name.toLowerCase() === "content-range");
+  if (!header || typeof header.value !== "string") return 0;
+  const match = header.value.match(/\/\s*(\d+)\s*$/);
+  if (!match) return 0;
+  const total = parseInt(match[1], 10);
+  return Number.isFinite(total) && total > 0 ? total : 0;
+}
+
+export function getResponseTotalSize(headers) {
+  const rangeTotal = parseContentRangeTotal(headers);
+  if (rangeTotal > 0) return rangeTotal;
   const header = headers?.find(h => h.name.toLowerCase() === "content-length");
-  return header ? parseInt(header.value, 10) : 0;
+  const len = header ? parseInt(header.value, 10) : 0;
+  return Number.isFinite(len) && len > 0 ? len : 0;
+}
+
+export function responseSupportsRange(headers) {
+  if (!Array.isArray(headers)) return false;
+  return headers.some((h) => {
+    const name = h?.name?.toLowerCase();
+    if (name === "content-range") return true;
+    if (name === "accept-ranges") {
+      return typeof h.value === "string" && h.value.toLowerCase().includes("bytes");
+    }
+    return false;
+  });
 }
 
 function getContentType(headers) {
@@ -251,103 +276,160 @@ export async function recordDetectedMedia(tabId, entry) {
   return true;
 }
 
+async function resolveDetachedTabId(initiatorUrl) {
+  if (!initiatorUrl || !chrome.tabs?.query) return -1;
+  try {
+    const origin = new URL(initiatorUrl).origin;
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (!tab?.url || typeof tab.id !== "number") continue;
+      try {
+        if (new URL(tab.url).origin === origin) return tab.id;
+      } catch {}
+    }
+  } catch {}
+  return -1;
+}
+
 export function registerSnifferListeners(onMediaDetected) {
-  chrome.webRequest.onSendHeaders.addListener(
-    (details) => {
-      if (!isSnifferEnabled()) return;
-      if (details.tabId < 0) return;
-      if (details.method !== "GET") {
-        try {
-          const host = new URL(details.url).hostname;
-          if (!host.includes("googlevideo")) return;
-        } catch { return; }
-      }
+  const sendHeadersOpts = ["requestHeaders", "extraHeaders"];
+  const sendHeadersListener = (details) => {
+    if (details.requestHeaders?.length) {
+      recordRequestHeaders(details.url, details.requestHeaders);
+    }
+    if (!isSnifferEnabled()) return;
+    if (details.method !== "GET") {
+      try {
+        const host = new URL(details.url).hostname;
+        if (!host.includes("googlevideo")) return;
+      } catch { return; }
+    }
 
-      pendingRequests.set(details.requestId, {
-        requestHeaders: details.requestHeaders || [],
-        tabId: details.tabId,
-      });
-      trimPendingRequests(pendingRequests);
-    },
-    { urls: ["http://*/*", "https://*/*"] },
-    ["requestHeaders", "extraHeaders"]
-  );
+    pendingRequests.set(details.requestId, {
+      requestHeaders: details.requestHeaders || [],
+      tabId: details.tabId,
+      initiator: details.initiator || details.documentUrl || "",
+    });
+    trimPendingRequests(pendingRequests);
+  };
+  try {
+    chrome.webRequest.onSendHeaders.addListener(
+      sendHeadersListener,
+      { urls: ["http://*/*", "https://*/*"] },
+      sendHeadersOpts
+    );
+  } catch {
+    chrome.webRequest.onSendHeaders.addListener(
+      sendHeadersListener,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["requestHeaders"]
+    );
+  }
 
-  chrome.webRequest.onHeadersReceived.addListener(
-    (details) => {
-      if (!isSnifferEnabled()) return;
-      if (details.tabId < 0) return;
-      if (details.statusCode < 200 || details.statusCode >= 300) return;
-
-      const url = details.url;
-      if (isBlockedHost(url) || isBlockedPath(url)) {
-        pendingRequests.delete(details.requestId);
-        return;
-      }
-
-      const contentType = getContentType(details.responseHeaders);
-      const contentLength = getContentLength(details.responseHeaders);
-
-      const regexResult = applyRegexRules(url, getCompiledRegexRules());
-      if (regexResult?.action === "block") {
-        pendingRequests.delete(details.requestId);
-        return;
-      }
-
-      const captureUrl = regexResult?.action === "accept" ? regexResult.url : url;
-
-      if (!regexResult) {
-        if (isPlatformCdnFragment(url, contentType, contentLength)) {
-          pendingRequests.delete(details.requestId);
-          return;
-        }
-
-        const tables = getCaptureRules();
-        const verdict = evaluateCapture({
-          url,
-          contentType,
-          contentLength,
-          extensions: tables.extensions,
-          contentTypes: tables.contentTypes,
-        });
-        if (!verdict.capture) {
-          pendingRequests.delete(details.requestId);
-          return;
-        }
-
-        if (isHlsSegment(url, contentType)) {
-          pendingRequests.delete(details.requestId);
-          return;
-        }
-      }
-
-      const reqData = pendingRequests.get(details.requestId);
+  const headersReceivedListener = (details) => {
+    const reqData = pendingRequests.get(details.requestId);
+    if (reqData?.requestHeaders?.length || details.responseHeaders?.length) {
+      recordRequestHeaders(details.url, reqData?.requestHeaders || [], details.responseHeaders || []);
+    }
+    if (!isSnifferEnabled()) {
       pendingRequests.delete(details.requestId);
+      return;
+    }
+    if (details.statusCode < 200 || details.statusCode >= 300) {
+      pendingRequests.delete(details.requestId);
+      return;
+    }
 
-      const mediaType = getMediaType(contentType, captureUrl);
+    const url = details.url;
+    if (isBlockedHost(url) || isBlockedPath(url)) {
+      pendingRequests.delete(details.requestId);
+      return;
+    }
 
+    const contentType = getContentType(details.responseHeaders);
+    const contentLength = getResponseTotalSize(details.responseHeaders);
+    const supportsRange = responseSupportsRange(details.responseHeaders);
+
+    const regexResult = applyRegexRules(url, getCompiledRegexRules());
+    if (regexResult?.action === "block") {
+      pendingRequests.delete(details.requestId);
+      return;
+    }
+
+    const captureUrl = regexResult?.action === "accept" ? regexResult.url : url;
+
+    if (!regexResult) {
+      if (isPlatformCdnFragment(url, contentType, contentLength)) {
+        pendingRequests.delete(details.requestId);
+        return;
+      }
+
+      const tables = getCaptureRules();
+      const verdict = evaluateCapture({
+        url,
+        contentType,
+        contentLength,
+        extensions: tables.extensions,
+        contentTypes: tables.contentTypes,
+      });
+      if (!verdict.capture) {
+        pendingRequests.delete(details.requestId);
+        return;
+      }
+
+      if (isHlsSegment(url, contentType)) {
+        pendingRequests.delete(details.requestId);
+        return;
+      }
+    }
+
+    pendingRequests.delete(details.requestId);
+
+    const mediaType = getMediaType(contentType, captureUrl);
+
+    const recordForTab = (resolvedTabId) => {
+      if (resolvedTabId < 0) return;
       const entry = {
         url: captureUrl,
         contentType,
         contentLength,
+        supportsRange,
         mediaType,
         sizeText: formatBytes(contentLength),
         detectedAt: Date.now(),
-        tabId: details.tabId,
+        tabId: resolvedTabId,
         requestHeaders: reqData?.requestHeaders || [],
         responseHeaders: details.responseHeaders || [],
       };
-
       loadSnifferState().then((allowed) => {
         if (!allowed) return null;
-        return recordDetectedMedia(details.tabId, entry).then((recorded) => {
-          if (recorded) onMediaDetected(details.tabId, entry);
+        return recordDetectedMedia(resolvedTabId, entry).then((recorded) => {
+          if (recorded) onMediaDetected(resolvedTabId, entry);
         });
       }).catch(() => {});
-    },
-    { urls: ["http://*/*", "https://*/*"] },
-    ["responseHeaders"]
-  );
+    };
+
+    if (details.tabId >= 0) {
+      recordForTab(details.tabId);
+    } else {
+      const originHint = details.initiator || details.documentUrl || reqData?.initiator || "";
+      resolveDetachedTabId(originHint).then(recordForTab).catch(() => {});
+    }
+  };
+
+  try {
+    chrome.webRequest.onHeadersReceived.addListener(
+      headersReceivedListener,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["responseHeaders", "extraHeaders"]
+    );
+  } catch {
+    chrome.webRequest.onHeadersReceived.addListener(
+      headersReceivedListener,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["responseHeaders"]
+    );
+  }
 
   chrome.webRequest.onErrorOccurred.addListener(
     (details) => { pendingRequests.delete(details.requestId); },

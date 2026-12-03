@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail};
 use std::path::PathBuf;
 
-use omniget_core::core::read::{epub_writer as w, extract, kosync, opds, sources};
+use omniget_convert::read::{epub_writer as w, extract, kosync, opds, sources};
 
 use crate::output;
 

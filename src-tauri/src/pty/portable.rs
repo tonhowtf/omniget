@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 
-use omniget_core::core::term::session::pty::{
+use omniget_canvas_core::term::session::pty::{
     kill_groups, PtyBackend, PtyExit, PtyProcess, PtySpawn, PtyWaiter,
 };
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -14,7 +14,7 @@ struct PortableProcess {
     pid: Option<u32>,
     killed: bool,
     #[cfg(windows)]
-    job: Option<omniget_core::core::term::session::pty::WinJob>,
+    job: Option<omniget_canvas_core::term::session::pty::WinJob>,
 }
 
 struct PortableWaiter(Box<dyn Child + Send + Sync>);
@@ -67,7 +67,7 @@ impl PtyBackend for PortableBackend {
         drop(pair.slave);
         let pid = child.process_id();
         #[cfg(windows)]
-        let job = pid.and_then(omniget_core::core::term::session::pty::WinJob::assign);
+        let job = pid.and_then(omniget_canvas_core::term::session::pty::WinJob::assign);
         let killer = child.clone_killer();
         Ok(Box::new(PortableProcess {
             master: pair.master,

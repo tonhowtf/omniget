@@ -1,0 +1,21 @@
+[package]
+name = "omniget-app-hooks"
+version = "1.0.2"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = ["omniget-workspace-hack"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
+base64 = "0.22.1"
+omniget-core = { path = "../../omniget-core" }
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+rand = "0.10.0"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }

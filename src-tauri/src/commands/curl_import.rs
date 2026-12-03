@@ -365,12 +365,12 @@ fn preview_of(req: &CurlRequest) -> CurlPreview {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn curl_command_inspect(command: String) -> Result<CurlPreview, String> {
     parse_curl_command(&command).map(|req| preview_of(&req))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn curl_command_download(
     app: tauri::AppHandle,
     command: String,
@@ -389,6 +389,12 @@ pub async fn curl_command_download(
         page_url: req.referer.clone(),
         user_agent: req.user_agent.clone(),
         manifest_text: None,
+        audio_url: None,
+        audio_headers: None,
+        draft: None,
+        filename: None,
+        size: None,
+        decryption_keys: None,
     };
     crate::extension_storage::write_extension_metadata(&payload).map_err(|e| e.to_string())?;
     let result =

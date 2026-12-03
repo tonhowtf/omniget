@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use omniget_core::core::canvas::accounts::{self as core_acc, AccountRef, NodeAccount, Resume};
-use omniget_core::core::canvas::model::CanvasNode;
-use omniget_core::core::canvas::ops::Op;
+use omniget_canvas_core::canvas::accounts::{self as core_acc, AccountRef, NodeAccount, Resume};
+use omniget_canvas_core::canvas::model::CanvasNode;
+use omniget_canvas_core::canvas::ops::Op;
 use omniget_core::core::llm::cli_runtime::accounts::{AccountStore, CliAccount};
 use serde_json::{json, Map, Value};
 
@@ -124,7 +124,7 @@ pub fn may_resume(c: &ResumeCtx, sid: &str, acc: &NodeAccount, list: &[CliAccoun
         Resume::Yes => true,
         Resume::Fresh { previous } => {
             if let Some(prev) = previous {
-                omniget_core::core::term::session::history::forget_agent_session(c.tid);
+                omniget_canvas_core::term::session::history::forget_agent_session(c.tid);
                 let mut data = Map::new();
                 data.insert(
                     "accountNotice".into(),

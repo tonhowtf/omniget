@@ -33,7 +33,7 @@ pub async fn copy_file_to_clipboard(path: &Path) -> anyhow::Result<()> {
 #[cfg(target_os = "macos")]
 async fn copy_file_macos(path: &str) -> anyhow::Result<()> {
     let path = path.to_string();
-    let output = tokio::task::spawn_blocking(move || {
+    let output = crate::core::blocking::spawn_blocking(move || {
         crate::core::process::std_command("osascript")
             .args([
                 "-e",
@@ -58,7 +58,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     let uri = format!("file://{}", path);
 
     let uri_clone = uri.clone();
-    let xclip_result = tokio::task::spawn_blocking(move || {
+    let xclip_result = crate::core::blocking::spawn_blocking(move || {
         let mut child = match crate::core::process::std_command("xclip")
             .args(["-selection", "clipboard", "-target", "text/uri-list"])
             .stdin(std::process::Stdio::piped())
@@ -87,7 +87,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     }
 
     let uri_clone = uri.clone();
-    let xsel_result = tokio::task::spawn_blocking(move || {
+    let xsel_result = crate::core::blocking::spawn_blocking(move || {
         let mut child = match crate::core::process::std_command("xsel")
             .args(["--clipboard", "--input"])
             .stdin(std::process::Stdio::piped())
@@ -116,7 +116,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     }
 
     let uri_clone = uri.clone();
-    let wl_result = tokio::task::spawn_blocking(move || {
+    let wl_result = crate::core::blocking::spawn_blocking(move || {
         let mut child = match crate::core::process::std_command("wl-copy")
             .args(["--type", "text/uri-list"])
             .stdin(std::process::Stdio::piped())
@@ -153,7 +153,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
 async fn copy_file_windows(path: &str) -> anyhow::Result<()> {
     let ps_script = format!("Set-Clipboard -LiteralPath '{}'", path.replace('\'', "''"));
 
-    let output = tokio::task::spawn_blocking(move || {
+    let output = crate::core::blocking::spawn_blocking(move || {
         crate::core::process::std_command("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
             .output()

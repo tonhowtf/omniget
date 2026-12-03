@@ -24,6 +24,7 @@ pub enum ExternalUrlAction {
     Prefill,
     AlreadyQueued,
     Helper,
+    Wake,
 }
 
 impl ExternalUrlAction {
@@ -33,8 +34,14 @@ impl ExternalUrlAction {
             Self::Prefill => "prefill",
             Self::AlreadyQueued => "already-queued",
             Self::Helper => "helper",
+            Self::Wake => "wake",
         }
     }
+}
+
+pub fn is_wake_link(raw_url: &str) -> bool {
+    let t = raw_url.trim().trim_end_matches('/');
+    t.eq_ignore_ascii_case("omniget://wake") || t.eq_ignore_ascii_case("omniget:wake")
 }
 
 pub fn is_external_url(value: &str) -> bool {
@@ -44,9 +51,15 @@ pub fn is_external_url(value: &str) -> bool {
     }
 
     let normalized = normalize_external_url(trimmed);
-    let target: &str = normalized.as_deref().unwrap_or(trimmed);
+    let base = normalized.as_deref().unwrap_or(trimmed);
+    let unwrapped =
+        omniget_core::core::wrapped_links::unwrap_link(base).unwrap_or_else(|| base.to_string());
+    let target = unwrapped.trim();
 
-    if target.starts_with("magnet:") || target.starts_with("p2p:") {
+    if target.starts_with("magnet:")
+        || target.starts_with("p2p:")
+        || omniget_core::platforms::is_bare_info_hash(target)
+    {
         return true;
     }
 
@@ -204,8 +217,43 @@ pub async fn queue_url_with_executor(
         .default_output_dir
         .to_string_lossy()
         .to_string();
+    let mut download_mode = download_mode;
+    let mut quality = quality;
+    let mut rule_header_preset: Option<String> = None;
+    if external.is_none() {
+        let rules = crate::commands::rules::load_rules();
+        if let Some(matched) = crate::core::rules::first_match(&rules, &url, Some(&platform_name)) {
+            if let Some(ref dir) = matched.then.output_dir {
+                if !dir.trim().is_empty() {
+                    output_dir = dir.clone();
+                }
+            }
+            if quality.is_none() {
+                if let Some(ref q) = matched.then.quality {
+                    if !q.trim().is_empty() {
+                        quality = Some(q.clone());
+                    }
+                }
+            }
+            if download_mode.is_none() && matched.then.audio_only == Some(true) {
+                download_mode = Some("audio".to_string());
+            }
+            rule_header_preset = matched.then.header_preset.clone();
+        }
+    }
     let ext_referer = ext_meta.as_ref().and_then(|m| m.referer.clone());
-    let ext_headers = ext_meta.as_ref().and_then(|m| m.headers.clone());
+    let ext_headers = if external.is_none() {
+        crate::core::rules::resolve_header_presets(
+            &settings.download.header_presets,
+            &url,
+            rule_header_preset.as_deref(),
+            ext_meta.as_ref().and_then(|m| m.headers.clone()),
+        )
+    } else {
+        ext_meta.as_ref().and_then(|m| m.headers.clone())
+    };
+    let ext_audio_url = ext_meta.as_ref().and_then(|m| m.audio_url.clone());
+    let ext_audio_headers = ext_meta.as_ref().and_then(|m| m.audio_headers.clone());
     let ext_page_url = ext_meta.as_ref().and_then(|m| m.page_url.clone());
     let ext_user_agent = ext_meta.as_ref().and_then(|m| m.user_agent.clone());
 
@@ -346,6 +394,12 @@ pub async fn queue_url_with_executor(
             None,
             None,
         );
+        if ext_audio_url.is_some() || ext_audio_headers.is_some() {
+            if let Some(item) = q.items.iter_mut().find(|i| i.id == download_id) {
+                item.audio_url = ext_audio_url;
+                item.audio_headers = ext_audio_headers;
+            }
+        }
         if external.is_some() {
             if let Some(item) = q.items.iter_mut().find(|i| i.id == download_id) {
                 item.max_retries = 0;
@@ -372,6 +426,9 @@ pub async fn handle_external_url(
     url: String,
     source: &str,
 ) -> Result<ExternalUrlAction, String> {
+    if is_wake_link(&url) {
+        return Ok(ExternalUrlAction::Wake);
+    }
     if let Some(id) = helper_link_id(&url) {
         crate::tray::show_window(app);
         push_or_emit_event(
@@ -387,6 +444,7 @@ pub async fn handle_external_url(
     }
     let scheme_arrival = arrived_via_scheme(&url, source);
     let url = normalize_external_url(&url).unwrap_or(url);
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     if !is_external_url(&url) {
         return Err("Invalid external URL".to_string());
     }
@@ -398,8 +456,9 @@ pub async fn handle_external_url(
         && has_valid_output_dir(&settings.download.default_output_dir);
 
     let open_app_flag = crate::extension_storage::peek_extension_open_app(&url);
+    let draft_flag = crate::extension_storage::peek_extension_draft(&url) == Some(true);
 
-    let action = if queues_without_confirmation(scheme_arrival, can_queue_directly) {
+    let action = if !draft_flag && queues_without_confirmation(scheme_arrival, can_queue_directly) {
         let outcome = queue_url_with_defaults(app, url.clone(), false, None).await?;
         if open_app_flag == Some(true) {
             crate::tray::show_window(app);

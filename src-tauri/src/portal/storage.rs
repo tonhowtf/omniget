@@ -46,7 +46,7 @@ pub fn scope_key(scope: Scope, node_id: &str, workspace_id: &str) -> String {
     }
 }
 
-pub fn scope_of(n: &omniget_core::core::canvas::model::CanvasNode) -> Scope {
+pub fn scope_of(n: &omniget_canvas_core::canvas::model::CanvasNode) -> Scope {
     if super::sessions::session_of(&n.data).is_some() {
         Scope::Named
     } else {
@@ -55,10 +55,10 @@ pub fn scope_of(n: &omniget_core::core::canvas::model::CanvasNode) -> Scope {
 }
 
 pub fn session_root(
-    doc: &omniget_core::core::canvas::model::FloorDoc,
+    doc: &omniget_canvas_core::canvas::model::FloorDoc,
     node_id: &str,
 ) -> (String, Scope) {
-    use omniget_core::core::canvas::model::NodeKind;
+    use omniget_canvas_core::canvas::model::NodeKind;
     use std::collections::{BTreeSet, VecDeque};
     let is_portal = |id: &str| doc.node(id).is_some_and(|n| n.kind == NodeKind::Portal);
     let scope_at = |id: &str| doc.node(id).map(scope_of).unwrap_or_default();

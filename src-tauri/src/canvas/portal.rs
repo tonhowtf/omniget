@@ -1,8 +1,8 @@
 use std::collections::{HashSet, VecDeque};
 
-use omniget_core::core::canvas::model::{CanvasNode, FloorDoc, NodeKind};
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::{layout, model, store};
+use omniget_canvas_core::canvas::model::{CanvasNode, FloorDoc, NodeKind};
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::{layout, model, store};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 

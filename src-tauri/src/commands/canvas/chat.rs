@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use omniget_core::core::canvas::chat::{self, ChatEntry, HistoryPage};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::chat::{self, ChatEntry, HistoryPage};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use tauri::AppHandle;
 
 fn store(app: &AppHandle) -> Arc<CanvasStore> {
@@ -13,12 +13,12 @@ fn store(app: &AppHandle) -> Arc<CanvasStore> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_history(
     app: AppHandle,
     workspace_id: String,
@@ -52,7 +52,7 @@ pub async fn canvas_chat_history(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_select_thread(
     app: AppHandle,
     workspace_id: String,
@@ -63,7 +63,7 @@ pub async fn canvas_chat_select_thread(
     blocking(move || crate::canvas::chat::select(&workspace_id, &node_id, thread)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_mark_read(
     app: AppHandle,
     workspace_id: String,
@@ -74,7 +74,7 @@ pub async fn canvas_chat_mark_read(
     blocking(move || crate::canvas::chat::mark_read(&workspace_id, &node_id, thread)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_interrupt(
     app: AppHandle,
     workspace_id: String,
@@ -84,7 +84,7 @@ pub async fn canvas_chat_interrupt(
     blocking(move || crate::canvas::chat::interrupt(&workspace_id, &node_id)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_search(
     app: AppHandle,
     query: String,
@@ -94,7 +94,7 @@ pub async fn canvas_chat_search(
     blocking(move || Ok(crate::canvas::chat::search(&query, limit))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_send(
     app: AppHandle,
     workspace_id: String,
@@ -118,7 +118,7 @@ pub async fn canvas_chat_send(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_clear(
     app: AppHandle,
     workspace_id: String,
@@ -134,7 +134,7 @@ pub async fn canvas_chat_clear(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_delete_entry(
     app: AppHandle,
     workspace_id: String,
@@ -147,7 +147,7 @@ pub async fn canvas_chat_delete_entry(
         .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_chat_wipe(
     app: AppHandle,
     workspace_id: String,
@@ -158,7 +158,7 @@ pub async fn canvas_chat_wipe(
     blocking(move || crate::canvas::chat::wipe(&workspace_id, &node_id, thread)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_attachment_copy(
     app: AppHandle,
     workspace_id: String,
@@ -185,7 +185,7 @@ pub async fn canvas_attachment_copy(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_attachment_save(
     app: AppHandle,
     workspace_id: String,

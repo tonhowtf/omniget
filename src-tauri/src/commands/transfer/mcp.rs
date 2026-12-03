@@ -1,10 +1,10 @@
 use serde_json::{json, Value};
 
-use omniget_core::core::transfer::jobs;
-use omniget_core::core::transfer::listing::MAX_LIMIT;
-use omniget_core::core::transfer::profiles::Draft;
-use omniget_core::core::transfer::service::{self, TargetInput};
-use omniget_core::core::transfer::{Protocol, TransferError};
+use omniget_devtools::transfer::jobs;
+use omniget_devtools::transfer::listing::MAX_LIMIT;
+use omniget_devtools::transfer::profiles::Draft;
+use omniget_devtools::transfer::service::{self, TargetInput};
+use omniget_devtools::transfer::{Protocol, TransferError};
 
 pub const TOOLS: &[&str] = &[
     "transfer_servers",

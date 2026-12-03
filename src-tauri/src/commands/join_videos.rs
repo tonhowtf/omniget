@@ -193,7 +193,7 @@ async fn probe_all(files: &[PathBuf]) -> Result<Vec<StreamInfo>, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn join_check(paths: Vec<String>) -> Result<JoinCheck, String> {
     let files = inputs(&paths)?;
     let infos = probe_all(&files).await?;
@@ -202,7 +202,7 @@ pub async fn join_check(paths: Vec<String>) -> Result<JoinCheck, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn join_videos(paths: Vec<String>, reencode: bool) -> Result<JoinResult, String> {
     let files = inputs(&paths)?;
     let infos = probe_all(&files).await?;

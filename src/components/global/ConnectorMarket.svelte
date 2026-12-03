@@ -14,10 +14,13 @@
     type PackageSummary,
   } from "$lib/global/connector-market";
   import { platformVisual } from "$lib/global/platform-visuals";
+  import { showToast } from "$lib/stores/toast-store.svelte";
+  import PlatformLogo from "./PlatformLogo.svelte";
   import SpotlightCard from "./SpotlightCard.svelte";
 
   type OptionDef = { id: string; label?: string; type?: string; default?: unknown; choices?: string[]; help?: string };
   type Failure = { message: string; action: "install" | "update" };
+  type MarketFilter = "all" | "installed" | "courses" | "files";
 
   let { onOpen, focusId = "" }: { onOpen: (entry: MarketEntry) => void; focusId?: string } = $props();
 
@@ -36,8 +39,22 @@
   let fileBusy = $state(false);
 
   let query = $state("");
+  let filter = $state<MarketFilter>("all");
   let entries = $derived(view?.entries ?? []);
-  let shown = $derived(filterEntries(entries, query, focusId, (entry) => descriptionFor(entry, $locale)));
+  let installedCount = $derived(entries.filter((e) => e.state !== "not_installed").length);
+  let coursesCount = $derived(entries.filter((e) => e.category === "courses").length);
+  let filesCount = $derived(entries.filter((e) => e.category === "files").length);
+
+  let filteredByTab = $derived.by(() => {
+    if (filter === "installed") return entries.filter((e) => e.state !== "not_installed");
+    if (filter === "courses") return entries.filter((e) => e.category === "courses");
+    if (filter === "files") return entries.filter((e) => e.category === "files");
+    return entries;
+  });
+
+  let shown = $derived(
+    filterEntries(filteredByTab, query, focusId, (entry) => descriptionFor(entry, $locale)),
+  );
   let offline = $derived(!!view && view.source === "cache" && !!view.error);
   let failedEmpty = $derived(!!view && !entries.length && !!view.error);
   let savedAt = $derived(view?.fetched_at ? new Date(view.fetched_at * 1000).toLocaleString() : "");
@@ -99,16 +116,24 @@
       optionsFor = null;
       return;
     }
-    const r = await invoke<{ defs: OptionDef[]; values: Record<string, any> }>("gd_connector_options", { id: entry.id });
-    optionDefs = r.defs;
-    optionValues = { ...r.values };
-    optionsFor = entry.id;
+    try {
+      const r = await invoke<{ defs: OptionDef[]; values: Record<string, any> }>("gd_connector_options", { id: entry.id });
+      optionDefs = r.defs;
+      optionValues = { ...r.values };
+      optionsFor = entry.id;
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    }
   }
 
   async function saveOptions() {
     if (!optionsFor) return;
-    await invoke("gd_connector_options_set", { id: optionsFor, values: optionValues });
-    optionsFor = null;
+    try {
+      await invoke("gd_connector_options_set", { id: optionsFor, values: optionValues });
+      optionsFor = null;
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    }
   }
 
   async function pickFile() {
@@ -157,7 +182,7 @@
   }
 
   onMount(() => {
-    load();
+    void load();
     const un = listen<any>("global-dl:event", (e) => {
       const ev = e.payload;
       if (ev.kind !== "connector_install" || !progress[ev.id]) return;
@@ -179,28 +204,68 @@
 <section class="market" id="site-helpers" aria-labelledby="market-title">
   <header class="market-head">
     <div class="market-copy">
-      <h2 id="market-title">{$t("global_dl.market.title")}</h2>
+      <div class="market-title-row">
+        <h2 id="market-title">{$t("global_dl.market.title")}</h2>
+        {#if installedCount > 0}
+          <span class="ready-badge">
+            <span class="ready-dot" aria-hidden="true"></span>
+            {$t("global_dl.market.installed_count", { count: installedCount })}
+          </span>
+        {/if}
+      </div>
       <p>{$t("global_dl.market.subtitle")}</p>
     </div>
+
     <div class="market-controls">
-      {#if entries.length > 4}
-        <input
-          class="search"
-          type="search"
-          bind:value={query}
-          placeholder={$t("global_dl.market.search")}
-          aria-label={$t("global_dl.market.search")}
-          spellcheck="false"
-          autocomplete="off"
-        />
+      {#if entries.length > 3}
+        <div class="search-wrap">
+          <svg class="search-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="M13.5 13.5L17 17" />
+          </svg>
+          <input
+            class="search"
+            type="search"
+            bind:value={query}
+            placeholder={$t("global_dl.market.search") as string}
+            aria-label={$t("global_dl.market.search") as string}
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
       {/if}
       <button type="button" class="btn btn-ghost btn-sm" onclick={pickFile}>{$t("global_dl.market.from_file")}</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick={() => load(true)} disabled={loading}>{$t("global_dl.market.refresh")}</button>
     </div>
   </header>
 
+  {#if entries.length > 3}
+    <div class="filter-bar segmented" role="tablist" aria-label={$t("global_dl.market.title") as string}>
+      <button type="button" role="tab" class="segmented-btn" class:active={filter === "all"} aria-selected={filter === "all"} onclick={() => (filter = "all")}>
+        {$t("global_dl.market.filter_all")}
+        <span class="tab-count">{entries.length}</span>
+      </button>
+      {#if installedCount > 0}
+        <button type="button" role="tab" class="segmented-btn" class:active={filter === "installed"} aria-selected={filter === "installed"} onclick={() => (filter = "installed")}>
+          {$t("global_dl.market.filter_installed")}
+          <span class="tab-count">{installedCount}</span>
+        </button>
+      {/if}
+      {#if coursesCount > 0 && filesCount > 0}
+        <button type="button" role="tab" class="segmented-btn" class:active={filter === "courses"} aria-selected={filter === "courses"} onclick={() => (filter = "courses")}>
+          {$t("global_dl.market.filter_courses")}
+          <span class="tab-count">{coursesCount}</span>
+        </button>
+        <button type="button" role="tab" class="segmented-btn" class:active={filter === "files"} aria-selected={filter === "files"} onclick={() => (filter = "files")}>
+          {$t("global_dl.market.filter_files")}
+          <span class="tab-count">{filesCount}</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
+
   {#if filePath}
-    <div class="panel" role="group" aria-label={$t("global_dl.market.file_title")}>
+    <div class="panel" role="group" aria-label={$t("global_dl.market.file_title") as string}>
       {#if fileSummary}
         <h3>{$t("global_dl.market.file_title")}</h3>
         <p class="warn-text">{$t("global_dl.market.file_warning")}</p>
@@ -243,8 +308,8 @@
   {/if}
 
   {#if loading && !view}
-    <ul class="grid" aria-busy="true" aria-label={$t("global_dl.market.loading")}>
-      {#each [0, 1, 2, 3] as i (i)}
+    <ul class="grid" aria-busy="true" aria-label={$t("global_dl.market.loading") as string}>
+      {#each [0, 1, 2, 3, 4, 5] as i (i)}
         <li class="tile-skeleton"></li>
       {/each}
     </ul>
@@ -273,29 +338,29 @@
         {@const visual = platformVisual(entry.id)}
         <li use:reveal={entry.id === focusId}>
           <SpotlightCard accent={visual.color} highlighted={entry.id === focusId} class="platform-card">
-            <div class="tile-banner" style:background={visual.gradient}>
-              <div class="platform-emblem" style:--brand={visual.color} aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  {@html visual.iconPaths}
-                </svg>
-              </div>
-              <div class="tile-status">
-                {#if entry.state === "update_available"}
-                  <span class="pill pill-update">{$t("global_dl.market.update_badge", { version: entry.version })}</span>
-                {:else if entry.dev}
-                  <span class="pill">{$t("global_dl.dev")}</span>
-                {:else if installed}
-                  <span class="pill pill-on">{$t("global_dl.market.installed")}</span>
-                {/if}
-              </div>
-            </div>
+            <div class="brand-accent-bar" style:background={visual.color} aria-hidden="true"></div>
 
             <div class="tile-body">
-              <div class="tile-head">
-                <h3 title={entry.name}>{entry.name}</h3>
-                {#if entry.domains[0]}
-                  <span class="domain">{entry.domains[0]}</span>
-                {/if}
+              <div class="tile-top">
+                <PlatformLogo id={entry.id} name={entry.name} size={46} rounded="lg" />
+                <div class="tile-identity">
+                  <h3 title={entry.name}><span dir="ltr">{entry.name}</span></h3>
+                  {#if entry.domains[0]}
+                    <span class="domain" title={entry.domains.join(", ")}><span dir="ltr">{entry.domains[0]}</span></span>
+                  {/if}
+                </div>
+                <div class="tile-status">
+                  {#if entry.state === "update_available"}
+                    <span class="pill pill-update">{$t("global_dl.market.update_badge", { version: entry.version })}</span>
+                  {:else if entry.dev}
+                    <span class="pill">{$t("global_dl.dev")}</span>
+                  {:else if installed}
+                    <span class="pill pill-on">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      {$t("global_dl.market.installed")}
+                    </span>
+                  {/if}
+                </div>
               </div>
 
               {#if entry.id === focusId && !installed}
@@ -331,7 +396,10 @@
                   {#if !entry.compatible && (!installed || entry.state === "update_available")}
                     <span class="meta">{$t("global_dl.market.needs_version", { version: entry.min_omniget })}</span>
                   {:else if !installed}
-                    <button type="button" class="btn btn-primary btn-sm action-fill" onclick={() => install(entry, "install")}>
+                    <button type="button" class="btn btn-secondary btn-sm action-fill install-cta" onclick={() => install(entry, "install")}>
+                      <svg class="cta-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 3v7M5 7.5L8 10.5l3-3M3 13h10" />
+                      </svg>
                       {$t("global_dl.market.install")}
                     </button>
                   {:else}
@@ -349,8 +417,8 @@
                         class="btn btn-ghost btn-sm icon-btn"
                         onclick={() => toggleOptions(entry)}
                         aria-expanded={optionsFor === entry.id}
-                        aria-label={$t("global_dl.options")}
-                        title={$t("global_dl.options")}
+                        aria-label={$t("global_dl.options") as string}
+                        title={$t("global_dl.options") as string}
                       >
                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                           <circle cx="8" cy="8" r="2.2" />
@@ -362,8 +430,8 @@
                       type="button"
                       class="btn btn-ghost btn-sm icon-btn"
                       onclick={() => { confirmRemove = entry.id; }}
-                      aria-label={$t("global_dl.remove")}
-                      title={$t("global_dl.remove")}
+                      aria-label={$t("global_dl.remove") as string}
+                      title={$t("global_dl.remove") as string}
                     >
                       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.6 8.5h4.8l.6-8.5" />
@@ -441,11 +509,40 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
   .market-copy {
-    min-width: 180px;
+    min-width: 200px;
+  }
+
+  .market-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .ready-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--success) 16%, var(--surface));
+    color: var(--text);
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--success) 32%, transparent);
+  }
+
+  .ready-dot,
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--success);
+    flex-shrink: 0;
   }
 
   .market-controls {
@@ -456,8 +553,10 @@
   }
 
   h2 {
-    font-size: var(--text-md);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
     font-weight: 600;
+    letter-spacing: var(--track-snug);
     margin: 0;
   }
 
@@ -468,17 +567,32 @@
   }
 
   .market-copy p {
-    margin: 2px 0 0;
+    margin: 3px 0 0;
     font-size: var(--text-xs);
     color: var(--text-dim);
   }
 
+  .search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .search-ic {
+    position: absolute;
+    inset-inline-start: 9px;
+    width: 13px;
+    height: 13px;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+
   .search {
-    width: 190px;
+    width: 204px;
     height: var(--control-h, 28px);
-    padding: 0 10px;
-    border-radius: var(--radius-sm, 6px);
-    border: 1px solid var(--hairline);
+    padding-inline: 28px 10px;
+    border-radius: var(--radius-md);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: var(--surface);
     color: var(--text);
     font-size: var(--text-xs);
@@ -489,19 +603,51 @@
     outline-offset: var(--focus-ring-offset);
   }
 
+  .filter-bar {
+    align-self: flex-start;
+  }
+
+  .tab-count {
+    font-size: var(--text-caption);
+    opacity: 0.72;
+    margin-inline-start: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
   .grid {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
     gap: var(--space-3);
   }
 
+  .grid li {
+    display: flex;
+  }
+
+  .grid li :global(.platform-card) {
+    width: 100%;
+  }
+
+  @media (hover: hover) {
+    .grid li :global(.platform-card:hover) {
+      transform: translateY(-2px);
+      box-shadow: var(--elev-2);
+    }
+  }
+
+  .brand-accent-bar {
+    height: 2px;
+    width: 100%;
+    opacity: 0.72;
+  }
+
   .tile-skeleton {
-    height: 180px;
-    border-radius: var(--radius-lg, 12px);
-    border: 1px solid var(--hairline);
+    height: 164px;
+    border-radius: var(--radius-lg);
+    border: var(--hairline, 1px) solid var(--content-border);
     background: linear-gradient(90deg, var(--surface) 25%, var(--fill-2) 50%, var(--surface) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.4s ease-in-out infinite;
@@ -512,69 +658,60 @@
     to { background-position: -200% 0; }
   }
 
-  .tile-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-3);
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .platform-emblem {
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
-    display: grid;
-    place-items: center;
-    color: var(--brand);
-    background: color-mix(in srgb, var(--brand) 16%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--brand) 36%, transparent);
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 18%, transparent);
-  }
-
-  .platform-emblem svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .tile-status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .tile-body {
-    padding: var(--space-3);
+    padding: var(--space-4);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-3);
     flex: 1;
   }
 
-  .tile-head {
+  .tile-top {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
+    align-items: center;
+    gap: var(--space-3);
   }
 
-  .tile-head h3 {
+  .tile-identity {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tile-identity h3 {
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .domain {
-    font-size: 11px;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
     color: var(--text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tile-status {
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
     flex-shrink: 0;
   }
 
   .desc {
     margin: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     color: var(--text-dim);
-    line-height: 1.45;
+    line-height: 1.48;
     display: -webkit-box;
     line-clamp: 2;
     -webkit-line-clamp: 2;
@@ -586,7 +723,7 @@
     margin: 0;
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--accent-hi, var(--accent));
+    color: var(--accent-text);
   }
 
   .actions {
@@ -594,11 +731,21 @@
     align-items: center;
     gap: 6px;
     margin-top: auto;
-    padding-top: 4px;
+    padding-top: 2px;
   }
 
   .action-fill {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .cta-ic {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
   }
 
   .icon-btn {
@@ -616,22 +763,25 @@
   }
 
   .pill {
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--text-caption);
     font-weight: 600;
     padding: 2px 8px;
-    border-radius: var(--radius-full, 9999px);
+    border-radius: var(--radius-full);
     background: var(--fill-2);
     color: var(--text-dim);
     white-space: nowrap;
   }
 
   .pill-on {
-    background: color-mix(in srgb, #34c759 22%, var(--surface));
+    background: color-mix(in srgb, var(--success) 18%, var(--surface));
     color: var(--text);
   }
 
   .pill-update {
-    background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+    background: color-mix(in srgb, var(--accent) 22%, var(--surface));
     color: var(--text);
   }
 
@@ -663,8 +813,8 @@
   .confirm {
     margin-top: auto;
     padding: var(--space-2);
-    border-radius: 8px;
-    background: color-mix(in srgb, #ff453a 10%, var(--surface));
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--error) 12%, var(--surface));
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -680,7 +830,7 @@
     flex-direction: column;
     gap: var(--space-2);
     padding-top: var(--space-2);
-    border-top: 1px solid var(--hairline);
+    border-top: var(--hairline, 1px) solid var(--content-border);
   }
 
   .option {
@@ -695,8 +845,8 @@
   .option select {
     background: var(--surface);
     color: var(--text);
-    border: 1px solid var(--hairline);
-    border-radius: 6px;
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-sm);
     padding: 3px 8px;
     font-size: var(--text-xs);
   }
@@ -704,8 +854,8 @@
   .panel,
   .state {
     background: var(--surface);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg, 12px);
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-lg);
     padding: var(--space-3) var(--space-4);
     display: flex;
     flex-direction: column;
@@ -715,7 +865,7 @@
   .warn-text {
     margin: 0;
     font-size: var(--text-xs);
-    color: var(--warning, #ffd60a);
+    color: var(--warning);
   }
 
   .facts {
@@ -737,7 +887,7 @@
   .banner {
     margin: 0;
     padding: var(--space-2) var(--space-3);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--fill-2);
     font-size: var(--text-xs);
     color: var(--text-dim);
@@ -745,8 +895,8 @@
 
   .inline-error {
     padding: var(--space-2);
-    border-radius: 8px;
-    background: color-mix(in srgb, #ff453a 10%, var(--surface));
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--error) 12%, var(--surface));
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -758,7 +908,7 @@
   }
 
   .details {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-dim);
   }
 
@@ -788,5 +938,14 @@
   .invalid-copy {
     display: flex;
     flex-direction: column;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .grid li :global(.platform-card:hover) {
+      transform: none;
+    }
+    .tile-skeleton {
+      animation: none;
+    }
   }
 </style>

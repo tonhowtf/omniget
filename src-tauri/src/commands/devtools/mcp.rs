@@ -1,8 +1,8 @@
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use omniget_core::core::devtools::{crawl, http, pack, ports, scrape, util, DevError};
 use omniget_core::core::proxy_pool;
+use omniget_devtools::devtools::{crawl, http, pack, ports, scrape, util, DevError};
 
 use crate::commands::proxy_pool as pool;
 

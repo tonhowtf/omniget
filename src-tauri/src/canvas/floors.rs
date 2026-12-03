@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
 
-use omniget_core::core::canvas::envs::{self, Wrapped};
-use omniget_core::core::canvas::floors::{
+use omniget_canvas_core::canvas::envs::{self, Wrapped};
+use omniget_canvas_core::canvas::floors::{
     self, CreateFloor, CreateResult, DiscardOptions, FloorProgress, HookKind, LandOptions,
 };
-use omniget_core::core::canvas::model::GROUND_FLOOR_ID;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::model::GROUND_FLOOR_ID;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::Emitter;
@@ -94,8 +94,8 @@ fn start_copied_terminals(ws: &str, floor: &str) {
                 .filter(|n| {
                     matches!(
                         n.kind,
-                        omniget_core::core::canvas::model::NodeKind::Terminal
-                            | omniget_core::core::canvas::model::NodeKind::Agent
+                        omniget_canvas_core::canvas::model::NodeKind::Terminal
+                            | omniget_canvas_core::canvas::model::NodeKind::Agent
                     )
                 })
                 .map(|n| n.id.clone())
@@ -109,7 +109,7 @@ fn start_copied_terminals(ws: &str, floor: &str) {
 
 pub async fn create(ws: &str, input: CreateFloor) -> Result<CreateResult, String> {
     let copy_ground = input.copy_ground;
-    let token = omniget_core::core::canvas::model::new_id();
+    let token = omniget_canvas_core::canvas::model::new_id();
     with_pending(|p| {
         p.push(PendingFloor {
             token: token.clone(),
@@ -193,7 +193,7 @@ pub struct FloorActivity {
 }
 
 pub fn activity(ws: &str) -> Vec<FloorActivity> {
-    use omniget_core::core::term::agent::AgentState;
+    use omniget_canvas_core::term::agent::AgentState;
     let s = store();
     let Ok(meta) = s.workspace(ws) else {
         return Vec::new();

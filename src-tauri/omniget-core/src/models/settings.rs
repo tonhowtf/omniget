@@ -987,6 +987,25 @@ fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HeaderPreset {
+    pub name: String,
+    #[serde(default)]
+    pub host_pattern: String,
+    #[serde(default)]
+    pub user_agent: String,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+}
+
+fn default_conflict_policy() -> String {
+    "keep_both".to_string()
+}
+
+fn default_aria2_rpc_port() -> u16 {
+    16800
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadSettings {
     pub default_output_dir: PathBuf,
@@ -1083,6 +1102,16 @@ pub struct DownloadSettings {
     pub bilibili_preferred_codec: u32,
     #[serde(default = "default_bilibili_preferred_audio_qn")]
     pub bilibili_preferred_audio_qn: u32,
+    #[serde(default = "default_conflict_policy")]
+    pub conflict_policy: String,
+    #[serde(default = "default_true")]
+    pub preserve_last_modified: bool,
+    #[serde(default)]
+    pub header_presets: Vec<HeaderPreset>,
+    #[serde(default)]
+    pub github_mirrors: Vec<String>,
+    #[serde(default)]
+    pub huggingface_mirror: String,
 }
 
 fn default_bilibili_preferred_qn() -> u32 {
@@ -1157,6 +1186,12 @@ pub struct AdvancedSettings {
     pub user_agent: String,
     #[serde(default)]
     pub insecure_tls: bool,
+    #[serde(default)]
+    pub torrent_seed_ratio_limit: f64,
+    #[serde(default)]
+    pub torrent_seed_time_limit_minutes: u64,
+    #[serde(default)]
+    pub menu_bar_speed: bool,
 }
 
 fn default_concurrent_fragments() -> u32 {
@@ -1266,6 +1301,8 @@ pub struct ProxySettings {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    #[serde(default)]
+    pub bypass_system_proxy: bool,
 }
 
 impl Default for ProxySettings {
@@ -1277,6 +1314,7 @@ impl Default for ProxySettings {
             port: default_proxy_port(),
             username: String::new(),
             password: String::new(),
+            bypass_system_proxy: false,
         }
     }
 }
@@ -1337,6 +1375,12 @@ pub struct BridgeSettings {
     pub legacy_agent_routes: bool,
     #[serde(default)]
     pub canvas_port: u16,
+    #[serde(default)]
+    pub aria2_rpc_enabled: bool,
+    #[serde(default = "default_aria2_rpc_port")]
+    pub aria2_rpc_port: u16,
+    #[serde(default)]
+    pub aria2_rpc_secret: String,
 }
 
 impl Default for BridgeSettings {
@@ -1347,6 +1391,9 @@ impl Default for BridgeSettings {
             token: String::new(),
             legacy_agent_routes: true,
             canvas_port: 0,
+            aria2_rpc_enabled: false,
+            aria2_rpc_port: default_aria2_rpc_port(),
+            aria2_rpc_secret: String::new(),
         }
     }
 }
@@ -1449,6 +1496,11 @@ impl Default for AppSettings {
                 bilibili_preferred_qn: default_bilibili_preferred_qn(),
                 bilibili_preferred_codec: default_bilibili_preferred_codec(),
                 bilibili_preferred_audio_qn: default_bilibili_preferred_audio_qn(),
+                conflict_policy: default_conflict_policy(),
+                preserve_last_modified: true,
+                header_presets: Vec::new(),
+                github_mirrors: Vec::new(),
+                huggingface_mirror: String::new(),
             },
             advanced: AdvancedSettings {
                 max_concurrent_segments: 20,
@@ -1465,6 +1517,9 @@ impl Default for AppSettings {
                 twitter_manual_cookie: String::new(),
                 user_agent: String::new(),
                 insecure_tls: false,
+                torrent_seed_ratio_limit: 0.0,
+                torrent_seed_time_limit_minutes: 0,
+                menu_bar_speed: false,
             },
             telegram: TelegramSettings::default(),
             proxy: ProxySettings::default(),

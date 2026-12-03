@@ -2,7 +2,7 @@ pub mod mcp;
 
 use serde_json::Value;
 
-use omniget_core::core::devtools::{http, pack, ports, scrape, util, DevError};
+use omniget_devtools::devtools::{http, pack, ports, scrape, util, DevError};
 
 const BLOCKING_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -16,7 +16,7 @@ async fn blocking_within<T: Send + 'static>(
     limit: std::time::Duration,
     work: impl FnOnce() -> Result<T, DevError> + Send + 'static,
 ) -> Result<T, String> {
-    match tokio::time::timeout(limit, tokio::task::spawn_blocking(work)).await {
+    match tokio::time::timeout(limit, omniget_core::core::blocking::spawn_blocking(work)).await {
         Ok(done) => done.map_err(|e| e.to_string())?.map_err(|e| e.wire()),
         Err(_) => Err(format!(
             "TIMEOUT: {}",
@@ -29,39 +29,39 @@ async fn blocking_within<T: Send + 'static>(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_pack_plan(request: pack::PackRequest) -> Result<pack::Plan, String> {
     blocking(move || pack::plan(&request)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_pack_build(request: pack::PackRequest) -> Result<pack::Built, String> {
     blocking(move || pack::build(&request)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_scrape_fetch(request: scrape::FetchRequest) -> Result<scrape::Page, String> {
     scrape::fetch(request).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_scrape_select(
     request: scrape::SelectRequest,
 ) -> Result<scrape::Selection, String> {
     scrape::select_from(request).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_http_send(request: http::HttpRequest) -> Result<http::HttpResponse, String> {
     http::send(request).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_ports_list() -> Result<Vec<ports::Listener>, String> {
     blocking(ports::list).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_ports_kill(
     port: Option<u16>,
     pid: Option<u32>,
@@ -70,7 +70,7 @@ pub async fn devtools_ports_kill(
     blocking(move || ports::kill(port, pid, confirm)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn devtools_util(op: String, args: Value) -> Result<Value, String> {
     blocking(move || util::run(&op, &args)).await
 }

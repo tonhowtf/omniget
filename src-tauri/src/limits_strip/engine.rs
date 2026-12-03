@@ -489,7 +489,9 @@ pub fn start(app: &AppHandle) {
                 break;
             }
             if tick > 0 && tick.is_multiple_of(EXTERNAL_EVERY) {
-                if let Ok(fresh) = tokio::task::spawn_blocking(providers::all).await {
+                if let Ok(fresh) =
+                    omniget_core::core::blocking::spawn_blocking(providers::all).await
+                {
                     let (changed, prefs) = {
                         let mut g = inner();
                         let changed = take_readers(&mut g, fresh);
@@ -522,7 +524,7 @@ pub fn start(app: &AppHandle) {
             };
             let external = if tick.is_multiple_of(EXTERNAL_EVERY) {
                 Some(if watch_clis {
-                    tokio::task::spawn_blocking(|| {
+                    omniget_core::core::blocking::spawn_blocking(|| {
                         omniget_core::core::llm::cli_usage::activity::poll(Duration::from_secs(
                             EXTERNAL_WINDOW_SECS,
                         ))

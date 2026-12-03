@@ -1,6 +1,6 @@
-use omniget_core::core::canvas::accounts::{self as core_acc, AccountRef};
-use omniget_core::core::canvas::model::{CanvasNode, NodeKind};
-use omniget_core::core::canvas::ops::Op;
+use omniget_canvas_core::canvas::accounts::{self as core_acc, AccountRef};
+use omniget_canvas_core::canvas::model::{CanvasNode, NodeKind};
+use omniget_canvas_core::canvas::ops::Op;
 use omniget_core::core::llm::cli_runtime::accounts::CliKind;
 use serde_json::{json, Map, Value};
 
@@ -226,7 +226,7 @@ fn check_portal(n: &CanvasNode) -> Result<(), String> {
 }
 
 pub fn before(
-    s: &omniget_core::core::canvas::store::CanvasStore,
+    s: &omniget_canvas_core::canvas::store::CanvasStore,
     name: &str,
     a: &mut Value,
 ) -> Result<(), String> {

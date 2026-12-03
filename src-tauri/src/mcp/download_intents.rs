@@ -87,16 +87,8 @@ fn forget_exec_url(i: &Intent) {
 fn error(_: rusqlite::Error) -> String {
     "DOWNLOAD_INTENT_STORE_UNAVAILABLE".into()
 }
-fn schema(c: &Connection) -> Result<(), String> {
-    c.execute_batch("CREATE TABLE IF NOT EXISTS download_intents(job_id INTEGER PRIMARY KEY,principal TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,body TEXT NOT NULL,stage TEXT NOT NULL,UNIQUE(principal,key));
-CREATE TABLE IF NOT EXISTS download_attempts(job_id INTEGER NOT NULL,number INTEGER NOT NULL,operation TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,snapshot TEXT NOT NULL,terminal TEXT,settled INTEGER NOT NULL DEFAULT 0,next_allowed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job_id,number),UNIQUE(job_id,operation,key));
-CREATE TABLE IF NOT EXISTS download_host_cooldowns(host_hash TEXT PRIMARY KEY,next_allowed INTEGER NOT NULL);
-INSERT OR IGNORE INTO download_attempts(job_id,number,operation,key,fingerprint,snapshot,settled) SELECT job_id,0,'download_enqueue',key,fingerprint,body,CASE WHEN stage IN ('prepared','admitting','enqueued') THEN 1 ELSE 0 END FROM download_intents;").map_err(error)
-}
-fn connection() -> Result<Connection, String> {
-    let c = policy::db()?;
-    schema(&c)?;
-    Ok(c)
+fn with_conn<T>(f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
+    policy::with_db(f)
 }
 fn hash(args: &Value) -> String {
     format!("{:x}", Sha256::digest(args.to_string().as_bytes()))
@@ -118,19 +110,19 @@ fn load_in(c: &Connection, id: u64) -> Result<Option<Intent>, String> {
     row.map(|(b, s)| decode(b, s)).transpose()
 }
 pub fn load(id: u64) -> Result<Option<Intent>, String> {
-    load_in(&connection()?, id)
+    with_conn(|c| load_in(c, id))
 }
 pub fn by_key(p: &Principal, key: &str, args: &Value) -> Result<Option<Intent>, String> {
     policy::active(p)?;
-    let c = connection()?;
-    let row: Option<(String, String, String)> = c
-        .query_row(
+    let row: Option<(String, String, String)> = with_conn(|c| {
+        c.query_row(
             "SELECT body,stage,fingerprint FROM download_intents WHERE principal=?1 AND key=?2",
             params![p.id, key],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
-        .map_err(error)?;
+        .map_err(error)
+    })?;
     match row {
         Some((b, s, h)) if h == hash(args) => Ok(Some(decode(b, s)?)),
         Some(_) => Err("IDEMPOTENCY_CONFLICT".into()),
@@ -143,7 +135,7 @@ pub fn reserve(p: &Principal, key: &str, args: &Value, options: Options) -> Resu
         return Err("ENQUEUE_NOT_GRANTED".into());
     }
     let raw = options.url.clone();
-    let i = reserve_in(&mut connection()?, p, key, args, options)?;
+    let i = with_conn(|c| reserve_in(c, p, key, args, options))?;
     if i.options.sealed && i.stage != "terminal" {
         crate::secrets::save_secret(EXEC_URLS, &exec_account(i.job_id), &raw)
             .map_err(|_| "EXECUTION_URL_STORE_UNAVAILABLE")?;
@@ -221,45 +213,53 @@ fn reserve_in(
 }
 pub fn prepare_destination(p: &Principal, id: u64) -> Result<Intent, String> {
     policy::active(p)?;
-    let mut c = connection()?;
-    let tx = c
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(error)?;
-    let mut i = load_in(&tx, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
-    if i.principal != p.id {
-        return Err("DOWNLOAD_NOT_FOUND".into());
-    }
-    let parent = Root::open(
-        Path::new(&i.options.parent),
-        Some(&i.options.parent_identity),
-    )
-    .map_err(|_| "DESTINATION_ROOT_CHANGED")?;
-    if let Some(identity) = &i.destination_identity {
-        Root::open(Path::new(&i.destination), Some(identity)).map_err(|_| "DESTINATION_CHANGED")?;
-    } else {
-        let leaf = Path::new(&i.destination)
-            .file_name()
-            .ok_or("DESTINATION_INVALID")?;
-        parent
-            .create_directory(Path::new(leaf))
-            .map_err(|_| "OUTCOME_UNKNOWN: destination exists without an identity receipt")?;
-        let root = Root::open(Path::new(&i.destination), None).map_err(|_| "DESTINATION_UNSAFE")?;
-        i.destination_identity = Some(root.identity().clone());
-        tx.execute(
-            "UPDATE download_intents SET body=?2 WHERE job_id=?1",
-            params![
-                id,
-                serde_json::to_string(&i).map_err(|_| "DOWNLOAD_INTENT_INVALID")?
-            ],
+    with_conn(|c| {
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let mut i = load_in(&tx, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
+        if i.principal != p.id {
+            return Err("DOWNLOAD_NOT_FOUND".into());
+        }
+        let parent = Root::open(
+            Path::new(&i.options.parent),
+            Some(&i.options.parent_identity),
         )
-        .map_err(error)?;
-    }
-    tx.commit().map_err(error)?;
-    Ok(i)
+        .map_err(|_| "DESTINATION_ROOT_CHANGED")?;
+        if let Some(identity) = &i.destination_identity {
+            Root::open(Path::new(&i.destination), Some(identity))
+                .map_err(|_| "DESTINATION_CHANGED")?;
+        } else {
+            let leaf = Path::new(&i.destination)
+                .file_name()
+                .ok_or("DESTINATION_INVALID")?;
+            parent
+                .create_directory(Path::new(leaf))
+                .map_err(|_| "OUTCOME_UNKNOWN: destination exists without an identity receipt")?;
+            let root =
+                Root::open(Path::new(&i.destination), None).map_err(|_| "DESTINATION_UNSAFE")?;
+            i.destination_identity = Some(root.identity().clone());
+            tx.execute(
+                "UPDATE download_intents SET body=?2 WHERE job_id=?1",
+                params![
+                    id,
+                    serde_json::to_string(&i).map_err(|_| "DOWNLOAD_INTENT_INVALID")?
+                ],
+            )
+            .map_err(error)?;
+        }
+        tx.commit().map_err(error)?;
+        Ok(i)
+    })
 }
 pub fn admitting(id: u64) -> Result<(), String> {
-    let c = connection()?;
-    let n=c.execute("UPDATE download_intents SET stage='admitting' WHERE job_id=?1 AND stage IN ('prepared','admitting','enqueued')",[id]).map_err(error)?;
+    let n = with_conn(|c| {
+        c.execute(
+            "UPDATE download_intents SET stage='admitting' WHERE job_id=?1 AND stage IN ('prepared','admitting','enqueued')",
+            [id],
+        )
+        .map_err(error)
+    })?;
     if n == 1 {
         Ok(())
     } else {
@@ -267,13 +267,13 @@ pub fn admitting(id: u64) -> Result<(), String> {
     }
 }
 pub fn enqueued(id: u64) -> Result<(), String> {
-    let c = connection()?;
-    let n = c
-        .execute(
+    let n = with_conn(|c| {
+        c.execute(
             "UPDATE download_intents SET stage='enqueued' WHERE job_id=?1 AND stage='admitting'",
             [id],
         )
-        .map_err(error)?;
+        .map_err(error)
+    })?;
     if n == 1 {
         Ok(())
     } else {
@@ -284,7 +284,7 @@ pub fn before_execute(id: u64) -> Result<Intent, String> {
     let url = hydrate(load(id)?.ok_or("DOWNLOAD_INTENT_MISSING")?)?
         .options
         .url;
-    let mut i = before_execute_in(&mut connection()?, id)?;
+    let mut i = with_conn(|c| before_execute_in(c, id))?;
     i.options.url = url;
     i.options.sealed = false;
     Ok(i)
@@ -326,7 +326,7 @@ fn retries_used_in(c: &Connection, id: u64) -> Result<u32, String> {
     Ok(used)
 }
 pub fn retries_used(id: u64) -> Result<u32, String> {
-    retries_used_in(&connection()?, id)
+    with_conn(|c| retries_used_in(c, id))
 }
 fn before_execute_in(c: &mut Connection, id: u64) -> Result<Intent, String> {
     let tx = c
@@ -455,21 +455,22 @@ pub fn terminal_receipt(
     } else {
         vec![]
     };
-    let mut c = connection()?;
-    record_terminal_full_in(
-        &mut c,
-        id,
-        outcome,
-        error_message,
-        file_path,
-        bytes,
-        retryable,
-        now_ms(),
-        files,
-        None,
-    )?;
-    forget_if_final(&c, id);
-    Ok(())
+    with_conn(|c| {
+        record_terminal_full_in(
+            c,
+            id,
+            outcome,
+            error_message,
+            file_path,
+            bytes,
+            retryable,
+            now_ms(),
+            files,
+            None,
+        )?;
+        forget_if_final(c, id);
+        Ok(())
+    })
 }
 fn sized_job_files(i: &Intent) -> Vec<ReceiptFile> {
     let Ok((names, _)) = job_files(i) else {
@@ -642,44 +643,51 @@ fn receipt_in_conn(c: &Connection, i: &Intent) -> Result<Option<TerminalReceipt>
         .transpose()
 }
 pub fn receipt(id: u64) -> Result<Option<TerminalReceipt>, String> {
-    let c = connection()?;
-    let i = load_in(&c, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
-    receipt_in_conn(&c, &i)
+    with_conn(|c| {
+        let i = load_in(c, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
+        receipt_in_conn(c, &i)
+    })
 }
 pub fn settled(id: u64, attempt: u32, cancelled: Option<&str>) -> Result<(), String> {
-    let mut c = connection()?;
-    let i = load_in(&c, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
-    if i.attempt != attempt {
-        return Err("STALE_ATTEMPT".into());
-    }
-    if let Some(outcome) = cancelled {
-        if i.stage != "terminal" {
-            record_terminal_in(
-                &mut c,
-                id,
-                outcome,
-                Some(outcome.into()),
-                None,
-                None,
-                outcome == "paused",
-                now_ms(),
-            )?;
+    with_conn(|c| {
+        let i = load_in(c, id)?.ok_or("DOWNLOAD_INTENT_MISSING")?;
+        if i.attempt != attempt {
+            return Err("STALE_ATTEMPT".into());
         }
-    }
-    c.execute(
-        "UPDATE download_attempts SET settled=1 WHERE job_id=?1 AND number=?2",
-        params![id, attempt],
-    )
-    .map_err(error)?;
-    forget_if_final(&c, id);
-    Ok(())
+        if let Some(outcome) = cancelled {
+            if i.stage != "terminal" {
+                record_terminal_in(
+                    c,
+                    id,
+                    outcome,
+                    Some(outcome.into()),
+                    None,
+                    None,
+                    outcome == "paused",
+                    now_ms(),
+                )?;
+            }
+        }
+        c.execute(
+            "UPDATE download_attempts SET settled=1 WHERE job_id=?1 AND number=?2",
+            params![id, attempt],
+        )
+        .map_err(error)?;
+        forget_if_final(c, id);
+        Ok(())
+    })
 }
 pub fn cancel_paused(id: u64) -> Result<Vec<String>, String> {
-    let mut c = connection()?;
-    if !cancel_paused_in(&mut c, id)? {
+    let changed = with_conn(|c| {
+        if !cancel_paused_in(c, id)? {
+            return Ok(false);
+        }
+        forget_if_final(c, id);
+        Ok(true)
+    })?;
+    if !changed {
         return Ok(vec![]);
     }
-    forget_if_final(&c, id);
     cleanup_failed_attempt(id)
 }
 fn cancel_paused_in(c: &mut Connection, id: u64) -> Result<bool, String> {
@@ -724,8 +732,15 @@ pub fn replay_receipt(
     args: &Value,
 ) -> Result<Option<Value>, String> {
     policy::active(p)?;
-    let c = connection()?;
-    let row:Option<(String,Option<String>)>=c.query_row("SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",params![p.id,operation,key],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(error)?;
+    let row: Option<(String, Option<String>)> = with_conn(|c| {
+        c.query_row(
+            "SELECT fingerprint,result FROM receipts WHERE principal=?1 AND operation=?2 AND key=?3",
+            params![p.id, operation, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(error)
+    })?;
     match row {
         Some((fingerprint, _)) if fingerprint != hash(args) => Err("IDEMPOTENCY_CONFLICT".into()),
         Some((_, Some(result))) => serde_json::from_str(&result)
@@ -745,7 +760,7 @@ pub fn prepare_retry(
     if !policy::allowed(p, "download_enqueue") || !policy::allowed(p, operation) {
         return Err("RETRY_NOT_GRANTED".into());
     }
-    prepare_retry_in(&mut connection()?, p, id, key, operation, args, now_ms())
+    with_conn(|c| prepare_retry_in(c, p, id, key, operation, args, now_ms()))
 }
 fn prepare_retry_in(
     c: &mut Connection,
@@ -938,27 +953,29 @@ fn cleanup_dir(dir: &Path, identity: &Identity) -> Result<Vec<String>, String> {
 }
 
 pub fn unknown(id: u64) -> Result<(), String> {
-    connection()?
-        .execute(
+    with_conn(|c| {
+        c.execute(
             "UPDATE download_intents SET stage='unknown' WHERE job_id=?1 AND stage='executing'",
             [id],
         )
         .map_err(error)?;
-    Ok(())
+        Ok(())
+    })
 }
 pub fn unresolved_for_url(p: &Principal, url: &str, live: &[u64]) -> Result<Option<u64>, String> {
     let display = crate::core::flight_recorder::redact_url(url);
-    let c = connection()?;
-    let mut q = c
-        .prepare("SELECT body,stage FROM download_intents WHERE principal=?1 AND stage IN ('unknown','executing')")
-        .map_err(error)?;
-    let rows = q
-        .query_map([&p.id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })
-        .map_err(error)?;
-    for row in rows {
-        let (b, s) = row.map_err(error)?;
+    let raw_rows: Vec<(String, String)> = with_conn(|c| {
+        let mut q = c
+            .prepare("SELECT body,stage FROM download_intents WHERE principal=?1 AND stage IN ('unknown','executing')")
+            .map_err(error)?;
+        let rows = q
+            .query_map([&p.id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(error)
+    })?;
+    for (b, s) in raw_rows {
         let i = decode(b, s)?;
         if live.contains(&i.job_id) || i.options.url != display {
             continue;
@@ -977,23 +994,24 @@ pub fn unresolved_for_url(p: &Principal, url: &str, live: &[u64]) -> Result<Opti
     Ok(None)
 }
 pub fn attempts(id: u64) -> Result<Vec<Value>, String> {
-    let c = connection()?;
-    let mut q = c
-        .prepare("SELECT number,operation,terminal,settled FROM download_attempts WHERE job_id=?1 ORDER BY number LIMIT 16")
-        .map_err(error)?;
-    let rows = q
-        .query_map([id], |r| {
-            Ok((
-                r.get::<_, u32>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, bool>(3)?,
-            ))
-        })
-        .map_err(error)?;
+    let raw_rows: Vec<(u32, String, Option<String>, bool)> = with_conn(|c| {
+        let mut q = c
+            .prepare("SELECT number,operation,terminal,settled FROM download_attempts WHERE job_id=?1 ORDER BY number LIMIT 16")
+            .map_err(error)?;
+        let rows = q
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })
+            .map_err(error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(error)
+    })?;
     let mut out = vec![];
-    for row in rows {
-        let (number, operation, terminal, settled) = row.map_err(error)?;
+    for (number, operation, terminal, settled) in raw_rows {
         let r = terminal.and_then(|t| serde_json::from_str::<TerminalReceipt>(&t).ok());
         out.push(serde_json::json!({
             "attempt": number,
@@ -1081,14 +1099,16 @@ pub fn reconcile(p: Option<&Principal>, id: u64) -> Result<(String, Vec<String>)
         .ok_or("RECONCILE_NOT_NEEDED: the attempt never started; replay its enqueue key")?;
     let dir = Path::new(&i.destination);
     let scan = scan_folder(dir, &identity)?;
-    let mut c = connection()?;
-    let outcome = reconcile_in(&mut c, id, &scan, now_ms())?;
+    let outcome = with_conn(|c| reconcile_in(c, id, &scan, now_ms()))?;
     let removed = if outcome == "interrupted" {
         cleanup_dir(dir, &identity)?
     } else {
         vec![]
     };
-    forget_if_final(&c, id);
+    let _ = with_conn(|c| {
+        forget_if_final(c, id);
+        Ok(())
+    });
     Ok((outcome.into(), removed))
 }
 fn reconcile_in(
@@ -1142,18 +1162,19 @@ fn reconcile_in(
     Ok(outcome)
 }
 pub fn all() -> Result<Vec<Intent>, String> {
-    let c = connection()?;
-    let mut q = c
-        .prepare("SELECT body,stage FROM download_intents WHERE stage!='terminal'")
-        .map_err(error)?;
-    let rows = q
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        .map_err(error)?;
-    rows.map(|r| {
-        let (b, s) = r.map_err(error)?;
-        decode(b, s)
+    with_conn(|c| {
+        let mut q = c
+            .prepare("SELECT body,stage FROM download_intents WHERE stage!='terminal'")
+            .map_err(error)?;
+        let rows = q
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(error)?;
+        rows.map(|r| {
+            let (b, s) = r.map_err(error)?;
+            decode(b, s)
+        })
+        .collect()
     })
-    .collect()
 }
 
 #[cfg(test)]

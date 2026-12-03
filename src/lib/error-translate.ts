@@ -46,7 +46,7 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
 };
 
 const POSTPROCESS_STEP =
-  /Post-processing failed at the (\w+) step \((open_input|generic)\): ([^)]*(?:\([^)]*\)[^)]*)*)\)?$/;
+  /Post-processing failed at the (\w+) step \((open_input|generic)\): ([^()]*(?:\([^()]*\)[^()]*)*)\)?$/;
 const ARCHIVE_INVALID_LINE = /^ArchiveInvalidLine\|(\d+)\|(.*)$/;
 
 export function translateBackendError(

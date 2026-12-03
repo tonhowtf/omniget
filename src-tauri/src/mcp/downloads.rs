@@ -14,12 +14,15 @@ pub fn catalog(p: &Principal) -> Vec<Value> {
             || (tool.name == crate::commands::quicktools::TOOL && system_change(p))
             || matches!(tool.name, "transfer_get" | "transfer_put" | "transfer_manage")
             || (tool.name == "transfer_servers" && transfer_write(p))
+            || (matches!(tool.name, "peer_manage" | "peer_exec") && peer_write(p))
+            || (tool.name == "peer_desktop" && desktop_control(p))
+            || (tool.name == "download_archive" && p.scopes.iter().any(|s| s == "enqueue"))
             || tool.name == "research_meta_ads"
             || super::global_dl::writes(tool.name);
-        let open_world = matches!(tool.name, "download_enqueue" | "downloads_batch_enqueue" | "download_retry" | "download_resume" | "media_inspect" | "media_collection_list" | "dev_http" | "dev_scrape" | "dev_crawl" | "dev_proxy" | "transfer_list" | "transfer_get" | "transfer_put" | "transfer_manage") || super::global_dl::open_world(tool.name) || crate::commands::social::tools::owns(tool.name) || (crate::commands::research::mcp::TOOLS.contains(&tool.name) && tool.name != "research_endpoints");
+        let open_world = matches!(tool.name, "download_enqueue" | "downloads_batch_enqueue" | "download_retry" | "download_resume" | "download_archive" | "media_inspect" | "media_collection_list" | "dev_http" | "dev_scrape" | "dev_crawl" | "dev_proxy" | "transfer_list" | "transfer_get" | "transfer_put" | "transfer_manage") || super::global_dl::open_world(tool.name) || crate::commands::social::tools::owns(tool.name) || (crate::commands::research::mcp::TOOLS.contains(&tool.name) && tool.name != "research_endpoints");
         let mut value = serde_json::to_value(&tool).expect("static tool schema serializes");
-        let destructive = writes && (matches!(tool.name, "download_cancel" | "download_pause" | "missions_cancel" | "missions_pause" | "wmb_execute" | "job_cancel" | "tg_delete_messages" | "x_delete_post" | "dev_ports" | "transfer_manage") || super::canvas::is_destructive(tool.name));
-        let idempotent = !matches!(tool.name,"transfer_get"|"transfer_put"|"transfer_manage"|"dev_pack"|"dev_http"|"dev_crawl"|"dev_proxy"|"omniget_app_capture"|"omniget_app_export"|"gd_download"|"gd_act"|"gd_cdp") && !(writes && super::canvas::owns(tool.name));
+        let destructive = writes && (matches!(tool.name, "download_cancel" | "download_pause" | "missions_cancel" | "missions_pause" | "wmb_execute" | "job_cancel" | "tg_delete_messages" | "x_delete_post" | "dev_ports" | "transfer_manage" | "peer_manage" | "peer_exec" | "peer_desktop") || super::canvas::is_destructive(tool.name));
+        let idempotent = !matches!(tool.name,"transfer_get"|"transfer_put"|"transfer_manage"|"dev_pack"|"dev_http"|"dev_crawl"|"dev_proxy"|"omniget_app_capture"|"omniget_app_export"|"gd_download"|"gd_act"|"gd_cdp") && !(writes && (super::canvas::owns(tool.name) || super::peer::TOOLS.contains(&tool.name)));
         value["annotations"] = json!({"readOnlyHint":!writes,"destructiveHint":destructive,"idempotentHint":idempotent,"openWorldHint":open_world});
         value
     }).collect()
@@ -37,148 +40,225 @@ fn transfer_write(p: &Principal) -> bool {
     p.scopes.iter().any(|s| s == "transfer_write")
 }
 
-pub fn tools(p: &Principal) -> Vec<ToolDef> {
-    let mut list = super::tools()
-        .into_iter()
-        .filter(|t| policy::allowed(p, t.name))
-        .collect::<Vec<_>>();
-    for (name,description,props,required) in [
-        ("omniget_commands","List everything the app can do: without arguments, the areas (music, video, tube, read, guildchat, phonechat, pdf, settings...); with area or query, the commands and the arguments omniget_invoke takes.",json!({"area":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"},"cursor":{"type":"integer"}}),json!([])),
-        ("omniget_invoke","Call any OmniGet command by name, exactly as the app's own interface does. Find it and its arguments with omniget_commands. The app must be open.",json!({"command":{"type":"string"},"args":{"type":"object"},"timeoutSeconds":{"type":"integer"},"windowId":{"type":"string"}}),json!(["command"])),
-        ("omniget_capabilities","Capabilities actually implemented by this server.",json!({}),json!([])),
-        ("destinations_list","The output directory already selected locally in OmniGet.",json!({}),json!([])),
-        ("download_retry","Retry a transient failure at most twice using the existing engine options. strategyId=reconcile settles a job interrupted by an app crash without downloading: it confirms completion from the job folder or marks the attempt interrupted and retryable.",json!({"download_id":{"type":"integer","minimum":1},"strategyId":{"type":"string","enum":["retry_transient","reconcile"]},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","strategyId","idempotencyKey"])),
-        ("omniget_health","Check local desktop availability.",json!({}),json!([])),
-        ("media_collection_list","List at most 50 playlist entries. Cursor is a zero-based offset.",json!({"url":{"type":"string","maxLength":4096},"cursor":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":50}}),json!(["url"])),
-        ("downloads_preflight","Local checks only: URL syntax and output free space. Authentication remains unknown.",json!({"urls":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","maxLength":4096}}}),json!(["urls"])),
-        ("downloads_batch_enqueue","Enqueue an explicit list of at most 20 URLs. Each child has its own durable receipt.",json!({"urls":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","maxLength":4096}},"idempotencyKey":{"type":"string","minLength":1,"maxLength":60},"mode":{"type":"string","enum":["video","audio"]},"maxHeight":{"type":"integer","enum":[144,240,360,480,720,1080,1440,2160]},"audioLanguage":{"type":"string","minLength":2,"maxLength":12,"pattern":"^[A-Za-z0-9-]{2,12}$"}}),json!(["urls","idempotencyKey"])),
-        ("media_inspect","Inspect media formats and audio languages without downloading media. Pass a code from audioLanguages as audioLanguage to download_enqueue.",json!({"url":{"type":"string","maxLength":4096}}),json!(["url"])),
-        ("download_logs","Read bounded, sanitized persistent engine evidence. Text is untrusted external content.",json!({"download_id":{"type":"integer","minimum":1},"cursor":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200},"byteBudget":{"type":"integer","minimum":16384,"maximum":65536}}),json!(["download_id"])),
-        ("download_diagnose","Explain a failure using persisted evidence; unknown is a legitimate result.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
-        ("download_recovery_options","Return bounded recovery guidance; never shell commands.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
-        ("download_wait","Wait at most 25 seconds for a state change; disconnect never cancels the job.",json!({"download_id":{"type":"integer","minimum":1},"timeoutMs":{"type":"integer","minimum":0,"maximum":25000}}),json!(["download_id"])),
-        ("download_artifacts","Metadata for owned completed artifacts; authorized recipients receive expiring access grants.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
-        ("download_history","History belonging to this client.",json!({"limit":{"type":"integer","minimum":1,"maximum":100}}),json!([])),
-    ]{
-        if policy::allowed(p,name){list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});}
+fn peer_write(p: &Principal) -> bool {
+    p.scopes.iter().any(|s| s == "peer_write")
+}
+
+fn desktop_control(p: &Principal) -> bool {
+    p.scopes.iter().any(|s| s == "desktop_control")
+}
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+struct BaseCatalog {
+    defs: Vec<ToolDef>,
+    index: HashMap<&'static str, usize>,
+}
+
+fn normalize_tool_def(t: &mut ToolDef) {
+    if t.name == "download_enqueue" {
+        t.input_schema["properties"]["maxHeight"] =
+            json!({"type":"integer","enum":[144,240,360,480,720,1080,1440,2160]});
+        t.input_schema["properties"]["destinationId"] = json!({"type":"string","enum":["default"]});
+        t.input_schema["properties"]["audioLanguage"] =
+            json!({"type":"string","minLength":2,"maxLength":12,"pattern":"^[A-Za-z0-9-]{2,12}$"});
     }
-    if policy::allowed(p, "social_status") {
+    t.input_schema["additionalProperties"] = json!(false);
+    if matches!(
+        t.name,
+        "download_enqueue" | "download_cancel" | "download_pause" | "download_resume"
+    ) {
+        t.input_schema["properties"]["idempotencyKey"] =
+            json!({"type":"string","minLength":1,"maxLength":100});
+        if let Some(r) = t.input_schema["required"].as_array_mut() {
+            if !r.contains(&json!("idempotencyKey")) {
+                r.push(json!("idempotencyKey"));
+            }
+        }
+    }
+}
+
+fn base_catalog() -> &'static BaseCatalog {
+    static CACHE: OnceLock<BaseCatalog> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut list = super::tools();
+        for (name, description, props, required) in [
+            ("omniget_commands","List everything the app can do: without arguments, the areas (music, video, tube, read, guildchat, phonechat, pdf, settings...); with area or query, the commands and the arguments omniget_invoke takes.",json!({"area":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"},"cursor":{"type":"integer"}}),json!([])),
+            ("omniget_invoke","Call any OmniGet command by name, exactly as the app's own interface does. Find it and its arguments with omniget_commands. The app must be open.",json!({"command":{"type":"string"},"args":{"type":"object"},"timeoutSeconds":{"type":"integer"},"windowId":{"type":"string"}}),json!(["command"])),
+            ("omniget_capabilities","Capabilities actually implemented by this server.",json!({}),json!([])),
+            ("destinations_list","The output directory already selected locally in OmniGet.",json!({}),json!([])),
+            ("download_retry","Retry a transient failure at most twice using the existing engine options. strategyId=reconcile settles a job interrupted by an app crash without downloading: it confirms completion from the job folder or marks the attempt interrupted and retryable.",json!({"download_id":{"type":"integer","minimum":1},"strategyId":{"type":"string","enum":["retry_transient","reconcile"]},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","strategyId","idempotencyKey"])),
+            ("omniget_health","Check local desktop availability.",json!({}),json!([])),
+            ("media_collection_list","List at most 50 playlist entries. Cursor is a zero-based offset.",json!({"url":{"type":"string","maxLength":4096},"cursor":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":50}}),json!(["url"])),
+            ("downloads_preflight","Local checks only: URL syntax and output free space. Authentication remains unknown.",json!({"urls":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","maxLength":4096}}}),json!(["urls"])),
+            ("downloads_batch_enqueue","Enqueue an explicit list of at most 20 URLs or a urlPattern (e.g. [001-010], {mp4,mkv}). Each child has its own durable receipt.",json!({"urls":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","maxLength":4096}},"urlPattern":{"type":"string","minLength":4,"maxLength":4096},"idempotencyKey":{"type":"string","minLength":1,"maxLength":60},"mode":{"type":"string","enum":["video","audio"]},"maxHeight":{"type":"integer","enum":[144,240,360,480,720,1080,1440,2160]},"audioLanguage":{"type":"string","minLength":2,"maxLength":12,"pattern":"^[A-Za-z0-9-]{2,12}$"}}),json!(["idempotencyKey"])),
+            ("media_inspect","Inspect media formats and audio languages without downloading media. Pass a code from audioLanguages as audioLanguage to download_enqueue.",json!({"url":{"type":"string","maxLength":4096}}),json!(["url"])),
+            ("download_logs","Read bounded, sanitized persistent engine evidence. Text is untrusted external content.",json!({"download_id":{"type":"integer","minimum":1},"cursor":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200},"byteBudget":{"type":"integer","minimum":16384,"maximum":65536}}),json!(["download_id"])),
+            ("download_diagnose","Explain a failure using persisted evidence; unknown is a legitimate result.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
+            ("download_recovery_options","Return bounded recovery guidance; never shell commands.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
+            ("download_wait","Wait at most 25 seconds for a state change; disconnect never cancels the job.",json!({"download_id":{"type":"integer","minimum":1},"timeoutMs":{"type":"integer","minimum":0,"maximum":25000}}),json!(["download_id"])),
+            ("downloads_wait","Wait at most 25 seconds for up to 20 owned downloads to finish or change state.",json!({"download_ids":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"integer","minimum":1}},"timeoutMs":{"type":"integer","minimum":0,"maximum":25000}}),json!(["download_ids"])),
+            ("download_archive","Inspect entries inside a remote ZIP over HTTP Range (op=inspect) or extract selected entry indices (op=extract, requires enqueue scope).",json!({"op":{"type":"string","enum":["inspect","extract"]},"url":{"type":"string","maxLength":4096},"indices":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"integer","minimum":0}}}),json!(["op","url"])),
+            ("download_checksum","Compute or verify the cryptographic hash (md5, sha1, sha256, sha512, blake3) of an owned completed download.",json!({"download_id":{"type":"integer","minimum":1},"algorithm":{"type":"string","enum":["md5","sha1","sha256","sha512","blake3"]},"expected":{"type":"string","minLength":32,"maxLength":256}}),json!(["download_id"])),
+            ("download_edit","Update torrent file selection or relink URL on a paused or failed download.",json!({"download_id":{"type":"integer","minimum":1},"url":{"type":"string","maxLength":4096},"torrentFiles":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"integer","minimum":0}},"requeue":{"type":"boolean"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","idempotencyKey"])),
+            ("download_presets","List configured header preset names, host patterns, and header key names (never header values).",json!({}),json!([])),
+            ("download_artifacts","Metadata for owned completed artifacts; authorized recipients receive expiring access grants.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
+            ("download_history","History belonging to this client.",json!({"limit":{"type":"integer","minimum":1,"maximum":100}}),json!([])),
+            ("media_library_query","Search the unified local media library (videos, audio, images, saved pages, cloned sites) by title, tags, spoken transcript, category or URL.",json!({"op":{"type":"string","enum":["query","get","categories","check_url"]},"q":{"type":"string","maxLength":500},"kind":{"type":"string","enum":["all","video","audio","image","page","site","web"]},"site":{"type":"string","maxLength":200},"category_id":{"type":"integer","minimum":1},"uncategorized":{"type":"boolean"},"tag":{"type":"string","maxLength":100},"days":{"type":"integer","minimum":1,"maximum":3650},"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0},"id":{"type":"integer","minimum":1},"url":{"type":"string","maxLength":4096}}),json!(["op"])),
+            ("media_library_organize","Organize items in the local media library with categories, tags, or BYOK AI categorization (propose then apply).",json!({"op":{"type":"string","enum":["set_category","add_tag","remove_tag","ai_propose","ai_apply"]},"item_id":{"type":"integer","minimum":1},"category_id":{"type":"integer","minimum":1},"category_name":{"type":"string","maxLength":100},"tag":{"type":"string","maxLength":100},"plan":{"type":"object"}}),json!(["op"])),
+            ("media_share_ai","Turn a local or library video into a timestamped Markdown transcript plus scene-change keyframe images so an AI assistant can understand it.",json!({"item_id":{"type":"integer","minimum":1},"file_path":{"type":"string","maxLength":4096},"max_frames":{"type":"integer","minimum":1,"maximum":20},"copy_to_clipboard":{"type":"boolean"}}),json!([])),
+            ("media_subtitle_translate","Translate a local .srt or .vtt subtitle file into target_lang using the configured BYOK AI provider.",json!({"input_path":{"type":"string","maxLength":4096},"target_lang":{"type":"string","minLength":2,"maxLength":64},"output_path":{"type":"string","maxLength":4096}}),json!(["input_path","target_lang"])),
+        ] {
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
+        }
         list.push(ToolDef {
             name: "social_status",
             description: crate::commands::social::tools::STATUS_DESCRIPTION,
             input_schema: json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
         });
-    }
-    for spec in super::phonechat::SPECS {
-        if policy::allowed(p, spec.name) {
+        for spec in super::phonechat::SPECS {
             list.push(ToolDef {
                 name: spec.name,
                 description: spec.description,
                 input_schema: super::phonechat::input_schema(spec),
             });
         }
-    }
-    for spec in crate::commands::social::tools::all() {
-        if policy::allowed(p, spec.name) {
+        for spec in crate::commands::social::tools::all() {
             list.push(ToolDef {
                 name: spec.name,
                 description: spec.description,
                 input_schema: crate::commands::social::tools::input_schema(spec),
             });
         }
-    }
-    for (name, description, props, required) in crate::commands::read::mcp::defs() {
-        if policy::allowed(p, name) {
-            list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});
+        for (name, description, props, required) in crate::commands::read::mcp::defs() {
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
         }
-    }
-    for (name, description, mut props, required) in crate::commands::devtools::mcp::defs() {
-        if policy::allowed(p, name) {
-            if name == "dev_ports" && !devtools_write(p) {
-                props["op"]["enum"] = json!(["list"]);
-            }
-            if name == "dev_proxy" && !devtools_write(p) {
-                props["op"]["enum"] = json!(crate::commands::devtools::mcp::PROXY_READ_OPS);
-            }
-            list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});
+        for (name, description, props, required) in crate::commands::devtools::mcp::defs() {
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
         }
-    }
-    if policy::allowed(p, crate::commands::quicktools::TOOL) {
-        let (name, description, props, required) =
-            crate::commands::quicktools::def(system_change(p));
-        list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});
-    }
-    for (name, description, props, required) in crate::commands::research::mcp::defs() {
-        if policy::allowed(p, name) {
-            list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});
+        {
+            let (name, description, props, required) = crate::commands::quicktools::def(true);
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
         }
-    }
-    for (name, description, mut props, required) in crate::commands::transfer::mcp::defs() {
-        if policy::allowed(p, name) {
-            if name == "transfer_servers" && !transfer_write(p) {
-                props["op"]["enum"] = json!(crate::commands::transfer::mcp::READ_SERVER_OPS);
-            }
-            list.push(ToolDef{name,description,input_schema:json!({"type":"object","properties":props,"required":required,"additionalProperties":false})});
+        for (name, description, props, required) in crate::commands::research::mcp::defs() {
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
         }
-    }
-    list.extend(
-        super::company::tools()
-            .into_iter()
-            .filter(|t| policy::allowed(p, t.name)),
-    );
-    list.extend(
-        super::orchestration::tools()
-            .into_iter()
-            .filter(|t| policy::allowed(p, t.name)),
-    );
-    list.extend(
-        super::canvas::tools()
-            .into_iter()
-            .filter(|t| policy::allowed(p, t.name)),
-    );
-    list.extend(
-        super::memory::tools()
-            .into_iter()
-            .filter(|t| policy::allowed(p, t.name)),
-    );
-    list.extend(
-        super::auth::tools()
-            .into_iter()
-            .chain(super::bundle::tools())
-            .chain(super::artifact_access::tools())
-            .filter(|t| policy::allowed(p, t.name)),
-    );
-    for t in &mut list {
-        if t.name == "download_enqueue" {
-            t.input_schema["properties"]["maxHeight"] =
-                json!({"type":"integer","enum":[144,240,360,480,720,1080,1440,2160]});
-            t.input_schema["properties"]["destinationId"] =
-                json!({"type":"string","enum":["default"]});
-            t.input_schema["properties"]["audioLanguage"] = json!({"type":"string","minLength":2,"maxLength":12,"pattern":"^[A-Za-z0-9-]{2,12}$"});
+        for (name, description, props, required) in crate::commands::transfer::mcp::defs() {
+            list.push(ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            });
         }
-        t.input_schema["additionalProperties"] = json!(false);
-        if matches!(
-            t.name,
-            "download_enqueue" | "download_cancel" | "download_pause" | "download_resume"
-        ) {
-            t.input_schema["properties"]["idempotencyKey"] =
-                json!({"type":"string","minLength":1,"maxLength":100});
-            if let Some(r) = t.input_schema["required"].as_array_mut() {
-                if !r.contains(&json!("idempotencyKey")) {
-                    r.push(json!("idempotencyKey"));
-                }
-            }
+        list.extend(super::company::tools());
+        list.extend(super::orchestration::tools());
+        list.extend(super::canvas::tools());
+        list.extend(super::memory::tools());
+        list.extend(super::peer::defs(true, true));
+        list.extend(
+            super::auth::tools()
+                .into_iter()
+                .chain(super::bundle::tools())
+                .chain(super::artifact_access::tools()),
+        );
+        let mut index = HashMap::with_capacity(list.len());
+        for (i, t) in list.iter_mut().enumerate() {
+            normalize_tool_def(t);
+            index.entry(t.name).or_insert(i);
         }
-    }
-    list
+        BaseCatalog { defs: list, index }
+    })
 }
-fn validate(p: &Principal, name: &str, a: &Value) -> Result<(), String> {
-    let list = tools(p);
-    let schema = &list
+
+fn specialize_tool(p: &Principal, base: &ToolDef) -> Option<ToolDef> {
+    match base.name {
+        "dev_ports" if !devtools_write(p) => {
+            let mut t = base.clone();
+            t.input_schema["properties"]["op"]["enum"] = json!(["list"]);
+            Some(t)
+        }
+        "dev_proxy" if !devtools_write(p) => {
+            let mut t = base.clone();
+            t.input_schema["properties"]["op"]["enum"] =
+                json!(crate::commands::devtools::mcp::PROXY_READ_OPS);
+            Some(t)
+        }
+        name if name == crate::commands::quicktools::TOOL && !system_change(p) => {
+            let (name, description, props, required) = crate::commands::quicktools::def(false);
+            let mut t = ToolDef {
+                name,
+                description,
+                input_schema: json!({"type":"object","properties":props,"required":required,"additionalProperties":false}),
+            };
+            normalize_tool_def(&mut t);
+            Some(t)
+        }
+        "transfer_servers" if !transfer_write(p) => {
+            let mut t = base.clone();
+            t.input_schema["properties"]["op"]["enum"] =
+                json!(crate::commands::transfer::mcp::READ_SERVER_OPS);
+            Some(t)
+        }
+        name if super::peer::TOOLS.contains(&name) && (!peer_write(p) || !desktop_control(p)) => {
+            super::peer::defs(peer_write(p), desktop_control(p))
+                .into_iter()
+                .find(|t| t.name == name)
+                .map(|mut t| {
+                    normalize_tool_def(&mut t);
+                    t
+                })
+        }
+        "download_archive" if !p.scopes.iter().any(|s| s == "enqueue") => {
+            let mut t = base.clone();
+            t.input_schema["properties"]["op"]["enum"] = json!(["inspect"]);
+            Some(t)
+        }
+        _ => None,
+    }
+}
+
+pub fn has_tool(p: &Principal, name: &str) -> bool {
+    base_catalog().index.contains_key(name) && policy::allowed(p, name)
+}
+
+pub fn tools(p: &Principal) -> Vec<ToolDef> {
+    base_catalog()
+        .defs
         .iter()
-        .find(|t| t.name == name)
-        .ok_or("TOOL_NOT_AUTHORIZED")?
-        .input_schema;
+        .filter(|t| policy::allowed(p, t.name))
+        .map(|t| specialize_tool(p, t).unwrap_or_else(|| t.clone()))
+        .collect()
+}
+
+fn validate(p: &Principal, name: &str, a: &Value) -> Result<(), String> {
+    if !policy::allowed(p, name) {
+        return Err("TOOL_NOT_AUTHORIZED".into());
+    }
+    let base = base_catalog();
+    let idx = *base.index.get(name).ok_or("TOOL_NOT_AUTHORIZED")?;
+    let specialized = specialize_tool(p, &base.defs[idx]);
+    let schema = &specialized.as_ref().unwrap_or(&base.defs[idx]).input_schema;
     let obj = a.as_object().ok_or("INVALID_ARGUMENTS")?;
     let props = schema["properties"].as_object().ok_or("INVALID_SCHEMA")?;
     for key in schema["required"].as_array().into_iter().flatten() {
@@ -201,12 +281,16 @@ fn validate(p: &Principal, name: &str, a: &Value) -> Result<(), String> {
             return Err(format!("INVALID_ARGUMENT: {key}"));
         }
         if let Some(items) = value.as_array() {
-            if items.is_empty()
-                || items.len() > 20
-                || items
+            let max_items = rule["maxItems"].as_u64().unwrap_or(20) as usize;
+            let item_type = rule["items"]["type"].as_str().unwrap_or("string");
+            let bad_item = match item_type {
+                "integer" => items.iter().any(|v| !v.is_u64()),
+                "object" => items.iter().any(|v| !v.is_object()),
+                _ => items
                     .iter()
-                    .any(|v| v.as_str().is_none_or(|s| s.len() > 4096))
-            {
+                    .any(|v| v.as_str().is_none_or(|s| s.len() > 4096)),
+            };
+            if items.is_empty() || items.len() > max_items || bad_item {
                 return Err(format!("INVALID_ARGUMENT: {key}"));
             }
         }
@@ -357,16 +441,27 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
     if name.starts_with("wmb_") {
         return super::washmybelly::call(app, p, name, a).await;
     }
-    if matches!(name, "media_inspect" | "media_collection_list") {
+    if matches!(
+        name,
+        "media_inspect" | "media_collection_list" | "download_archive"
+    ) {
         check_network(p, &checked_url(&a)?).await?;
     }
     if let Some(id) = a["download_id"].as_u64() {
         policy::own(p, id)?;
     }
+    if let Some(ids) = a["download_ids"].as_array() {
+        for raw_id in ids {
+            if let Some(id) = raw_id.as_u64() {
+                policy::own(p, id)?;
+            }
+        }
+    }
     let id = a["download_id"].as_u64().unwrap_or(0);
     let result = match name {
         "omniget_capabilities" => {
-            json!({"protocol":super::PROTOCOL,"scopes":p.scopes,"transports":["http","stdio_adapter"],"remote":false,"remoteGateway":super::gateway_grants::get(p)?,"executionIsolation":{"available":super::worker::isolation_available(),"backend":if cfg!(target_os="macos"){"macos-seatbelt-broker-v1"}else{"unavailable"},"workerWireVersion":1,"nativeMissionFiles":"create_only+revision_bound_edit"},"currentBuildClientValidation":"pending","historicallyValidatedClients":[{"name":"Codex CLI","version":"0.155.0-alpha.9.2","transport":"http"},{"name":"Claude Code","version":"2.1.282","transport":"http"},{"name":"@modelcontextprotocol/sdk","version":"1.30.1","transports":["http","stdio"]}],"limitations":["Compatibility is limited to the recorded client versions and tested flows","Artifact transfer requires a separate local root grant and the transfer scope","Downloads require the installed confined worker; execution isolation is currently macOS only","Native missions require a local execution grant; files are created new or edited only against the SHA-256 of the revision last read (max 1 MiB, macOS/Linux atomic swap); media tools only when explicitly granted"],"downloadLifecycle":{"resume":"restart_from_zero","resumeDiscardsPartials":true,"resumeCooldown":"none_after_pause","pauseThenCancel":"partials_removed","crashRecovery":"download_retry strategyId=reconcile"}})
+            let settings = crate::storage::config::load_settings(app);
+            json!({"protocol":super::PROTOCOL,"scopes":p.scopes,"transports":["http","stdio_adapter"],"remote":false,"remoteGateway":super::gateway_grants::get(p)?,"executionIsolation":{"available":super::worker::isolation_available(),"backend":if cfg!(target_os="macos"){"macos-seatbelt-broker-v1"}else{"unavailable"},"workerWireVersion":1,"nativeMissionFiles":"create_only+revision_bound_edit"},"currentBuildClientValidation":"pending","historicallyValidatedClients":[{"name":"Codex CLI","version":"0.155.0-alpha.9.2","transport":"http"},{"name":"Claude Code","version":"2.1.282","transport":"http"},{"name":"@modelcontextprotocol/sdk","version":"1.30.1","transports":["http","stdio"]}],"limitations":["Compatibility is limited to the recorded client versions and tested flows","Artifact transfer requires a separate local root grant and the transfer scope","Downloads require the installed confined worker; execution isolation is currently macOS only","Native missions require a local execution grant; files are created new or edited only against the SHA-256 of the revision last read (max 1 MiB, macOS/Linux atomic swap); media tools only when explicitly granted"],"downloadLifecycle":{"resume":"restart_from_zero","resumeDiscardsPartials":true,"resumeCooldown":"none_after_pause","pauseThenCancel":"partials_removed","crashRecovery":"download_retry strategyId=reconcile"},"nativeHttpPauseResume":true,"aria2Rpc":{"enabled":settings.bridge.aria2_rpc_enabled,"port":settings.bridge.aria2_rpc_port}})
         }
         "destinations_list" => {
             json!({"destinations":[{"destinationId":"default","name":"OmniGet output folder","transferAllowed":false}]})
@@ -394,11 +489,12 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
         }
         "downloads_batch_enqueue" => {
             let key = a["idempotencyKey"].as_str().unwrap();
+            let urls = resolve_batch_urls(&a)?;
             if let Some(receipt) = policy::reserve(p, name, key, &a)? {
                 return Ok(receipt);
             }
             let mut children = vec![];
-            for (index, url) in a["urls"].as_array().unwrap().iter().enumerate() {
+            for (index, url) in urls.iter().enumerate() {
                 let mut child = json!({"url":url,"idempotencyKey":format!("{key}-{index}")});
                 for option in ["mode", "maxHeight", "audioLanguage"] {
                     if let Some(v) = a.get(option) {
@@ -479,6 +575,201 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
+        }
+        "downloads_wait" => {
+            let ids: Vec<u64> = a["download_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_u64)
+                .collect();
+            let end = tokio::time::Instant::now()
+                + std::time::Duration::from_millis(
+                    a["timeoutMs"].as_u64().unwrap_or(10000).min(25000),
+                );
+            let is_terminal = |v: &Value| {
+                matches!(
+                    v["status"]["type"].as_str(),
+                    Some("Complete" | "Error" | "Unknown")
+                )
+            };
+            loop {
+                policy::active(p)?;
+                let mut items = Vec::with_capacity(ids.len());
+                for &dl_id in &ids {
+                    let (item, _) = current_item(app, dl_id).await?;
+                    items.push(item);
+                }
+                let all_terminal = items.iter().all(is_terminal);
+                let timeout = tokio::time::Instant::now() >= end;
+                if all_terminal || timeout {
+                    break json!({
+                        "items": items,
+                        "allTerminal": all_terminal,
+                        "timedOut": timeout && !all_terminal,
+                        "nextPollAfterMs": if all_terminal { Value::Null } else { json!(1000) },
+                    });
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+        "download_archive" => {
+            let op = a["op"].as_str().unwrap_or("inspect");
+            let url = checked_url(&a)?;
+            let settings = crate::storage::config::load_settings(app);
+            crate::core::http_client::init_proxy(settings.proxy.clone());
+            let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+                .build()
+                .map_err(|e| e.to_string())?;
+            let manifest = omniget_core::core::remote_zip::inspect_remote_zip(&client, &url, None)
+                .await
+                .map_err(|e| e.to_string())?;
+            if op == "extract" {
+                let indices: Vec<usize> = a["indices"]
+                    .as_array()
+                    .ok_or("MISSING_ARGUMENT: indices")?
+                    .iter()
+                    .filter_map(|v| v.as_u64().map(|n| n as usize))
+                    .collect();
+                let out_dir = settings.download.default_output_dir.clone();
+                let res = omniget_core::core::remote_zip::extract_remote_zip_entries(
+                    &client,
+                    &manifest,
+                    &indices,
+                    &out_dir,
+                    None,
+                    None,
+                    |_, _| {},
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                json!({
+                    "op": "extract",
+                    "url": crate::core::flight_recorder::redact_url(&url),
+                    "filename": manifest.filename,
+                    "totalBytes": manifest.total_bytes,
+                    "extractedFiles": res.extracted_files.iter().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>(),
+                    "bytesFetched": res.total_bytes_fetched,
+                })
+            } else {
+                let entries: Vec<Value> = manifest
+                    .entries
+                    .iter()
+                    .take(200)
+                    .map(|e| {
+                        json!({
+                            "index": e.index,
+                            "path": e.path,
+                            "compressedSize": e.compressed_size,
+                            "uncompressedSize": e.uncompressed_size,
+                            "encrypted": e.encrypted,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "op": "inspect",
+                    "url": crate::core::flight_recorder::redact_url(&url),
+                    "filename": manifest.filename,
+                    "totalBytes": manifest.total_bytes,
+                    "entries": entries,
+                })
+            }
+        }
+        "download_checksum" => {
+            let (item, _) = current_item(app, id).await?;
+            let path = item["file_path"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("ARTIFACT_MISSING")?
+                .to_string();
+            let res = crate::commands::downloads::compute_download_checksum(
+                app.clone(),
+                path,
+                a["algorithm"].as_str().map(str::to_owned),
+                a["expected"].as_str().map(str::to_owned),
+            )
+            .await?;
+            json!({
+                "downloadId": id,
+                "algorithm": res.algorithm.as_str(),
+                "hash": res.hash,
+                "fileSize": res.file_size,
+                "expected": res.expected,
+                "matched": res.matched,
+            })
+        }
+        "download_edit" => {
+            let key = a["idempotencyKey"]
+                .as_str()
+                .ok_or("IDEMPOTENCY_KEY_REQUIRED")?;
+            return keyed(p, name, key, &a, async {
+                let state = app.state::<crate::AppState>();
+                let mut torrent_updated = false;
+                if let Some(indices) = a["torrentFiles"].as_array() {
+                    let parsed: Vec<usize> = indices
+                        .iter()
+                        .filter_map(|v| v.as_u64().map(|n| n as usize))
+                        .collect();
+                    crate::commands::downloads::torrent_update_files(state.clone(), id, parsed)
+                        .await?;
+                    torrent_updated = true;
+                }
+                let edit_url = a["url"].as_str().map(str::to_owned);
+                let edit_proxy = a["proxy"].as_str().map(str::to_owned);
+                let requeue = a["requeue"].as_bool();
+                let mut relinked = false;
+                let mut requeued = false;
+                if edit_url.is_some() || edit_proxy.is_some() || requeue.is_some() {
+                    if let Some(ref u) = edit_url {
+                        check_network(p, &checked_url(&json!({ "url": u }))?).await?;
+                    }
+                    let res = crate::commands::downloads::edit_download_task(
+                        app.clone(),
+                        state,
+                        id,
+                        edit_url,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        edit_proxy,
+                        requeue,
+                    )
+                    .await?;
+                    relinked = res.relinked_partial;
+                    requeued = res.requeued;
+                }
+                Ok(json!({
+                    "downloadId": id,
+                    "relinkedPartial": relinked,
+                    "requeued": requeued,
+                    "torrentFilesUpdated": torrent_updated,
+                }))
+            })
+            .await;
+        }
+        "download_presets" => {
+            let settings = crate::storage::config::load_settings(app);
+            let presets: Vec<Value> = settings
+                .download
+                .header_presets
+                .iter()
+                .map(|preset| {
+                    let mut header_names: Vec<String> =
+                        preset.headers.iter().map(|(k, _)| k.clone()).collect();
+                    header_names.sort();
+                    json!({
+                        "name": preset.name,
+                        "hostPattern": preset.host_pattern,
+                        "headerNames": header_names,
+                    })
+                })
+                .collect();
+            json!({
+                "total": presets.len(),
+                "presets": presets,
+            })
         }
         "download_logs" => serde_json::to_value(
             logs(
@@ -588,6 +879,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             }
             crate::commands::research::mcp::call(n, &a).await?
         }
+        n if super::peer::TOOLS.contains(&n) => super::peer::call(app, p, n, &a).await?,
         crate::commands::quicktools::TOOL => {
             crate::commands::quicktools::call(
                 &a,
@@ -612,6 +904,106 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 .collect();
             items.extend(orphaned(&ids, &known).iter().map(journal_item));
             json!({"items":items.into_iter().take(a["limit"].as_u64().unwrap_or(50).min(100)as usize).collect::<Vec<_>>()})
+        }
+        "media_library_query" => {
+            let op = a["op"].as_str().unwrap_or("");
+            match op {
+                "query" => {
+                    let q = omniget_core::core::media_library::LibraryQuery {
+                        q: a["q"].as_str().map(String::from),
+                        kind: a["kind"].as_str().map(String::from),
+                        site: a["site"].as_str().map(String::from),
+                        format: None,
+                        category_id: a["category_id"].as_i64(),
+                        uncategorized: a["uncategorized"].as_bool().unwrap_or(false),
+                        tag: a["tag"].as_str().map(String::from),
+                        days: a["days"].as_i64(),
+                        limit: a["limit"].as_u64().map(|n| n as usize),
+                        offset: a["offset"].as_u64().map(|n| n as usize),
+                    };
+                    let page = crate::commands::media_library::library_query(Some(q)).await?;
+                    serde_json::to_value(page).map_err(|e| e.to_string())?
+                }
+                "get" => {
+                    let item_id = a["id"].as_i64().ok_or("id is required for op=get")?;
+                    let item = crate::commands::media_library::library_get(item_id).await?;
+                    serde_json::to_value(item).map_err(|e| e.to_string())?
+                }
+                "categories" => {
+                    let cats = crate::commands::media_library::library_categories().await?;
+                    serde_json::to_value(cats).map_err(|e| e.to_string())?
+                }
+                "check_url" => {
+                    let url = a["url"]
+                        .as_str()
+                        .ok_or("url is required for op=check_url")?;
+                    let hit =
+                        crate::commands::media_library::library_check_url(url.to_string()).await?;
+                    json!({"downloaded": hit.is_some(), "item": hit})
+                }
+                _ => return Err(format!("Unsupported op: {op}")),
+            }
+        }
+        "media_library_organize" => {
+            let op = a["op"].as_str().unwrap_or("");
+            match op {
+                "set_category" => {
+                    let item_id = a["item_id"].as_i64().ok_or("item_id is required")?;
+                    let cat_id = a["category_id"].as_i64();
+                    let cat_name = a["category_name"].as_str().map(String::from);
+                    crate::commands::media_library::library_set_category(item_id, cat_id, cat_name)
+                        .await?;
+                    json!({"ok": true})
+                }
+                "add_tag" => {
+                    let item_id = a["item_id"].as_i64().ok_or("item_id is required")?;
+                    let tag = a["tag"].as_str().ok_or("tag is required")?;
+                    crate::commands::media_library::library_add_tag(item_id, tag.to_string())
+                        .await?;
+                    json!({"ok": true})
+                }
+                "remove_tag" => {
+                    let item_id = a["item_id"].as_i64().ok_or("item_id is required")?;
+                    let tag = a["tag"].as_str().ok_or("tag is required")?;
+                    crate::commands::media_library::library_remove_tag(item_id, tag.to_string())
+                        .await?;
+                    json!({"ok": true})
+                }
+                "ai_propose" => {
+                    let plan = crate::commands::media_library::library_ai_propose().await?;
+                    serde_json::to_value(plan).map_err(|e| e.to_string())?
+                }
+                "ai_apply" => {
+                    let plan: omniget_core::core::media_library::AiOrganizePlan =
+                        serde_json::from_value(a["plan"].clone()).map_err(|e| e.to_string())?;
+                    let res = crate::commands::media_library::library_ai_apply(plan).await?;
+                    serde_json::to_value(res).map_err(|e| e.to_string())?
+                }
+                _ => return Err(format!("Unsupported op: {op}")),
+            }
+        }
+        "media_share_ai" => {
+            let item_id = a["item_id"].as_i64();
+            let file_path = a["file_path"].as_str().map(String::from);
+            let max_frames = a["max_frames"].as_u64().map(|n| n as usize);
+            let copy = a["copy_to_clipboard"].as_bool().or(Some(false));
+            let bundle = crate::commands::media_library::library_share_ai(
+                item_id, file_path, max_frames, copy,
+            )
+            .await?;
+            serde_json::to_value(bundle).map_err(|e| e.to_string())?
+        }
+        "media_subtitle_translate" => {
+            let input_path = a["input_path"].as_str().ok_or("input_path is required")?;
+            let target_lang = a["target_lang"].as_str().ok_or("target_lang is required")?;
+            let output_path = a["output_path"].as_str().map(String::from);
+            let res = crate::commands::media_library::subtitle_translate_file(
+                input_path.to_string(),
+                target_lang.to_string(),
+                output_path,
+            )
+            .await?;
+            serde_json::to_value(res).map_err(|e| e.to_string())?
         }
         "download_artifacts" => {
             let (item, _) = current_item(app, id).await?;
@@ -1236,6 +1628,30 @@ async fn check_network(p: &Principal, raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn resolve_batch_urls(a: &Value) -> Result<Vec<Value>, String> {
+    if let Some(explicit) = a["urls"].as_array() {
+        Ok(explicit.clone())
+    } else if let Some(pattern) = a["urlPattern"].as_str() {
+        let expanded = omniget_core::core::url_template::expand_url_template(pattern, 20)
+            .map_err(|e| format!("INVALID_ARGUMENT: urlPattern ({e})"))?;
+        Ok(expanded.urls.into_iter().map(Value::String).collect())
+    } else {
+        Err("MISSING_ARGUMENT: urls or urlPattern".into())
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn bench_check_and_validate(
+    p: &Principal,
+    name: &str,
+    args: &Value,
+) -> Result<(), String> {
+    if !has_tool(p, name) {
+        return Err("UNKNOWN".into());
+    }
+    validate(p, name, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1540,5 +1956,157 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    #[test]
+    fn new_download_tools_have_schemas_scopes_and_archive_write_gating() {
+        let reader = principal(&["discover", "artifacts"]);
+        let listed = catalog(&reader);
+        for name in [
+            "downloads_wait",
+            "download_archive",
+            "download_checksum",
+            "download_presets",
+        ] {
+            let tool = entry(&listed, name);
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name}");
+            assert!(
+                super::super::output_schemas::for_tool(name).is_some(),
+                "{name}"
+            );
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{name}");
+        }
+        let archive = entry(&listed, "download_archive");
+        assert_eq!(
+            archive["inputSchema"]["properties"]["op"]["enum"],
+            json!(["inspect"])
+        );
+        assert_eq!(
+            validate(
+                &reader,
+                "download_archive",
+                &json!({"op": "extract", "url": "https://example.com/a.zip", "indices": [0]})
+            ),
+            Err("INVALID_ARGUMENT: op".into())
+        );
+
+        let writer = principal(&["discover", "enqueue", "control"]);
+        let listed_w = catalog(&writer);
+        let archive_w = entry(&listed_w, "download_archive");
+        assert_eq!(archive_w["annotations"]["readOnlyHint"], false);
+        assert_eq!(
+            validate(
+                &writer,
+                "download_archive",
+                &json!({"op": "extract", "url": "https://example.com/a.zip", "indices": [0, 1]})
+            ),
+            Ok(())
+        );
+        let edit = entry(&listed_w, "download_edit");
+        assert!(super::super::output_schemas::for_tool("download_edit").is_some());
+        assert_eq!(edit["annotations"]["readOnlyHint"], false);
+        assert_eq!(
+            validate(
+                &writer,
+                "downloads_batch_enqueue",
+                &json!({"urlPattern": "https://example.com/f-[1-3].zip", "idempotencyKey": "k1"})
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            validate(
+                &writer,
+                "downloads_wait",
+                &json!({"download_ids": [1, 2], "timeoutMs": 5000})
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn peer_and_desktop_tools_respect_scopes_schemas_and_annotations() {
+        let reader = principal(&["peer_read", "desktop_read"]);
+        let listed_r = catalog(&reader);
+        assert_eq!(listed_r.len(), 3);
+        for name in super::super::peer::TOOLS {
+            let tool = entry(&listed_r, name);
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name}");
+            assert!(
+                super::super::output_schemas::for_tool(name).is_some(),
+                "{name}"
+            );
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{name}");
+            assert_eq!(tool["annotations"]["openWorldHint"], false, "{name}");
+        }
+        assert!(validate(
+            &reader,
+            "peer_exec",
+            &json!({"op": "shell", "command": "echo nope"})
+        )
+        .is_err());
+        assert!(validate(
+            &reader,
+            "peer_desktop",
+            &json!({"op": "act", "action": "click", "ref": "@s12345678:e0"})
+        )
+        .is_err());
+        assert!(validate(
+            &reader,
+            "peer_desktop",
+            &json!({"op": "act_batch", "steps": [{"action": "press", "key": "Return"}]})
+        )
+        .is_err());
+        assert_eq!(
+            validate(
+                &reader,
+                "peer_manage",
+                &json!({"op": "benchmark", "peer": "mac-b", "iterations": 10})
+            ),
+            Ok(())
+        );
+
+        let writer = principal(&["peer_read", "peer_write", "desktop_read", "desktop_control"]);
+        let listed_w = catalog(&writer);
+        assert_eq!(listed_w.len(), 3);
+        for name in super::super::peer::TOOLS {
+            let tool = entry(&listed_w, name);
+            assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name}");
+            assert_eq!(tool["annotations"]["destructiveHint"], true, "{name}");
+        }
+        assert_eq!(
+            validate(
+                &writer,
+                "peer_exec",
+                &json!({"peer": "mac-b", "op": "shell", "command": "echo ok", "env": {"FOO": "bar"}})
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            validate(
+                &writer,
+                "peer_desktop",
+                &json!({"peer": "mac-b", "op": "act", "action": "click", "ref": "@s12345678:e0", "mode": "background"})
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            validate(
+                &writer,
+                "peer_desktop",
+                &json!({"peer": "mac-b", "op": "act_batch", "steps": [{"action": "press", "key": "Return"}], "stopOnError": true})
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn resolve_batch_urls_rejects_bad_input_before_idempotency_reserve() {
+        assert!(resolve_batch_urls(&json!({"idempotencyKey": "k1"})).is_err());
+        assert!(
+            resolve_batch_urls(&json!({"urlPattern": "https://example.com/[1-999].zip"})).is_err()
+        );
+        let expanded =
+            resolve_batch_urls(&json!({"urlPattern": "https://example.com/f-[1-2].zip"})).unwrap();
+        assert_eq!(expanded.len(), 2);
     }
 }

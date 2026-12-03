@@ -179,7 +179,13 @@ mod settings_rebrand_audit {
                 }
             }
             Value::Bool(flag) => *flag = !*flag,
-            Value::String(text) => *text = "audit-fixture-only".into(),
+            Value::String(text) => {
+                *text = if path == "download.conflict_policy" {
+                    "overwrite_trash".into()
+                } else {
+                    "audit-fixture-only".into()
+                };
+            }
             Value::Number(number) => {
                 *value = if number.is_f64() {
                     json!(1.5)
@@ -192,6 +198,13 @@ mod settings_rebrand_audit {
                     json!([1, 2])
                 } else if path == "tube.blocked_channels" {
                     json!([{ "id": "audit-fixture-only", "name": "audit-fixture-only" }])
+                } else if path == "download.header_presets" {
+                    json!([{
+                        "name": "audit-fixture-only",
+                        "host_pattern": "audit-fixture-only",
+                        "headers": [["X-Audit", "1"]],
+                        "user_agent": "audit-fixture-only"
+                    }])
                 } else {
                     json!(["audit-fixture-only"])
                 };
@@ -218,8 +231,8 @@ mod settings_rebrand_audit {
             "../../tests/fixtures/settings-audit-defaults.json"
         ))
         .unwrap();
-        assert_eq!(leaf_count(&actual), 246);
-        assert_eq!(leaf_count(&expected), 246);
+        assert_eq!(leaf_count(&actual), 258);
+        assert_eq!(leaf_count(&expected), 258);
         let typed_fixture: AppSettings = serde_json::from_value(expected).unwrap();
         assert_eq!(actual, serde_json::to_value(typed_fixture).unwrap());
     }
@@ -228,7 +241,7 @@ mod settings_rebrand_audit {
     fn all_settings_keep_nondefault_values_through_the_real_codec() {
         let mut expected = serde_json::to_value(AppSettings::default()).unwrap();
         synthetic_values(&mut expected, "");
-        assert_eq!(leaf_count(&expected), 246);
+        assert_eq!(leaf_count(&expected), 258);
         let decoded: AppSettings = serde_json::from_value(expected.clone()).unwrap();
         assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
         assert_eq!(

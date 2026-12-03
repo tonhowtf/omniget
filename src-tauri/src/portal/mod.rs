@@ -122,8 +122,8 @@ pub fn bind(app: &AppHandle) {
     }
     let app2 = app.clone();
     crate::canvas::doc::host().store().subscribe(move |ev| {
-        use omniget_core::core::canvas::ops::Op;
-        use omniget_core::core::canvas::store::StoreEvent;
+        use omniget_canvas_core::canvas::ops::Op;
+        use omniget_canvas_core::canvas::store::StoreEvent;
         let StoreEvent::Patch(p) = ev else { return };
         let mut relink = false;
         for op in &p.ops {
@@ -448,7 +448,7 @@ fn persist_url(node_id: &str, url: &str) {
     if same {
         return;
     }
-    let op = omniget_core::core::canvas::ops::Op::update_node(
+    let op = omniget_canvas_core::canvas::ops::Op::update_node(
         node_id,
         json!({ "data": { "url": url } }),
     );
@@ -662,7 +662,7 @@ fn popup_portal(
             count,
         )
     })?;
-    let id = omniget_core::core::canvas::model::new_id();
+    let id = omniget_canvas_core::canvas::model::new_id();
     let title = format!("{name} #{}", count + 2);
     let spec = OpenSpec {
         node_id: id.clone(),
@@ -683,7 +683,7 @@ fn popup_portal(
         Some(features),
         Some(opener_id.clone()),
     )?;
-    let node: omniget_core::core::canvas::model::CanvasNode = serde_json::from_value(json!({
+    let node: omniget_canvas_core::canvas::model::CanvasNode = serde_json::from_value(json!({
         "id": id, "kind": "portal", "x": x, "y": y, "w": w, "h": h, "z": z, "title": title,
         "data": {
             "url": url.to_string(), "portalKind": "web", "name": title,
@@ -692,13 +692,13 @@ fn popup_portal(
         },
     }))
     .map_err(|e| format!("PORTAL_POPUP: {e}"))?;
-    let cord: omniget_core::core::canvas::model::Connection = serde_json::from_value(json!({
-        "id": omniget_core::core::canvas::model::new_id(),
+    let cord: omniget_canvas_core::canvas::model::Connection = serde_json::from_value(json!({
+        "id": omniget_canvas_core::canvas::model::new_id(),
         "from": opener_id, "to": id, "kind": "portal", "perms": [],
     }))
     .map_err(|e| format!("PORTAL_POPUP: {e}"))?;
     tauri::async_runtime::spawn(async move {
-        use omniget_core::core::canvas::ops::Op;
+        use omniget_canvas_core::canvas::ops::Op;
         let _ = crate::canvas::doc::host().store().apply(
             &sws,
             &floor,
@@ -1030,7 +1030,7 @@ pub fn report(app: &AppHandle, label: &str, kind: &str, id: Option<String>, data
 fn remove_node(node_id: &str) {
     let store = crate::canvas::doc::host().store();
     if let Some((ws, floor)) = store.locate_node(node_id) {
-        let op = omniget_core::core::canvas::ops::Op::RemoveNode {
+        let op = omniget_canvas_core::canvas::ops::Op::RemoveNode {
             id: node_id.to_string(),
         };
         let _ = store.apply(&ws, &floor, vec![op], PERSIST_ORIGIN, None);
@@ -1054,7 +1054,7 @@ pub async fn trust_cert(app: &AppHandle, node_id: &str) -> Result<PortalState, S
             .unwrap_or_default();
         if !hosts.iter().any(|h| h.eq_ignore_ascii_case(&host_name)) {
             hosts.push(host_name.to_ascii_lowercase());
-            let op = omniget_core::core::canvas::ops::Op::update_node(
+            let op = omniget_canvas_core::canvas::ops::Op::update_node(
                 node_id,
                 json!({ "data": { "trustedHosts": hosts } }),
             );

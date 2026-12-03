@@ -107,7 +107,7 @@ pub fn load_registry() -> CookieRegistry {
 pub fn save_registry(registry: &CookieRegistry) -> anyhow::Result<()> {
     let path = meta_path();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        ensure_cookie_dir(parent)?;
     }
     let serialized = serde_json::to_string_pretty(registry)?;
     let tmp = path.with_extension(format!(
@@ -197,6 +197,16 @@ pub struct IngestSource {
     pub alias_hint: Option<String>,
 }
 
+fn ensure_cookie_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    for ancestor in [dir.parent(), Some(dir)].into_iter().flatten() {
+        if ancestor.is_file() {
+            let backup = ancestor.with_extension("legacy");
+            let _ = fs::rename(ancestor, &backup);
+        }
+    }
+    fs::create_dir_all(dir)
+}
+
 pub fn write_account_file(
     domain: &str,
     slug: &str,
@@ -204,7 +214,7 @@ pub fn write_account_file(
 ) -> anyhow::Result<usize> {
     let path = account_file(domain, slug);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        ensure_cookie_dir(parent)?;
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -584,5 +594,19 @@ mod tests {
             normalize_source_url(Some("not a url"), ".youtube.com"),
             Some("https://youtube.com/".to_string())
         );
+    }
+
+    #[test]
+    fn ensure_cookie_dir_recovers_from_file_collision() {
+        let root = std::env::temp_dir().join(format!("omniget-cookie-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let colliding = root.join("youtube.com");
+        fs::write(&colliding, b"legacy cookie file").unwrap();
+
+        ensure_cookie_dir(&colliding).unwrap();
+        assert!(colliding.is_dir());
+        assert!(root.join("youtube.legacy").is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 }

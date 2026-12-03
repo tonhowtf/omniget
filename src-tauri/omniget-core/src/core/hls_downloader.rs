@@ -19,6 +19,41 @@ use crate::models::progress::ProgressUpdate;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+fn build_hls_client() -> Client {
+    let builder = crate::core::http_client::apply_global_proxy(
+        Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(300))
+            .pool_max_idle_per_host(50)
+            .pool_idle_timeout(Duration::from_secs(60)),
+    );
+    match builder.build() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("HLS client build failed, falling back to default: {}", e);
+            Client::new()
+        }
+    }
+}
+
+fn shared_hls_client() -> Client {
+    static POOL: std::sync::OnceLock<std::sync::Mutex<Option<(u64, Client)>>> =
+        std::sync::OnceLock::new();
+    let epoch = crate::core::http_client::client_epoch();
+    let lock = POOL.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        if let Some((cached_epoch, ref client)) = *guard {
+            if cached_epoch == epoch {
+                return client.clone();
+            }
+        }
+        let client = build_hls_client();
+        *guard = Some((epoch, client.clone()));
+        return client;
+    }
+    build_hls_client()
+}
+
 pub struct HlsDownloadResult {
     pub path: PathBuf,
     pub file_size: u64,
@@ -45,21 +80,7 @@ impl Default for HlsDownloader {
 
 impl HlsDownloader {
     pub fn new() -> Self {
-        let builder = crate::core::http_client::apply_global_proxy(
-            Client::builder()
-                .connect_timeout(Duration::from_secs(30))
-                .timeout(Duration::from_secs(300))
-                .pool_max_idle_per_host(50)
-                .pool_idle_timeout(Duration::from_secs(30)),
-        );
-        let client = match builder.build() {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!("HLS client build failed, falling back to default: {}", e);
-                Client::new()
-            }
-        };
-        Self::with_client(client)
+        Self::with_client(shared_hls_client())
     }
 
     pub fn with_client(client: Client) -> Self {
@@ -336,31 +357,7 @@ impl HlsDownloader {
         max_concurrent: u32,
         max_retries: u32,
     ) -> anyhow::Result<HlsDownloadResult> {
-        let text = match self.prefetched_for(m3u8_url) {
-            Some(text) => {
-                tracing::info!(
-                    "[hls] using prefetched media playlist text ({} bytes)",
-                    text.len()
-                );
-                text.to_string()
-            }
-            None => {
-                let resp = apply_request_headers(
-                    apply_referer_headers(self.client.get(m3u8_url), referer),
-                    m3u8_url,
-                    self.request_headers.as_ref(),
-                )
-                .header("User-Agent", self.effective_user_agent())
-                .send()
-                .await?;
-
-                if !resp.status().is_success() {
-                    anyhow::bail!("HTTP {} fetching playlist", resp.status());
-                }
-
-                resp.text().await?
-            }
-        };
+        let text = self.fetch_m3u8_with_retry(m3u8_url, referer, 3).await?;
 
         let (_, mut playlist) = parse_media_playlist(text.as_bytes())
             .map_err(|e| anyhow::anyhow!("Parse media playlist: {:?}", e))?;
@@ -373,10 +370,6 @@ impl HlsDownloader {
         }
 
         let total_segments = playlist.segments.len();
-
-        let encryption = self
-            .fetch_encryption_info(&playlist, m3u8_url, referer)
-            .await?;
 
         let output = PathBuf::from(output_path);
         let part_path = {
@@ -391,22 +384,31 @@ impl HlsDownloader {
         let (jobs, init_sections) = plan_segments(&playlist, m3u8_url);
         let user_agent = self.effective_user_agent().to_string();
 
-        let mut inits = Vec::with_capacity(init_sections.len());
-        for init in &init_sections {
-            let data = download_segment_with_retry(
-                &self.client,
-                &init.url,
-                init.range,
-                referer,
-                &user_agent,
-                self.request_headers.as_ref(),
-                max_retries.max(1),
-                &cancel_token,
-            )
-            .await
-            .map_err(|e| anyhow::anyhow!("Init section (EXT-X-MAP) download failed: {}", e))?;
-            inits.push(data);
-        }
+        let init_futures = init_sections.iter().map(|init| {
+            let client = &self.client;
+            let req_headers = self.request_headers.as_ref();
+            let ua = &user_agent;
+            let cancel = &cancel_token;
+            async move {
+                download_segment_with_retry(
+                    client,
+                    &init.url,
+                    init.range,
+                    referer,
+                    ua,
+                    req_headers,
+                    max_retries.max(1),
+                    cancel,
+                )
+                .await
+                .map_err(|e| anyhow::anyhow!("Init section (EXT-X-MAP) download failed: {}", e))
+            }
+        });
+
+        let (encryption, inits) = tokio::try_join!(
+            self.fetch_encryption_info(&playlist, m3u8_url, referer),
+            futures::future::try_join_all(init_futures),
+        )?;
         let init_plan: Vec<Option<usize>> = jobs.iter().map(|j| j.init).collect();
 
         let (seg_tx, seg_rx) = mpsc::channel::<(usize, Vec<u8>)>(max_concurrent as usize);

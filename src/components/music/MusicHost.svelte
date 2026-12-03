@@ -5,7 +5,14 @@
   import { musicDownloads, syncMusicDownloads } from "$lib/music/downloads.svelte";
   import { library, loadLibrary } from "$lib/music/library-store.svelte";
   import { hydrateCurrent, initPlayer, player, syncCurrent } from "$lib/music/player-store.svelte";
-  import { loadStemSets, startKaraokeSync, stopKaraokeSync } from "$lib/music/karaoke.svelte";
+  import {
+    karaoke,
+    loadStemSets,
+    setKaraokeTimerActive,
+    startKaraokeSync,
+    stemsFor,
+    stopKaraokeSync,
+  } from "$lib/music/karaoke.svelte";
   import { shellLayout } from "$lib/stores/shell-layout.svelte";
   import { registerSemantic } from "$lib/native-agent/semantic";
   import MiniPlayer from "./MiniPlayer.svelte";
@@ -33,6 +40,11 @@
     void loadStemSets();
     startKaraokeSync();
     return stopKaraokeSync;
+  });
+
+  $effect(() => {
+    const hit = stemsFor(player.current?.id);
+    setKaraokeTimerActive(Boolean(player.playing && karaoke.vocal > 0 && hit?.role === "instrumental"));
   });
 
   onMount(() => {

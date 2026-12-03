@@ -35,11 +35,11 @@ pub struct DedupeReport {
     pub errors: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn deduplicate_files(paths: Vec<String>) -> Result<DedupeReport, String> {
     let root = store_root().ok_or_else(|| "no data folder".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let mut rep = DedupeReport {
             savings_measurable: cfg!(unix),
             ..Default::default()
@@ -105,12 +105,12 @@ pub struct StoreStats {
     pub savings_measurable: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn content_store_stats() -> Result<StoreStats, String> {
     let Some(root) = store_root() else {
         return Ok(StoreStats::default());
     };
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let mut s = StoreStats {
             savings_measurable: cfg!(unix),
             ..Default::default()

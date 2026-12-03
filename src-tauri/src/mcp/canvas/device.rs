@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use omniget_core::core::canvas::model::{CanvasNode, NodeKind};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::model::{CanvasNode, NodeKind};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 

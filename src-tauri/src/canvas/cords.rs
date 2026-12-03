@@ -2,21 +2,21 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use omniget_core::core::canvas::adapters::{
+use omniget_canvas_core::canvas::adapters::{
     self, claude as claude_adapter, native as native_adapter, pty,
 };
-use omniget_core::core::canvas::answer::{self, Answer, AnswerSource};
-use omniget_core::core::canvas::envelope::{self, Envelope, Kind};
-use omniget_core::core::canvas::graph::WaitGraph;
-use omniget_core::core::canvas::limits::{self, Admission, CanvasLimits, Ledger};
-use omniget_core::core::canvas::model::{
+use omniget_canvas_core::canvas::answer::{self, Answer, AnswerSource};
+use omniget_canvas_core::canvas::envelope::{self, Envelope, Kind};
+use omniget_canvas_core::canvas::graph::WaitGraph;
+use omniget_canvas_core::canvas::limits::{self, Admission, CanvasLimits, Ledger};
+use omniget_canvas_core::canvas::model::{
     CanvasNode, Condition, Connection, ConnectionKind, NodeKind,
 };
-use omniget_core::core::canvas::notes;
-use omniget_core::core::canvas::ops::Op;
-use omniget_core::core::canvas::state::{self as node_state, Fused, Inputs, NodeState};
-use omniget_core::core::canvas::store::{self, CanvasStore, StoreEvent};
-use omniget_core::core::term::agent::{AgentSignal, AgentState, SignalSource};
+use omniget_canvas_core::canvas::notes;
+use omniget_canvas_core::canvas::ops::Op;
+use omniget_canvas_core::canvas::state::{self as node_state, Fused, Inputs, NodeState};
+use omniget_canvas_core::canvas::store::{self, CanvasStore, StoreEvent};
+use omniget_canvas_core::term::agent::{AgentSignal, AgentState, SignalSource};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -174,7 +174,7 @@ struct Inner {
     hook_turn_end_ms: HashMap<String, u64>,
     typing_ms: HashMap<String, u64>,
     refused: HashSet<String>,
-    tails: HashMap<String, omniget_core::core::canvas::session_tail::Tail>,
+    tails: HashMap<String, omniget_canvas_core::canvas::session_tail::Tail>,
     settling: HashSet<String>,
     capturing: HashSet<String>,
     turn_no: HashMap<String, u64>,
@@ -202,7 +202,7 @@ fn store() -> Arc<CanvasStore> {
     super::doc::host().store().clone()
 }
 
-fn term() -> Arc<omniget_core::core::term::session::TermManager> {
+fn term() -> Arc<omniget_canvas_core::term::session::TermManager> {
     crate::pty::term()
 }
 
@@ -328,7 +328,7 @@ pub fn cord_allowed(a: &CanvasNode, b: &CanvasNode) -> Result<(), String> {
 fn role_name(ws: &str, n: &CanvasNode) -> Option<String> {
     let id = n.data_str("roleId").filter(|r| !r.trim().is_empty())?;
     Some(
-        omniget_core::core::canvas::roles::get(&store(), ws, id)
+        omniget_canvas_core::canvas::roles::get(&store(), ws, id)
             .map(|(r, _)| r.name)
             .unwrap_or_else(|| id.to_string()),
     )
@@ -792,7 +792,7 @@ impl CanvasHost {
                 self.revoke_token(node_id, &old_id);
             }
         }
-        let env_remove = omniget_core::core::term::session::inherited_agent_session_vars();
+        let env_remove = omniget_canvas_core::term::session::inherited_agent_session_vars();
         Ok(NodeEnv {
             env,
             args,
@@ -1521,7 +1521,7 @@ impl CanvasHost {
     }
 
     fn settle_session(&'static self, node: &str, path: std::path::PathBuf) {
-        use omniget_core::core::canvas::session_tail;
+        use omniget_canvas_core::canvas::session_tail;
         let node = node.to_string();
         let (mut tail, turn) = {
             let mut g = self.lock();
@@ -1534,7 +1534,7 @@ impl CanvasHost {
         let from = tail.offset;
         tauri::async_runtime::spawn(async move {
             let read =
-                tauri::async_runtime::spawn_blocking(move || session_tail::read_from(&path, from))
+                crate::omniget_ipc::spawn_blocking(move || session_tail::read_from(&path, from))
                     .await;
             let Ok(Ok((text, next))) = read else {
                 let mut g = self.lock();
@@ -1658,7 +1658,7 @@ impl CanvasHost {
             .and_then(|t| t.terminal.clone());
         let m = term();
         let shell = tid.as_deref().and_then(|t| m.agent_kind(t))
-            == Some(omniget_core::core::term::AgentKind::Shell);
+            == Some(omniget_canvas_core::term::AgentKind::Shell);
         if shell {
             let st = store();
             let watched = st
@@ -3159,7 +3159,7 @@ pub async fn rpc(ctx: &NodeCtx, method: &str, args: serde_json::Value) -> RpcRes
     if !(method.starts_with("note.") || method.starts_with("cords.")) {
         return None;
     }
-    let r = tauri::async_runtime::spawn_blocking(move || rpc_blocking(&ctx, &method, &args))
+    let r = crate::omniget_ipc::spawn_blocking(move || rpc_blocking(&ctx, &method, &args))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -3234,7 +3234,7 @@ fn rpc_blocking(ctx: &NodeCtx, method: &str, a: &Value) -> Result<Value, String>
             let (ws, floor, me) = locate(&ctx.node_id).map_err(|e| e.message)?;
             let text = a["text"].as_str().unwrap_or("");
             let prefs = host().app().map(super::prefs::get).unwrap_or_default();
-            let base = omniget_core::core::canvas::model::default_size(&NodeKind::Note);
+            let base = omniget_canvas_core::canvas::model::default_size(&NodeKind::Note);
             let mut size = base;
             if let Some((w, h)) =
                 omniget_core::models::settings::parse_canvas_size(&prefs.defaults.note.size)
@@ -3242,13 +3242,13 @@ fn rpc_blocking(ctx: &NodeCtx, method: &str, a: &Value) -> Result<Value, String>
                 size.w = w;
                 size.h = h;
             }
-            let near = omniget_core::core::canvas::model::Point {
+            let near = omniget_canvas_core::canvas::model::Point {
                 x: me.x - size.w - 40.0,
                 y: me.y,
             };
             let spot = s
                 .read(&ws, &floor, |d| {
-                    omniget_core::core::canvas::layout::free_spot_in(
+                    omniget_canvas_core::canvas::layout::free_spot_in(
                         d,
                         size.w,
                         size.h,
@@ -3269,7 +3269,7 @@ fn rpc_blocking(ctx: &NodeCtx, method: &str, a: &Value) -> Result<Value, String>
             } else {
                 vec![Op::AddConnection {
                     connection: Connection {
-                        id: omniget_core::core::canvas::model::new_id(),
+                        id: omniget_canvas_core::canvas::model::new_id(),
                         from: ctx.node_id.clone(),
                         to: id.clone(),
                         kind: ConnectionKind::Note,
@@ -3398,7 +3398,7 @@ fn stack_note(
         .flatten()
     };
     let note_cord = |to: &str| Connection {
-        id: omniget_core::core::canvas::model::new_id(),
+        id: omniget_canvas_core::canvas::model::new_id(),
         from: me.to_string(),
         to: to.to_string(),
         kind: ConnectionKind::Note,
@@ -3490,7 +3490,7 @@ fn stack_leave_ops(stack: &CanvasNode, leaving: &[String]) -> Vec<Op> {
 }
 
 pub fn stack_file_ops(
-    d: &omniget_core::core::canvas::model::FloorDoc,
+    d: &omniget_canvas_core::canvas::model::FloorDoc,
     stack_id: &str,
     notes: &[String],
     index: Option<usize>,
@@ -3531,7 +3531,7 @@ pub fn stack_file_ops(
 }
 
 pub fn stack_unfile_ops(
-    d: &omniget_core::core::canvas::model::FloorDoc,
+    d: &omniget_canvas_core::canvas::model::FloorDoc,
     note_id: &str,
     at: Option<(f64, f64)>,
 ) -> Result<(String, Vec<Op>), String> {
@@ -3564,14 +3564,14 @@ pub fn new_stack_node(
     name: Option<&str>,
     title: Option<&str>,
 ) -> CanvasNode {
-    let size = omniget_core::core::canvas::model::default_size(&NodeKind::Stack);
+    let size = omniget_canvas_core::canvas::model::default_size(&NodeKind::Stack);
     let name = name.map(str::trim).filter(|n| !n.is_empty());
     let data = match name {
         Some(n) => json!({ "name": n, "hasCustomName": true, "tabs": [] }),
         None => json!({ "tabs": [] }),
     };
     CanvasNode {
-        id: omniget_core::core::canvas::model::new_id(),
+        id: omniget_canvas_core::canvas::model::new_id(),
         kind: NodeKind::Stack,
         x,
         y,

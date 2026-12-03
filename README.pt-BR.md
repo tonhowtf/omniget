@@ -29,6 +29,7 @@
 <p align="center">
   <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Última versão" /></a>
   <a href="https://github.com/tonhowtf/omniget/stargazers"><img src="https://img.shields.io/github/stars/tonhowtf/omniget?style=flat-square&color=F28500" alt="Estrelas no GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Downloads no GitHub" /></a>
   <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Estado do CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Licença GPL-3.0" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonhowtf/omniget"><img src="https://api.scorecard.dev/projects/github.com/tonhowtf/omniget/badge?style=flat-square" alt="OpenSSF Scorecard" /></a>
@@ -38,12 +39,23 @@
 </p>
 
 <p align="center">
+  Apoiado por <a href="https://www.coderabbit.ai">CodeRabbit</a> · <a href="https://www.greptile.com">Greptile</a> · <a href="https://icons8.com">Icons8</a> · <a href="https://www.lowping.com.br">LowPing</a> · <a href="https://signpath.org">SignPath</a> · <a href="https://squarecloud.app">Square Cloud</a>
+</p>
+
+<p align="center">
   Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
 <p align="center">
   <a href="#conecte-em-um-minuto">Conectar um agente</a> · <a href="#o-que-seu-agente-pode-fazer">Ferramentas do agente</a> · <a href="#você-continua-no-controle">Segurança</a> · <a href="#o-canvas">Canvas</a> · <a href="#o-downloader">Downloader</a> · <a href="#fique-com-o-que-é-seu">Cursos</a> · <a href="#ferramentas">Ferramentas</a> · <a href="#instalar">Instalar</a> · <a href="#perguntas-frequentes">FAQ</a> · <a href="#canais-oficiais">Canais oficiais</a>
 </p>
+
+---
+
+- **Um servidor MCP local em vez de dez.** Conecte Claude Code, Codex, Cursor, VS Code ou Gemini CLI com uma linha colada e um clique.
+- **Suas próprias sessões, nunca na nuvem.** Tudo roda localmente em `127.0.0.1` num app leve em Rust/Tauri — seus cookies, tokens e arquivos ficam no seu disco.
+- **Você continua no controle.** Um token por ferramenta, permissões por escopo e aprovação explícita na janela do OmniGet antes de ações destrutivas.
+- **Um downloader nativo completo embutido.** Cole qualquer link ou use a extensão do navegador para vídeo, áudio, galerias, torrents e cursos que você comprou — ative **Somente downloads** quando quiser só o downloader.
 
 ---
 
@@ -275,6 +287,7 @@ Cole um link, escolha a qualidade, aperte Enter. Ainda sem link? Digite algumas 
 | **Vídeo e áudio** | Extratores próprios para YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo e outros, mais todos os sites que o [yt-dlp](https://github.com/yt-dlp/yt-dlp) suporta. Até 4K, com o formato de vídeo **Mais compatível** nas Configurações para players que não abrem codecs novos, ou áudio em M4A, MP3, Opus, FLAC, WAV |
 | **Galerias** | Galerias e perfis inteiros pelo [gallery-dl](https://github.com/mikf/gallery-dl) |
 | **Arquivos** | Links magnet e `.torrent`, links diretos em partes paralelas, streams HLS, gravação de lives |
+| **Papers e modelos** | Links do arXiv salvam o PDF e uma cópia em Markdown com as fórmulas em LaTeX, pronta para o seu agente. Arquivos de modelos e datasets do Hugging Face e anexos de releases do GitHub, com retomada |
 | **Telegram** | Mensagens, álbuns, intervalos e conversas inteiras com a sua própria conta |
 | **A fila** | Retoma, tenta de novo com espera crescente, regras por site, canais seguidos, limite de velocidade, pool de proxies, sobrevive a um reinício |
 | **Extensão de navegador** | Chrome, Edge, Brave e Firefox: mande uma página ou a mídia dela para o OmniGet com o seu login |

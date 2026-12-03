@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use omniget_core::core::term::session::{FrameSink, TermManager};
+use omniget_canvas_core::term::session::{FrameSink, TermManager};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::AppHandle;
 

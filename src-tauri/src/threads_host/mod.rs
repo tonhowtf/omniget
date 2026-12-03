@@ -829,7 +829,7 @@ fn spawn_boot(host: Arc<ThreadsHost>, llm: Arc<crate::llm_manager::LlmManager>) 
         let dir = llm.coordinator().dir().map(|d| d.to_path_buf());
         if let Some(dir) = dir {
             let engine = host.engine.clone();
-            let report = tokio::task::spawn_blocking(move || {
+            let report = omniget_core::core::blocking::spawn_blocking(move || {
                 omniget_core::core::threads::migrate::migrate_conversations(&engine, &dir, |id| {
                     omniget_core::core::llm::code_tools::workspace_of(id)
                 })

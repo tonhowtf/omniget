@@ -2,10 +2,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
-use omniget_core::core::canvas::envs;
-use omniget_core::core::canvas::model::NodeKind;
-use omniget_core::core::canvas::notes::revision;
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::envs;
+use omniget_canvas_core::canvas::model::NodeKind;
+use omniget_canvas_core::canvas::notes::revision;
+use omniget_canvas_core::canvas::store::CanvasStore;
 use omniget_core::core::vcs::checkpoint;
 use omniget_core::core::vcs::diff::{self, DiffOptions, DiffResult};
 use omniget_core::core::vcs::repo::{self, GitCtx, RepoStatus};
@@ -78,7 +78,7 @@ fn store(app: &AppHandle) -> std::sync::Arc<CanvasStore> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_FILES_IO: {e}"))?
 }
@@ -306,7 +306,7 @@ fn read_file(root: &Path, abs: &Path) -> Result<FileText, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_list(
     app: AppHandle,
     workspace_id: String,
@@ -360,7 +360,7 @@ pub async fn canvas_files_list(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_read(
     app: AppHandle,
     workspace_id: String,
@@ -376,7 +376,7 @@ pub async fn canvas_files_read(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_file_node_preview(
     app: AppHandle,
     workspace_id: String,
@@ -449,7 +449,7 @@ fn write_replace(root: &Path, abs: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_write(
     app: AppHandle,
     workspace_id: String,
@@ -484,7 +484,7 @@ pub async fn canvas_files_write(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_create(
     app: AppHandle,
     workspace_id: String,
@@ -526,7 +526,7 @@ pub async fn canvas_files_create(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_rename(
     app: AppHandle,
     workspace_id: String,
@@ -551,7 +551,7 @@ pub async fn canvas_files_rename(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_delete(
     app: AppHandle,
     workspace_id: String,
@@ -585,7 +585,7 @@ pub async fn canvas_files_delete(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_search(
     app: AppHandle,
     workspace_id: String,
@@ -720,7 +720,7 @@ fn glob_match(p: &[u8], t: &[u8]) -> bool {
     pi == p.len()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_git_status(
     app: AppHandle,
     workspace_id: String,
@@ -731,7 +731,7 @@ pub async fn canvas_files_git_status(
     Ok(repo::status(&root).await?)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_git_diff(
     app: AppHandle,
     workspace_id: String,
@@ -1395,7 +1395,7 @@ async fn git_op(
     Ok(r)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_git_op(
     app: AppHandle,
     workspace_id: String,
@@ -1421,7 +1421,7 @@ pub async fn canvas_files_git_op(
     git_op(&ctx, &prefix, &action, &args.unwrap_or_default(), &trash).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_kind(paths: Vec<String>) -> Result<Vec<bool>, String> {
     blocking(move || {
         Ok(paths
@@ -1458,7 +1458,7 @@ pub struct PathHit {
     pub is_dir: bool,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_paths_probe(
     paths: Vec<String>,
     base: Option<String>,
@@ -1480,7 +1480,7 @@ pub async fn canvas_paths_probe(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_image_data(
     path: String,
     base: Option<String>,
@@ -1505,7 +1505,7 @@ pub async fn canvas_image_data(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_definition(
     app: AppHandle,
     workspace_id: String,
@@ -1786,7 +1786,7 @@ async fn remote_read(rec: &envs::EnvRecord, root: &str, rel: &str) -> Result<Fil
     Ok(remote_text(&root, &rel, &abs, body, size))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_files_remote(
     app: AppHandle,
     workspace_id: String,

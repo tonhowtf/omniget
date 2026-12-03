@@ -626,7 +626,7 @@ async fn streams(video_id: &str, music: bool, force_ytdlp: bool) -> Result<Strea
     Ok(set)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_streams(
     app: AppHandle,
     video_id: String,
@@ -636,7 +636,7 @@ pub async fn tube_streams(
     streams(&video_id, music, false).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_streams_fallback(
     app: AppHandle,
     video_id: String,

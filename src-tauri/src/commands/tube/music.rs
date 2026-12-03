@@ -15,7 +15,7 @@ async fn browse(browse_id: &str, params: Option<&str>) -> Result<Value, String> 
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_home(params: Option<String>) -> Result<Page, String> {
     let json = browse("FEmusic_home", params.as_deref().filter(|p| !p.is_empty())).await?;
     let mut page = pm::music_home(&json);
@@ -23,14 +23,14 @@ pub async fn tube_music_home(params: Option<String>) -> Result<Page, String> {
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_explore() -> Result<Page, String> {
     let mut page = pm::music_browse(&browse("FEmusic_explore", None).await?);
     filter_page(&mut page, FilterCtx::Music);
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_browse(browse_id: String, params: Option<String>) -> Result<Page, String> {
     let json = browse(&browse_id, params.as_deref().filter(|p| !p.is_empty())).await?;
     let mut page = pm::music_browse(&json);
@@ -38,7 +38,7 @@ pub async fn tube_music_browse(browse_id: String, params: Option<String>) -> Res
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_search(query: String, filter: Option<String>) -> Result<Page, String> {
     let query = query.trim().to_string();
     if query.is_empty() {
@@ -54,7 +54,7 @@ pub async fn tube_music_search(query: String, filter: Option<String>) -> Result<
     Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_album(browse_id: String) -> Result<AlbumPage, String> {
     Ok(pm::music_album(
         &browse(&browse_id, None).await?,
@@ -62,7 +62,7 @@ pub async fn tube_music_album(browse_id: String) -> Result<AlbumPage, String> {
     ))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_artist(browse_id: String) -> Result<ArtistPage, String> {
     let mut page = pm::music_artist(&browse(&browse_id, None).await?, &browse_id);
     for shelf in page.shelves.iter_mut() {
@@ -80,7 +80,7 @@ fn vl(id: &str) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_playlist(id: String) -> Result<PlaylistPage, String> {
     let bare = id.trim_start_matches("VL").to_string();
     let mut page = pm::music_playlist(&browse(&vl(&id), None).await?, &bare);
@@ -113,7 +113,7 @@ async fn next(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_next(
     video_id: String,
     playlist_id: Option<String>,
@@ -169,7 +169,7 @@ async fn lrclib_lyrics(
     Ok(lrc::lrclib_pick(&http::get_json(&url).await?, duration_s))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_lyrics(
     video_id: String,
     title: String,
@@ -199,7 +199,7 @@ pub async fn tube_music_lyrics(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_related(browse_id: String) -> Result<Page, String> {
     let mut page = pm::music_related(&browse(&browse_id, None).await?);
     filter_page(&mut page, FilterCtx::Music);
@@ -219,7 +219,7 @@ fn library_browse_id(kind: &str) -> Option<&'static str> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn tube_music_library(kind: String) -> Result<Page, String> {
     if !account::is_logged_in() {
         return Ok(Page::default());

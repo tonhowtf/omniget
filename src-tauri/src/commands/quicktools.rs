@@ -1,8 +1,8 @@
-use omniget_core::core::quicktools::awake::{AwakeView, Mode, MODES};
-use omniget_core::core::quicktools::monitor::{self, Stats};
-use omniget_core::core::quicktools::snippets::Snippet;
-use omniget_core::core::quicktools::volume::{self, Target};
-use omniget_core::core::quicktools::{capabilities, Capabilities, QuickError};
+use omniget_devtools::quicktools::awake::{AwakeView, Mode, MODES};
+use omniget_devtools::quicktools::monitor::{self, Stats};
+use omniget_devtools::quicktools::snippets::Snippet;
+use omniget_devtools::quicktools::volume::{self, Target};
+use omniget_devtools::quicktools::{capabilities, Capabilities, QuickError};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::AppHandle;
@@ -18,7 +18,7 @@ const PREVIEW_CHARS: usize = 200;
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, QuickError> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(work)
+    omniget_core::core::blocking::spawn_blocking(work)
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.wire())
@@ -38,7 +38,7 @@ pub struct Status {
     snippets: Vec<Snippet>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_status() -> Result<Status, String> {
     blocking(|| {
         let store = quick_panel::store();
@@ -52,12 +52,12 @@ pub async fn quicktools_status() -> Result<Status, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_awake_set(mode: String) -> Result<AwakeView, String> {
     blocking(move || quick_panel::awake_set(self::mode(&mode)?)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_system_stats(app: AppHandle) -> Result<Stats, String> {
     let open = quick_panel::visible(&app);
     blocking(move || {
@@ -70,12 +70,12 @@ pub async fn quicktools_system_stats(app: AppHandle) -> Result<Stats, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_volume_list() -> Result<Vec<Target>, String> {
     volume::list().await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_volume_set(
     id: String,
     volume: Option<u8>,
@@ -84,7 +84,7 @@ pub async fn quicktools_volume_set(
     volume::set(&id, volume, muted).await.map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_snippet_save(
     id: Option<u32>,
     name: String,
@@ -97,7 +97,7 @@ pub async fn quicktools_snippet_save(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_snippet_delete(id: u32) -> Result<Vec<Snippet>, String> {
     blocking(move || {
         quick_panel::snippet_delete(id)?;
@@ -106,7 +106,7 @@ pub async fn quicktools_snippet_delete(id: u32) -> Result<Vec<Snippet>, String> 
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_snippet_copy(app: AppHandle, id: u32) -> Result<(), String> {
     blocking(move || {
         let text = quick_panel::store().snippet(id)?.text.clone();
@@ -115,7 +115,7 @@ pub async fn quicktools_snippet_copy(app: AppHandle, id: u32) -> Result<(), Stri
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_clipboard(
     app: AppHandle,
     enabled: Option<bool>,
@@ -129,7 +129,7 @@ pub async fn quicktools_clipboard(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_clipboard_act(
     app: AppHandle,
     op: String,
@@ -142,12 +142,12 @@ pub async fn quicktools_clipboard_act(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_open(app: AppHandle, target: String) -> Result<(), String> {
     quick_panel::open(&app, &target).map_err(|e| e.wire())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn quicktools_close(app: AppHandle) -> Result<(), String> {
     quick_panel::hide(&app);
     Ok(())

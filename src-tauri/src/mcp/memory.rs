@@ -113,7 +113,7 @@ pub async fn call(_app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resu
             let d = db.clone();
             let c = ctx.clone();
             let q2 = q.clone();
-            let probe = tokio::task::spawn_blocking(move || {
+            let probe = omniget_core::core::blocking::spawn_blocking(move || {
                 memory::search_explained(&d, &c, &q2, limit, now_ms())
             })
             .await

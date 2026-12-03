@@ -729,7 +729,7 @@ pub async fn call(
             owned(&db, p, &request.mission_id)?;
             let permit = super::artifacts::admit()?;
             let (db, p) = (db.clone(), p.clone());
-            tokio::task::spawn_blocking(move || {
+            omniget_core::core::blocking::spawn_blocking(move || {
                 let _permit = permit;
                 mission_artifacts(&db, &p, &request)
             })

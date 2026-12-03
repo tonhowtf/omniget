@@ -581,7 +581,7 @@ async fn call_tool(grant: &Grant, name: &str, args: Value) -> Value {
             grant.bot_id.clone(),
             name.to_string(),
         );
-        let out = tokio::task::spawn_blocking(move || {
+        let out = crate::core::blocking::spawn_blocking(move || {
             super::authority::execute_files(&conv, &bot, &tool, &args)
         })
         .await;

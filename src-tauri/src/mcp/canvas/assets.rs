@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use omniget_core::core::canvas::assets::{self, AssetRef};
-use omniget_core::core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::assets::{self, AssetRef};
+use omniget_canvas_core::canvas::store::CanvasStore;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 

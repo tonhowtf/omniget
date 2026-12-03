@@ -75,7 +75,7 @@ pub fn mark_downloaded(
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn list_channel_videos(
     url: String,
     start: Option<u32>,

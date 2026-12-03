@@ -259,19 +259,28 @@ pub async fn embed_metadata(
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
     let temp_output = temp_dir.join(format!(".omniget_meta_{}.{}", uuid::Uuid::new_v4(), ext));
 
+    let ext_lower = ext.to_lowercase();
     let is_audio_only = matches!(
-        ext.to_lowercase().as_str(),
+        ext_lower.as_str(),
         "mp3" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "wav" | "wma"
     );
+    let is_video_cover_capable = matches!(ext_lower.as_str(), "mp4" | "m4v" | "mov");
 
-    let thumbnail_path = if embed_thumbnail && is_audio_only {
+    let mut owned_temp_thumb = false;
+    let thumbnail_path = if embed_thumbnail && (is_audio_only || is_video_cover_capable) {
         if let Some(ref url) = metadata.thumbnail_url {
-            match download_thumbnail(http_client, url, temp_dir).await {
+            match crate::core::thumbnail_cache::get_or_fetch(http_client, url).await {
                 Ok(p) => Some(p),
-                Err(e) => {
-                    tracing::warn!("Failed to download thumbnail: {}", e);
-                    None
-                }
+                Err(_) => match download_thumbnail(http_client, url, temp_dir).await {
+                    Ok(p) => {
+                        owned_temp_thumb = true;
+                        Some(p)
+                    }
+                    Err(e) => {
+                        tracing::warn!("Failed to download thumbnail: {}", e);
+                        None
+                    }
+                },
             }
         } else {
             None
@@ -280,66 +289,80 @@ pub async fn embed_metadata(
         None
     };
 
-    let mut args: Vec<String> = vec![
-        "-y".to_string(),
-        "-i".to_string(),
-        file.to_string_lossy().to_string(),
-    ];
+    let build_args = |thumb: Option<&Path>| -> Vec<String> {
+        let mut args: Vec<String> = vec![
+            "-y".to_string(),
+            "-i".to_string(),
+            file.to_string_lossy().to_string(),
+        ];
+        if let Some(t) = thumb {
+            args.extend(["-i".to_string(), t.to_string_lossy().to_string()]);
+            if is_audio_only {
+                args.extend([
+                    "-map".to_string(),
+                    "0:a".to_string(),
+                    "-map".to_string(),
+                    "1:v".to_string(),
+                    "-c".to_string(),
+                    "copy".to_string(),
+                    "-disposition:v:0".to_string(),
+                    "attached_pic".to_string(),
+                ]);
+            } else {
+                args.extend([
+                    "-map".to_string(),
+                    "0:v:0".to_string(),
+                    "-map".to_string(),
+                    "0:a?".to_string(),
+                    "-map".to_string(),
+                    "0:s?".to_string(),
+                    "-map".to_string(),
+                    "1:v:0".to_string(),
+                    "-c".to_string(),
+                    "copy".to_string(),
+                    "-disposition:v:1".to_string(),
+                    "attached_pic".to_string(),
+                ]);
+            }
+        } else {
+            args.extend([
+                "-map".to_string(),
+                "0".to_string(),
+                "-c".to_string(),
+                "copy".to_string(),
+            ]);
+        }
 
-    if let Some(ref thumb) = thumbnail_path {
-        args.extend(["-i".to_string(), thumb.to_string_lossy().to_string()]);
-    }
+        if matches!(ext_lower.as_str(), "mp4" | "m4v" | "m4a" | "mov") {
+            args.extend(["-movflags".to_string(), "+faststart".to_string()]);
+        }
+        if let Some(ref v) = metadata.title {
+            args.extend(["-metadata".to_string(), format!("title={}", v)]);
+        }
+        if let Some(ref v) = metadata.artist {
+            args.extend(["-metadata".to_string(), format!("artist={}", v)]);
+        }
+        if let Some(ref v) = metadata.album {
+            args.extend(["-metadata".to_string(), format!("album={}", v)]);
+        }
+        if let Some(ref v) = metadata.track_number {
+            args.extend(["-metadata".to_string(), format!("track={}", v)]);
+        }
+        if let Some(ref v) = metadata.genre {
+            args.extend(["-metadata".to_string(), format!("genre={}", v)]);
+        }
+        if let Some(ref v) = metadata.year {
+            args.extend(["-metadata".to_string(), format!("date={}", v)]);
+        }
+        if let Some(ref v) = metadata.comment {
+            args.extend(["-metadata".to_string(), format!("comment={}", v)]);
+        }
+        args.push(temp_output.to_string_lossy().to_string());
+        args
+    };
 
-    if let Some(ref thumb) = thumbnail_path {
-        let _ = thumb;
-        args.extend([
-            "-map".to_string(),
-            "0:a".to_string(),
-            "-map".to_string(),
-            "1:v".to_string(),
-            "-c".to_string(),
-            "copy".to_string(),
-            "-disposition:v:0".to_string(),
-            "attached_pic".to_string(),
-        ]);
-    } else {
-        args.extend([
-            "-map".to_string(),
-            "0".to_string(),
-            "-c".to_string(),
-            "copy".to_string(),
-        ]);
-    }
-
-    if matches!(ext.to_lowercase().as_str(), "mp4" | "m4v" | "m4a" | "mov") {
-        args.extend(["-movflags".to_string(), "+faststart".to_string()]);
-    }
-
-    if let Some(ref v) = metadata.title {
-        args.extend(["-metadata".to_string(), format!("title={}", v)]);
-    }
-    if let Some(ref v) = metadata.artist {
-        args.extend(["-metadata".to_string(), format!("artist={}", v)]);
-    }
-    if let Some(ref v) = metadata.album {
-        args.extend(["-metadata".to_string(), format!("album={}", v)]);
-    }
-    if let Some(ref v) = metadata.track_number {
-        args.extend(["-metadata".to_string(), format!("track={}", v)]);
-    }
-    if let Some(ref v) = metadata.genre {
-        args.extend(["-metadata".to_string(), format!("genre={}", v)]);
-    }
-    if let Some(ref v) = metadata.year {
-        args.extend(["-metadata".to_string(), format!("date={}", v)]);
-    }
-    if let Some(ref v) = metadata.comment {
-        args.extend(["-metadata".to_string(), format!("comment={}", v)]);
-    }
-
-    args.push(temp_output.to_string_lossy().to_string());
-
-    let output = crate::core::process::command("ffmpeg")
+    let args = build_args(thumbnail_path.as_deref());
+    let mut output = crate::core::process::command("ffmpeg")
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -347,8 +370,23 @@ pub async fn embed_metadata(
         .await
         .map_err(|e| anyhow!("Failed to run ffmpeg: {}", e))?;
 
-    if let Some(ref thumb) = thumbnail_path {
-        let _ = std::fs::remove_file(thumb);
+    if !output.status.success() && thumbnail_path.is_some() {
+        let _ = std::fs::remove_file(&temp_output);
+        tracing::warn!("ffmpeg cover embed failed, retrying metadata-only");
+        let fallback_args = build_args(None);
+        output = crate::core::process::command("ffmpeg")
+            .args(&fallback_args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .await
+            .map_err(|e| anyhow!("Failed to run ffmpeg: {}", e))?;
+    }
+
+    if owned_temp_thumb {
+        if let Some(ref thumb) = thumbnail_path {
+            let _ = std::fs::remove_file(thumb);
+        }
     }
 
     if !output.status.success() {

@@ -110,7 +110,7 @@ export function routeFromYoutubeUrl(raw: string): Route | null {
     const id = u.pathname.slice(1).split("/")[0];
     return id ? { name: "watch", id, t: Number(u.searchParams.get("t")) || null } : null;
   }
-  if (!host.endsWith("youtube.com")) return null;
+  if (host !== "youtube.com" && !host.endsWith(".youtube.com")) return null;
   const p = u.pathname;
   if (p === "/watch" && u.searchParams.get("v")) {
     return { name: "watch", id: u.searchParams.get("v")!, list: u.searchParams.get("list"), t: Number(u.searchParams.get("t")?.replace("s", "")) || null };

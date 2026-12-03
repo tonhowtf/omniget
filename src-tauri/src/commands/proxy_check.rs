@@ -132,7 +132,7 @@ async fn trace(proxy: Option<&str>) -> RouteResult {
 }
 
 #[cfg(not(target_os = "android"))]
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn check_proxy(proxy: Option<String>, url: Option<String>) -> Result<ProxyCheck, String> {
     let proxy = match proxy.filter(|p| !p.trim().is_empty()) {
         Some(p) => normalize_proxy(&p)?,

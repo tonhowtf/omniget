@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use omniget_core::core::canvas::roles::{self, Role, RoleInfo, RoleInput, Scope};
-use omniget_core::core::canvas::store::{CanvasStore, ORIGIN_USER};
+use omniget_canvas_core::canvas::roles::{self, Role, RoleInfo, RoleInput, Scope};
+use omniget_canvas_core::canvas::store::{CanvasStore, ORIGIN_USER};
 use tauri::AppHandle;
 
 fn store(app: &AppHandle) -> Arc<CanvasStore> {
@@ -13,7 +13,7 @@ fn store(app: &AppHandle) -> Arc<CanvasStore> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
@@ -26,7 +26,7 @@ fn scope_ws(scope: &str, ws: &str) -> Result<Option<String>, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_list(
     app: AppHandle,
     workspace_id: String,
@@ -44,7 +44,7 @@ pub async fn canvas_roles_get(
     blocking(move || Ok(roles::get(&s, &workspace_id, &role_id).map(|(r, _)| r))).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_save(
     app: AppHandle,
     workspace_id: String,
@@ -80,7 +80,7 @@ pub async fn canvas_roles_save(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_delete(
     app: AppHandle,
     workspace_id: String,
@@ -107,7 +107,7 @@ pub async fn canvas_roles_delete(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_assign(
     app: AppHandle,
     workspace_id: String,
@@ -121,7 +121,7 @@ pub async fn canvas_roles_assign(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_discover(
     app: AppHandle,
     workspace_id: String,
@@ -141,7 +141,7 @@ pub async fn canvas_roles_discover(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_roles_import(
     app: AppHandle,
     workspace_id: String,

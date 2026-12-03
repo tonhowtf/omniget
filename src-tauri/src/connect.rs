@@ -756,12 +756,12 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    omniget_core::core::blocking::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn connect_pending() -> Vec<ConnectRequest> {
     store()
         .lock()
@@ -775,7 +775,7 @@ pub fn connect_pending() -> Vec<ConnectRequest> {
         .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_answer(
     app: AppHandle,
     id: String,
@@ -823,7 +823,7 @@ pub async fn connect_answer(
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_tools() -> Result<Vec<ToolView>, String> {
     blocking(|| {
         let env = Env::system().map_err(String::from)?;
@@ -867,7 +867,7 @@ pub async fn connect_tools() -> Result<Vec<ToolView>, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_tool(
     app: AppHandle,
     client: String,
@@ -893,7 +893,7 @@ pub async fn connect_tool(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn connect_install_skill(targets: Vec<String>) -> Result<Value, String> {
     blocking(move || {
         let env = Env::system().map_err(String::from)?;
@@ -924,7 +924,7 @@ pub async fn connect_install_skill(targets: Vec<String>) -> Result<Value, String
     .await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn connect_prompt(app: AppHandle) -> String {
     format!(
         "Connect to OmniGet: run curl -s \"http://127.0.0.1:{}/connect\" and follow the steps.",

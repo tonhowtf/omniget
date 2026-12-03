@@ -8,26 +8,28 @@ use omniget_core::core::palette::{self, Extraction, LoadOutcome};
 
 const MAX_EXPORT_BYTES: usize = 16 * 1024 * 1024;
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn palette_projects_load() -> Result<LoadOutcome, String> {
-    tokio::task::spawn_blocking(palette::load)
+    omniget_core::core::blocking::spawn_blocking(palette::load)
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn palette_projects_save(data: Value) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || palette::save(&data))
+    omniget_core::core::blocking::spawn_blocking(move || palette::save(&data))
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn palette_extract(path: String, count: u32) -> Result<Extraction, String> {
     let path = PathBuf::from(path);
-    tokio::task::spawn_blocking(move || palette::extract_from_path(&path, count as usize))
-        .await
-        .map_err(|e| e.to_string())?
+    omniget_core::core::blocking::spawn_blocking(move || {
+        palette::extract_from_path(&path, count as usize)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn extension_of(name: &str) -> Option<String> {
@@ -36,7 +38,7 @@ fn extension_of(name: &str) -> Option<String> {
         .filter(|ext| matches!(ext.as_str(), "css" | "scss" | "json"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn palette_save_file(
     app: AppHandle,
     contents: String,
@@ -52,7 +54,7 @@ pub async fn palette_save_file(
         .to_string();
     let ext = extension_of(&name)
         .ok_or_else(|| "Only .css, .scss and .json files can be saved from Palette.".to_string())?;
-    tokio::task::spawn_blocking(move || {
+    omniget_core::core::blocking::spawn_blocking(move || {
         let picked = app
             .dialog()
             .file()

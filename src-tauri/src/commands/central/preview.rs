@@ -3,7 +3,7 @@ use tauri::{AppHandle, Webview};
 
 use crate::preview::{self};
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn preview_report(
     app: AppHandle,
     webview: Webview,

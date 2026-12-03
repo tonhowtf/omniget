@@ -596,7 +596,10 @@ pub async fn resolve(
             dir: d,
             dev: true,
         }),
-        None => find_for(url),
+        None => {
+            super::market::auto_update_for(url).await;
+            find_for(url)
+        }
     };
     let tab_id = tab_id.or_else(|| {
         browser::current().and_then(|b| {
@@ -1368,9 +1371,11 @@ async fn run_script(
         .replace("export function", "function")
         .replace("export default ", "");
     let handle = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || run_blocking(handle, c, source, url, tab_id, call, options))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::core::blocking::spawn_blocking(move || {
+        run_blocking(handle, c, source, url, tab_id, call, options)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn run_blocking(

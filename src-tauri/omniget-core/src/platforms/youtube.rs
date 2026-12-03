@@ -558,6 +558,11 @@ mod tests {
             torrent_upnp: false,
             torrent_stop_seeding: false,
             playlist_number_files: true,
+            pause_flag: None,
+            conflict_policy: None,
+            preserve_last_modified: false,
+            torrent_seed_ratio_limit: 0.0,
+            torrent_seed_time_limit_minutes: 0,
         }
     }
 

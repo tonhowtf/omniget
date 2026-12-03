@@ -1,6 +1,11 @@
 const MENU_ID = "omniget-download";
+const DRAFT_MENU_ID = "omniget-download-draft";
 const PAGE_MENU_ID = "omniget-download-page";
 const SELECTION_MENU_ID = "omniget-download-selection";
+const SAVE_PAGE_HTML_ID = "omniget-save-page-html";
+const CLONE_SITE_ID = "omniget-clone-site";
+const SUBTITLES_MENU_ID = "omniget-download-subtitles";
+const SHARE_AI_MENU_ID = "omniget-share-ai";
 
 const MAX_SELECTION_LINKS = 20;
 
@@ -20,6 +25,11 @@ export function registerContextMenu() {
       contexts: ["link", "video", "audio", "image"],
     });
     chrome.contextMenus.create({
+      id: DRAFT_MENU_ID,
+      title: title("context_menu_save_as", "Save As with OmniGet…"),
+      contexts: ["link", "video", "audio", "image"],
+    });
+    chrome.contextMenus.create({
       id: PAGE_MENU_ID,
       title: title("context_menu_download_page", "Download this page with OmniGet"),
       contexts: ["page"],
@@ -30,11 +40,64 @@ export function registerContextMenu() {
       title: title("context_menu_download_selection", "Download the links in the selection with OmniGet"),
       contexts: ["selection"],
     });
+    chrome.contextMenus.create({
+      id: SUBTITLES_MENU_ID,
+      title: title("context_menu_subtitles", "Download subtitles (.srt) with OmniGet"),
+      contexts: ["page", "link", "video"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+    chrome.contextMenus.create({
+      id: SHARE_AI_MENU_ID,
+      title: title("context_menu_share_ai", "Send video to AI (transcript + keyframes)"),
+      contexts: ["page", "link", "video"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+    chrome.contextMenus.create({
+      id: SAVE_PAGE_HTML_ID,
+      title: title("context_menu_save_page_html", "Save this page offline (.html) to Gallery"),
+      contexts: ["page"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+    chrome.contextMenus.create({
+      id: CLONE_SITE_ID,
+      title: title("context_menu_clone_site", "Clone site offline to Gallery…"),
+      contexts: ["page"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
   });
 }
 
 export function isContextMenuId(id) {
-  return id === MENU_ID || id === PAGE_MENU_ID || id === SELECTION_MENU_ID;
+  return (
+    id === MENU_ID ||
+    id === DRAFT_MENU_ID ||
+    id === PAGE_MENU_ID ||
+    id === SELECTION_MENU_ID ||
+    id === SAVE_PAGE_HTML_ID ||
+    id === CLONE_SITE_ID ||
+    id === SUBTITLES_MENU_ID ||
+    id === SHARE_AI_MENU_ID
+  );
+}
+
+export function isDraftMenuId(id) {
+  return id === DRAFT_MENU_ID;
+}
+
+export function isSavePageMenuId(id) {
+  return id === SAVE_PAGE_HTML_ID;
+}
+
+export function isCloneSiteMenuId(id) {
+  return id === CLONE_SITE_ID;
+}
+
+export function isSubtitlesMenuId(id) {
+  return id === SUBTITLES_MENU_ID;
+}
+
+export function isShareAiMenuId(id) {
+  return id === SHARE_AI_MENU_ID;
 }
 
 function httpUrl(raw) {
@@ -66,7 +129,7 @@ export function linksInText(text, max = MAX_SELECTION_LINKS) {
 
 export function urlsForMenuClick(info) {
   if (!info) return [];
-  if (info.menuItemId === MENU_ID) {
+  if (info.menuItemId === MENU_ID || info.menuItemId === DRAFT_MENU_ID) {
     const url = httpUrl(info.linkUrl || info.srcUrl || "");
     return url ? [url] : [];
   }

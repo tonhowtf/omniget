@@ -40,6 +40,9 @@ impl AnthropicProvider {
         }
         let client = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
             .connect_timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .http2_keep_alive_interval(Duration::from_secs(30))
+            .http2_keep_alive_while_idle(true)
             .build()
             .map_err(|e| LlmError::new(ERR_LLM_NET, format!("HTTP client: {}", e)))?;
         Ok(Self {

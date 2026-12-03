@@ -8,9 +8,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
-use omniget_core::core::canvas::model::{is_safe_id, NodeKind, NoteData};
-use omniget_core::core::canvas::store::CanvasStore;
-use omniget_core::core::canvas::{assets, chat, notes};
+use omniget_canvas_core::canvas::model::{is_safe_id, NodeKind, NoteData};
+use omniget_canvas_core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::{assets, chat, notes};
 use serde_json::{json, Value};
 
 use crate::local_bridge_remote::{self as lbr, Peer, RemoteDevice, Scope};
@@ -86,7 +86,7 @@ fn reply(r: Result<Value, String>, d: &RemoteDevice) -> Response {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }

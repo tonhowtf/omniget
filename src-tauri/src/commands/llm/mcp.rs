@@ -180,13 +180,13 @@ async fn rows(reg: &Arc<McpRegistry>) -> Vec<McpServerRowDto> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_mcp_list() -> Result<Vec<McpServerRowDto>, String> {
     let reg = need_registry()?;
     Ok(rows(&reg).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_mcp_upsert(config: McpServerConfig) -> Result<Vec<McpServerRowDto>, String> {
     let reg = need_registry()?;
     let stored = reg.get(&config.id);
@@ -271,7 +271,7 @@ fn restore_secrets(vault: &dyn SecretStore, undo: SecretUndo) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_mcp_remove(id: String) -> Result<Vec<McpServerRowDto>, String> {
     if !valid_id(&id) {
         return Err(format!("{ERR_CONFIG}: id"));
@@ -281,7 +281,7 @@ pub async fn llm_mcp_remove(id: String) -> Result<Vec<McpServerRowDto>, String> 
     Ok(rows(&reg).await)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn llm_mcp_test(id: String) -> Result<McpTestResultDto, String> {
     if !valid_id(&id) {
         return Err(format!("{ERR_CONFIG}: id"));

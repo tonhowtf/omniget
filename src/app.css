@@ -778,6 +778,9 @@ video {
 
 [data-window-blurred] *,
 [data-window-blurred] *::before,
-[data-window-blurred] *::after {
+[data-window-blurred] *::after,
+:root.app-hidden *,
+:root.app-hidden *::before,
+:root.app-hidden *::after {
   animation-play-state: paused !important;
 }

@@ -6,8 +6,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::asr;
-use omniget_core::core::studio::{self, job, Probe, RenderOutcome, RenderRequest, Tools};
+use omniget_audio::asr;
+use omniget_convert::studio::{self, job, Probe, RenderOutcome, RenderRequest, Tools};
 
 static JOBS: Mutex<Option<HashMap<String, CancellationToken>>> = Mutex::new(None);
 
@@ -74,7 +74,7 @@ pub struct StudioTranscript {
     pub segments: Vec<StudioSegment>,
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_tools() -> Tools {
     omniget_core::core::ffmpeg::reset_ffmpeg_available_cache();
     if !omniget_core::core::ffmpeg::is_ffmpeg_available().await {
@@ -83,19 +83,19 @@ pub async fn studio_tools() -> Tools {
     studio::tools().await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_probe(app: AppHandle, path: String) -> Result<Probe, String> {
     let probe = studio::probe(Path::new(&path)).await?;
     let _ = app.asset_protocol_scope().allow_file(&path);
     Ok(probe)
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn studio_asr_status() -> asr::Status {
     asr::status()
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_asr_install(
     app: AppHandle,
     model: Option<String>,
@@ -131,7 +131,7 @@ pub async fn studio_asr_install(
         })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_transcribe(
     app: AppHandle,
     job_id: String,
@@ -182,7 +182,7 @@ pub async fn studio_transcribe(
     })
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_render(
     app: AppHandle,
     job_id: String,
@@ -222,7 +222,7 @@ pub async fn studio_render(
     result
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn studio_cancel(job_id: String) {
     if let Ok(map) = JOBS.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&job_id)) {
@@ -231,7 +231,7 @@ pub fn studio_cancel(job_id: String) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_save_text(path: String, contents: String) -> Result<(), String> {
     subtitle_only(&path)?;
     tokio::fs::write(&path, contents)
@@ -239,7 +239,7 @@ pub async fn studio_save_text(path: String, contents: String) -> Result<(), Stri
         .map_err(|e| format!("Could not save the file: {e}."))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn studio_read_text(path: String) -> Result<String, String> {
     subtitle_only(&path)?;
     let meta = tokio::fs::metadata(&path)

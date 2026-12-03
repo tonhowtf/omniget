@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
-use omniget_core::core::fonts::{
+use omniget_convert::fonts::{
     catalog, install, scan, CatalogFont, FileState, FontDetails, InstallOutcome, InstalledFamily,
 };
 
@@ -40,30 +40,30 @@ fn unregister(job_id: &str) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn fonts_installed(refresh: Option<bool>) -> Result<Vec<InstalledFamily>, String> {
     let refresh = refresh.unwrap_or(false);
-    tokio::task::spawn_blocking(move || scan::installed(refresh))
+    omniget_core::core::blocking::spawn_blocking(move || scan::installed(refresh))
         .await
         .map_err(|e| format!("The font scan stopped unexpectedly: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn fonts_catalog(refresh: Option<bool>) -> Result<Vec<CatalogFont>, String> {
     catalog::list(refresh.unwrap_or(false)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn fonts_details(id: String) -> Result<FontDetails, String> {
     catalog::details(&id).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn fonts_user_dir() -> Option<String> {
     scan::user_font_dir().map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn fonts_install(
     app: AppHandle,
     job_id: String,
@@ -115,7 +115,7 @@ pub async fn fonts_install(
     result
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub fn fonts_cancel(job_id: String) {
     if let Ok(map) = JOBS.lock() {
         if let Some(token) = map.as_ref().and_then(|m| m.get(&job_id)) {

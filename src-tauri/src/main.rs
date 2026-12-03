@@ -106,7 +106,7 @@ fn check_fixed_webview_runtime() {
 }
 
 fn main() {
-    if let Some(code) = omniget_core::core::convert::cad::worker_entry() {
+    if let Some(code) = omniget_convert::convert::cad::worker_entry() {
         std::process::exit(code);
     }
     check_portable_mode();

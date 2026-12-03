@@ -51,7 +51,7 @@ pub async fn reflect(
 ) -> Result<Reflection, String> {
     let now = super::super::now_ms();
     let q = question.clone();
-    let qvec = tokio::task::spawn_blocking(move || embed_query(&q))
+    let qvec = crate::core::blocking::spawn_blocking(move || embed_query(&q))
         .await
         .ok()
         .flatten();

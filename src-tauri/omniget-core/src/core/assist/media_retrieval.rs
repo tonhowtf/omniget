@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 static IN_FLIGHT: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
-pub(crate) struct Collected {
+pub struct Collected {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub digest: String,
@@ -159,7 +159,7 @@ async fn receive(client: &reqwest::Client, mut url: Url) -> Result<Collected, St
     }
     Err(fail("MEDIA_REDIRECT_LIMIT"))
 }
-pub(crate) async fn collect_bytes(raw: &str) -> Result<Collected, String> {
+pub async fn collect_bytes(raw: &str) -> Result<Collected, String> {
     let url = locator(raw)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let _permit = tokio::time::timeout_at(deadline, IN_FLIGHT.acquire())

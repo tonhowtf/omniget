@@ -10,13 +10,13 @@ fn folder(app: &AppHandle, node_id: &str) -> Result<std::path::PathBuf, String> 
         .ok_or_else(|| format!("CANVAS_NOT_FOUND: node {node_id} has no folder"))
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_checkpoints(app: AppHandle, node_id: String) -> Result<Value, String> {
     let cwd = folder(&app, &node_id)?;
     checkpoints::list(&node_id, &cwd).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_checkpoint_changes(
     app: AppHandle,
     node_id: String,
@@ -26,7 +26,7 @@ pub async fn canvas_checkpoint_changes(
     checkpoints::changes(&node_id, &cwd, turn).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_checkpoint_restore(
     app: AppHandle,
     node_id: String,
@@ -37,7 +37,7 @@ pub async fn canvas_checkpoint_restore(
     serde_json::to_value(done).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_checkpoint_undo(app: AppHandle, node_id: String) -> Result<Value, String> {
     let cwd = folder(&app, &node_id)?;
     let done = checkpoints::undo_restore(&node_id, &cwd).await?;

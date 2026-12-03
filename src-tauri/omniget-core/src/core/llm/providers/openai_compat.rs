@@ -42,6 +42,9 @@ pub fn default_base_url(provider: &ProviderId) -> Option<&'static str> {
 fn http_client() -> Result<reqwest::Client, LlmError> {
     crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(20))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_while_idle(true)
         .build()
         .map_err(|e| LlmError::new(ERR_LLM_NET, format!("HTTP client: {}", e)))
 }
@@ -195,6 +198,36 @@ pub fn tools_json(tools: &[ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
+fn prompt_cache_key_for(req: &TurnRequest) -> Option<String> {
+    let mut hasher = blake3::Hasher::new();
+    let mut has_prefix = false;
+    hasher.update(req.model.model.as_bytes());
+    hasher.update(b"\0");
+    for m in &req.messages {
+        if m.role == Role::System {
+            for part in &m.parts {
+                if let ContentPart::Text { text } = part {
+                    if !text.is_empty() {
+                        hasher.update(text.as_bytes());
+                        hasher.update(b"\0");
+                        has_prefix = true;
+                    }
+                }
+            }
+        }
+    }
+    for t in &req.tools {
+        hasher.update(t.name.as_bytes());
+        hasher.update(b"\0");
+        has_prefix = true;
+    }
+    if !has_prefix {
+        return None;
+    }
+    let hex = hasher.finalize().to_hex();
+    Some(format!("og-{}", &hex[..16]))
+}
+
 pub fn build_body(req: &TurnRequest) -> Value {
     let mut body = Map::new();
     body.insert("model".into(), json!(req.model.model));
@@ -226,6 +259,13 @@ pub fn build_body(req: &TurnRequest) -> Value {
             body.insert("reasoning".into(), json!({ "effort": e }));
         } else {
             body.insert("reasoning_effort".into(), json!(e));
+        }
+    }
+    if matches!(req.model.provider.as_str(), "openai" | "xai")
+        && !p.extra.contains_key("prompt_cache_key")
+    {
+        if let Some(key) = prompt_cache_key_for(req) {
+            body.insert("prompt_cache_key".into(), json!(key));
         }
     }
     for (k, v) in p.extra.iter() {
@@ -919,5 +959,39 @@ mod tests {
         assert_eq!(u.input_tokens, 1024);
         assert_eq!(u.cache_read_tokens, 896);
         assert_eq!(deepseek.finish_reason(), Some(FinishReason::Stop));
+    }
+
+    #[test]
+    fn prompt_cache_key_added_for_openai_and_xai_only() {
+        use crate::core::llm::types::{GenParams, ModelRef};
+        let make_req = |provider: &str, system: Option<&str>| TurnRequest {
+            model: ModelRef {
+                provider: ProviderId::new(provider),
+                model: "gpt-5".into(),
+            },
+            messages: system
+                .map(|s| vec![Message::text(Role::System, s)])
+                .unwrap_or_default(),
+            tools: Vec::new(),
+            params: GenParams::default(),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            agent_id: None,
+        };
+
+        let a = build_body(&make_req("openai", Some("be helpful")));
+        let b = build_body(&make_req("openai", Some("be helpful")));
+        assert_eq!(a["prompt_cache_key"], b["prompt_cache_key"]);
+        assert!(a["prompt_cache_key"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("og-")));
+
+        let xai = build_body(&make_req("xai", Some("be helpful")));
+        assert_eq!(xai["prompt_cache_key"], a["prompt_cache_key"]);
+
+        let groq = build_body(&make_req("groq", Some("be helpful")));
+        assert!(groq.get("prompt_cache_key").is_none());
+
+        let no_prefix = build_body(&make_req("openai", None));
+        assert!(no_prefix.get("prompt_cache_key").is_none());
     }
 }

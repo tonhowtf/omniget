@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use omniget_core::core::canvas::model::Workspace;
-use omniget_core::core::canvas::store::CanvasStore;
-use omniget_core::core::canvas::workspace_io::{
+use omniget_canvas_core::canvas::model::Workspace;
+use omniget_canvas_core::canvas::store::CanvasStore;
+use omniget_canvas_core::canvas::workspace_io::{
     self as wio, BackupInfo, ExportOptions, ExportReport, ImportOptions, ImportPreview,
     ImportResult, RestoreDiff,
 };
@@ -18,7 +18,7 @@ fn store(app: &AppHandle) -> Arc<CanvasStore> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::omniget_ipc::spawn_blocking(f)
         .await
         .map_err(|e| format!("CANVAS_TASK: {e}"))?
 }
@@ -146,7 +146,7 @@ pub fn start_backup_scheduler(s: Arc<CanvasStore>) {
         });
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_export(
     app: AppHandle,
     workspace_id: String,
@@ -161,7 +161,7 @@ pub async fn canvas_workspace_export(
     export(store(&app), workspace_id, path, opts).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_import_preview(
     app: AppHandle,
     path: String,
@@ -169,7 +169,7 @@ pub async fn canvas_workspace_import_preview(
     import_preview(store(&app), path).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_import(
     app: AppHandle,
     path: String,
@@ -179,7 +179,7 @@ pub async fn canvas_workspace_import(
     import(store(&app), path, ImportOptions { name, dir }).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_backups(
     app: AppHandle,
     workspace_id: String,
@@ -188,7 +188,7 @@ pub async fn canvas_workspace_backups(
     blocking(move || wio::list_backups(&s, &workspace_id)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_backup_now(
     app: AppHandle,
     workspace_id: String,
@@ -197,7 +197,7 @@ pub async fn canvas_workspace_backup_now(
     blocking(move || wio::create_backup(&s, &workspace_id, "manual")).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_backup_diff(
     app: AppHandle,
     workspace_id: String,
@@ -207,7 +207,7 @@ pub async fn canvas_workspace_backup_diff(
     blocking(move || wio::restore_diff(&s, &workspace_id, &backup_id)).await
 }
 
-#[tauri::command]
+#[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_workspace_backup_restore(
     app: AppHandle,
     workspace_id: String,

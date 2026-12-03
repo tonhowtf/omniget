@@ -1,0 +1,218 @@
+pub mod health;
+pub mod large;
+pub mod plist;
+pub mod tree;
+pub mod volumes;
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::plan::{self, Source};
+use super::store::Ctx;
+use super::tools::blocking;
+
+fn home() -> Result<PathBuf, String> {
+    dirs::home_dir().ok_or_else(|| "no home folder".to_string())
+}
+
+fn folder(raw: &str) -> Result<PathBuf, String> {
+    let raw = raw.trim();
+    let p = if raw == "~" {
+        home()?
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        home()?.join(rest)
+    } else {
+        PathBuf::from(raw)
+    };
+    if !p.is_absolute() {
+        return Err(format!("BAD_PATH: {raw} is not an absolute path"));
+    }
+    if !p.is_dir() {
+        return Err(format!("NOT_A_FOLDER: {}", p.display()));
+    }
+    #[cfg(unix)]
+    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    Ok(p)
+}
+
+pub async fn tool_volumes(_a: Value) -> Result<Value, String> {
+    blocking(|| Ok(json!({ "volumes": volumes::list() }))).await
+}
+
+pub async fn tool_usage(a: Value) -> Result<Value, String> {
+    let path = match a
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(p) => folder(p)?,
+        None => home()?,
+    };
+    let depth = a
+        .get("depth")
+        .and_then(Value::as_u64)
+        .unwrap_or(3)
+        .clamp(1, 6) as u32;
+    let min_fraction = a
+        .get("min_fraction")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.01)
+        .clamp(0.0, 0.5);
+    let refresh = a.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+    blocking(move || usage(&path, depth, min_fraction, refresh)).await
+}
+
+fn usage(path: &Path, depth: u32, min_fraction: f64, refresh: bool) -> Result<Value, String> {
+    let cached = if refresh {
+        None
+    } else {
+        tree::cached_for(path)
+    };
+    let (scan, from_cache) = match cached {
+        Some(s) if tree::find(&s, path).is_some() => (s, true),
+        _ => (tree::remember(tree::scan(path)?), false),
+    };
+    let node = tree::find(&scan, path).ok_or("NOT_FOUND: folder not in the scan")?;
+    let threshold = (node.bytes as f64 * min_fraction) as u64;
+    let mut v = tree::view(node, path, depth, threshold);
+    v["root"] = json!(scan.root.display().to_string());
+    v["scanned_entries"] = json!(scan.entries);
+    v["errors"] = json!({ "permission_denied": scan.denied, "other": scan.errors });
+    v["cached"] = json!(from_cache);
+    v["scanned_at"] = json!(scan.scanned_at);
+    v["depth"] = json!(depth);
+    v["min_fraction"] = json!(min_fraction);
+    v["apparent"] = json!(false);
+    Ok(v)
+}
+
+pub async fn tool_health(_a: Value) -> Result<Value, String> {
+    blocking(|| Ok(health::health())).await
+}
+
+pub async fn tool_large_files(a: Value) -> Result<Value, String> {
+    let roots: Vec<PathBuf> = match a.get("roots").and_then(Value::as_array) {
+        Some(r) if !r.is_empty() => r
+            .iter()
+            .filter_map(Value::as_str)
+            .take(20)
+            .map(folder)
+            .collect::<Result<_, _>>()?,
+        _ => vec![home()?],
+    };
+    let min_mb = a
+        .get("min_mb")
+        .and_then(Value::as_u64)
+        .unwrap_or(100)
+        .max(1);
+    let limit = a
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .clamp(1, 500) as usize;
+    let source = super::plan::source_of(&a);
+    blocking(move || {
+        let ctx = Ctx::app()?;
+        large_files(&ctx, &roots, min_mb, limit, source)
+    })
+    .await
+}
+
+fn large_files(
+    ctx: &Ctx,
+    roots: &[PathBuf],
+    min_mb: u64,
+    limit: usize,
+    source: Source,
+) -> Result<Value, String> {
+    let (found, scanned) = large::find(roots, min_mb.saturating_mul(1_000_000), limit);
+    let pairs = large::items(&found);
+    let items: Vec<Value> = pairs
+        .iter()
+        .map(|(it, f)| large::item_json(it, f))
+        .collect();
+    let total: u64 = pairs.iter().map(|(it, _)| it.bytes).sum();
+    let plan_id = if pairs.is_empty() {
+        None
+    } else {
+        Some(
+            plan::offer(
+                ctx,
+                "large_files",
+                pairs.into_iter().map(|(it, _)| it).collect(),
+                source,
+            )?
+            .id,
+        )
+    };
+    Ok(json!({
+        "items": items,
+        "total_bytes": total,
+        "plan_id": plan_id,
+        "scanned": scanned,
+        "roots": roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>(),
+        "min_mb": min_mb,
+    }))
+}
+
+pub async fn ui_action(action: &str, a: Value) -> Result<Value, String> {
+    match action {
+        "reveal" => {
+            let raw = a
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or("path is required")?;
+            let p = PathBuf::from(raw);
+            if !p.is_absolute() || std::fs::symlink_metadata(&p).is_err() {
+                return Err(format!("NOT_FOUND: {raw}"));
+            }
+            blocking(move || reveal(&p).map(|_| json!({ "ok": true }))).await
+        }
+        _ => Err(format!("disk: unknown screen action {action}")),
+    }
+}
+
+fn reveal(p: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        omniget_core::core::process::std_command("open")
+            .arg("-R")
+            .arg(p)
+            .status()
+            .map_err(|e| e.to_string())
+            .and_then(|s| {
+                if s.success() {
+                    Ok(())
+                } else {
+                    Err("open -R failed".into())
+                }
+            })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let s = p.display().to_string();
+        if s.contains('"') {
+            return Err("bad path".into());
+        }
+        omniget_core::core::process::std_command("explorer")
+            .raw_arg(format!("/select,\"{s}\""))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let dir = if p.is_dir() {
+            p.to_path_buf()
+        } else {
+            p.parent().unwrap_or(p).to_path_buf()
+        };
+        omniget_core::core::process::std_command("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
