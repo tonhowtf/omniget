@@ -16,7 +16,7 @@ anyhow = "1"
 async-stream = "0.3"
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 cipher = "0.4"
