@@ -85,7 +85,6 @@ num-bigint = "0.4"
 dashmap = "6"
 cipher = "0.4"
 filetime = "0.2"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 scraper = "0.27"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga"] }
 toml = { version = "0.8", features = ["preserve_order"] }
