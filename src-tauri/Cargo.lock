@@ -6796,7 +6796,6 @@ dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
  "async-trait",
- "axum",
  "base64 0.22.1",
  "blake3",
  "cbc 0.1.2",
