@@ -137,7 +137,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 fs4 = "1"
 
 [dev-dependencies]
-libunftp = { version = "0.24", default-features = false, features = ["ring"] }
+libunftp = { version = "0.25", default-features = false, features = ["ring"] }
 unftp-sbe-fs = "0.4"
 spake2 = "0.4"
 
