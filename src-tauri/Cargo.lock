@@ -6525,7 +6525,7 @@ dependencies = [
  "bytes",
  "cbc 0.1.2",
  "chrono",
- "constant_time_eq 0.4.2",
+ "constant_time_eq 0.6.1",
  "data-encoding",
  "dirs 6.0.0",
  "discord-rich-presence",
