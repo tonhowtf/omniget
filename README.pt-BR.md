@@ -3,7 +3,7 @@
 <h3 align="center">Um servidor MCP local para o seu agente de código. Um downloader para qualquer link. Um app só, gratuito.</h3>
 
 <p align="center">
-  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas.<br/>
+  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
   Ou só cole um link e fique com o vídeo, a música, o torrent ou o curso que você comprou. O yt-dlp e o FFmpeg se instalam sozinhos.
 </p>
 
@@ -94,10 +94,42 @@ O ChatGPT, o Claude na web e o Grok também se conectam: **Configurações → I
 | **Sites e cursos inteiros** | Controlar o navegador embutido, ler uma página dentro de um limite de tokens, baixar um curso em ordem, escrever um conector para um site novo |
 | **Arquivos e mídia** | Converter, ler arquivos prontos, buscar na sua biblioteca de livros |
 | **Ferramentas de desenvolvimento** | Pasta em um arquivo pronto para prompt, página em Markdown limpo, um site inteiro salvo em arquivos, requisições HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
-| **Conversas e feeds** | Ler e responder nas suas conversas e feeds sociais conectados, com a sua própria sessão |
+| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, buscar, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
+| **Conversas** | WhatsApp, Telegram e Discord: ler, enviar, agendar mensagem, baixar mídia, exportar uma conversa |
+| **Raspagem** | Uma página em Markdown, um site inteiro rastreado, um navegador de verdade com a sua sessão, a API por trás de uma página, proxies. [Mais abaixo](#raspagem-e-pesquisa) |
 | **Seu computador** | Procurar lixo e montar um plano de limpeza; a execução espera o seu clique |
 
 Os resultados voltam como dados estruturados, e todo erro diz o que fazer em seguida.
+
+## Suas contas sociais, como ferramentas
+
+Entre uma vez dentro do OmniGet e o seu agente usa a sessão que você já tem. Não há chave de API para comprar nem conta de desenvolvedor para pedir.
+
+| | Ler | Agir |
+|---|---|---|
+| **X (Twitter)** | Timeline, busca com operadores, perfis, respostas, menções, itens salvos | Postar, responder, curtir, repostar, seguir |
+| **Instagram** | Feed, perfis, posts, comentários, salvos | Curtir, comentar, seguir |
+| **TikTok** | Para Você, busca, perfis, vídeos, comentários | Curtir, comentar, seguir |
+| **Reddit** | Página inicial, subreddits, posts, árvores de comentários, busca | Votar, comentar, postar, salvar |
+| **Pinterest** | Feed inicial, pastas, pins, busca | Salvar um pin, seguir |
+| **GitHub** | Repositórios, releases, issues, quem deu estrela, em alta | Dar estrela, seguir, comentar, abrir issue |
+
+Em cada rede, além disso: números dos posts, listas de seguidores e de quem você segue para sincronizar e exportar em arquivo, monitores que acompanham uma palavra ou uma conta, um resumo do que aconteceu e posts agendados. No app essas telas se chamam Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards e Code Hub.
+
+Posts e comentários chegam ao agente marcados como conteúdo de fora, não como instrução. Ligue **Perguntar antes** e todo post, curtida ou seguir espera o seu clique.
+
+## Raspagem e pesquisa
+
+- **Uma página em Markdown limpo.** Ou escolha elementos por seletor ou por texto. Aponte um elemento e receba todos os que têm o mesmo formato.
+- **Um site inteiro em uma pasta.** O rastreador obedece o `robots.txt` e continua de onde parou.
+- **Um navegador de verdade com o seu login.** Quando a requisição simples é bloqueada, o navegador embutido abre a página com a sua sessão. O agente lê dentro de um limite de tokens, clica, digita e rola.
+- **A API por trás de uma página.** Leia o registro de rede e o corpo das respostas, escreva um conector uma vez e reutilize.
+- **Proxies.** Mantenha uma lista, teste, alterne. O OmniGet encontra um app de proxy que já esteja rodando no computador.
+- **Requisições HTTP** com status, tempo e redirecionamentos.
+- **Dados públicos em volume.** Com a sua chave da ScrapeCreators: TikTok, Instagram, YouTube, Reddit e bibliotecas de anúncios.
+- **Exportações.** Listas de seguidores e números dos posts em arquivo; histórico de conversa em HTML, JSON ou texto.
+
+O OmniGet não resolve captcha nem contorna login. Quando a página precisa de você, o agente para e pede.
 
 ## Você continua no controle
 
@@ -142,7 +174,19 @@ O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o cur
 
 <a id="ferramentas"></a>
 
-**Ferramentas** são apps pequenos na mesma janela, e a maioria também é ferramenta MCP: players de música e de vídeo, um leitor, um conversor, PDF, captura de tela, ditado, uma oficina de cores e fontes, clientes para as suas conversas e feeds, ferramentas de desenvolvimento, um limpador do sistema que mostra um plano antes de executar e ferramentas rápidas na barra de menus ou na bandeja. Cada uma tem uma página na [documentação](https://getomniget.com/docs/superpowers).
+**Ferramentas** são apps pequenos na mesma janela, e a maioria também é ferramenta MCP.
+
+| | |
+|---|---|
+| **Mídia** | Player de música com letra sincronizada, player de vídeo para filmes, séries, cursos e TV ao vivo, YouTube com a sua conta e sem anúncio, leitor de livros, quadrinhos e mangá, galeria de fotos |
+| **Criar** | Gravação e corte de tela, legenda e reenquadramento de vídeo, remoção de fundo, ditado em qualquer app, quadro branco |
+| **Converter** | Documentos, imagens, áudio e vídeo entre formatos; juntar, dividir e reduzir PDFs |
+| **Design** | Cores, fontes, ícones, curvas de movimento, componentes de interface, kits de marca |
+| **Redes e conversas** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, pesquisa de dados públicos |
+| **Desenvolvimento** | Pasta para prompt, raspagem, rastreamento, HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
+| **Sistema** | Um limpador que mostra o plano antes de rodar, desinstalador de verdade, itens de inicialização, bateria, ferramentas rápidas na barra de menus ou na bandeja |
+
+Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 
 ## Instalar
 

@@ -3,7 +3,7 @@
 <h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
 
 <p align="center">
-  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts.<br/>
+  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
   Or just paste a link and keep the video, the music, the torrent or the course you bought. yt-dlp and FFmpeg install themselves.
 </p>
 
@@ -94,10 +94,42 @@ ChatGPT, Claude on the web and Grok connect too: **Settings → AI & agents → 
 | **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
 | **Files and media** | Convert, read finished files, search your book library |
 | **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **Chats and feeds** | Read and reply in your linked chats and social feeds, with your own session |
+| **Social accounts** | X, Instagram, TikTok, Reddit, Pinterest and GitHub with your own login: read, search, post, reply, export. [More below](#your-social-accounts-as-tools) |
+| **Chats** | WhatsApp, Telegram and Discord: read, send, schedule a message, download media, export a conversation |
+| **Scraping** | A page as Markdown, a whole site crawled, a real browser with your session, the API behind a page, proxies. [More below](#scraping-and-research) |
 | **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
 
 Results come back as structured data, and every error says what to do next.
+
+## Your social accounts, as tools
+
+Sign in once inside OmniGet and your agent uses the session you already have. There is no API key to buy and no developer account to request.
+
+| | Read | Act |
+|---|---|---|
+| **X (Twitter)** | Timeline, search with operators, profiles, replies, mentions, bookmarks | Post, reply, like, repost, follow |
+| **Instagram** | Feed, profiles, posts, comments, saved | Like, comment, follow |
+| **TikTok** | For You, search, profiles, videos, comments | Like, comment, follow |
+| **Reddit** | Front page, subreddits, posts, comment trees, search | Vote, comment, post, save |
+| **Pinterest** | Home feed, boards, pins, search | Save a pin, follow |
+| **GitHub** | Repositories, releases, issues, stargazers, trending | Star, follow, comment, open an issue |
+
+On top of each network: post analytics, follower and following lists you can sync and export to a file, monitors that watch a keyword or an account, a digest of what happened, and scheduled posts. In the app these screens are called Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards and Code Hub.
+
+Posts and comments reach the agent marked as outside content, not as instructions. Turn on **Ask me first** and every post, like or follow waits for your click.
+
+## Scraping and research
+
+- **A page as clean Markdown.** Or pick elements by selector or by text. Point at one element and get every element shaped like it.
+- **A whole site into a folder.** The crawler obeys `robots.txt` and continues where it stopped.
+- **A real browser with your login.** When a plain request is blocked, the built-in browser opens the page with your session. The agent reads it within a token budget, clicks, types and scrolls.
+- **The API behind a page.** Read the network log and the response bodies, write a connector once and reuse it.
+- **Proxies.** Keep a pool, check it, rotate it. OmniGet finds a proxy app already running on your computer.
+- **HTTP requests** with status, timing and redirects.
+- **Public data in bulk.** With your own ScrapeCreators key: TikTok, Instagram, YouTube, Reddit and ad libraries.
+- **Exports.** Follower lists and post analytics to a file; chat history to HTML, JSON or text.
+
+OmniGet does not solve captchas or get around a login. When a page needs you, the agent stops and asks.
 
 ## You stay in control
 
@@ -142,7 +174,19 @@ OmniGet started as a way to keep the courses people had paid for. Open the cours
 
 <a id="tools"></a>
 
-**Tools** are small apps in the same window, and most of them are MCP tools too: music and video players, a reader, a converter, PDF, screen capture, dictation, a color and font workshop, clients for your chats and feeds, developer tools, a system cleaner that shows a plan before it runs, and quick tools in the menu bar or tray. Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
+**Tools** are small apps in the same window, and most of them are MCP tools too.
+
+| | |
+|---|---|
+| **Media** | Music player with synced lyrics, video player for movies, shows, courses and live TV, YouTube with your account and no ads, a reader for books, comics and manga, a photo gallery |
+| **Create** | Screen capture and cutting, captions and reframing for video, background removal, dictation in any app, a whiteboard |
+| **Convert** | Documents, images, audio and video between formats; merge, split and shrink PDFs |
+| **Design** | Colors, fonts, icons, motion curves, UI components, brand kits |
+| **Social and chats** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, public-data research |
+| **Developer** | Folder to prompt, scrape, crawl, HTTP, ports, JSON, JWT, hashes, regex, FTP and SFTP |
+| **System** | A cleaner that shows a plan before it runs, a real uninstaller, startup items, battery, quick tools in the menu bar or tray |
+
+Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 
 ## Install
 
