@@ -49,10 +49,6 @@
   This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
-The whole app in one minute:
-
-https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
-
 ---
 
 ## Connect in one minute

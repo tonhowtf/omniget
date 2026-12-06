@@ -49,10 +49,6 @@
   Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
-O app inteiro em um minuto:
-
-https://github.com/user-attachments/assets/35f10eaa-8035-4844-9a1d-efb097be1f9a
-
 ---
 
 ## Conecte em um minuto
