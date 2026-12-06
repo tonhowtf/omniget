@@ -13,7 +13,7 @@ ignored = ["omniget-workspace-hack"]
 [dependencies]
 alacritty_terminal = "0.26.0"
 async-trait = "0.1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 hex = "0.4"

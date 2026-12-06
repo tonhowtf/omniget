@@ -6173,7 +6173,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.21.7",
  "chrono",
  "getrandom 0.2.17",
  "http",
@@ -6520,7 +6520,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2",
  "bytes",
  "cbc 0.1.2",
@@ -6618,7 +6618,7 @@ name = "omniget-app-hooks"
 version = "1.0.2"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "omniget-core",
  "omniget-workspace-hack",
  "rand 0.10.2",
@@ -6670,7 +6670,7 @@ version = "1.0.2"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 6.0.0",
  "hex 0.4.3",
@@ -6701,7 +6701,7 @@ dependencies = [
  "anyhow",
  "async-stream",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "constant_time_eq 0.4.2",
@@ -6737,7 +6737,7 @@ version = "1.0.2"
 dependencies = [
  "acadrust",
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "chardetng",
  "chrono",
@@ -6796,7 +6796,7 @@ dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "cbc 0.1.2",
  "chacha20poly1305",
@@ -6895,7 +6895,7 @@ name = "omniget-devtools"
 version = "1.0.2"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 6.0.0",
  "encoding_rs",
@@ -6945,7 +6945,7 @@ dependencies = [
 name = "omniget-guildchat"
 version = "1.0.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "flate2",
  "futures",
@@ -6971,7 +6971,7 @@ dependencies = [
 name = "omniget-league"
 version = "1.0.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "native-tls",
  "omniget-app-hooks",
@@ -6996,7 +6996,7 @@ version = "1.0.2"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "constant_time_eq 0.4.2",
  "dirs 6.0.0",
@@ -7029,7 +7029,7 @@ name = "omniget-phonechat"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "omniget-workspace-hack",
  "qrcode",
@@ -7046,7 +7046,7 @@ name = "omniget-read"
 version = "1.0.2"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "constant_time_eq 0.4.2",
  "dirs 6.0.0",
@@ -7106,7 +7106,7 @@ dependencies = [
 name = "omniget-social"
 version = "1.0.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 6.0.0",
  "hex 0.4.3",
@@ -7141,7 +7141,7 @@ dependencies = [
  "async-stream",
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "cipher 0.4.4",
@@ -7182,7 +7182,7 @@ name = "omniget-video"
 version = "1.0.2"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "constant_time_eq 0.4.2",
  "dirs 6.0.0",
