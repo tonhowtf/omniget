@@ -1,16 +1,9 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <a href="README.md">English</a>
-  · <b>Português (Brasil)</b>
-  · <a href="README.ru.md">Русский</a>
-  · <a href="README.zh-CN.md">简体中文</a>
-</p>
-
 <h3 align="center">Um servidor MCP local para o seu agente de código. Um downloader para qualquer link. Um app só, gratuito.</h3>
 
 <p align="center">
-  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas.<br/>
+  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
   Ou só cole um link e fique com o vídeo, a música, o torrent ou o curso que você comprou. O yt-dlp e o FFmpeg se instalam sozinhos.
 </p>
 
@@ -23,11 +16,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Última versão" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Downloads no GitHub" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Estado do CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Licença GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Chat da comunidade" /></a>
+  <a href="README.md">English</a>
+  · <b>Português (Brasil)</b>
+  · <a href="README.ru.md">Русский</a>
+  · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <table>
@@ -40,8 +32,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="Um link é colado na tela inicial, embaixo do Loop, o mascote; o cartão do vídeo aparece, Baixar é clicado e a tela Downloads mostra o download terminar" /></td>
   </tr>
   <tr>
-    <td valign="top">Cole uma linha, clique em <b>Permitir</b> e depois peça. O agente baixa, transcreve, lê páginas logadas e as suas conversas.<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
-    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Sem terminal, sem Python, nada mais para instalar.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
+    <td valign="top">Cole uma linha, clique em <b>Permitir</b> e depois peça. O agente lê páginas logadas e as suas conversas, junta uma pasta em um prompt só e coloca downloads na fila (no macOS, por enquanto).<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
+    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Sem terminal, sem Python, nada mais para instalar. Cursos da Hotmart, Udemy ou Kiwify descem em ordem, com o seu login.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +41,19 @@
   Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Última versão" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Downloads no GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Estado do CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Licença GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Chat da comunidade" /></a>
+</p>
+
 ---
 
 ## Conecte em um minuto
 
-**1.** Abra o OmniGet.
+**1.** [Baixe](https://getomniget.com/download) e abra o OmniGet.
 
 **2.** Cole esta linha no Claude Code, Codex, Gemini CLI, Cursor ou em qualquer agente que rode um comando:
 
@@ -70,10 +70,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Reinicie a ferramenta e as ferramentas do OmniGet aparecem. Depois é só pedir:
 
 ```text
-Baixe esta playlist como áudio e me avise quando todos os arquivos terminarem: <url>
-Aqui estão 12 links. Coloque na fila, espere e me diga quais falharam e por quê.
 Transforme esta pasta em um arquivo só que eu possa colar em um prompt, com menos de 50 mil tokens.
 O que está usando a porta 3000? Pare.
+Baixe esta playlist como áudio e me avise quando todos os arquivos terminarem: <url> (macOS, por enquanto)
+Aqui estão 12 links. Coloque na fila, espere e me diga quais falharam e por quê. (macOS, por enquanto)
 ```
 
 Só no Claude Code? O plugin baixa e transcreve links sem o app desktop:
@@ -94,10 +94,42 @@ O ChatGPT, o Claude na web e o Grok também se conectam: **Configurações → I
 | **Sites e cursos inteiros** | Controlar o navegador embutido, ler uma página dentro de um limite de tokens, baixar um curso em ordem, escrever um conector para um site novo |
 | **Arquivos e mídia** | Converter, ler arquivos prontos, buscar na sua biblioteca de livros |
 | **Ferramentas de desenvolvimento** | Pasta em um arquivo pronto para prompt, página em Markdown limpo, um site inteiro salvo em arquivos, requisições HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
-| **Conversas e feeds** | Ler e responder nas suas conversas e feeds sociais conectados, com a sua própria sessão |
+| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, buscar, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
+| **Conversas** | WhatsApp, Telegram e Discord: ler, enviar, agendar mensagem, baixar mídia, exportar uma conversa |
+| **Raspagem** | Uma página em Markdown, um site inteiro rastreado, um navegador de verdade com a sua sessão, a API por trás de uma página, proxies. [Mais abaixo](#raspagem-e-pesquisa) |
 | **Seu computador** | Procurar lixo e montar um plano de limpeza; a execução espera o seu clique |
 
 Os resultados voltam como dados estruturados, e todo erro diz o que fazer em seguida.
+
+## Suas contas sociais, como ferramentas
+
+Entre uma vez dentro do OmniGet e o seu agente usa a sessão que você já tem. Não há chave de API para comprar nem conta de desenvolvedor para pedir.
+
+| | Ler | Agir |
+|---|---|---|
+| **X (Twitter)** | Timeline, busca com operadores, perfis, respostas, menções, itens salvos | Postar, responder, curtir, repostar, seguir |
+| **Instagram** | Feed, perfis, posts, comentários, salvos | Curtir, comentar, seguir |
+| **TikTok** | Para Você, busca, perfis, vídeos, comentários | Curtir, comentar, seguir |
+| **Reddit** | Página inicial, subreddits, posts, árvores de comentários, busca | Votar, comentar, postar, salvar |
+| **Pinterest** | Feed inicial, pastas, pins, busca | Salvar um pin, seguir |
+| **GitHub** | Repositórios, releases, issues, quem deu estrela, em alta | Dar estrela, seguir, comentar, abrir issue |
+
+Em cada rede, além disso: números dos posts, listas de seguidores e de quem você segue para sincronizar e exportar em arquivo, monitores que acompanham uma palavra ou uma conta, um resumo do que aconteceu e posts agendados. No app essas telas se chamam Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards e Code Hub.
+
+Posts e comentários chegam ao agente marcados como conteúdo de fora, não como instrução. Ligue **Perguntar antes** e todo post, curtida ou seguir espera o seu clique.
+
+## Raspagem e pesquisa
+
+- **Uma página em Markdown limpo.** Ou escolha elementos por seletor ou por texto. Aponte um elemento e receba todos os que têm o mesmo formato.
+- **Um site inteiro em uma pasta.** O rastreador obedece o `robots.txt` e continua de onde parou.
+- **Um navegador de verdade com o seu login.** Quando a requisição simples é bloqueada, o navegador embutido abre a página com a sua sessão. O agente lê dentro de um limite de tokens, clica, digita e rola.
+- **A API por trás de uma página.** Leia o registro de rede e o corpo das respostas, escreva um conector uma vez e reutilize.
+- **Proxies.** Mantenha uma lista, teste, alterne. O OmniGet encontra um app de proxy que já esteja rodando no computador.
+- **Requisições HTTP** com status, tempo e redirecionamentos.
+- **Dados públicos em volume.** Com a sua chave da ScrapeCreators: TikTok, Instagram, YouTube, Reddit e bibliotecas de anúncios.
+- **Exportações.** Listas de seguidores e números dos posts em arquivo; histórico de conversa em HTML, JSON ou texto.
+
+O OmniGet não resolve captcha nem contorna login. Quando a página precisa de você, o agente para e pede.
 
 ## Você continua no controle
 
@@ -126,7 +158,9 @@ yt-dlp, FFmpeg, aria2 e gallery-dl se instalam e se atualizam sozinhos. Só quer
 
 <a id="fique-com-o-que-é-seu"></a>
 
-**Cursos que você comprou.** O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos, para uma pasta que você escolhe. Aulas com proteção contra cópia são marcadas como **Protegido** e puladas. O passo a passo está no [guia do Global Downloader](https://getomniget.com/docs/global-downloader).
+### Cursos que você comprou: Hotmart, Udemy, Kiwify
+
+O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos, para uma pasta que você escolhe. Aulas com proteção contra cópia são marcadas como **Protegido** e puladas. O passo a passo está no [guia do Global Downloader](https://getomniget.com/docs/global-downloader).
 
 <a id="o-canvas"></a>
 
@@ -140,7 +174,19 @@ yt-dlp, FFmpeg, aria2 e gallery-dl se instalam e se atualizam sozinhos. Só quer
 
 <a id="ferramentas"></a>
 
-**Ferramentas** são apps pequenos na mesma janela, e a maioria também é ferramenta MCP: players de música e de vídeo, um leitor, um conversor, PDF, captura de tela, ditado, uma oficina de cores e fontes, clientes para as suas conversas e feeds, ferramentas de desenvolvimento, um limpador do sistema que mostra um plano antes de executar e ferramentas rápidas na barra de menus ou na bandeja. Cada uma tem uma página na [documentação](https://getomniget.com/docs/superpowers).
+**Ferramentas** são apps pequenos na mesma janela, e a maioria também é ferramenta MCP.
+
+| | |
+|---|---|
+| **Mídia** | Player de música com letra sincronizada, player de vídeo para filmes, séries, cursos e TV ao vivo, YouTube com a sua conta e sem anúncio, leitor de livros, quadrinhos e mangá, galeria de fotos |
+| **Criar** | Gravação e corte de tela, legenda e reenquadramento de vídeo, remoção de fundo, ditado em qualquer app, quadro branco |
+| **Converter** | Documentos, imagens, áudio e vídeo entre formatos; juntar, dividir e reduzir PDFs |
+| **Design** | Cores, fontes, ícones, curvas de movimento, componentes de interface, kits de marca |
+| **Redes e conversas** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, pesquisa de dados públicos |
+| **Desenvolvimento** | Pasta para prompt, raspagem, rastreamento, HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
+| **Sistema** | Um limpador que mostra o plano antes de rodar, desinstalador de verdade, itens de inicialização, bateria, ferramentas rápidas na barra de menus ou na bandeja |
+
+Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 
 ## Instalar
 
@@ -226,7 +272,7 @@ O OmniGet é publicado nestes lugares e em nenhum outro:
 
 O identificador de aplicativo do original é `wtf.tonho.omniget`, e todo arquivo oficial bate com a lista de SHA-256 da [página de download](https://getomniget.com/download).
 
-Forks são legais pela GPL-3.0 e bem-vindos, mas são projetos separados. Um site, uma página de loja ou um pacote que usa o nome OmniGet e manda você para outro repositório não é nosso. Isso inclui o domínio `omniget.cn` e o endereço `OpenSelena/omniget`, que hoje abre um fork chamado LibreGet. [getomniget.com/forks](https://getomniget.com/forks) separa um do outro.
+Forks são legais pela GPL-3.0 e bem-vindos, mas são projetos separados. Um site, uma página de loja ou um pacote que usa o nome OmniGet e manda você para outro repositório não é nosso. Isso inclui o domínio `omniget.cn` e o endereço `OpenSelena/omniget`, que hoje abre outro projeto. [getomniget.com/forks](https://getomniget.com/forks) separa um do outro.
 
 ## Uso justo
 
