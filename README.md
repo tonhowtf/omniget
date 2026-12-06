@@ -1,12 +1,5 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <b>English</b>
-  · <a href="README.pt-BR.md">Português (Brasil)</a>
-  · <a href="README.ru.md">Русский</a>
-  · <a href="README.zh-CN.md">简体中文</a>
-</p>
-
 <h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
 
 <p align="center">
@@ -23,11 +16,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
+  <b>English</b>
+  · <a href="README.pt-BR.md">Português (Brasil)</a>
+  · <a href="README.ru.md">Русский</a>
+  · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <table>
@@ -40,8 +32,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, under Loop the mascot; the video card appears, Download is clicked and the Downloads page shows it finish" /></td>
   </tr>
   <tr>
-    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent downloads, transcribes, reads logged-in pages and your chats.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
-    <td valign="top">Paste a link, pick a quality, press Enter. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent reads logged-in pages and your chats, packs a folder into one prompt and queues downloads (on macOS for now).<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. No terminal, no Python, nothing else to install. Courses from Hotmart, Udemy or Kiwify come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +41,19 @@
   This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
+</p>
+
 ---
 
 ## Connect in one minute
 
-**1.** Open OmniGet.
+**1.** [Download](https://getomniget.com/download) and open OmniGet.
 
 **2.** Paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that can run a command:
 
@@ -70,10 +70,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Restart the tool and the OmniGet tools are there. Then just ask:
 
 ```text
-Download this playlist as audio and tell me when every file is done: <url>
-Here are 12 links. Queue them, wait, and tell me which failed and why.
 Turn this folder into one file I can paste into a prompt, under 50k tokens.
 What is using port 3000? Stop it.
+Download this playlist as audio and tell me when every file is done: <url> (macOS for now)
+Here are 12 links. Queue them, wait, and tell me which failed and why. (macOS for now)
 ```
 
 Only on Claude Code? The plugin fetches and transcribes links without the desktop app:
@@ -126,7 +126,9 @@ yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. Only want th
 
 <a id="keep-what-is-yours"></a>
 
-**Courses you bought.** OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+### Courses you bought: Hotmart, Udemy, Kiwify
+
+OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
 
 <a id="the-canvas"></a>
 
@@ -226,7 +228,7 @@ OmniGet is published in these places and nowhere else:
 
 The application identifier of the original is `wtf.tonho.omniget`, and every official file matches the SHA-256 list on the [download page](https://getomniget.com/download).
 
-Forks are legal under GPL-3.0 and welcome, but they are separate projects. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a fork called LibreGet. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
+Forks are legal under GPL-3.0 and welcome, but they are separate projects. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a different project. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
 
 ## Fair use
 

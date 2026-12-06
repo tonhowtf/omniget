@@ -1,12 +1,5 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <a href="README.md">English</a>
-  · <a href="README.pt-BR.md">Português (Brasil)</a>
-  · <b>Русский</b>
-  · <a href="README.zh-CN.md">简体中文</a>
-</p>
-
 <h3 align="center">Локальный MCP-сервер для вашего кодинг-агента. Загрузчик для любой ссылки. Одно бесплатное приложение.</h3>
 
 <p align="center">
@@ -23,11 +16,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Последний релиз" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Загрузки на GitHub" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Состояние CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Лицензия GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Чат сообщества" /></a>
+  <a href="README.md">English</a>
+  · <a href="README.pt-BR.md">Português (Brasil)</a>
+  · <b>Русский</b>
+  · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <table>
@@ -40,8 +32,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="На главном экране, под маскотом Loop, вставляют ссылку; появляется карточка видео, нажимают «Скачать», и страница «Загрузки» показывает, как загрузка завершается" /></td>
   </tr>
   <tr>
-    <td valign="top">Вставьте одну строку, нажмите <b>Разрешить</b> и просите. Агент скачивает, расшифровывает, читает страницы под вашим входом и ваши чаты.<br/><br/><a href="#подключение-за-минуту"><b>Подключение за минуту →</b></a></td>
-    <td valign="top">Вставьте ссылку, выберите качество, нажмите Enter. Без терминала, без Python, больше ничего устанавливать не нужно.<br/><br/><a href="#загрузчик"><b>Загрузчик →</b></a></td>
+    <td valign="top">Вставьте одну строку, нажмите <b>Разрешить</b> и просите. Агент читает страницы под вашим входом и ваши чаты, собирает папку в один промпт и ставит загрузки в очередь (пока на macOS).<br/><br/><a href="#подключение-за-минуту"><b>Подключение за минуту →</b></a></td>
+    <td valign="top">Вставьте ссылку, выберите качество, нажмите Enter. Без терминала, без Python, больше ничего устанавливать не нужно. Курсы с Hotmart, Udemy или Kiwify скачиваются по порядку, под вашим входом.<br/><br/><a href="#загрузчик"><b>Загрузчик →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +41,19 @@
   Это оригинальный OmniGet. Официальные сборки выходят только из этого репозитория и с <a href="https://getomniget.com">getomniget.com</a>. См. <a href="#официальные-каналы">официальные каналы</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Последний релиз" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="Загрузки на GitHub" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="Состояние CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="Лицензия GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Чат сообщества" /></a>
+</p>
+
 ---
 
 ## Подключение за минуту
 
-**1.** Откройте OmniGet.
+**1.** [Скачайте](https://getomniget.com/download) и откройте OmniGet.
 
 **2.** Вставьте эту строку в Claude Code, Codex, Gemini CLI, Cursor или любой агент, который умеет запускать команды:
 
@@ -70,10 +70,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Перезапустите инструмент, и инструменты OmniGet появятся. Дальше просто просите:
 
 ```text
-Скачай этот плейлист как аудио и скажи, когда все файлы будут готовы: <url>
-Вот 12 ссылок. Поставь их в очередь, дождись и скажи, какие не скачались и почему.
 Собери эту папку в один файл, который можно вставить в промпт, не больше 50 тысяч токенов.
 Что занимает порт 3000? Останови.
+Скачай этот плейлист как аудио и скажи, когда все файлы будут готовы: <url> (пока на macOS)
+Вот 12 ссылок. Поставь их в очередь, дождись и скажи, какие не скачались и почему. (пока на macOS)
 ```
 
 Только Claude Code? Плагин скачивает и расшифровывает ссылки без настольного приложения:
@@ -126,7 +126,9 @@ yt-dlp, FFmpeg, aria2 и gallery-dl устанавливаются и обнов
 
 <a id="ваше-остаётся-у-вас"></a>
 
-**Курсы, которые вы купили.** OmniGet появился, чтобы люди могли сохранить курсы, за которые заплатили. Откройте курс во встроенном браузере, войдите под своим аккаунтом и отметьте уроки. Они скачиваются по порядку, вместе с субтитрами и документами, в папку, которую вы выбрали. Уроки с защитой от копирования помечаются **Защищено** и пропускаются. Пошагово в [руководстве по Global Downloader](https://getomniget.com/docs/global-downloader).
+### Курсы, которые вы купили: Hotmart, Udemy, Kiwify
+
+OmniGet появился, чтобы люди могли сохранить курсы, за которые заплатили. Откройте курс во встроенном браузере, войдите под своим аккаунтом и отметьте уроки. Они скачиваются по порядку, вместе с субтитрами и документами, в папку, которую вы выбрали. Уроки с защитой от копирования помечаются **Защищено** и пропускаются. Пошагово в [руководстве по Global Downloader](https://getomniget.com/docs/global-downloader).
 
 <a id="canvas"></a>
 
@@ -226,7 +228,7 @@ OmniGet публикуется в этих местах и больше нигд
 
 У оригинала идентификатор приложения `wtf.tonho.omniget`, и каждый официальный файл совпадает со списком SHA-256 на [странице загрузки](https://getomniget.com/download).
 
-Форки законны по GPL-3.0 и приветствуются, но это отдельные проекты. Сайт, страница в магазине приложений или пакет, который использует название OmniGet и ведёт в другой репозиторий, не наш. Это относится и к домену `omniget.cn`, и к адресу `OpenSelena/omniget`, который теперь открывает форк под названием LibreGet. [getomniget.com/forks](https://getomniget.com/forks) объясняет, где какой.
+Форки законны по GPL-3.0 и приветствуются, но это отдельные проекты. Сайт, страница в магазине приложений или пакет, который использует название OmniGet и ведёт в другой репозиторий, не наш. Это относится и к домену `omniget.cn`, и к адресу `OpenSelena/omniget`, который теперь открывает другой проект. [getomniget.com/forks](https://getomniget.com/forks) объясняет, где какой.
 
 ## Добросовестное использование
 

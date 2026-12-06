@@ -1,12 +1,5 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <a href="README.md">English</a>
-  · <a href="README.pt-BR.md">Português (Brasil)</a>
-  · <a href="README.ru.md">Русский</a>
-  · <b>简体中文</b>
-</p>
-
 <h3 align="center">给编程智能体用的本地 MCP 服务器。任何链接都能下的下载器。一个免费应用。</h3>
 
 <p align="center">
@@ -23,11 +16,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="社区聊天" /></a>
+  <a href="README.md">English</a>
+  · <a href="README.pt-BR.md">Português (Brasil)</a>
+  · <a href="README.ru.md">Русский</a>
+  · <b>简体中文</b>
 </p>
 
 <table>
@@ -40,8 +32,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="在主页吉祥物 Loop 的下方粘贴一个链接，视频卡片出现，点击“下载”，“下载”页面显示它下载完成" /></td>
   </tr>
   <tr>
-    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以下载、转写、读取需要登录的页面和你的聊天。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
-    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，不用装 Python，也不用再装别的。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
+    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以读取需要登录的页面和你的聊天，把一个文件夹合成一份提示词，并把下载加入队列（目前仅限 macOS）。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
+    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，不用装 Python，也不用再装别的。Hotmart、Udemy、Kiwify 的课程用你自己的账号登录后按顺序下载。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +41,19 @@
   这是 OmniGet 原版。官方版本只来自本仓库和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="社区聊天" /></a>
+</p>
+
 ---
 
 ## 一分钟完成连接
 
-**1.** 打开 OmniGet。
+**1.** [下载](https://getomniget.com/download)并打开 OmniGet。
 
 **2.** 把下面这行粘贴到 Claude Code、Codex、Gemini CLI、Cursor 或任何能运行命令的智能体里：
 
@@ -70,10 +70,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 重启该工具，OmniGet 的工具就出现了。然后直接提要求：
 
 ```text
-把这个播放列表下载成音频，所有文件完成后告诉我：<url>
-这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。
 把这个文件夹合成一个可以粘贴进提示词的文件，不超过 5 万 token。
 谁在占用 3000 端口？把它停掉。
+把这个播放列表下载成音频，所有文件完成后告诉我：<url>（目前仅限 macOS）
+这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。（目前仅限 macOS）
 ```
 
 只用 Claude Code？插件不装桌面应用也能下载并转写链接：
@@ -126,7 +126,9 @@ yt-dlp、FFmpeg、aria2 和 gallery-dl 会自动安装和更新。只想用这�
 
 <a id="属于你的就留在你手里"></a>
 
-**你买过的课程。** OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档，存进你选择的文件夹。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
+### 你买过的课程：Hotmart、Udemy、Kiwify
+
+OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档，存进你选择的文件夹。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
 
 <a id="canvas"></a>
 
@@ -226,7 +228,7 @@ OmniGet 只在以下地方发布，别处没有：
 
 原版的应用标识符是 `wtf.tonho.omniget`，每个官方文件都与[下载页面](https://getomniget.com/download)上的 SHA-256 列表一致。
 
-根据 GPL-3.0，分叉是合法的，也受欢迎，但它们是独立的项目。使用 OmniGet 名称、却把你引向其他仓库的网站、商店页面或软件包，都不是我们的。这包括域名 `omniget.cn` 和地址 `OpenSelena/omniget`，后者现在打开的是一个名为 LibreGet 的分叉。[getomniget.com/zh/forks](https://getomniget.com/zh/forks) 说明了它们的区别。
+根据 GPL-3.0，分叉是合法的，也受欢迎，但它们是独立的项目。使用 OmniGet 名称、却把你引向其他仓库的网站、商店页面或软件包，都不是我们的。这包括域名 `omniget.cn` 和地址 `OpenSelena/omniget`，后者现在打开的是另一个项目。[getomniget.com/zh/forks](https://getomniget.com/zh/forks) 说明了它们的区别。
 
 ## 合理使用
 
