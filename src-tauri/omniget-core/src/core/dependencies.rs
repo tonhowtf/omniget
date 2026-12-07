@@ -3,6 +3,10 @@ use std::process::Stdio;
 
 use anyhow::anyhow;
 
+mod windows_ffmpeg;
+
+pub(crate) const WINDOWS_FFMPEG_DIR: &str = windows_ffmpeg::DIR_NAME;
+
 pub fn is_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists() || std::env::var("FLATPAK_ID").is_ok()
 }
@@ -257,7 +261,13 @@ pub async fn find_tool_with_source(tool: &str) -> Option<(PathBuf, &'static str)
         }
     }
 
-    if let Some(managed_path) = managed_bin_dir().map(|d| d.join(&name)) {
+    let bin_dir = managed_bin_dir();
+    let ffmpeg_dir = bin_dir
+        .as_ref()
+        .filter(|_| cfg!(windows) && matches!(tool, "ffmpeg" | "ffprobe"))
+        .map(|dir| dir.join(WINDOWS_FFMPEG_DIR));
+    for dir in ffmpeg_dir.into_iter().chain(bin_dir) {
+        let managed_path = dir.join(&name);
         if managed_path.exists() {
             let check = {
                 let managed = managed_path.clone();
@@ -460,21 +470,36 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
         return worker_tool("ffmpeg")
             .ok_or_else(|| anyhow::anyhow!("WORKER_DEPENDENCY_UNAVAILABLE"));
     }
-    if !is_flatpak() {
-        let managed_complete = managed_bin_dir().is_some_and(|d| has_ffmpeg_and_ffprobe(&d));
+    let flatpak = is_flatpak();
+    let mut windows_install_error = None;
+    if !flatpak {
+        let managed_complete = managed_bin_dir().is_some_and(|dir| {
+            has_ffmpeg_and_ffprobe(&dir)
+                || (cfg!(windows) && has_ffmpeg_and_ffprobe(&dir.join(WINDOWS_FFMPEG_DIR)))
+        });
         if !managed_complete {
-            if let Ok(path) = download_ffmpeg().await {
-                crate::core::ytdlp::reset_ffmpeg_location_cache();
-                return Ok(path);
+            match download_ffmpeg().await {
+                Ok(path) => {
+                    crate::core::ytdlp::reset_ffmpeg_location_cache();
+                    return Ok(path);
+                }
+                Err(error) if cfg!(windows) => windows_install_error = Some(error),
+                Err(_) => {}
             }
         }
     }
 
     if let Some(path) = find_tool("ffmpeg").await {
+        if let Some(error) = windows_install_error {
+            tracing::warn!(%error, "Could not install the managed FFmpeg bundle; using an existing FFmpeg");
+        }
         return Ok(path);
     }
-    if is_flatpak() {
+    if flatpak {
         return Err(anyhow!("FFmpeg not found in Flatpak sandbox"));
+    }
+    if let Some(error) = windows_install_error {
+        return Err(error);
     }
     let path = download_ffmpeg().await?;
     crate::core::ytdlp::reset_ffmpeg_location_cache();
@@ -542,37 +567,42 @@ async fn install_staged_binary(
 }
 
 async fn check_staged_binary(path: PathBuf, version_arg: &'static str) -> anyhow::Result<()> {
-    crate::core::blocking::spawn_blocking(move || {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| anyhow!("Could not mark {} as executable: {e}", path.display()))?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = crate::core::process::std_command("xattr")
-                .args(["-d", "com.apple.quarantine"])
-                .arg(&path)
-                .output();
-        }
-        let status = crate::core::process::std_command(&path)
-            .arg(version_arg)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|e| anyhow!("{} does not run on this computer: {e}", path.display()))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(anyhow!(
-                "{} does not run on this computer ({status})",
-                path.display()
-            ))
-        }
-    })
-    .await
-    .map_err(|e| anyhow!("spawn_blocking failed: {}", e))?
+    crate::core::blocking::spawn_blocking(move || check_binary(&path, version_arg))
+        .await
+        .map_err(|e| anyhow!("spawn_blocking failed: {}", e))?
+}
+
+fn check_binary(path: &std::path::Path, version_arg: &str) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| anyhow!("Could not mark {} as executable: {e}", path.display()))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = crate::core::process::std_command("xattr")
+            .args(["-d", "com.apple.quarantine"])
+            .arg(path)
+            .output();
+    }
+    let status = crate::core::process::std_command(path)
+        .arg(version_arg)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| {
+            let message = format!("{} does not run on this computer: {error}", path.display());
+            anyhow::Error::new(error).context(message)
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(anyhow!(
+            "{} does not run on this computer ({status})",
+            path.display()
+        ))
+    }
 }
 
 fn swap_staged_binaries(bin_dir: &std::path::Path, staged: &[PathBuf]) -> anyhow::Result<()> {
@@ -649,6 +679,9 @@ where
 }
 
 async fn install_ffmpeg_into(bin_dir: &std::path::Path) -> anyhow::Result<PathBuf> {
+    if cfg!(windows) {
+        return windows_ffmpeg::install_into(bin_dir).await;
+    }
     std::fs::create_dir_all(bin_dir)?;
     let ffmpeg_name = bin_name("ffmpeg");
     let ffprobe_name = bin_name("ffprobe");
@@ -760,12 +793,7 @@ enum ArchiveType {
 }
 
 fn ffmpeg_download_urls() -> Vec<(&'static str, ArchiveType)> {
-    if cfg!(target_os = "windows") {
-        vec![(
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-            ArchiveType::Zip,
-        )]
-    } else if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         // WHY: evermeet.cx answers 410 on its API since it removed the endpoint and only ever built for Intel.
         if cfg!(target_arch = "aarch64") {
             vec![
@@ -1168,6 +1196,21 @@ mod install_tests {
         assert!(err.contains("does not run"), "{err}");
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn staged_ffmpeg_launch_failure_preserves_the_os_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("ffmpeg.new");
+        let missing_interpreter = dir.path().join("missing-interpreter");
+        std::fs::write(&staged, format!("#!{}\n", missing_interpreter.display())).unwrap();
+
+        let error = prepare_staged_binary(staged).await.unwrap_err();
+
+        let source = error.downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+        assert!(error.to_string().contains(&source.to_string()), "{error}");
+    }
+
     fn folder_with(root: &std::path::Path, name: &str, tools: &[&str]) -> PathBuf {
         let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1398,10 +1441,8 @@ mod install_tests {
             .output()
             .unwrap();
         assert!(out.status.success());
-        assert!(dir.path().join(bin_name("ffprobe")).exists());
-        assert!(!dir
-            .path()
-            .join(format!("{}.new", bin_name("ffmpeg")))
-            .exists());
+        let installed_dir = installed.parent().unwrap();
+        assert!(has_ffmpeg_and_ffprobe(installed_dir));
+        assert!(!staged_ffmpeg(installed_dir, &bin_name("ffmpeg")).exists());
     }
 }

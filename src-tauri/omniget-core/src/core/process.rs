@@ -28,6 +28,15 @@ pub fn enhanced_path() -> Option<String> {
             #[allow(unused_mut)]
             let mut extra_dirs: Vec<String> = vec![bin_dir.display().to_string()];
 
+            #[cfg(windows)]
+            extra_dirs.insert(
+                0,
+                bin_dir
+                    .join(crate::core::dependencies::WINDOWS_FFMPEG_DIR)
+                    .display()
+                    .to_string(),
+            );
+
             #[cfg(not(windows))]
             extra_dirs.extend(user_bin_dirs());
 

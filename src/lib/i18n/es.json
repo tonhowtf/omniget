@@ -2298,6 +2298,7 @@
       "load_failed": "No se pudieron comprobar los componentes instalados. Inténtalo de nuevo.",
       "update_failed": "{{name}} no se actualizó: {{msg}}. La copia que tenías sigue funcionando. Revisa la conexión y pulsa Actualizar para reintentar.",
       "install_failed": "{{name}} no se pudo instalar: {{msg}}. Revisa la conexión y pulsa Instalar para reintentar, o instálalo tú mismo (en Mac: brew install {{brew}}) y elige el archivo con la opción de archivo del disco en el menú ⋯.",
+      "windows_ffmpeg_blocked": "El Control de aplicaciones de Windows bloqueó FFmpeg (error 4551). Mantén activada la protección de Windows. Si ya tienes una versión de confianza que Windows permite ejecutar, usa {{pick_file}} para seleccionar ffmpeg.exe con ffprobe.exe en la misma carpeta.",
       "install_failed_retry": "{{name}} no se pudo instalar: {{msg}}. Revisa la conexión y pulsa Instalar para reintentar."
     },
     "proxy": {
