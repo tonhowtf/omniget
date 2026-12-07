@@ -93,6 +93,20 @@ pub async fn check_ytdlp_available() -> Result<bool, String> {
     Ok(crate::core::ytdlp::find_ytdlp_cached().await.is_some())
 }
 
+const ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: i32 = 4551;
+
+fn ffmpeg_windows_install_error(error: anyhow::Error) -> String {
+    if error
+        .downcast_ref::<std::io::Error>()
+        .and_then(std::io::Error::raw_os_error)
+        == Some(ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION)
+    {
+        return "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED".into();
+    }
+
+    error.to_string()
+}
+
 #[tauri::command(root = "omniget_ipc")]
 pub async fn install_dependency(name: String, force: Option<bool>) -> Result<String, String> {
     let force = force.unwrap_or(false);
@@ -119,15 +133,18 @@ pub async fn install_dependency(name: String, force: Option<bool>) -> Result<Str
             crate::core::ytdlp::reset_ytdlp_cache();
         }
         "FFmpeg" => {
-            if force {
-                dependencies::update_ffmpeg()
-                    .await
-                    .map_err(|e| e.to_string())?;
+            let result = if force {
+                dependencies::update_ffmpeg().await
             } else {
-                dependencies::ensure_ffmpeg()
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
+                dependencies::ensure_ffmpeg().await
+            };
+            result.map_err(|error| {
+                if cfg!(windows) {
+                    ffmpeg_windows_install_error(error)
+                } else {
+                    error.to_string()
+                }
+            })?;
             crate::core::ytdlp::reset_ffmpeg_location_cache();
             crate::core::ffmpeg::reset_ffmpeg_available_cache();
         }
@@ -282,4 +299,36 @@ pub fn dependency_custom_path(name: String) -> Option<String> {
 #[tauri::command(root = "omniget_ipc")]
 pub fn dependency_last_custom_path(name: String) -> Option<String> {
     omniget_core::core::binary_overrides::last(&name).map(|p| p.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffmpeg_windows_error_4551_reports_the_app_control_block() {
+        let error = anyhow::Error::new(std::io::Error::from_raw_os_error(4551))
+            .context("Could not launch ffmpeg.exe.new");
+
+        assert_eq!(
+            ffmpeg_windows_install_error(error),
+            "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED"
+        );
+    }
+
+    #[test]
+    fn ffmpeg_windows_install_errors_keep_other_details() {
+        let error = anyhow::Error::new(std::io::Error::from_raw_os_error(5))
+            .context("Could not launch ffmpeg.exe.new");
+        assert_eq!(
+            ffmpeg_windows_install_error(error),
+            "Could not launch ffmpeg.exe.new"
+        );
+
+        let message = "Could not download FFmpeg (request 4551)";
+        assert_eq!(
+            ffmpeg_windows_install_error(anyhow::anyhow!(message)),
+            message
+        );
+    }
 }

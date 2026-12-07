@@ -2298,6 +2298,7 @@
       "load_failed": "无法检查已安装的组件。请重试。",
       "update_failed": "{{name}} 未更新：{{msg}}。原有版本仍可使用。请检查网络后点击“更新”重试。",
       "install_failed": "无法安装 {{name}}：{{msg}}。请检查网络后点击“安装”重试，或自行安装（Mac 上：brew install {{brew}}），然后在 ⋯ 菜单中从磁盘选择该文件。",
+      "windows_ffmpeg_blocked": "Windows 应用控制阻止了 FFmpeg 运行（错误 4551）。请保持 Windows 安全保护开启。如果你已有 Windows 允许执行的可信版本，可使用「{{pick_file}}」选择 ffmpeg.exe，并确保 ffprobe.exe 位于同一文件夹。",
       "install_failed_retry": "无法安装 {{name}}：{{msg}}。请检查网络后点击“安装”重试。"
     },
     "proxy": {

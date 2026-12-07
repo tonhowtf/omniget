@@ -50,7 +50,11 @@
       const msg = e instanceof Error ? e.message : String(e);
       const brew = name === "FFmpeg" ? "ffmpeg" : name === "yt-dlp" ? "yt-dlp" : null;
       const key = wasInstalled ? "settings.dependencies.update_failed" : brew ? "settings.dependencies.install_failed" : "settings.dependencies.install_failed_retry";
-      const formatted = $t(key, { name, msg, brew: brew ?? "" }) as string;
+      const formatted = msg === "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED"
+        ? $t("settings.dependencies.windows_ffmpeg_blocked", {
+            pick_file: $t("settings.dependencies.pick_custom_file"),
+          })
+        : $t(key, { name, msg, brew: brew ?? "" });
       rowErrors = { ...rowErrors, [name]: formatted };
       showToast("error", formatted);
       await loadDeps();
