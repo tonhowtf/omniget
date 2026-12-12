@@ -190,21 +190,23 @@ OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置
 
 ## 安装
 
-**[从 getomniget.com 下载](https://getomniget.com/download)**。页面列出了每个文件的 SHA-256。更新在应用内推送。
+**[从 getomniget.com 下载](https://getomniget.com/download)**。如果更新签名验证失败，请停止更新。从官方下载页获取安装包，并在打开前核对文件哈希值。
 
 | | |
 |---|---|
-| **Windows 10 和 11** | 安装版 `.exe`、便携版 `.exe`、`.msi` |
+| **Windows 10 和 11** | 安装版 `.exe`、便携版 `.zip`、`.msi` |
 | **macOS 10.15+** | `.dmg`，支持 Apple Silicon 和 Intel，或者 `brew install --cask tonhowtf/tap/omniget` |
 | **Linux x86_64** | `.deb`、`.rpm`、`.AppImage`，或者 `curl -fsSL https://getomniget.com/install.sh \| sh` |
+
+Homebrew 中的版本可能滞后。安装前请运行 `brew info --cask tonhowtf/tap/omniget` 查看版本。
 
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-- **Windows：** 安装程序暂时还没有签名，所以 SmartScreen 会弹出一次蓝色提示框。点击**更多信息**，再点**仍要运行**。
+- **Windows：**安装程序尚未签名，SmartScreen 可能会发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿打开文件。
 - **macOS：** 应用已用 Developer ID 签名并经 Apple 公证。1.0.2 之前的版本没有：如果 Gatekeeper 提示那个版本“已损坏”，请安装当前版本。
 - **Linux AppImage：** 遇到 libfuse 报错时，运行 `sudo apt install libfuse2`，或者改用 `.deb`。
-- **杀毒软件：** 少数引擎会误报新的未签名 Windows 构建。先把文件的 SHA-256 和 `SHA256SUMS` 对比，再向厂商报告误报。不要关闭杀毒软件。
+- **杀毒软件：**请保持防护开启。如果收到警报，请核对文件来源和哈希值，并将检测名称和文件版本告知项目维护者。
 
 </details>
 
@@ -238,7 +240,7 @@ pnpm tauri dev
 
 ### Windows 或我的杀毒软件弹出警告。它安全吗？
 
-Windows 安装程序暂时还没有签名，所以 SmartScreen 会询问一次，少数杀毒引擎也会误报。把你的文件的 SHA-256 和下载页面上的列表对比。macOS 版本已签名并经 Apple 公证；如果 macOS 提示它“已损坏”，说明那是 1.0.2 之前的版本。参见[安装](#安装)。
+Windows 可能会对未签名的安装程序发出警告。请阅读[安装](#安装)并核对[下载页面](https://getomniget.com/download)上的 SHA-256。macOS 版本已签名并经 Apple 公证。
 
 ### 以前能下的内容现在失败了，怎么办？
 

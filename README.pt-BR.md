@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://getomniget.com/download"><img src="https://img.shields.io/badge/Download_for_Windows,_macOS_or_Linux-→-F28500?style=for-the-badge" alt="Baixe o OmniGet para Windows, macOS ou Linux" height="40" /></a>
+  <a href="https://getomniget.com/pt/download"><img src="https://img.shields.io/badge/Download_for_Windows,_macOS_or_Linux-→-F28500?style=for-the-badge" alt="Baixe o OmniGet para Windows, macOS ou Linux" height="40" /></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
 </table>
 
 <p align="center">
-  Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
+  Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@
 
 ## Conecte em um minuto
 
-**1.** [Baixe](https://getomniget.com/download) e abra o OmniGet.
+**1.** [Baixe](https://getomniget.com/pt/download) e abra o OmniGet.
 
 **2.** Cole esta linha no Claude Code, Codex, Gemini CLI, Cursor ou em qualquer agente que rode um comando:
 
@@ -190,21 +190,23 @@ Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 
 ## Instalar
 
-**[Baixe em getomniget.com](https://getomniget.com/download)**. A página lista o SHA-256 de cada arquivo. As atualizações chegam por dentro do app.
+**[Baixe em getomniget.com](https://getomniget.com/pt/download)**. Se a verificação da assinatura falhar, interrompa a atualização. Baixe o instalador na página oficial e confira o hash antes de abrir.
 
 | | |
 |---|---|
-| **Windows 10 e 11** | Instalador `.exe`, `.exe` portátil, `.msi` |
+| **Windows 10 e 11** | Instalador `.exe`, `.zip` portátil, `.msi` |
 | **macOS 10.15+** | `.dmg` para Apple Silicon e Intel, ou `brew install --cask tonhowtf/tap/omniget` |
 | **Linux x86_64** | `.deb`, `.rpm`, `.AppImage`, ou `curl -fsSL https://getomniget.com/install.sh \| sh` |
+
+A versão no Homebrew pode estar defasada. Confira com `brew info --cask tonhowtf/tap/omniget` antes de instalar.
 
 <details>
 <summary>Avisos na primeira abertura e antivírus</summary>
 
-- **Windows:** o instalador ainda não é assinado, então o SmartScreen mostra uma caixa azul uma vez. Clique em **Mais informações** e depois em **Executar assim mesmo**.
+- **Windows:** o instalador ainda não é assinado e o SmartScreen pode exibir um aviso. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, pare.
 - **macOS:** o app é assinado com um Developer ID e notarizado pela Apple. Cópias anteriores à 1.0.2 não eram: se o Gatekeeper disser que uma delas está "danificada", instale a versão atual.
 - **AppImage no Linux:** se der erro de libfuse, rode `sudo apt install libfuse2` ou use o `.deb`.
-- **Antivírus:** alguns motores marcam builds novas de Windows sem assinatura por engano. Compare o SHA-256 do arquivo com o `SHA256SUMS` e reporte o falso positivo ao fabricante. Não desligue o antivírus.
+- **Antivírus:** mantenha a proteção ativa. Se houver um alerta, verifique a origem e o hash do arquivo e informe ao projeto o nome da detecção e a versão.
 
 </details>
 
@@ -234,11 +236,11 @@ Sim, as aulas que a sua própria conta consegue abrir. Abra o curso em **Cursos 
 
 ### Onde eu baixo, e qual OmniGet é o original?
 
-Em [getomniget.com/download](https://getomniget.com/download) e nas releases deste repositório. Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
+Em [getomniget.com/download](https://getomniget.com/pt/download) e nas releases deste repositório. Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
 
 ### O Windows ou o meu antivírus mostra um aviso. É seguro?
 
-O instalador do Windows ainda não é assinado, então o SmartScreen pergunta uma vez e alguns motores de antivírus marcam o arquivo por engano. Compare o SHA-256 do seu arquivo com a lista da página de download. A build de macOS é assinada e notarizada pela Apple; se o macOS disser que ela está "danificada", a cópia é anterior à 1.0.2. Veja [Instalar](#instalar).
+O Windows pode avisar que o instalador não tem assinatura. Veja [Instalar](#instalar) e compare o SHA-256 do arquivo com o da [página de download](https://getomniget.com/pt/download). A versão para Mac é assinada e autenticada pela Apple.
 
 ### Um download que funcionava agora falha. O que eu faço?
 
@@ -270,7 +272,7 @@ O OmniGet é publicado nestes lugares e em nenhum outro:
 | **Comunidade** | [getomniget.com/community](https://getomniget.com/community) |
 | **Autor** | Antonio Leandro: [GitHub](https://github.com/tonhowtf) · [Instagram](https://www.instagram.com/tonhowtf/) · [X](https://x.com/tonhowtf) |
 
-O identificador de aplicativo do original é `wtf.tonho.omniget`, e todo arquivo oficial bate com a lista de SHA-256 da [página de download](https://getomniget.com/download).
+O identificador de aplicativo do original é `wtf.tonho.omniget`, e todo arquivo oficial bate com a lista de SHA-256 da [página de download](https://getomniget.com/pt/download).
 
 Forks são legais pela GPL-3.0 e bem-vindos, mas são projetos separados. Um site, uma página de loja ou um pacote que usa o nome OmniGet e manda você para outro repositório não é nosso. Isso inclui o domínio `omniget.cn` e o endereço `OpenSelena/omniget`, que hoje abre outro projeto. [getomniget.com/forks](https://getomniget.com/forks) separa um do outro.
 
@@ -314,5 +316,5 @@ Apoiado por [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com)
 Loop é o mascote do OmniGet. Fan art é bem-vinda; a arte original não pode ser usada comercialmente nem redistribuída com modificações.
 
 <p align="center">
-  <a href="https://getomniget.com/download"><b>Baixe o OmniGet</b></a> · <a href="https://getomniget.com">getomniget.com</a> · <a href="LICENSE">GPL-3.0</a> · Feito por <a href="https://tonho.wtf/projetos/omniget">Antonio Leandro</a> · <a href="https://www.instagram.com/tonhowtf/">@tonhowtf no Instagram</a>
+  <a href="https://getomniget.com/pt/download"><b>Baixe o OmniGet</b></a> · <a href="https://getomniget.com/pt">getomniget.com</a> · <a href="LICENSE">GPL-3.0</a> · Feito por <a href="https://tonho.wtf/projetos/omniget">Antonio Leandro</a> · <a href="https://www.instagram.com/tonhowtf/">@tonhowtf no Instagram</a>
 </p>

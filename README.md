@@ -190,21 +190,23 @@ Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 
 ## Install
 
-**[Download from getomniget.com](https://getomniget.com/download)**. The page lists the SHA-256 of every file. Updates arrive inside the app.
+**[Download from getomniget.com](https://getomniget.com/download)**. If an update fails signature verification, stop the update. Download the installer from this page and check its hash before opening it.
 
 | | |
 |---|---|
-| **Windows 10 and 11** | Installer `.exe`, portable `.exe`, `.msi` |
+| **Windows 10 and 11** | Installer `.exe`, portable `.zip`, `.msi` |
 | **macOS 10.15+** | `.dmg` for Apple Silicon and Intel, or `brew install --cask tonhowtf/tap/omniget` |
 | **Linux x86_64** | `.deb`, `.rpm`, `.AppImage`, or `curl -fsSL https://getomniget.com/install.sh \| sh` |
+
+The Homebrew cask may trail the current release. Check its version with `brew info --cask tonhowtf/tap/omniget` before installing.
 
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows:** the installer is not signed yet, so SmartScreen shows a blue box once. Click **More info**, then **Run anyway**.
+- **Windows:** the installer is unsigned and SmartScreen may warn about it. Keep protection enabled. Stop if you cannot verify the source or if the file hash differs.
 - **macOS:** the app is signed with a Developer ID and notarized by Apple. A copy older than 1.0.2 was not: if Gatekeeper calls that one "damaged", install the current version.
 - **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
-- **Antivirus:** a few engines flag new unsigned Windows builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
+- **Antivirus:** keep protection enabled. If a scan flags a file, verify its source and hash and share the detection name and file version with the project.
 
 </details>
 
@@ -238,7 +240,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
-The Windows installer is not signed yet, so SmartScreen asks once and a few antivirus engines flag it by mistake. Compare your file's SHA-256 with the list on the download page. The macOS build is signed and notarized by Apple; if macOS calls it "damaged", the copy is older than 1.0.2. See [Install](#install).
+Windows may warn about the unsigned installer. See [Install](#install) and compare your file with the SHA-256 on the [download page](https://getomniget.com/download). The macOS build is signed and notarized.
 
 ### A download that used to work now fails. What do I do?
 
