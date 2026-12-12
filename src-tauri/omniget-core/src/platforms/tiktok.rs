@@ -380,16 +380,20 @@ impl TikTokDownloader {
         info: &MediaInfo,
         mode: Option<&str>,
         page_url: Option<&str>,
+        format_id: Option<&str>,
     ) -> Option<String> {
         let quality = info.available_qualities.first()?;
         if quality.format == "ytdlp" {
             return Some(quality.url.clone());
         }
-        if mode != Some("audio") || info.media_type == MediaType::Audio {
+        let manual_video = info.media_type == MediaType::Video
+            && quality.format == "tiktok_direct"
+            && format_id.is_some_and(|id| !id.is_empty());
+        if (mode != Some("audio") && !manual_video) || info.media_type == MediaType::Audio {
             return None;
         }
 
-        // Native downloads save the whole MP4 or photo set. Extract audio from the post instead.
+        // The native download saves the whole MP4 or photo set and cannot select tracks.
         if let Some(page) = page_url.filter(|page| Self::extract_post_id(page).is_some()) {
             if let Ok(url) = url::Url::parse(page) {
                 if matches!(url.scheme(), "https" | "http")
@@ -426,7 +430,7 @@ impl TikTokDownloader {
             };
             return Some(format!("https://www.tiktok.com/@{author}/{kind}/{id}"));
         }
-        (quality.format == "tiktok_direct").then(|| quality.url.clone())
+        (mode == Some("audio") && quality.format == "tiktok_direct").then(|| quality.url.clone())
     }
 }
 
@@ -561,6 +565,7 @@ impl PlatformDownloader for TikTokDownloader {
             info,
             opts.download_mode.as_deref(),
             opts.page_url.as_deref(),
+            opts.format_id.as_deref(),
         ) {
             let ytdlp_path = match &opts.ytdlp_path {
                 Some(path) => path.clone(),
@@ -771,15 +776,24 @@ mod fallback_tests {
             media_type: MediaType::Video,
             file_size_bytes: None,
         };
-        let target = TikTokDownloader::ytdlp_target;
+        let target = |info: &MediaInfo, mode: Option<&str>, page: Option<&str>| {
+            TikTokDownloader::ytdlp_target(info, mode, page, None)
+        };
+        let manual =
+            |info: &MediaInfo| TikTokDownloader::ytdlp_target(info, None, None, Some("137+ba/b"));
         assert_eq!(target(&info, None, None), None);
         assert_eq!(target(&info, Some("auto"), None), None);
+        assert_eq!(
+            manual(&info).as_deref(),
+            Some("https://www.tiktok.com/@example_user/video/123456")
+        );
         assert_eq!(
             target(&info, Some("audio"), None).as_deref(),
             Some("https://www.tiktok.com/@example_user/video/123456")
         );
         info.media_type = MediaType::Carousel;
         info.available_qualities[0].format = "jpg".into();
+        assert_eq!(manual(&info), None);
         assert_eq!(
             target(&info, Some("audio"), None).as_deref(),
             Some("https://www.tiktok.com/@example_user/photo/123456")
@@ -789,6 +803,7 @@ mod fallback_tests {
         info.media_type = MediaType::Video;
         info.available_qualities[0].format = "tiktok_direct".into();
         info.title = "old cached title".into();
+        assert_eq!(manual(&info), None);
         let page = "https://www.tiktok.com/@example_user/video/123456";
         assert_eq!(
             target(&info, Some("audio"), Some(page)).as_deref(),

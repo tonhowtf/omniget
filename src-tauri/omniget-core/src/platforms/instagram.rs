@@ -796,6 +796,14 @@ impl InstagramDownloader {
             return Some(url);
         }
         if let Some(page_url) = opts.page_url.as_deref() {
+            let page = url::Url::parse(page_url).ok()?;
+            if !matches!(page.scheme(), "http" | "https")
+                || !page
+                    .host_str()
+                    .is_some_and(|host| host == "instagram.com" || host.ends_with(".instagram.com"))
+            {
+                return None;
+            }
             if Self::extract_post_id(page_url).is_some() {
                 return Some(page_url.to_string());
             }
@@ -804,6 +812,25 @@ impl InstagramDownloader {
             }
         }
         None
+    }
+
+    fn ytdlp_target(info: &MediaInfo, opts: &DownloadOptions) -> Option<String> {
+        let quality = info.available_qualities.first()?;
+        if quality.format == "ytdlp" {
+            return Some(quality.url.clone());
+        }
+        let audio_only = opts.download_mode.as_deref() == Some("audio");
+        let manual = opts.format_id.as_deref().is_some_and(|id| !id.is_empty());
+        if !(audio_only || manual)
+            || info.media_type != MediaType::Video
+            || quality.format != "mp4"
+            || info.available_qualities.len() != 1
+        {
+            return None;
+        }
+        // The native MP4 path saves the entire file and cannot select tracks.
+        Self::resolve_fallback_post_url(info, opts)
+            .or_else(|| audio_only.then(|| quality.url.clone()))
     }
 
     fn is_html_block_error(err: &anyhow::Error) -> bool {
@@ -1150,8 +1177,8 @@ impl PlatformDownloader for InstagramDownloader {
             .available_qualities
             .first()
             .ok_or_else(|| anyhow!("No media found in Instagram post"))?;
-        if quality.format == "ytdlp" {
-            return Self::ytdlp_download_post(&quality.url, opts, progress).await;
+        if let Some(target) = Self::ytdlp_target(info, opts) {
+            return Self::ytdlp_download_post(&target, opts, progress).await;
         }
 
         if info.available_qualities.len() == 1 {
@@ -1363,7 +1390,7 @@ mod tests {
     #[test]
     fn resolve_fallback_returns_none_when_page_url_not_instagram() {
         let info = make_info("Video by savadgee");
-        let opts = make_opts(Some("https://example.com/foo"));
+        let opts = make_opts(Some("https://example.com/reel/XYZ999/"));
         assert_eq!(
             InstagramDownloader::resolve_fallback_post_url(&info, &opts),
             None
@@ -1378,6 +1405,45 @@ mod tests {
             InstagramDownloader::resolve_fallback_post_url(&info, &opts),
             None
         );
+    }
+
+    #[test]
+    fn native_video_uses_post_for_audio_or_a_manual_format_only() {
+        let mut info = make_info("instagram_ABC123");
+        info.available_qualities.push(VideoQuality {
+            label: "original".into(),
+            width: 0,
+            height: 0,
+            url: "https://cdn.example/clip.mp4".into(),
+            format: "mp4".into(),
+        });
+        let target = InstagramDownloader::ytdlp_target;
+        let mut opts = make_opts(None);
+        let post = "https://www.instagram.com/p/ABC123/";
+        assert_eq!(target(&info, &opts), None);
+        opts.download_mode = Some("audio".into());
+        assert_eq!(target(&info, &opts).as_deref(), Some(post));
+        opts.download_mode = None;
+        opts.format_id = Some("137+ba/b".into());
+        assert_eq!(target(&info, &opts).as_deref(), Some(post));
+
+        info.title = "old cached title".into();
+        assert_eq!(target(&info, &opts), None);
+        opts.download_mode = Some("audio".into());
+        opts.format_id = None;
+        assert_eq!(
+            target(&info, &opts).as_deref(),
+            Some("https://cdn.example/clip.mp4")
+        );
+        info.title = "instagram_ABC123".into();
+        info.media_type = MediaType::Carousel;
+        assert_eq!(target(&info, &opts), None);
+        info.media_type = MediaType::Photo;
+        info.available_qualities[0].format = "jpg".into();
+        assert_eq!(target(&info, &opts), None);
+        info.available_qualities[0].format = "ytdlp".into();
+        info.available_qualities[0].url = post.into();
+        assert_eq!(target(&info, &opts).as_deref(), Some(post));
     }
 
     #[test]
