@@ -31,7 +31,7 @@ dirs = "6"
 encoding_rs = "0.8"
 flate2 = "1"
 futures = "0.3"
-heic-rs = { version = "=0.1.4", optional = true }
+heic-rs = { version = "=0.1.5", optional = true }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga"] }
 jxl-oxide = { version = "0.12.6", features = ["image", "moxcms"], optional = true }
