@@ -54,15 +54,21 @@ pub fn enhanced_path() -> Option<String> {
         .clone()
 }
 
+fn pinned_program(program: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
+    use crate::core::dependencies;
+    let tool = program.to_str()?;
+    if dependencies::worker_mode() {
+        return dependencies::worker_tool(tool);
+    }
+    // A custom FFmpeg folder must not shadow unrelated tools on PATH.
+    match tool {
+        "ffmpeg" | "ffprobe" => dependencies::custom_tool(tool),
+        _ => None,
+    }
+}
+
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> tokio::process::Command {
-    let pinned = if crate::core::dependencies::worker_mode() {
-        program
-            .as_ref()
-            .to_str()
-            .and_then(crate::core::dependencies::worker_tool)
-    } else {
-        None
-    };
+    let pinned = pinned_program(program.as_ref());
     let mut cmd = tokio::process::Command::new(
         pinned
             .as_deref()
@@ -83,14 +89,7 @@ pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> tokio::process::Command
 }
 
 pub fn std_command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
-    let pinned = if crate::core::dependencies::worker_mode() {
-        program
-            .as_ref()
-            .to_str()
-            .and_then(crate::core::dependencies::worker_tool)
-    } else {
-        None
-    };
+    let pinned = pinned_program(program.as_ref());
     let mut cmd = std::process::Command::new(
         pinned
             .as_deref()

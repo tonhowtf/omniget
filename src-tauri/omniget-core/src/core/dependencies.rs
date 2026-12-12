@@ -200,11 +200,28 @@ pub fn ffmpeg_location(candidates: &[PathBuf]) -> Option<&std::path::Path> {
         .map(PathBuf::as_path)
 }
 
-fn override_name(tool: &str) -> &str {
+fn ffprobe_next_to(ffmpeg: &std::path::Path) -> Option<PathBuf> {
+    let probe = ffmpeg.with_file_name(bin_name("ffprobe"));
+    let metadata = probe.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return None;
+        }
+    }
+    Some(probe)
+}
+
+pub(super) fn custom_tool(tool: &str) -> Option<PathBuf> {
+    use crate::core::binary_overrides::get;
     match tool {
-        "ffmpeg" => "FFmpeg",
-        "yt-dlp" => "yt-dlp",
-        other => other,
+        "ffmpeg" => get("FFmpeg"),
+        "ffprobe" => ffprobe_next_to(&get("FFmpeg")?),
+        other => get(other),
     }
 }
 
@@ -232,7 +249,7 @@ pub async fn find_tool_with_source(tool: &str) -> Option<(PathBuf, &'static str)
     if worker_mode() {
         return worker_tool(tool).map(|p| (p, "worker-pinned"));
     }
-    if let Some(custom) = crate::core::binary_overrides::get(override_name(tool)) {
+    if let Some(custom) = custom_tool(tool) {
         return Some((custom, "custom"));
     }
     if tool == "yt-dlp" {
@@ -1256,6 +1273,26 @@ mod install_tests {
             std::fs::write(dir.join(bin_name(tool)), b"x").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn a_custom_ffmpeg_skips_missing_or_non_executable_sibling_probes() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = folder_with(root.path(), "custom tools", &["ffmpeg"]);
+        let ffmpeg = dir.join(bin_name("ffmpeg"));
+        let probe = dir.join(bin_name("ffprobe"));
+        assert_eq!(ffprobe_next_to(&ffmpeg), None);
+        std::fs::create_dir(&probe).unwrap();
+        assert_eq!(ffprobe_next_to(&ffmpeg), None);
+        std::fs::remove_dir(&probe).unwrap();
+        std::fs::write(&probe, b"fixture").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(ffprobe_next_to(&ffmpeg), None);
+            std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(ffprobe_next_to(&ffmpeg), Some(probe));
     }
 
     #[test]
