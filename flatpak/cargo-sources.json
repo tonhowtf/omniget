@@ -710,6 +710,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/backon/backon-1.7.0.crate",
+        "sha256": "aa51bf3329e243b4ceebb25fddaa797b3e2d225c733b215548ffd1fa99294d5d",
+        "dest": "cargo/vendor/backon-1.7.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"aa51bf3329e243b4ceebb25fddaa797b3e2d225c733b215548ffd1fa99294d5d\", \"files\": {}}",
+        "dest": "cargo/vendor/backon-1.7.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/backtrace/backtrace-0.3.77.crate",
         "sha256": "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f",
         "dest": "cargo/vendor/backtrace-0.3.77"
@@ -6144,6 +6157,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/librqbit-dualstack-sockets/librqbit-dualstack-sockets-0.7.0.crate",
+        "sha256": "f7189f1ff66ca75055137a38b062ba7df9691d071b7172e5090997c62eb4b4de",
+        "dest": "cargo/vendor/librqbit-dualstack-sockets-0.7.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"f7189f1ff66ca75055137a38b062ba7df9691d071b7172e5090997c62eb4b4de\", \"files\": {}}",
+        "dest": "cargo/vendor/librqbit-dualstack-sockets-0.7.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/librqbit-peer-protocol/librqbit-peer-protocol-4.3.0.crate",
         "sha256": "a73129497b500505f33d1dc0426319b6a6a208f13fdfaae56224ab8c2346a773",
         "dest": "cargo/vendor/librqbit-peer-protocol-4.3.0"
@@ -6183,14 +6209,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/librqbit-upnp/librqbit-upnp-1.0.0.crate",
-        "sha256": "545aad6124c97201055983137e12a19f34acad565120c3cd30596cbd72e8fa86",
-        "dest": "cargo/vendor/librqbit-upnp-1.0.0"
+        "url": "https://static.crates.io/crates/librqbit-upnp/librqbit-upnp-9.1.0.crate",
+        "sha256": "9308348f5235ab719c99c12ac40a0f03288f3469950f5906dd0ba6f202f31a66",
+        "dest": "cargo/vendor/librqbit-upnp-9.1.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"545aad6124c97201055983137e12a19f34acad565120c3cd30596cbd72e8fa86\", \"files\": {}}",
-        "dest": "cargo/vendor/librqbit-upnp-1.0.0",
+        "contents": "{\"package\": \"9308348f5235ab719c99c12ac40a0f03288f3469950f5906dd0ba6f202f31a66\", \"files\": {}}",
+        "dest": "cargo/vendor/librqbit-upnp-9.1.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -8726,19 +8752,6 @@
         "type": "inline",
         "contents": "{\"package\": \"a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3\", \"files\": {}}",
         "dest": "cargo/vendor/quick-error-2.0.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/quick-xml/quick-xml-0.37.5.crate",
-        "sha256": "331e97a1af0bf59823e6eadffe373d7b27f485be8748f71471c662c1f269b7fb",
-        "dest": "cargo/vendor/quick-xml-0.37.5"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"331e97a1af0bf59823e6eadffe373d7b27f485be8748f71471c662c1f269b7fb\", \"files\": {}}",
-        "dest": "cargo/vendor/quick-xml-0.37.5",
         "dest-filename": ".cargo-checksum.json"
     },
     {

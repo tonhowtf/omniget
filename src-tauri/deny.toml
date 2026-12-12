@@ -26,7 +26,5 @@ yanked = "warn"
 # Tauri/GTK tree they are upstream's call and would keep the job red forever.
 unmaintained = "workspace"
 ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable. 142 files use it; the move is planned in #452" },
-  { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.37 comes only through librqbit-upnp, which has no release on a fixed version. It parses UPnP replies from routers on the local network, not files or pages from outside" },
-  { id = "RUSTSEC-2026-0195", reason = "same quick-xml 0.37 under librqbit-upnp as RUSTSEC-2026-0194; the core uses quick-xml 0.42" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained. Track the staged migration and compatibility of persisted dates in #452." },
 ]

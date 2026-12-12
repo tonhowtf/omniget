@@ -301,6 +301,7 @@ lto = "fat"
 codegen-units = 1
 
 [patch.crates-io]
+librqbit-upnp = { path = "vendor/librqbit-upnp-compat" }
 grammers-session = { path = "vendor/grammers-session-patched" }
 grammers-mtsender = { path = "vendor/grammers-mtsender-patched" }
 pdfcraft-organize = { path = "vendor/pdfcraft/organize" }

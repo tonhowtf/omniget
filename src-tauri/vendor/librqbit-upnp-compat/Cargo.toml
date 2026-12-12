@@ -1,0 +1,11 @@
+[package]
+name = "librqbit-upnp"
+version = "1.0.1+omniget.1"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Adapter for librqbit 8 to use the maintained UPnP implementation"
+
+[dependencies]
+anyhow = "1"
+upnp = { package = "librqbit-upnp", version = "9.1.0" }
