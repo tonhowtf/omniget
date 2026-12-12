@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { engineDependencies, installationError } from "./engine-dependencies";
+import { engineDependencies, installationError, localToolPath } from "./engine-dependencies";
 
 describe("download engine dependencies", () => {
+  it("accepts an extensionless executable and quoted local paths without splitting spaces", () => {
+    expect(localToolPath("/usr/local/bin/yt-dlp", false)).toBe("/usr/local/bin/yt-dlp");
+    expect(localToolPath(" '/My Tools/ffmpeg' ", false)).toBe("/My Tools/ffmpeg");
+    expect(localToolPath('"C:\\Program Files\\ffmpeg.exe"', true)).toBe("C:\\Program Files\\ffmpeg.exe");
+  });
+
+  it("rejects nonlocal or ambiguous paths before asking the app to verify a tool", () => {
+    for (const path of ["yt-dlp", "~/bin/ffmpeg", "file:///tmp/tool", "//server/tool", "/usr/bin/", "/bin/foo\n/bar"]) {
+      expect(localToolPath(path, false)).toBeNull();
+    }
+    for (const path of ["C:yt-dlp", "\\\\server\\tools\\ffmpeg.exe", "C:\\tools\\file:stream", "https://example.org/app"]) {
+      expect(localToolPath(path, true)).toBeNull();
+    }
+  });
   const ytdlp = { name: "yt-dlp", installed: true, version: "2026.12.06" };
   const ffmpeg = { name: "FFmpeg", installed: false, version: null };
 

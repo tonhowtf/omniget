@@ -4,6 +4,20 @@ export function engineDependencies<T extends { name: string }>(rows: T[]): T[] |
   return ytdlp && ffmpeg ? [ytdlp, ffmpeg] : null;
 }
 
+export function localToolPath(input: string, windows: boolean): string | null {
+  if (/[\r\n\0]/.test(input)) return null;
+  let path = input.trim();
+  if (path.length > 1 && (path[0] === '"' || path[0] === "'") && path.at(-1) === path[0]) {
+    path = path.slice(1, -1);
+  }
+  if (windows) {
+    if (!/^[a-z]:[\\/][^\\/:*?"<>|]/i.test(path) || /[:*?"<>|]/.test(path.slice(2))) return null;
+  } else if (!/^\/[^/]/.test(path)) {
+    return null;
+  }
+  return /[\\/]$/.test(path) ? null : path;
+}
+
 export function installationError(
   name: string,
   error: unknown,
