@@ -1,5 +1,5 @@
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -802,7 +802,7 @@ pub(crate) fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
     let mut buf = vec![0u8; plain.len() + 16];
     buf[..plain.len()].copy_from_slice(plain);
     let ct_len = Enc::new(&enc_key.into(), &iv.into())
-        .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+        .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
         .map(|ct| ct.len())
         .unwrap_or(0);
     buf.truncate(ct_len);
@@ -835,7 +835,7 @@ pub(crate) fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
     iv_arr.copy_from_slice(iv);
     let mut buf = ct.to_vec();
     Dec::new(&enc_key.into(), &iv_arr.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map(|pt| pt.to_vec())
         .map_err(|_| "secrets: the secret store could not be decrypted".to_string())
 }
@@ -890,6 +890,24 @@ pub mod test_env {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_store_accepts_a_full_block_of_pkcs7_padding() {
+        let key = std::array::from_fn(|i| i as u8);
+        let plain = br#"{"test":"value"}"#;
+        let legacy = hex::decode(concat!(
+            "101112131415161718191a1b1c1d1e1f",
+            "25f3cd50fe202f4614738ea55ea3e60701ea6f29e5ff1593e9635fdf5233ff46",
+            "aa42e1016a53998db240fcf3fcf6c579101594c2e8e49d3cc801e3da7f1c74b3",
+        ))
+        .unwrap();
+        assert_eq!(super::decrypt(&key, &legacy).unwrap(), plain);
+        let mut written = super::encrypt(&key, plain);
+        assert_eq!(written.len(), legacy.len());
+        assert_eq!(super::decrypt(&key, &written).unwrap(), plain);
+        written[0] ^= 1;
+        assert!(super::decrypt(&key, &written).is_err());
+    }
+
     #[test]
     fn file_store_concurrent_sets_keep_every_entry() {
         let dir = tempfile::tempdir().unwrap();

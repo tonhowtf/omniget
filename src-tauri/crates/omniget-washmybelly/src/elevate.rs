@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -514,6 +514,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn batch_mac_matches_a_fixed_sha256_vector() {
+        let key = [0x0b; 32];
+        let batch = SignedBatch {
+            ops: vec![ElevatedOp::Maintenance {
+                id: "fixture".into(),
+            }],
+            expires: i64::MAX,
+            nonce: "fixture-nonce".into(),
+            mac: "7b26e4994c8a357cbbd2c30abf4834cfdecc35804ea9b1de630ccb97b8b9c0c8".into(),
+        };
+        assert_eq!(
+            mac_of(&key, &batch.ops, batch.expires, &batch.nonce).unwrap(),
+            batch.mac
+        );
+        verify(&key, &batch).unwrap();
+        assert!(verify(&[0x0c; 32], &batch).is_err());
+    }
 
     #[test]
     fn a_tampered_batch_is_refused() {

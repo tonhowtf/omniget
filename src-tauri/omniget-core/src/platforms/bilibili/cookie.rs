@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -346,4 +346,15 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hmac_matches_a_fixed_sha256_vector() {
+        assert_eq!(
+            super::hmac_sha256_hex(b"test-only", b"compatibility check"),
+            "380dd447b356eb93ec0ace518d8012940dea438f0944e0fc33164c1990b038e4"
+        );
+    }
 }

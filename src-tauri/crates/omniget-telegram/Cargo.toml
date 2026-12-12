@@ -11,7 +11,7 @@ doctest = false
 ignored = ["omniget-workspace-hack"]
 
 [dependencies]
-aes = "0.8"
+aes = "0.9"
 anyhow = "1"
 async-stream = "0.3"
 async-trait = "0.1"
@@ -19,8 +19,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 base64 = "0.23.1"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
-cipher = "0.4"
-ctr = "0.9"
+cipher = "0.5"
+ctr = "0.10"
 dashmap = "6"
 dirs = "6"
 filetime = "0.2"
@@ -41,7 +41,7 @@ rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 sanitize-filename = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 sys-locale = "0.3"
 tempfile = "=3.27.0"
 tokio = { version = "1", features = ["full"] }

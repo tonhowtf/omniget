@@ -1,6 +1,6 @@
 use aes::cipher::{KeyIvInit, StreamCipher};
 use anyhow::{bail, Context};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -13,6 +13,20 @@ pub const TAG_PADDED: u32 = 0xdddd_dddd;
 pub struct Obfs {
     pub enc: Ctr,
     pub dec: Ctr,
+}
+
+fn ctr_for_header(key: &[u8; 32], header: &[u8; 64]) -> Ctr {
+    let mut iv = [0u8; 16];
+    iv.copy_from_slice(&header[40..56]);
+    Ctr::new(key.into(), (&iv).into())
+}
+
+fn hmac_sha256(key: &[u8; 16], parts: &[&[u8]]) -> [u8; 32] {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("hmac key");
+    for part in parts {
+        mac.update(part);
+    }
+    mac.finalize().into_bytes().into()
 }
 
 pub fn init(tag: u32, dc: i16, secret: Option<&[u8; 16]>) -> ([u8; 64], Obfs) {
@@ -59,8 +73,8 @@ pub fn init(tag: u32, dc: i16, secret: Option<&[u8; 16]>) -> ([u8; 64], Obfs) {
     };
     let ek = key(&h[8..40]);
     let dk = key(&rev[8..40]);
-    let mut enc = Ctr::new((&ek).into(), h[40..56].into());
-    let dec = Ctr::new((&dk).into(), rev[40..56].into());
+    let mut enc = ctr_for_header(&ek, &h);
+    let dec = ctr_for_header(&dk, &rev);
 
     let mut encrypted = h;
     enc.apply_keystream(&mut encrypted);
@@ -300,9 +314,7 @@ pub fn client_hello(domain: &str, key: &[u8; 16]) -> Vec<u8> {
     h.end();
 
     let mut data = h.buf;
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("hmac key");
-    mac.update(&data);
-    let mut digest: [u8; 32] = mac.finalize().into_bytes().into();
+    let mut digest = hmac_sha256(key, &[&data]);
     let now = super::clock::now_unix() as i32;
     let old = i32::from_le_bytes([digest[28], digest[29], digest[30], digest[31]]);
     digest[28..32].copy_from_slice(&(old ^ now).to_le_bytes());
@@ -339,12 +351,7 @@ pub async fn tls_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     }
     anyhow::ensure!(resp.len() >= 43, "short server hello");
     let server_random: [u8; 32] = resp[11..43].try_into().expect("random");
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("hmac key");
-    mac.update(&client_random);
-    mac.update(&resp[..11]);
-    mac.update(&[0u8; 32]);
-    mac.update(&resp[43..]);
-    let expected: [u8; 32] = mac.finalize().into_bytes().into();
+    let expected = hmac_sha256(key, &[&client_random, &resp[..11], &[0u8; 32], &resp[43..]]);
     if expected != server_random {
         bail!("the proxy's TLS answer is not signed with this secret (wrong secret, or the clock is off)");
     }
@@ -365,6 +372,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ctr_header_iv_matches_nist_sp800_38a_f5_5() {
+        let key: [u8; 32] =
+            hex::decode("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let mut header = [0u8; 64];
+        hex::decode_to_slice("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", &mut header[40..56]).unwrap();
+        let mut data =
+            hex::decode("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51")
+                .unwrap();
+        let mut cipher = ctr_for_header(&key, &header);
+        let (first, rest) = data.split_at_mut(7);
+        cipher.apply_keystream(first);
+        cipher.apply_keystream(rest);
+        assert_eq!(
+            hex::encode(data),
+            "601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c5"
+        );
+    }
+
+    #[test]
+    fn hmac_matches_a_fixed_multipart_message() {
+        let digest = hmac_sha256(&[0x0b; 16], &[b"Hi ", b"There"]);
+        assert_eq!(
+            hex::encode(digest),
+            "492ce020fe2534a5789dc3848806c78f4f6711397f08e7e7a12ca5a4483c8aa6"
+        );
+    }
+
+    #[test]
     fn init_decrypts_to_tag_and_dc() {
         let secret = [9u8; 16];
         let (wire, _) = init(TAG_PADDED, -4, Some(&secret));
@@ -372,7 +410,7 @@ mod tests {
         d.update(&wire[8..40]);
         d.update(secret);
         let k: [u8; 32] = d.finalize().into();
-        let mut c = Ctr::new((&k).into(), wire[40..56].into());
+        let mut c = Ctr::new_from_slices(&k, &wire[40..56]).unwrap();
         let mut buf = wire;
         c.apply_keystream(&mut buf);
         assert_eq!(

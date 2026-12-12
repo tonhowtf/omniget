@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use aes::cipher::{BlockDecryptMut, KeyIvInit};
+use aes::cipher::{BlockModeDecrypt, KeyIvInit};
 use anyhow::{anyhow, bail, ensure};
 use base64::Engine;
 use num_bigint::BigUint;
@@ -150,12 +150,17 @@ pub fn decode(text: &str) -> anyhow::Result<Vec<RescueEndpoint>> {
     let iv: [u8; 16] = y_bytes[16..32].try_into()?;
     let mut cbc = y_bytes[32..].to_vec();
     ensure!(cbc.len() == 224, "bad payload");
-    let dec = cbc::Decryptor::<aes::Aes256>::new((&key).into(), (&iv).into());
-    dec.decrypt_padded_mut::<aes::cipher::block_padding::NoPadding>(&mut cbc)
-        .map_err(|_| anyhow!("rescue decrypt"))?;
+    decrypt_payload(&key, &iv, &mut cbc)?;
     let hash = Sha256::digest(&cbc[..208]);
     ensure!(hash[..16] == cbc[208..], "rescue record signature mismatch");
     parse_config_simple(&cbc[..208])
+}
+
+fn decrypt_payload(key: &[u8; 32], iv: &[u8; 16], data: &mut [u8]) -> anyhow::Result<()> {
+    let dec = cbc::Decryptor::<aes::Aes256>::new(key.into(), iv.into());
+    dec.decrypt_padded::<aes::cipher::block_padding::NoPadding>(data)
+        .map_err(|_| anyhow!("rescue decrypt"))?;
+    Ok(())
 }
 
 fn parse_config_simple(buf: &[u8]) -> anyhow::Result<Vec<RescueEndpoint>> {
@@ -231,5 +236,32 @@ impl Reader<'_> {
             .to_vec();
         self.p = (start + len + 3) & !3;
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cbc_decryption_matches_nist_sp800_38a_f2_6() {
+        let key: [u8; 32] =
+            hex::decode("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let iv: [u8; 16] = hex::decode("000102030405060708090a0b0c0d0e0f")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let mut data =
+            hex::decode("f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d")
+                .unwrap();
+        decrypt_payload(&key, &iv, &mut data).unwrap();
+        assert_eq!(
+            hex::encode(&data),
+            "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+        );
+        assert!(decrypt_payload(&key, &iv, &mut data[..31]).is_err());
     }
 }

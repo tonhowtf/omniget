@@ -163,13 +163,13 @@ fn iv_for(explicit: Option<&str>, sequence: u64) -> anyhow::Result<[u8; 16]> {
 }
 
 fn decrypt(data: &[u8], key: &[u8], iv: &[u8; 16]) -> anyhow::Result<Vec<u8>> {
-    use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+    use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
     type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
     let mut buf = data.to_vec();
     let dec =
         Aes128CbcDec::new_from_slices(key, iv).map_err(|e| anyhow::anyhow!("AES key: {e:?}"))?;
     let out = dec
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map_err(|e| anyhow::anyhow!("AES decrypt: {e:?}"))?;
     Ok(out.to_vec())
 }
@@ -654,6 +654,20 @@ b.ts
             resolve("https://a.example/x/y.m3u8", "https://b.example/z.ts"),
             "https://b.example/z.ts"
         );
+    }
+
+    #[test]
+    fn decrypts_a_legacy_aes128_segment_and_rejects_truncation() {
+        let key: Vec<u8> = (0..16).collect();
+        let iv = iv_for(Some("0x67"), 0).unwrap();
+        let segment =
+            hex::decode("293828c0c7a521b2f0960b5c7afc5191fc2cee68e74277b4ea7769f0c4be96a2")
+                .unwrap();
+        assert_eq!(
+            decrypt(&segment, &key, &iv).unwrap(),
+            b"segment for OmniGet"
+        );
+        assert!(decrypt(&segment[..31], &key, &iv).is_err());
     }
 
     #[test]

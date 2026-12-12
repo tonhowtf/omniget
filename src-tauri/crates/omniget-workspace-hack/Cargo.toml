@@ -71,7 +71,7 @@ constant_time_eq = "0.4"
 crossbeam-epoch = "0.9"
 dashmap = { version = "6", features = ["serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "display"] }
-digest = { version = "0.10", features = ["oid"] }
+digest = { version = "0.11", features = ["oid"] }
 displaydoc = "0.2"
 ed25519-dalek = { version = "3", features = ["zeroize"] }
 either = { version = "1", features = ["use_std"] }

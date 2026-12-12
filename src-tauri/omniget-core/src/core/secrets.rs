@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 pub const AI_KEYS: &str = "ai_keys";
@@ -231,7 +231,7 @@ fn encrypt(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; plain.len() + 16];
     buf[..plain.len()].copy_from_slice(plain);
     let ct_len = Enc::new(&enc_key.into(), &iv.into())
-        .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+        .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
         .map(|ct| ct.len())
         .map_err(|_| "secrets: encryption failed".to_string())?;
     buf.truncate(ct_len);
@@ -260,7 +260,7 @@ fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|_| "secrets: invalid IV".to_string())?;
     let mut buf = ct.to_vec();
     Dec::new(&enc_key.into(), &iv_arr.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map(|pt| pt.to_vec())
         .map_err(|_| "secrets: the secret store could not be decrypted".to_string())
 }
@@ -268,6 +268,24 @@ fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_store_accepts_a_full_block_of_pkcs7_padding() {
+        let key = std::array::from_fn(|i| i as u8);
+        let plain = br#"{"test":"value"}"#;
+        let legacy = hex::decode(concat!(
+            "101112131415161718191a1b1c1d1e1f",
+            "25f3cd50fe202f4614738ea55ea3e60701ea6f29e5ff1593e9635fdf5233ff46",
+            "aa42e1016a53998db240fcf3fcf6c579101594c2e8e49d3cc801e3da7f1c74b3",
+        ))
+        .unwrap();
+        assert_eq!(decrypt(&key, &legacy).unwrap(), plain);
+        let mut written = encrypt(&key, plain).unwrap();
+        assert_eq!(written.len(), legacy.len());
+        assert_eq!(decrypt(&key, &written).unwrap(), plain);
+        written[0] ^= 1;
+        assert!(decrypt(&key, &written).is_err());
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

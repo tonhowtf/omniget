@@ -955,7 +955,7 @@ async fn write_segments_ordered(
             let payload_start = image_wrapper_offset(&segment_data);
 
             if let Some(enc) = encryption {
-                use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+                use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
                 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
                 let iv = compute_iv(enc, next_expected, media_sequence);
@@ -966,7 +966,7 @@ async fn write_segments_ordered(
                 let decryptor = Aes128CbcDec::new_from_slices(&enc.key_bytes, &iv)
                     .map_err(|e| anyhow::anyhow!("AES init: {:?}", e))?;
                 let decrypted = decryptor
-                    .decrypt_padded_mut::<Pkcs7>(&mut buf)
+                    .decrypt_padded::<Pkcs7>(&mut buf)
                     .map_err(|e| anyhow::anyhow!("AES decrypt: {:?}", e))?;
                 file.write_all(decrypted)?;
             } else {
@@ -1863,6 +1863,30 @@ seg4.m4s
         assert_eq!(jobs[2].init, Some(1));
         assert_eq!(jobs[3].init, Some(1));
         assert_eq!(jobs[3].range, None);
+    }
+
+    #[tokio::test]
+    async fn writes_a_legacy_aes128_segment_with_the_sequence_iv() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("o.part");
+        let enc = EncryptionInfo {
+            key_bytes: (0..16).collect(),
+            iv: None,
+        };
+        let segment =
+            hex::decode("293828c0c7a521b2f0960b5c7afc5191fc2cee68e74277b4ea7769f0c4be96a2")
+                .unwrap();
+        let (tx, rx) = mpsc::channel(1);
+        tx.send((0, segment)).await.unwrap();
+        drop(tx);
+        let inits = InitSections {
+            data: vec![],
+            plan: vec![None],
+        };
+        write_segments_ordered(rx, &out, &Some(enc), 103, 1, &inits)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(out).unwrap(), b"segment for OmniGet");
     }
 
     #[tokio::test]

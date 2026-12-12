@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aes_gcm::aead::{AeadInPlace, KeyInit};
+use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
 use anyhow::{anyhow, bail, Context};
 use chacha20poly1305::ChaCha20Poly1305;
@@ -95,15 +95,12 @@ impl Cipher {
 
     fn seal(&mut self, data: &[u8], out: &mut Vec<u8>) -> anyhow::Result<()> {
         let mut buf = data.to_vec();
-        let n = aes_gcm::Nonce::from_slice(&self.nonce);
+        let nonce = (&self.nonce).into();
+        let data = buf.as_mut_slice().into();
         let tag = match &self.aead {
-            Aead::A128(c) => c.encrypt_in_place_detached(n, &[], &mut buf),
-            Aead::A256(c) => c.encrypt_in_place_detached(n, &[], &mut buf),
-            Aead::Chacha(c) => c.encrypt_in_place_detached(
-                chacha20poly1305::Nonce::from_slice(&self.nonce),
-                &[],
-                &mut buf,
-            ),
+            Aead::A128(c) => c.encrypt_inout_detached(nonce, &[], data),
+            Aead::A256(c) => c.encrypt_inout_detached(nonce, &[], data),
+            Aead::Chacha(c) => c.encrypt_inout_detached(nonce, &[], data),
         }
         .map_err(|_| anyhow!("encrypt"))?;
         self.bump();
@@ -113,23 +110,21 @@ impl Cipher {
     }
 
     fn open(&mut self, sealed: &mut [u8]) -> anyhow::Result<usize> {
-        anyhow::ensure!(sealed.len() >= TAG, "short chunk");
-        let (data, tag) = sealed.split_at_mut(sealed.len() - TAG);
-        let n = aes_gcm::Nonce::from_slice(&self.nonce);
-        let tag = aes_gcm::Tag::from_slice(tag);
+        let (data, tag) = sealed
+            .split_last_chunk_mut::<TAG>()
+            .ok_or_else(|| anyhow!("short chunk"))?;
+        let len = data.len();
+        let nonce = (&self.nonce).into();
+        let tag = (&*tag).into();
+        let data = data.into();
         match &self.aead {
-            Aead::A128(c) => c.decrypt_in_place_detached(n, &[], data, tag),
-            Aead::A256(c) => c.decrypt_in_place_detached(n, &[], data, tag),
-            Aead::Chacha(c) => c.decrypt_in_place_detached(
-                chacha20poly1305::Nonce::from_slice(&self.nonce),
-                &[],
-                data,
-                tag,
-            ),
+            Aead::A128(c) => c.decrypt_inout_detached(nonce, &[], data, tag),
+            Aead::A256(c) => c.decrypt_inout_detached(nonce, &[], data, tag),
+            Aead::Chacha(c) => c.decrypt_inout_detached(nonce, &[], data, tag),
         }
         .map_err(|_| anyhow!("Shadowsocks decryption failed: wrong password or cipher"))?;
         self.bump();
-        Ok(data.len())
+        Ok(len)
     }
 }
 
@@ -311,6 +306,57 @@ mod tests {
     fn evp_matches_reference() {
         let k = evp_bytes_to_key(b"foobar", 32);
         assert_eq!(hex::encode(&k[..16]), "3858f62230ac3c915f300c664312c63f");
+    }
+
+    #[test]
+    fn legacy_key_derivation_matches_fixed_bytes() {
+        let method = method("aes-256-gcm").unwrap();
+        let master = master_key(method, "foobar").unwrap();
+        assert_eq!(
+            hex::encode(&master),
+            "3858f62230ac3c915f300c664312c63f568378529614d22ddb49237d2f60bfdf"
+        );
+        let session = session_key(method, &master, &[7; 32]).unwrap();
+        assert_eq!(
+            hex::encode(session),
+            "12c15d5c5da58c7347fa413467573c5a217af99ed86867e0be2eebab8f6acf26"
+        );
+    }
+
+    #[test]
+    fn aead_matches_fixed_ciphertexts_and_tags() {
+        // Zero key, nonce and plaintext, empty AAD. Reference bytes from OpenSSL.
+        for (algo, key_len, expected) in [
+            (
+                Algo::Aes128,
+                16,
+                "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf",
+            ),
+            (
+                Algo::Aes256,
+                32,
+                "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919",
+            ),
+            (
+                Algo::Chacha,
+                32,
+                "9f07e7be5551387a98ba977c732d080dc34a88047320f52aa2c6683ef8084d2f",
+            ),
+        ] {
+            let key = [0u8; 32];
+            let mut enc = Cipher::new(algo, &key[..key_len]).unwrap();
+            let mut sealed = Vec::new();
+            enc.seal(&[0; 16], &mut sealed).unwrap();
+            assert_eq!(hex::encode(&sealed), expected, "{algo:?}");
+
+            let mut dec = Cipher::new(algo, &key[..key_len]).unwrap();
+            let mut tampered = sealed.clone();
+            tampered[16] ^= 1;
+            assert!(dec.open(&mut tampered).is_err());
+            assert_eq!(dec.nonce, [0; 12]);
+            let n = dec.open(&mut sealed).unwrap();
+            assert_eq!(&sealed[..n], &[0; 16]);
+        }
     }
 
     #[test]

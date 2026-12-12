@@ -31,7 +31,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "coo
 rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt", "io"] }

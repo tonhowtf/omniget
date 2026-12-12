@@ -36,7 +36,7 @@ hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga"] }
 jxl-oxide = { version = "0.12.6", features = ["image", "moxcms"], optional = true }
 kamadak-exif = "0.6.1"
-md-5 = "0.10"
+md-5 = "0.11"
 omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
 ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-27"] }
@@ -57,7 +57,7 @@ scraper = "0.27"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9.34"
-sha2 = "0.10"
+sha2 = "0.11"
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"
 thiserror = "1"
