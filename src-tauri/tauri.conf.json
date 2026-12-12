@@ -77,12 +77,14 @@
     "linux": {
       "deb": {
         "desktopTemplate": "./desktop.template",
+        "depends": ["xdg-utils"],
         "files": {
           "/usr/share/polkit-1/actions/wtf.tonho.omniget.washmybelly.policy": "linux/wtf.tonho.omniget.washmybelly.policy"
         }
       },
       "rpm": {
         "desktopTemplate": "./desktop.template",
+        "depends": ["xdg-utils"],
         "files": {
           "/usr/share/polkit-1/actions/wtf.tonho.omniget.washmybelly.policy": "linux/wtf.tonho.omniget.washmybelly.policy"
         }

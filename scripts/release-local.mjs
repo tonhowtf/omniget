@@ -143,6 +143,11 @@ if (dryRun) {
 }
 
 const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
+const appImageArch = { "x86_64-unknown-linux-gnu": "amd64", "aarch64-unknown-linux-gnu": "aarch64" }[target];
+if (appImageArch) {
+  const info = `gh-releases-zsync|tonhowtf|omniget|latest|*_${appImageArch}.AppImage.zsync`;
+  Object.assign(env, { VERSION: version, LDAI_UPDATE_INFORMATION: info, UPDATE_INFORMATION: info });
+}
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
 const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAND : "";
 const releaseDir = join(cargoTarget, target, "release");
@@ -287,6 +292,20 @@ if (stage === "all" && !has("--skip-build")) {
   const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
   const buildArgs = ["tauri", "build", "--target", target];
+  if (appImageArch) {
+    const desktopTemplate = join(cargoTarget, target, "omniget.desktop.template");
+    mkdirSync(join(cargoTarget, target), { recursive: true });
+    writeFileSync(desktopTemplate, [
+      read("src-tauri/desktop.template").trimEnd(),
+      "X-AppImage-Homepage=https://getomniget.com",
+      "X-AppImage-Name=OmniGet",
+      `X-AppImage-Version=${version}`,
+      `X-AppImage-Arch=${target.split("-")[0]}`,
+      "X-AppImage-UpdateURL=https://github.com/tonhowtf/omniget",
+      "",
+    ].join("\n"));
+    buildArgs.push("--config", JSON.stringify({ bundle: { linux: { deb: { desktopTemplate } } } }));
+  }
   const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
   const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
   runMasked("pnpm", [...buildArgs, ...signConfig, ...buildTail], [...buildArgs, ...shownSign, ...buildTail], { env });
@@ -312,7 +331,15 @@ if (isMac) {
     (f) => f.replace(/^.*\.app\.tar\.gz/, `omniget_${version}_${arch}.app.tar.gz`),
   );
 } else {
-  collect(join(bundleDir, "appimage"), (f) => /\.AppImage(\.sig)?$/.test(f), (f) => f);
+  if (appImageArch) {
+    const image = `omniget_${version}_${appImageArch}.AppImage`;
+    collect(join(bundleDir, "appimage"), (f) => f === image || f === image + ".sig", (f) => f);
+    if (copied.includes(image)) {
+      const delta = image + ".zsync";
+      run("zsyncmake", ["-o", delta, "-u", image, image], { cwd: outDir });
+      copied.push(delta);
+    }
+  }
   collect(join(bundleDir, "deb"), (f) => f.endsWith(".deb"), (f) => f);
   collect(join(bundleDir, "rpm"), (f) => f.endsWith(".rpm"), (f) => f);
   collect(join(bundleDir, "nsis"), (f) => /-setup\.exe(\.sig)?$/.test(f), (f) => f);
