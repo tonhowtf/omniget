@@ -5,7 +5,7 @@
 //! 要带 `Authorization: Bearer <设备令牌>`：其余全部。
 
 use super::{now_ms, Remote, Session, Shared};
-use crate::proto::{self, code, AddJob, LibQuery, PairReq, SpakeFinish, SpakeStart, SpakeStarted};
+use crate::proto::{self, code, AddJob, LibQuery, PairReq, PhoneHello, SpakeStarted};
 use axum::body::{Body, Bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
@@ -94,32 +94,68 @@ fn fail(e: anyhow::Error) -> Response {
     reply(st, &c, msg)
 }
 
-/// 请求体 → 结构。多了字段、类型不对都拒掉
-fn parse<T: DeserializeOwned>(b: &Bytes, fields: &[&str]) -> Result<T, Response> {
+fn valid_text(s: &str, max: usize) -> bool {
+    s.len() <= max && !s.chars().any(char::is_control)
+}
+
+trait RequestBody: DeserializeOwned {
+    fn valid(&self) -> bool {
+        true
+    }
+}
+
+// WHY: Named structs also accept positional arrays unless we require a JSON object.
+fn parse<T: RequestBody>(b: &Bytes) -> Result<T, Response> {
     let invalid = || bad(tr!("请求的格式不对"));
     if b.len() > MAX_REQUEST_BYTES || b.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         return Err(invalid());
     }
-    let body: Value = serde_json::from_slice(b).map_err(|_| invalid())?;
-    let object = body.as_object().ok_or_else(invalid)?;
-    let valid_text = |v: &Value, max| v.as_str().is_some_and(|s| s.len() <= max && !s.chars().any(char::is_control));
-    for (name, value) in object {
-        if !fields.contains(&name.as_str()) {
-            return Err(invalid());
-        }
-        let valid = match name.as_str() {
-            "url" => valid_text(value, 4096),
-            "ids" => value.as_array().is_some_and(|ids| ids.len() <= omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize && ids.iter().all(|id| valid_text(id, 1024))),
-            "index" => value.is_u64(),
-            "audio_only" => value.is_boolean(),
-            "quality" | "format" | "preset" => value.is_null() || valid_text(value, 512),
-            _ => valid_text(value, 512),
-        };
-        if !valid {
-            return Err(invalid());
-        }
+    let Json(body) = Json::<T>::from_bytes(b).map_err(|_| invalid())?;
+    body.valid().then_some(body).ok_or_else(invalid)
+}
+
+fn valid_phone(phone: &PhoneHello) -> bool {
+    valid_text(&phone.name, 512) && valid_text(&phone.platform, 512)
+}
+
+impl RequestBody for PairReq {
+    fn valid(&self) -> bool {
+        valid_text(&self.code, 512) && valid_phone(&self.phone)
     }
-    serde_json::from_value(body).map_err(|_| invalid())
+}
+
+// WHY: The shared client types permit additional fields.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpakeStart {
+    msg: String,
+}
+
+impl RequestBody for SpakeStart {
+    fn valid(&self) -> bool {
+        valid_text(&self.msg, 512)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpakeFinish {
+    session: String,
+    confirm: String,
+    #[serde(flatten)]
+    phone: PhoneHello,
+}
+
+impl RequestBody for SpakeFinish {
+    fn valid(&self) -> bool {
+        valid_text(&self.session, 512) && valid_text(&self.confirm, 512) && valid_phone(&self.phone)
+    }
+}
+
+impl RequestBody for AddJob {
+    fn valid(&self) -> bool {
+        valid_text(&self.url, 4096) && [&self.quality, &self.format, &self.preset].into_iter().flatten().all(|s| valid_text(s, 512))
+    }
 }
 
 fn path_id(p: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Result<u64, Response> {
@@ -196,7 +232,7 @@ fn live_pairing(s: &Shared) -> Result<(), Response> {
 
 /// 扫二维码配对：一次性码对了就发令牌
 async fn pair(State(r): St, body: Bytes) -> Response {
-    let req: PairReq = match parse(&body, &["code", "name", "platform"]) {
+    let req: PairReq = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -227,7 +263,7 @@ async fn pair(State(r): St, body: Bytes) -> Response {
 /// 6 位数配对第一步：收手机的 SPAKE2 消息，回电脑的消息和确认码。每次开始算试一次（一次只能验证一个猜测）
 async fn pair_start(State(r): St, body: Bytes) -> Response {
     use spake2::{Ed25519Group, Identity, Password, Spake2};
-    let req: SpakeStart = match parse(&body, &["msg"]) {
+    let req: SpakeStart = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -272,7 +308,7 @@ async fn pair_start(State(r): St, body: Bytes) -> Response {
 
 /// 6 位数配对第二步：手机的确认码对了（手机知道 6 位数、看到的是这张证书）就发令牌
 async fn pair_finish(State(r): St, body: Bytes) -> Response {
-    let req: SpakeFinish = match parse(&body, &["session", "confirm", "name", "platform"]) {
+    let req: SpakeFinish = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -322,7 +358,7 @@ async fn jobs(State(r): St) -> Json<Value> {
 
 /// 加任务：只认链接、清晰度、格式、只要声音、预设名。来源记成 `remote:<手机名>`，桌面端写「来自 iPhone」
 async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Response {
-    let a: AddJob = match parse(&body, &["url", "quality", "format", "audio_only", "preset"]) {
+    let a: AddJob = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -348,15 +384,24 @@ async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Respo
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActBody {
+    #[serde(deserialize_with = "action_name")]
     action: JobAction,
 }
+
+// WHY: JobAction also supports Serde's externally tagged object syntax. The wire format is a string.
+fn action_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<JobAction, D::Error> {
+    let name = String::deserialize(d)?;
+    JobAction::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
+}
+
+impl RequestBody for ActBody {}
 
 async fn action(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
     let id = match path_id(id) {
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: ActBody = match parse(&body, &["action"]) {
+    let b: ActBody = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -375,13 +420,15 @@ struct VariantBody {
     index: usize,
 }
 
+impl RequestBody for VariantBody {}
+
 /// M3U8 选清晰度（倒计时里换一档）。选好马上开始用 action `pickgo`
 async fn variant(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
     let id = match path_id(id) {
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: VariantBody = match parse(&body, &["index"]) {
+    let b: VariantBody = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -397,8 +444,34 @@ async fn variant(State(r): St, id: Result<Path<u64>, axum::extract::rejection::P
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntriesBody {
+    #[serde(deserialize_with = "entry_ids")]
     ids: Vec<String>,
 }
+
+fn entry_ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    struct Ids;
+    impl<'de> serde::de::Visitor<'de> for Ids {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a bounded list of entry IDs")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut ids = Vec::new();
+            while let Some(id) = seq.next_element::<String>()? {
+                if ids.len() >= omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize || !valid_text(&id, 1024) {
+                    return Err(serde::de::Error::custom("invalid entry list"));
+                }
+                ids.push(id);
+            }
+            Ok(ids)
+        }
+    }
+    d.deserialize_seq(Ids)
+}
+
+impl RequestBody for EntriesBody {}
 
 /// 播放列表、多视频帖子选条目：每个条目一个新任务（`["all"]` = 全部）
 async fn entries(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
@@ -406,7 +479,7 @@ async fn entries(State(r): St, id: Result<Path<u64>, axum::extract::rejection::P
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: EntriesBody = match parse(&body, &["ids"]) {
+    let b: EntriesBody = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -425,9 +498,15 @@ struct ProbeBody {
     url: String,
 }
 
+impl RequestBody for ProbeBody {
+    fn valid(&self) -> bool {
+        valid_text(&self.url, 4096)
+    }
+}
+
 /// 读取视频信息（标题、时长、封面、各清晰度大小）。不带任何登录状态
 async fn probe(State(r): St, body: Bytes) -> Response {
-    let b: ProbeBody = match parse(&body, &["url"]) {
+    let b: ProbeBody = match parse(&body) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -678,12 +757,40 @@ mod request_tests {
     #[test]
     fn request_bodies_have_a_bounded_flat_shape() {
         let valid = Bytes::from_static(br#"{"url":"https://media.example/video"}"#);
-        assert!(parse::<ProbeBody>(&valid, &["url"]).is_ok());
-        for invalid in [r#"[]"#, r#"{"url":{}}"#, r#"{"url":"media","extra":true}"#, r#"{"url":42}"#] {
-            assert!(parse::<ProbeBody>(&Bytes::copy_from_slice(invalid.as_bytes()), &["url"]).is_err());
+        assert!(parse::<ProbeBody>(&valid).is_ok());
+        for invalid in [
+            r#"[]"#, r#"["media"]"#, r#"{"url":{}}"#, r#"{"url":"media","extra":true}"#, r#"{"url":42}"#,
+            r#"{"url":"one","url":"two"}"#, r#"{"url":"line\nbreak"}"#, r#"{"url":"media"} {}"#,
+        ] {
+            assert!(parse::<ProbeBody>(&Bytes::copy_from_slice(invalid.as_bytes())).is_err());
         }
-        assert!(parse::<ProbeBody>(&Bytes::from(vec![b' '; MAX_REQUEST_BYTES + 1]), &["url"]).is_err());
-        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":["one","two"]}"#), &["ids"]).is_ok());
-        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":[1]}"#), &["ids"]).is_err());
+        assert!(parse::<ProbeBody>(&Bytes::from(vec![b' '; MAX_REQUEST_BYTES + 1])).is_err());
+        let entries = parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":["one","two"]}"#)).unwrap();
+        assert_eq!(entries.ids, ["one", "two"]);
+        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":[1]}"#)).is_err());
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":["x".repeat(1025)]}).to_string())).is_err());
+        let mut ids = vec!["one"; omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize];
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":ids}).to_string())).is_ok());
+        ids.push("one");
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":ids}).to_string())).is_err());
+    }
+
+    #[test]
+    fn typed_bodies_preserve_defaults_and_reject_unexpected_fields() {
+        let pair = parse::<PairReq>(&Bytes::from_static(br#"{"code":"sample"}"#)).unwrap();
+        assert!(pair.phone.name.is_empty() && pair.phone.platform.is_empty());
+        assert!(parse::<PairReq>(&Bytes::from_static(br#"{"code":"sample","extra":false}"#)).is_err());
+        assert!(parse::<SpakeStart>(&Bytes::from_static(br#"{"msg":"sample","extra":false}"#)).is_err());
+        let finish = parse::<SpakeFinish>(&Bytes::from_static(br#"{"session":"a","confirm":"b","name":"Phone","platform":"ios"}"#)).unwrap();
+        assert_eq!(finish.phone.name, "Phone");
+        assert!(parse::<SpakeFinish>(&Bytes::from_static(br#"{"session":"a","confirm":"b","extra":false}"#)).is_err());
+        let job = parse::<AddJob>(&Bytes::from_static(br#"{"url":"media","quality":null,"format":"MP4"}"#)).unwrap();
+        assert!(!job.audio_only && job.quality.is_none());
+        assert_eq!(job.format.as_deref(), Some("MP4"));
+        assert!(parse::<AddJob>(&Bytes::from(json!({"url":"media","preset":"x".repeat(513)}).to_string())).is_err());
+        assert_eq!(parse::<VariantBody>(&Bytes::from_static(br#"{"index":2}"#)).unwrap().index, 2);
+        assert!(parse::<VariantBody>(&Bytes::from_static(br#"{"index":-1}"#)).is_err());
+        assert_eq!(parse::<ActBody>(&Bytes::from_static(br#"{"action":"pause"}"#)).unwrap().action, JobAction::Pause);
+        assert!(parse::<ActBody>(&Bytes::from_static(br#"{"action":{"pause":null}}"#)).is_err());
     }
 }

@@ -328,23 +328,36 @@ fn check_dir(d: &Option<String>) -> Result<Option<PathBuf>> {
 fn library_query(args: &Value) -> Result<crate::library::Query> {
     let invalid = || anyhow!("BAD_ARGS: invalid library query");
     let fields = args.as_object().ok_or_else(invalid)?;
-    let valid_text = |v: &Value| v.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0'));
+    let text = |v: &Value| v.as_str().filter(|s| s.len() <= 4096 && !s.contains('\0')).map(str::to_owned).ok_or_else(invalid);
+    let count = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(invalid);
+    let mut q = crate::library::Query::default();
     for (key, value) in fields {
-        let valid = match key.as_str() {
-            "q" | "query" | "keyword" | "site" | "source" | "format" | "category" => valid_text(value),
-            "type" | "kind" => matches!(value.as_str(), Some("audio" | "video" | "image" | "site" | "page" | "web")),
-            "tags" => value.as_array().is_some_and(|tags| tags.len() <= 64 && tags.iter().all(valid_text)),
-            "since" => value.as_str().is_some_and(|s| time::Date::parse(s, &time::macros::format_description!("[year]-[month]-[day]")).is_ok()),
-            "days" => value.as_i64().is_some_and(|n| n >= 0 && n.checked_mul(86_400_000).is_some()),
-            "cat" | "category_id" => value.as_i64().is_some_and(|n| n >= 0),
-            "limit" | "offset" => value.as_u64().is_some_and(|n| u32::try_from(n).is_ok()),
-            _ => false,
-        };
-        if !valid {
-            return Err(invalid());
+        // WHY: Two aliases for the same filter are ambiguous, even when their values match.
+        match key.as_str() {
+            "q" | "query" | "keyword" if q.q.is_none() => q.q = Some(text(value)?),
+            "site" | "source" if q.site.is_none() => q.site = Some(text(value)?),
+            "format" => q.format = Some(text(value)?),
+            "category" => q.category = Some(text(value)?),
+            "type" | "kind" if q.kind.is_none() => {
+                let kind = value.as_str().filter(|s| matches!(*s, "audio" | "video" | "image" | "site" | "page" | "web")).ok_or_else(invalid)?;
+                q.kind = Some(kind.to_owned());
+            }
+            "tags" => {
+                let tags = value.as_array().filter(|tags| tags.len() <= 64).ok_or_else(invalid)?;
+                q.tags = tags.iter().map(text).collect::<Result<_>>()?;
+            }
+            "since" => {
+                let date = value.as_str().ok_or_else(invalid)?;
+                time::Date::parse(date, &time::macros::format_description!("[year]-[month]-[day]")).map_err(|_| invalid())?;
+                q.since = Some(date.to_owned());
+            }
+            "days" => q.days = Some(value.as_i64().filter(|n| *n >= 0 && n.checked_mul(86_400_000).is_some()).ok_or_else(invalid)?),
+            "cat" | "category_id" if q.cat.is_none() => q.cat = Some(value.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?),
+            "limit" => q.limit = Some(count(value)?),
+            "offset" => q.offset = Some(count(value)?),
+            _ => return Err(invalid()),
         }
     }
-    let mut q: crate::library::Query = serde_json::from_value(args.clone()).map_err(|_| invalid())?;
     q.limit = Some(q.limit.unwrap_or(20).min(200));
     Ok(q)
 }
@@ -887,9 +900,18 @@ mod tests {
         assert_eq!(q.q.as_deref(), Some("loop"));
         assert_eq!(q.kind.as_deref(), Some("audio"));
         assert_eq!(q.site.as_deref(), Some("demo"));
+        assert_eq!(q.tags, ["live"]);
         assert_eq!(q.limit, Some(200));
         assert_eq!(library_query(&json!({})).unwrap().limit, Some(20));
-        for args in [json!([]), json!({"q":[]}), json!({"tags":[true]}), json!({"days":i64::MAX}), json!({"days":-1}), json!({"since":"not-a-date"}), json!({"unknown":true})] {
+        let q = library_query(&json!({"query":"music","days":3,"since":"2026-01-01","format":"mp3","category_id":0,"category":"mix","offset":12})).unwrap();
+        assert_eq!(q.q.as_deref(), Some("music"));
+        assert_eq!((q.days, q.since.as_deref(), q.format.as_deref()), (Some(3), Some("2026-01-01"), Some("mp3")));
+        assert_eq!((q.cat, q.category.as_deref(), q.offset), (Some(0), Some("mix"), Some(12)));
+        for args in [
+            json!([]), json!({"q":[]}), json!({"tags":[true]}), json!({"days":i64::MAX}), json!({"days":-1}), json!({"since":"not-a-date"}),
+            json!({"unknown":true}), json!({"keyword":"one","query":"two"}), json!({"kind":"audio","type":"audio"}), json!({"source":"A","site":"B"}),
+            json!({"cat":1,"category_id":2}), json!({"limit":u64::MAX}), json!({"offset":-1}), json!({"q":"x".repeat(4097)}), json!({"tags":vec!["t";65]}),
+        ] {
             assert!(library_query(&args).is_err());
         }
     }
