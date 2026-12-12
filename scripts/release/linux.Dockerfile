@@ -1,4 +1,5 @@
-FROM ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
+# Match the oldest supported Ubuntu runner for glibc compatibility.
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -7,10 +8,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libpipewire-0.3-dev libssl-dev clang libclang-dev patchelf xdg-utils \
     && rm -rf /var/lib/apt/lists/*
 
-ARG NODE_VERSION=22.20.0
-RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
-    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" \
-       | tar -xJ -C /usr/local --strip-components=1 \
+ARG NODE_VERSION=22.24.0
+ARG NODE_SHA256_AMD64=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+ARG NODE_SHA256_ARM64=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) arch=x64; sum="${NODE_SHA256_AMD64}" ;; \
+      arm64) arch=arm64; sum="${NODE_SHA256_ARM64}" ;; \
+      *) echo "no Node.js checksum for this architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" \
+    && echo "${sum}  /tmp/node.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+    && rm /tmp/node.tar.xz \
     && corepack enable
 
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
