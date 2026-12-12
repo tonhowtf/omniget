@@ -911,24 +911,17 @@ pub(super) async fn find_ffmpeg_location() -> Option<String> {
 
 pub(super) async fn find_ffmpeg_location_cached() -> Option<String> {
     if let Ok(cache) = FFMPEG_LOCATION_CACHE.read() {
-        if let Some(ref cached) = *cache {
-            if let Some(ref dir) = cached {
-                let check_path =
-                    std::path::Path::new(dir).join(crate::core::dependencies::bin_name("ffmpeg"));
-                if check_path.exists() {
-                    return cached.clone();
-                }
-                tracing::warn!("[ffmpeg] cached location no longer valid: {}", dir);
-            } else {
-                return None;
+        if let Some(dir) = cache.as_ref() {
+            if crate::core::dependencies::has_ffmpeg_and_ffprobe(Path::new(dir)) {
+                return Some(dir.clone());
             }
         }
     }
-    let result = find_ffmpeg_location().await;
+    let result = find_ffmpeg_location().await?;
     if let Ok(mut cache) = FFMPEG_LOCATION_CACHE.write() {
         *cache = Some(result.clone());
     }
-    result
+    Some(result)
 }
 
 pub(super) fn per_domain_cookie_file(url: &str) -> Option<std::path::PathBuf> {

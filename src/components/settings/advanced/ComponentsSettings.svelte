@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import { isMac } from "$lib/platform";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
   import type { DependencyStatus } from "../settings-helpers";
@@ -32,6 +33,12 @@
     catch { portable = null; }
   }
 
+  async function afterCustomFile(name: string) {
+    delete rowErrors[name];
+    await loadDeps();
+    if (name === "yt-dlp") await refreshYtdlpStatus();
+  }
+
   async function install(name: string) {
     if (installing) return;
     const wasInstalled = deps.find((d) => d.name === name)?.installed ?? false;
@@ -49,8 +56,12 @@
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       const brew = name === "FFmpeg" ? "ffmpeg" : name === "yt-dlp" ? "yt-dlp" : null;
-      const key = wasInstalled ? "settings.dependencies.update_failed" : brew ? "settings.dependencies.install_failed" : "settings.dependencies.install_failed_retry";
-      const formatted = $t(key, { name, msg, brew: brew ?? "" }) as string;
+      const key = wasInstalled ? "settings.dependencies.update_failed" : brew && isMac() ? "settings.dependencies.install_failed" : "settings.dependencies.install_failed_retry";
+      const formatted = msg === "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED"
+        ? $t("settings.dependencies.windows_ffmpeg_blocked", {
+            pick_file: $t("settings.dependencies.pick_custom_file"),
+          })
+        : $t(key, { name, msg, brew: brew ?? "" });
       rowErrors = { ...rowErrors, [name]: formatted };
       showToast("error", formatted);
       await loadDeps();
@@ -103,7 +114,7 @@
             busy={installing === dep.name}
             error={rowErrors[dep.name] ?? null}
             onInstall={() => install(dep.name)}
-            onAfterCustomFile={loadDeps}
+            onAfterCustomFile={() => afterCustomFile(dep.name)}
           />
         {/each}
       </tbody>

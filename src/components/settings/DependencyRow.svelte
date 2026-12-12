@@ -181,6 +181,11 @@
     </span>
     {#if error}
       <p class="deps-error" role="alert">{error}</p>
+      {#if supportsCustomFile}
+        <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={handlePickCustom} aria-describedby={`dep-${name}-name`}>
+          {$t("settings.dependencies.pick_custom_file")}
+        </button>
+      {/if}
     {/if}
   </td>
   <td class="deps-cell-status">

@@ -5,6 +5,7 @@
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
+  import { engineDependencies } from "$lib/engine-dependencies";
   import { goto } from "$app/navigation";
   import Mascot from "#components/mascot/Mascot.svelte";
   import StepAiTools from "#components/central/onboarding/StepAiTools.svelte";
@@ -18,7 +19,6 @@
   type Intent = "agent" | "downloads";
 
   const TOTAL_STEPS = 5;
-  const ENGINE_DEPS = new Set(["yt-dlp", "ffmpeg"]);
 
   const LANGUAGES: [string, string][] = [
     ["en", "English"],
@@ -40,6 +40,9 @@
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let deps = $state<DependencyStatus[]>([]);
   let depsLoaded = $state(false);
+  let depsFailed = $state(false);
+  let depErrors = $state<Record<string, string>>({});
+  let checkId = 0;
   let installingDep = $state<string | null>(null);
   let settings = $derived(getSettings());
 
@@ -60,20 +63,34 @@
   });
 
   async function loadDeps() {
+    const id = ++checkId;
+    depsFailed = false;
     try {
       const all = await invoke<DependencyStatus[]>("check_dependencies");
-      deps = all.filter((d) => ENGINE_DEPS.has(d.name));
-      depsLoaded = true;
-    } catch {}
+      if (id !== checkId) return;
+      const engine = engineDependencies(all);
+      deps = engine ?? [];
+      depsLoaded = !!engine;
+      depsFailed = !engine;
+    } catch {
+      if (id !== checkId) return;
+      deps = [];
+      depsLoaded = false;
+      depsFailed = true;
+    }
   }
 
   async function handleInstallDep(name: string) {
+    if (installingDep) return;
     installingDep = name;
+    delete depErrors[name];
     try {
       await invoke("install_dependency", { name });
       await loadDeps();
       await refreshYtdlpStatus();
-    } catch {} finally {
+    } catch (e) {
+      depErrors[name] = e instanceof Error ? e.message : String(e);
+    } finally {
       installingDep = null;
     }
   }
@@ -217,13 +234,19 @@
                 {:else if dep.installed}
                   <span class="dep-version">{dep.version ? `v${dep.version}` : $t("settings.dependencies.status_installed")}</span>
                 {:else}
-                  <button class="btn btn-secondary btn-sm" onclick={() => handleInstallDep(dep.name)}>
+                  <button class="btn btn-secondary btn-sm" disabled={!!installingDep} onclick={() => handleInstallDep(dep.name)}>
                     {$t("settings.dependencies.install")}
                   </button>
                 {/if}
               </div>
+              {#if !dep.installed && depErrors[dep.name]}
+                <p class="dep-error" role="alert">{$t("settings.dependencies.install_failed_retry", { name: dep.name, msg: depErrors[dep.name] })}</p>
+              {/if}
             {/each}
-            {#if !depsLoaded}
+            {#if depsFailed}
+              <p class="dep-error" role="alert">{$t("settings.dependencies.load_failed")}</p>
+              <button type="button" class="btn btn-secondary btn-sm" onclick={loadDeps}>{$t("settings.rebrand.state.retry")}</button>
+            {:else if !depsLoaded}
               <div class="dep-row"><span class="spinner dep-spinner"></span></div>
             {/if}
           </div>
@@ -322,7 +345,9 @@
   .wizard {
     display: flex;
     flex-direction: column;
-    min-height: 440px;
+    min-height: min(440px, 90vh);
+    max-height: 90vh;
+    max-height: 90dvh;
   }
 
   .wizard-header {
@@ -569,6 +594,15 @@
   .dep-spinner {
     width: 14px;
     height: 14px;
+  }
+
+  .dep-error {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    color: var(--danger);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+    text-align: start;
   }
 
   .deps-ready {
