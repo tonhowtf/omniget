@@ -17,6 +17,7 @@ Options:
   --changed    Only run checks for areas touched since merge-base with main
   --fix        Run \`cargo fmt --all\` before verification (skips redundant fmt --check)
   --json       Print a single machine-readable JSON summary on stdout
+  --serial     Run checks one at a time and limit test workers on low-memory machines
   -h, --help   Show this help message`;
 
 const argv = process.argv.slice(2);
@@ -25,6 +26,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   process.exit(0);
 }
 const onlyChanged = argv.includes("--changed");
+const serial = argv.includes("--serial");
 const fix = argv.includes("--fix");
 const asJson = argv.includes("--json");
 const log = (...args) => {
@@ -32,6 +34,11 @@ const log = (...args) => {
 };
 
 const env = cargoEnv();
+if (serial) {
+  env.CARGO_BUILD_JOBS ??= "2";
+  env.NEXTEST_TEST_THREADS ??= "2";
+  env.RUST_TEST_THREADS ??= "2";
+}
 const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts ?? {};
 
 function git(args) {
@@ -136,8 +143,11 @@ function exec(cmd, args, cwd = root) {
   });
 }
 
+let lastCheck = Promise.resolve();
 async function check(label, cmd, args, cwd) {
-  const r = await exec(cmd, args, cwd);
+  const run = () => exec(cmd, args, cwd);
+  const pending = serial ? (lastCheck = lastCheck.then(run)) : run();
+  const r = await pending;
   return record(label, r.ok, r.secs, r.out);
 }
 
@@ -203,13 +213,13 @@ function webChecks() {
   }
   return [
     check("pnpm check", "pnpm", ["-s", "check"]),
-    check("pnpm test", "pnpm", ["-s", "test"]),
+    check("pnpm test", "pnpm", ["-s", "test", ...(serial ? ["--maxWorkers=1"] : [])]),
     nodeCheck("check:i18n", [join("scripts", "check-i18n.js"), "--strict"]),
   ];
 }
 
 function extraChecks() {
-  const jobs = [];
+  const jobs = [nodeCheck("test:updater", ["--test", join("scripts", "updater-signature.test.mjs")])];
   if (wants("ipc")) {
     jobs.push(nodeCheck("check:ipc", [join("scripts", "check-ipc.mjs")]));
     jobs.push(nodeCheck("check:ipc:test", ["--test", join("scripts", "check-ipc.test.mjs")]));
@@ -230,7 +240,7 @@ function extraChecks() {
   }
 
   if (scripts["test:extension"]) {
-    if (wants("extension")) jobs.push(nodeCheck("test:extension", [join("scripts", "test-extension.mjs")]));
+    if (wants("extension")) jobs.push(nodeCheck("test:extension", [join("scripts", "test-extension.mjs"), ...(serial ? ["--test-concurrency=1"] : [])]));
     else skip("test:extension", "no browser-extension/ changes");
   }
 

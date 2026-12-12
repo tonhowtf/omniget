@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
+import { verifyUpdaterFile } from "./updater-signature.mjs";
 
 const USAGE = `Usage: node scripts/connectors-build.mjs <output-dir> [--only id,id] [--source dir] [--base-url url] [--url-map file]
 
@@ -224,6 +225,7 @@ const catalog = { generated_at: Math.floor(Date.now() / 1000), connectors };
 const catalogFile = join(out, "catalog.json");
 writeFileSync(catalogFile, `${JSON.stringify(catalog, null, 2)}\n`);
 sign(catalogFile);
+verifyUpdaterFile(catalogFile, readFileSync(`${catalogFile}.sig`, "utf8").trim());
 
 console.log(`${connectors.length} connectors in ${out}`);
 for (const c of connectors) console.log(`  ${c.id} ${c.version}  ${c.sha256.slice(0, 12)}`);

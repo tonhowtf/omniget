@@ -27,8 +27,16 @@ export function dismissChangelog(): void {
   localStorage.removeItem(CHANGELOG_BODY_KEY);
 }
 
-export function storeChangelogForUpdate(body: string, version: string): void {
-  localStorage.setItem(CHANGELOG_BODY_KEY, JSON.stringify({ body, version }));
+export function storeChangelogForUpdate(body: string, version: string): () => void {
+  // WHY: Windows exits on successful installation, so stage the notes before the native call.
+  const previous = localStorage.getItem(CHANGELOG_BODY_KEY);
+  const pending = JSON.stringify({ body, version });
+  localStorage.setItem(CHANGELOG_BODY_KEY, pending);
+  return () => {
+    if (localStorage.getItem(CHANGELOG_BODY_KEY) !== pending) return;
+    if (previous === null) localStorage.removeItem(CHANGELOG_BODY_KEY);
+    else localStorage.setItem(CHANGELOG_BODY_KEY, previous);
+  };
 }
 
 export async function initChangelog(): Promise<void> {

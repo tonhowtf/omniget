@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyUpdaterFile } from "./updater-signature.mjs";
 
 const args = process.argv.slice(2);
 const dir = args.find((a) => !a.startsWith("--"));
@@ -44,6 +45,8 @@ for (const [suffix, platform] of PLATFORMS) {
     console.error(`missing ${bundle} next to ${sig}`);
     process.exit(1);
   }
+  const signature = readFileSync(join(dir, sig), "utf8").trim();
+  verifyUpdaterFile(join(dir, bundle), signature);
   const deltas = [];
   for (const df of files) {
     if (!df.startsWith(`${bundle}.from-`) || !df.endsWith(".omnidelta.json")) continue;
@@ -63,7 +66,7 @@ for (const [suffix, platform] of PLATFORMS) {
     });
   }
   manifest.platforms[platform] = {
-    signature: readFileSync(join(dir, sig), "utf8").trim(),
+    signature,
     url: `${base}/v${version}/${bundle}`,
     ...(deltas.length > 0 ? { deltas } : {}),
   };
