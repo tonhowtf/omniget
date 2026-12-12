@@ -64,6 +64,21 @@ fn is_terminal(item: &Value) -> bool {
     matches!(status_name(item), "Complete" | "Error")
 }
 
+fn all_requested_terminal(ids: &[u64], items: &[Value]) -> bool {
+    !ids.is_empty() && ids.len() == items.len() && items.iter().all(is_terminal)
+}
+
+fn add_message(receipt: &Value) -> String {
+    match (receipt["action"].as_str(), receipt["downloadId"].as_u64()) {
+        (Some("queued"), Some(id)) => format!("Queued download {id}."),
+        (Some("already-queued"), Some(id)) => format!("Already in the queue as download {id}."),
+        (Some("prefill"), _) => {
+            "Review the link and destination in OmniGet before starting.".into()
+        }
+        _ => "Sent the link to OmniGet. Check the app or run queue list for its status.".into(),
+    }
+}
+
 fn print_item_row(item: &Value) {
     let id = item["id"].as_u64().unwrap_or(0);
     let status = status_name(item);
@@ -150,15 +165,18 @@ pub async fn execute(cmd: QueueCommand, json_out: bool, proxy: Option<String>) -
                         json!({
                             "url": u,
                             "draft": draft,
+                            "waitForResult": true,
                         }),
                     )
                     .await?;
-                results.push(json!({ "url": u, "response": resp }));
+                if json_out {
+                    results.push(json!({ "url": u, "response": resp }));
+                } else {
+                    println!("{}", add_message(&resp));
+                }
             }
             if json_out {
                 println!("{}", serde_json::to_string_pretty(&results)?);
-            } else {
-                println!("Queued {} URL(s) in OmniGet.", results.len());
             }
             Ok(())
         }
@@ -209,7 +227,7 @@ pub async fn execute(cmd: QueueCommand, json_out: bool, proxy: Option<String>) -
                 bail!("Provide at least one download ID to wait for");
             }
             let bridge = super::launch::connect().await?;
-            let deadline = Instant::now() + Duration::from_secs(timeout);
+            let started = Instant::now();
             loop {
                 let data = bridge.get("/v1/queue").await?;
                 let items: Vec<Value> = ids
@@ -220,8 +238,8 @@ pub async fn execute(cmd: QueueCommand, json_out: bool, proxy: Option<String>) -
                             .cloned()
                     })
                     .collect();
-                let all_done = !items.is_empty() && items.iter().all(is_terminal);
-                if all_done || Instant::now() >= deadline {
+                let all_done = all_requested_terminal(&ids, &items);
+                if all_done || started.elapsed() >= Duration::from_secs(timeout) {
                     if json_out {
                         println!(
                             "{}",
@@ -280,4 +298,36 @@ async fn queue_action_cmd(
         println!("{}", resp["message"].as_str().unwrap_or("Done"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_requires_every_requested_item_including_late_arrivals() {
+        let done = json!({"id": 7, "status":{"type":"Complete"}});
+        let failed = json!({"id": 8, "status":{"type":"Error"}});
+        let active = json!({"id": 8, "status":{"type":"Active"}});
+        assert!(!all_requested_terminal(
+            &[7, 8],
+            std::slice::from_ref(&done)
+        ));
+        assert!(!all_requested_terminal(&[7, 8], &[done.clone(), active]));
+        assert!(all_requested_terminal(&[7, 8], &[done, failed]));
+    }
+
+    #[test]
+    fn distinguishes_downloads_from_unconfirmed_links() {
+        assert!(add_message(&json!({"ok":true})).contains("queue list"));
+        assert!(add_message(&json!({"action":"prefill","downloadId":null})).contains("Review"));
+        assert_eq!(
+            add_message(&json!({"action":"queued","downloadId":7})),
+            "Queued download 7."
+        );
+        assert_eq!(
+            add_message(&json!({"action":"already-queued","downloadId":7})),
+            "Already in the queue as download 7."
+        );
+    }
 }

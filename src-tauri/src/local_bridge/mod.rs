@@ -77,6 +77,8 @@ struct EnqueueRequest {
     #[serde(flatten)]
     payload: ExtensionPayload,
     #[serde(default)]
+    wait_for_result: bool,
+    #[serde(default)]
     protocol_version: Option<u32>,
 }
 
@@ -750,10 +752,33 @@ async fn enqueue(
     }
 
     let app = state.app.clone();
-    let url = payload.url.clone();
+    let url = payload.url;
+    let draft = payload.draft;
+    if request.wait_for_result {
+        return match crate::external_url::handle_external_url_with_receipt(
+            &app, url, "bridge", draft,
+        )
+        .await
+        {
+            Ok((action, id)) => Json(serde_json::json!({
+                "ok": true,
+                "action": action.as_str(),
+                "downloadId": id,
+            }))
+            .into_response(),
+            Err(_) => error_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "QUEUE_REJECTED",
+                "OmniGet could not add the link to the queue".into(),
+            ),
+        };
+    }
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = crate::external_url::handle_external_url(&app, url, "bridge").await {
-            tracing::warn!("failed to handle bridge URL: {error}");
+        if crate::external_url::handle_external_url_with_receipt(&app, url, "bridge", draft)
+            .await
+            .is_err()
+        {
+            tracing::warn!("failed to handle bridge URL");
         }
     });
 
@@ -1128,6 +1153,19 @@ async fn mcp_get() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_receipts_are_opt_in_and_keep_draft_intent() {
+        let request: EnqueueRequest =
+            serde_json::from_str(r#"{"url":"https://example.org/video"}"#).unwrap();
+        assert!(!request.wait_for_result);
+        let request: EnqueueRequest = serde_json::from_str(
+            r#"{"url":"https://example.org/video","draft":true,"waitForResult":true}"#,
+        )
+        .unwrap();
+        assert!(request.wait_for_result);
+        assert_eq!(request.payload.draft, Some(true));
+    }
 
     fn headers(host: &str, origin: Option<&str>) -> HeaderMap {
         let mut h = HeaderMap::new();

@@ -1403,17 +1403,24 @@ impl DownloadQueue {
     }
 
     pub fn has_url(&self, url: &str) -> bool {
+        self.active_id_for_url(url).is_some()
+    }
+
+    pub(crate) fn active_id_for_url(&self, url: &str) -> Option<u64> {
         let needle = canonicalize_url_for_dedup(url);
-        self.items.iter().any(|i| {
-            canonicalize_url_for_dedup(&i.url) == needle
-                && matches!(
-                    i.status,
-                    QueueStatus::Queued
-                        | QueueStatus::Active
-                        | QueueStatus::Paused
-                        | QueueStatus::Seeding
-                )
-        })
+        self.items
+            .iter()
+            .find(|i| {
+                canonicalize_url_for_dedup(&i.url) == needle
+                    && matches!(
+                        i.status,
+                        QueueStatus::Queued
+                            | QueueStatus::Active
+                            | QueueStatus::Paused
+                            | QueueStatus::Seeding
+                    )
+            })
+            .map(|item| item.id)
     }
 }
 
@@ -3714,6 +3721,19 @@ mod clear_queue_tests {
             None,
             None,
         );
+    }
+
+    #[test]
+    fn queue_receipts_only_reuse_the_current_download_id() {
+        let mut queue = DownloadQueue::new(2);
+        enqueue_sample(&mut queue, 14, "generic");
+        let url = "https://example.com/video/14#fragment";
+        assert_eq!(queue.active_id_for_url(url), Some(14));
+        queue.items[0].status = QueueStatus::Complete { success: true };
+        assert_eq!(queue.active_id_for_url(url), None);
+        enqueue_sample(&mut queue, 15, "generic");
+        queue.items[1].url = "https://example.com/video/14".to_string();
+        assert_eq!(queue.active_id_for_url(url), Some(15));
     }
 
     #[test]

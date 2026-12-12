@@ -28,7 +28,7 @@ pub enum ExternalUrlAction {
 }
 
 impl ExternalUrlAction {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Queued => "queued",
             Self::Prefill => "prefill",
@@ -132,6 +132,24 @@ pub async fn queue_url_with_executor(
         crate::mcp::download_intents::Intent,
     )>,
 ) -> Result<QueueUrlOutcome, String> {
+    admit_url(app, url, from_hotkey, download_mode, quality, external)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
+// Capture the ID under the queue lock. A later lookup can miss fast downloads.
+async fn admit_url(
+    app: &AppHandle,
+    url: String,
+    from_hotkey: bool,
+    download_mode: Option<String>,
+    quality: Option<String>,
+    external: Option<(
+        crate::mcp::policy::Principal,
+        std::sync::Arc<dyn crate::platforms::traits::PlatformDownloader>,
+        crate::mcp::download_intents::Intent,
+    )>,
+) -> Result<(QueueUrlOutcome, u64), String> {
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let state = app.state::<AppState>();
     let settings = config::load_settings(app);
@@ -155,13 +173,13 @@ pub async fn queue_url_with_executor(
                 if item.url != url {
                     return Err("DOWNLOAD_ID_CONFLICT".into());
                 }
-                return Ok(QueueUrlOutcome::AlreadyQueued);
+                return Ok((QueueUrlOutcome::AlreadyQueued, item.id));
             }
             if q.has_url(&url) {
                 return Err("URL_ALREADY_MANAGED".into());
             }
-        } else if q.has_url(&url) {
-            return Ok(QueueUrlOutcome::AlreadyQueued);
+        } else if let Some(id) = q.active_id_for_url(&url) {
+            return Ok((QueueUrlOutcome::AlreadyQueued, id));
         }
     }
 
@@ -364,8 +382,8 @@ pub async fn queue_url_with_executor(
             crate::mcp::policy::own(principal, download_id)?;
             crate::mcp::download_intents::admitting(download_id)?;
         } else {
-            if q.has_url(&url) {
-                return Ok(QueueUrlOutcome::AlreadyQueued);
+            if let Some(id) = q.active_id_for_url(&url) {
+                return Ok((QueueUrlOutcome::AlreadyQueued, id));
             }
             download_id = q.next_available_id(download_id);
         }
@@ -414,7 +432,7 @@ pub async fn queue_url_with_executor(
 
     tokio::spawn(queue::try_start_next(app.clone(), download_queue.clone()));
 
-    Ok(QueueUrlOutcome::Queued)
+    Ok((QueueUrlOutcome::Queued, download_id))
 }
 
 fn queues_without_confirmation(scheme_arrival: bool, can_queue_directly: bool) -> bool {
@@ -426,8 +444,19 @@ pub async fn handle_external_url(
     url: String,
     source: &str,
 ) -> Result<ExternalUrlAction, String> {
+    handle_external_url_with_receipt(app, url, source, None)
+        .await
+        .map(|(action, _)| action)
+}
+
+pub(crate) async fn handle_external_url_with_receipt(
+    app: &AppHandle,
+    url: String,
+    source: &str,
+    draft: Option<bool>,
+) -> Result<(ExternalUrlAction, Option<u64>), String> {
     if is_wake_link(&url) {
-        return Ok(ExternalUrlAction::Wake);
+        return Ok((ExternalUrlAction::Wake, None));
     }
     if let Some(id) = helper_link_id(&url) {
         crate::tray::show_window(app);
@@ -440,7 +469,7 @@ pub async fn handle_external_url(
             },
         )
         .await;
-        return Ok(ExternalUrlAction::Helper);
+        return Ok((ExternalUrlAction::Helper, None));
     }
     let scheme_arrival = arrived_via_scheme(&url, source);
     let url = normalize_external_url(&url).unwrap_or(url);
@@ -456,21 +485,24 @@ pub async fn handle_external_url(
         && has_valid_output_dir(&settings.download.default_output_dir);
 
     let open_app_flag = crate::extension_storage::peek_extension_open_app(&url);
-    let draft_flag = crate::extension_storage::peek_extension_draft(&url) == Some(true);
+    let draft_flag =
+        draft.or_else(|| crate::extension_storage::peek_extension_draft(&url)) == Some(true);
 
-    let action = if !draft_flag && queues_without_confirmation(scheme_arrival, can_queue_directly) {
-        let outcome = queue_url_with_defaults(app, url.clone(), false, None).await?;
-        if open_app_flag == Some(true) {
+    let (action, id) =
+        if !draft_flag && queues_without_confirmation(scheme_arrival, can_queue_directly) {
+            let (outcome, id) = admit_url(app, url.clone(), false, None, None, None).await?;
+            if open_app_flag == Some(true) {
+                crate::tray::show_window(app);
+            }
+            let action = match outcome {
+                QueueUrlOutcome::Queued => ExternalUrlAction::Queued,
+                QueueUrlOutcome::AlreadyQueued => ExternalUrlAction::AlreadyQueued,
+            };
+            (action, Some(id))
+        } else {
             crate::tray::show_window(app);
-        }
-        match outcome {
-            QueueUrlOutcome::Queued => ExternalUrlAction::Queued,
-            QueueUrlOutcome::AlreadyQueued => ExternalUrlAction::AlreadyQueued,
-        }
-    } else {
-        crate::tray::show_window(app);
-        ExternalUrlAction::Prefill
-    };
+            (ExternalUrlAction::Prefill, None)
+        };
 
     if action != ExternalUrlAction::AlreadyQueued {
         push_or_emit_event(
@@ -484,7 +516,7 @@ pub async fn handle_external_url(
         .await;
     }
 
-    Ok(action)
+    Ok((action, id))
 }
 
 pub async fn register_frontend(app: &AppHandle) -> Vec<ExternalUrlEvent> {
