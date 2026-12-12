@@ -211,6 +211,12 @@ export function maskSnippet(snippet: string, token: string, reveal: boolean): st
   return snippet.replaceAll(token, maskToken(token));
 }
 
+export function clientTokenHint(client: string | undefined) {
+  if (client === "Hermes Agent") return "mcp_connections.hermes_hint";
+  if (client === "Claude Code") return "mcp_connections.claude_code_hint";
+  return null;
+}
+
 export interface McpRegistryEntry {
   id: string;
   name: string;

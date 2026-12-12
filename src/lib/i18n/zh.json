@@ -3461,6 +3461,7 @@
     }
   },
   "mcp_connections": {
+    "hermes_hint": "在使用 Hermes 的终端中运行命令。如果需要身份验证，请选择“是”，在这里复制令牌，仅在 Hermes 提示时粘贴。",
     "title": "连接 AI 客户端",
     "intro": "本地连接。客户端可以访问它们创建的下载。请保持 OmniGet 打开。",
     "name": "客户端名称",

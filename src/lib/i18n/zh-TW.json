@@ -3461,6 +3461,7 @@
     }
   },
   "mcp_connections": {
+    "hermes_hint": "在使用 Hermes 的終端機中執行指令。如果需要驗證身分，請選擇「是」，在此複製權杖，僅在 Hermes 提示時貼上。",
     "title": "連結 AI 用戶端",
     "intro": "本機連線。用戶端可以存取自己建立的下載項目。請保持 OmniGet 開啟。",
     "name": "用戶端名稱",

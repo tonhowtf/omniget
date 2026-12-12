@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
+  import { clientTokenHint } from "$lib/mcp-servers";
   import { isAbsolutePath, shortPath } from "$lib/stores/assist-missions-store.svelte";
   type ExecGrant = { id: string; principal: string; principal_name: string; workspace: string; workspace_full: string; executors: { id: string; name: string }[]; max_tokens: number; media: boolean; revoked: boolean };
   type FileRoot = { id: string; principal: string; principal_name: string; path: string; path_full: string };
@@ -132,7 +133,10 @@
     const remoteWrite = gatewayWrite && gatewayCanWrite;
     const remoteTransfer = gatewayTransfer && gatewayCanTransfer;
     busy = true; message = "";
-    try { grant = await invoke("tool_mcp_client_create", { name: name.trim(), scopes }); if (scopes.includes("transfer") && folder) {
+    try {
+    grant = await invoke("tool_mcp_client_create", { name: name.trim(), scopes });
+    snippets = []; reveal = false;
+    if (scopes.includes("transfer") && folder) {
       try { await invoke("tool_mcp_root_grant", { principal: grant!.principal.id, path: folder }); }
       catch (error) { await invoke("tool_mcp_client_revoke", { id: grant!.principal.id }); grant = null; throw error; }
     }
@@ -154,7 +158,7 @@
       }
     }
     gatewayWrite = false; gatewayTransfer = false;
-    name = ""; reveal = false; snippets = await invoke("tool_mcp_client_snippets", { token: grant!.token }); await refresh(); }
+    name = ""; snippets = await invoke("tool_mcp_client_snippets", { token: grant!.token }); await refresh(); }
     catch (e) { message = String(e); }
     finally { busy = false; }
   }
@@ -172,7 +176,7 @@
     try { await navigator.clipboard.writeText(config()); message = $t("mcp_connections.copied"); }
     catch (e) { message = String(e); }
   }
-  const tokenOutsideSnippet = $derived(snippets[client]?.[0] === "Claude Code");
+  const tokenHint = $derived(clientTokenHint(snippets[client]?.[0]));
   async function copyToken() {
     try { await navigator.clipboard.writeText(grant?.token ?? ""); message = $t("mcp_connections.copied"); }
     catch (e) { message = String(e); }
@@ -233,16 +237,21 @@
     <button class="btn btn-secondary btn-sm" disabled={busy || !name.trim() || !url}>{$t("mcp_connections.create")}</button>
   </form>
   {#if message}<p role="status">{message}</p>{/if}
-  {#if grant}
+  {#if grant && !busy}
     <div class="grant">
       <p>{grant.principal.name}: {$t("mcp_connections.created")}</p>
-      <label>{$t("mcp_connections.client")} <select bind:value={client}>{#each snippets as [label], i}<option value={i}>{label}</option>{/each}</select></label>
-      <p>{$t("mcp_connections.compatibility")}</p>
-      <pre>{reveal ? config() : config().replace(grant.token, "••••••••")}</pre>
-      {#if tokenOutsideSnippet}<p>{$t("mcp_connections.claude_code_hint")}</p>{/if}
-      <button class="btn btn-secondary btn-sm" type="button" onclick={copy}>{$t("mcp_connections.copy")}</button>
-      {#if tokenOutsideSnippet}<button class="btn btn-secondary btn-sm" type="button" onclick={copyToken}>{$t("mcp_connections.copy_token")}</button>{/if}
-      <button class="btn btn-ghost btn-sm" type="button" onclick={() => reveal = !reveal}>{reveal ? $t("mcp_connections.hide") : $t("mcp_connections.show")}</button>
+      <label>{$t("mcp_connections.client")} <select bind:value={client} onchange={() => reveal = false}>{#each snippets as [label], i}<option value={i}>{label}</option>{/each}</select></label>
+      {#if !tokenHint}<p>{$t("mcp_connections.compatibility")}</p>{/if}
+      <pre dir="ltr">{reveal ? config() : config().replaceAll(grant.token, "••••••••")}</pre>
+      {#if tokenHint}<p>{$t(tokenHint)}</p>{/if}
+      <div class="grant-actions">
+        <button class="btn btn-secondary btn-sm" type="button" onclick={copy}>{$t("mcp_connections.copy")}</button>
+        {#if tokenHint}
+          <button class="btn btn-secondary btn-sm" type="button" onclick={copyToken}>{$t("mcp_connections.copy_token")}</button>
+        {:else}
+          <button class="btn btn-ghost btn-sm" type="button" onclick={() => reveal = !reveal}>{reveal ? $t("mcp_connections.hide") : $t("mcp_connections.show")}</button>
+        {/if}
+      </div>
     </div>
   {/if}
   <div class="group">
@@ -346,5 +355,7 @@
   .ext-tag { margin-left: var(--space-1); padding: 0 6px; border-radius: 999px; font-size: var(--text-xs); font-weight: 400; color: var(--accent-text); background: var(--accent-soft); }
   .ext-tag.muted { color: var(--text-muted); background: var(--fill-2); }
   h4 { margin: 0; font-size: var(--text-sm); }
-  .grant { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); }
+  .grant { display: grid; gap: var(--space-2); min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); }
+  .grant pre { margin: 0; padding: var(--space-2); background: var(--primary); border-radius: var(--radius-sm); }
+  .grant-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 </style>

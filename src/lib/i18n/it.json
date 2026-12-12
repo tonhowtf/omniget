@@ -3461,6 +3461,7 @@
     }
   },
   "mcp_connections": {
+    "hermes_hint": "Esegui il comando nel terminale in cui usi Hermes. Se è richiesta l’autenticazione, rispondi sì, copia qui il token e incollalo solo quando Hermes lo chiede.",
     "title": "Collega un client IA",
     "intro": "Connessione locale. I client possono accedere ai download che creano. Tieni OmniGet aperto.",
     "name": "Nome del client",

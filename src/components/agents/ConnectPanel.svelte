@@ -3,7 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
-  import { maskSnippet } from "$lib/mcp-servers";
+  import { clientTokenHint, maskSnippet } from "$lib/mcp-servers";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import SettingGroup from "#components/settings/rebrand/SettingGroup.svelte";
   import AgentLogo from "./AgentLogo.svelte";
@@ -35,7 +35,7 @@
   let shown = $derived(showAll ? tools : installed);
   let missingSkill = $derived(installed.filter((tool) => !tool.skill).length);
   let snippet = $derived(status?.snippets?.[client]?.[1] ?? "");
-  let tokenOutside = $derived(status?.snippets?.[client]?.[0] === "Claude Code");
+  let tokenHint = $derived(clientTokenHint(status?.snippets?.[client]?.[0]));
 
   async function refresh() {
     const id = ++refreshId;
@@ -183,10 +183,11 @@
             <button type="button" class="btn btn-sm" class:btn-primary={client === index} class:btn-secondary={client !== index} onclick={() => (client = index)}>{name}</button>
           {/each}
         </div>
-        <pre><bdi>{maskSnippet(snippet, status.token, false)}</bdi></pre>
+        <pre dir="ltr"><bdi>{maskSnippet(snippet, status.token, false)}</bdi></pre>
+        {#if tokenHint && status.token}<small>{$t(tokenHint)}</small>{/if}
         <div class="snippet-tabs">
           <button type="button" class="btn btn-secondary btn-sm" onclick={() => copy(snippet)}>{$t("agents.mcp.copy")}</button>
-          {#if tokenOutside}<button type="button" class="btn btn-secondary btn-sm" onclick={() => copy(status!.token)}>{$t("mcp_connections.copy_token")}</button>{/if}
+          {#if tokenHint && status.token}<button type="button" class="btn btn-secondary btn-sm" onclick={() => copy(status!.token)}>{$t("mcp_connections.copy_token")}</button>{/if}
         </div>
       </div>
     {/if}

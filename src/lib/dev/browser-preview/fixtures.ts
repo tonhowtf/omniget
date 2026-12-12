@@ -149,6 +149,8 @@ function demoBudget() {
 }
 
 const reconnectRequired = localStorage.getItem("omniget.preview.mcpReconnect") === "1";
+const previewMcpUrl = "http://127.0.0.1:47729/mcp";
+const previewClients = new Map<string, { id: string; name: string; scopes: string[] }>();
 let previewAccess = {
   access: { enabled: true, open: false, askFirst: false, disabledScopes: [], disabledAreas: [], reconnectRequired },
   reconnectRequired,
@@ -329,9 +331,9 @@ export const fixtures: Record<string, Fixture> = {
   },
   edit_download_task: ({ requeue }) => ({ relinkedPartial: false, requeued: Boolean(requeue) }),
   torrent_update_files: () => true,
-  cli_install_status: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
-  install_cli_to_path: () => ({ installed: true, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
-  uninstall_cli_from_path: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
+  cli_install_status: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
+  install_cli_to_path: () => ({ installed: true, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
+  uninstall_cli_from_path: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
   get_aria2_rpc_info: () => ({
     enabled: Boolean((settings.bridge as Json | undefined)?.aria2_rpc_enabled),
     port: Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800),
@@ -423,9 +425,24 @@ export const fixtures: Record<string, Fixture> = {
     };
     return structuredClone(previewAccess);
   },
-  tool_mcp_status: () => ({ enabled: previewAccess.access.enabled, bridge_enabled: true, url: "", snippets: [] }),
+  tool_mcp_status: () => ({ enabled: previewAccess.access.enabled, bridge_enabled: true, url: previewMcpUrl, token: "", snippets: [] }),
+  tool_mcp_clients: () => [...previewClients.values()],
+  tool_mcp_executors: () => [],
+  tool_mcp_execution_grants_list: () => ({ grants: [], roots: [], derived: [] }),
+  tool_mcp_client_create: ({ name, scopes }) => {
+    const principal = { id: crypto.randomUUID(), name: String(name), scopes: scopes as string[] };
+    previewClients.set(principal.id, principal);
+    return { principal, token: `preview-${principal.id}` };
+  },
+  tool_mcp_client_revoke: ({ id }) => previewClients.delete(String(id)),
+  tool_mcp_client_snippets: ({ token }) => [
+    ["Cursor", JSON.stringify({ mcpServers: { omniget: { url: previewMcpUrl, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
+    ["Hermes Agent", `hermes mcp add omniget --url ${previewMcpUrl}`],
+  ],
   tool_mcp_set_enabled: ({ enabled }) => (previewAccess.access.enabled = Boolean(enabled)),
   connect_tools: () => [{ id: "codex", name: "Codex", installed: true, connected: false, skill: false }],
+  connect_ai_list: () => [],
+  connect_prompt: () => "",
   connect_tunnel_status: () => ({ state: "off", url: null, error: null }),
   connect_pending: () =>
     approvalsDemo() === "dialog"

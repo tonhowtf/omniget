@@ -1319,6 +1319,10 @@ pub fn client_snippets(url: &str, token: &str) -> Vec<(String, String)> {
             "Codex".into(),
             format!("[mcp_servers.omniget]\nurl = \"{}\"\nhttp_headers = {{ Authorization = \"Bearer {}\" }}", url, token),
         ),
+        (
+            "Hermes Agent".into(),
+            format!("hermes mcp add omniget --url {url}"),
+        ),
     ]
 }
 
@@ -1333,6 +1337,17 @@ fn url_digest(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hermes_uses_the_actual_endpoint_and_prompts_for_the_token() {
+        let url = "http://127.0.0.1:47729/mcp";
+        let snippets = client_snippets(url, "test-token");
+        let command = snippets.iter().find(|(name, _)| name == "Hermes Agent");
+        assert_eq!(
+            command.map(|(_, command)| command.as_str()),
+            Some("hermes mcp add omniget --url http://127.0.0.1:47729/mcp")
+        );
+    }
 
     #[test]
     fn tool_error_lifts_the_recovery_fields_of_a_structured_error() {
