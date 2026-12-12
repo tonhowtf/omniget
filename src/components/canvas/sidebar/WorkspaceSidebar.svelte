@@ -64,6 +64,7 @@
   let ides = $state<string[]>([]);
   let railHover = $state<{ ws: Ws; y: number } | null>(null);
   let railHold = $state<{ ws: Ws; y: number } | null>(null);
+  let menuTrigger: HTMLElement | null = null;
   let sync = $state<{
     ws: Ws;
     winner: string;
@@ -138,6 +139,7 @@
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", disarm);
       window.removeEventListener(WORKSPACE_STEP_EVENT, onStep);
+      railCancel();
       if (timer) clearTimeout(timer);
       for (const u of unlisten) void u.then((f) => f?.());
     };
@@ -220,15 +222,16 @@
       }
       return;
     }
+    const editing = isEditableTarget(e.target) && !(e.target instanceof HTMLElement && e.target.matches("[data-ws-id]"));
     if (primary && !e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-      if (isEditableTarget(e.target)) return;
+      if (editing) return;
       stop(e);
       step(e.key === "ArrowDown" ? 1 : -1);
       return;
     }
     const bracket =
       e.key === "]" || e.code === "BracketRight" ? 1 : e.key === "[" || e.code === "BracketLeft" ? -1 : 0;
-    if (primary && bracket && !e.altKey && !e.shiftKey && !isEditableTarget(e.target)) {
+    if (primary && bracket && !e.altKey && !e.shiftKey && !editing) {
       stop(e);
       step(bracket);
       return;
@@ -238,7 +241,7 @@
       startCreate();
       return;
     }
-    if (primary && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s" && !isEditableTarget(e.target)) {
+    if (primary && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s" && !editing) {
       stop(e);
       canvasUi.toggleSidebar();
     }
@@ -402,6 +405,7 @@
 
   async function startRename(ws: WorkspaceSummary) {
     menu = null;
+    if (!canvasUi.sidebarOpen) canvasUi.toggleSidebar();
     renaming = ws.id;
     renameText = ws.name;
     await tick();
@@ -416,22 +420,63 @@
   }
 
   function renameKey(e: KeyboardEvent) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      commitRename();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      renaming = null;
-    }
-  }
-
-  function openMenu(e: MouseEvent, ws: Ws) {
+    if (e.key !== "Enter" && e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
+    const id = renaming;
+    if (e.key === "Enter") commitRename();
+    else renaming = null;
+    focusRow(id);
+  }
+
+  function focusRow(id: string | null) {
+    if (id) listEl?.querySelector<HTMLElement>(`[data-ws-id="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  async function focusMenu(trigger: HTMLElement) {
+    menuTrigger = trigger;
+    await tick();
+    const popup = host?.querySelector<HTMLElement>(".menu, .hold-list");
+    if (!popup || !trigger.isConnected || menuTrigger !== trigger) return;
+    const rect = popup.getBoundingClientRect();
+    if (rect.bottom > innerHeight) popup.style.top = `${Math.max(0, popup.offsetTop + innerHeight - rect.bottom - 4)}px`;
+    (popup.querySelector<HTMLButtonElement>("button:enabled") ?? popup).focus({ preventScroll: true });
+  }
+
+  function menuKey(e: KeyboardEvent) {
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      e.stopPropagation();
+      menu = null;
+      railHold = null;
+      if (menuTrigger?.isConnected) menuTrigger.focus({ preventScroll: true });
+      return;
+    }
+    const items = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button:enabled"));
+    if (!items.length) return;
+    const index = items.findIndex((item) => item === document.activeElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+      : e.key === "ArrowDown" ? (index + 1) % items.length
+      : e.key === "ArrowUp" ? (index - 1 + items.length) % items.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    items[next]?.focus();
+  }
+
+  function openMenu(e: MouseEvent | KeyboardEvent, ws: Ws) {
+    e.preventDefault();
+    e.stopPropagation();
+    railCancel();
     railHold = null;
+    railHover = null;
+    const trigger = e.currentTarget as HTMLElement;
     const r = host?.getBoundingClientRect();
-    menu = { ws, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+    const anchor = trigger.getBoundingClientRect();
+    const x = e instanceof KeyboardEvent ? anchor.left : e.clientX;
+    const y = e instanceof KeyboardEvent ? anchor.bottom : e.clientY;
+    menu = { ws, x: x - (r?.left ?? 0), y: y - (r?.top ?? 0) };
+    void focusMenu(trigger);
   }
 
   async function copyPath(ws: WorkspaceSummary) {
@@ -539,6 +584,8 @@
 
   async function startFloor(wsId: string) {
     if (!wsId) return;
+    menu = null;
+    if (!canvasUi.sidebarOpen) canvasUi.toggleSidebar();
     expanded = { ...expanded, [wsId]: true };
     newFloor = wsId;
     floorName = "";
@@ -569,7 +616,9 @@
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      const id = newFloor;
       newFloor = null;
+      focusRow(id);
     }
   }
 
@@ -647,17 +696,25 @@
       total: flat.length,
     });
     await tick();
-    listEl?.querySelector<HTMLElement>(`[data-ws-id="${CSS.escape(ws.id)}"]`)?.focus();
+    focusRow(ws.id);
   }
 
   function rowKey(e: KeyboardEvent, ws: Ws) {
+    if (e.defaultPrevented || e.target !== e.currentTarget) return;
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      openMenu(e, ws);
+      return;
+    }
     if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
       e.stopPropagation();
       void moveBy(ws, e.key === "ArrowDown" ? 1 : -1);
       return;
     }
-    if (e.key === "Enter") go(ws);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) go(ws);
+    }
     if (e.key === "F2") void startRename(ws);
   }
 
@@ -670,15 +727,21 @@
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
   let held = false;
 
+  function showTerminals(trigger: HTMLElement, ws: Ws) {
+    menu = null;
+    railHover = null;
+    railHold = { ws, y: trigger.getBoundingClientRect().top - (host?.getBoundingClientRect().top ?? 0) };
+    void focusMenu(trigger);
+  }
+
   function railDown(e: PointerEvent, ws: Ws) {
     if (e.button !== 0) return;
     held = false;
-    const y = (e.currentTarget as HTMLElement).offsetTop;
+    const trigger = e.currentTarget as HTMLElement;
     if (holdTimer) clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
       held = true;
-      railHover = null;
-      railHold = { ws, y };
+      showTerminals(trigger, ws);
     }, 450);
   }
 
@@ -731,10 +794,12 @@
     class:dragging={drag?.id === ws.id && drag.moved}
     data-ws-row
     data-ws-id={ws.id}
+    data-canvas-keys="own"
     role="button"
     tabindex="0"
     aria-current={active ? "true" : undefined}
-    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+    aria-haspopup="menu"
+    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown F2 Shift+F10"
     onpointerdown={(e) => rowDown(e, ws)}
     onpointermove={rowMove}
     onpointerup={() => rowUp(ws)}
@@ -925,7 +990,7 @@
           {#if it.kind === "ws"}
             {@render row(it.ws)}
           {:else}
-            {@const shut = collapsed[it.key] && !it.list.some((w) => w.id === currentWs)}
+            {@const shut = collapsed[it.key] && !it.list.some((w) => w.id === currentWs || w.id === renaming || w.id === newFloor)}
             <button type="button" class="folder" aria-expanded={!shut} onclick={() => toggleFolder(it.key)}>
               <span class="fchev">{shut ? "▸" : "▾"}</span>
               <span class="fname">{it.name}</span>
@@ -967,9 +1032,15 @@
         <button
           type="button"
           class="rail-ws"
+          data-ws-id={ws.id}
+          data-canvas-keys="own"
           class:active={ws.id === currentWs}
           class:unloaded={dimmed(ws)}
           aria-label={ws.name}
+          aria-haspopup="menu"
+          aria-expanded={railHold?.ws.id === ws.id || menu?.ws.id === ws.id}
+          aria-keyshortcuts="ArrowDown Shift+F10"
+          title={`${ws.name} · ↓ ${tr("canvas.sidebar.terminals", "Terminals")}`}
           style:background={iconOf(ws).kind === "image" ? "transparent" : (ws.color ?? "var(--accent)")}
           onpointerenter={(e) => {
             if (!railHold) railHover = { ws, y: (e.currentTarget as HTMLElement).offsetTop };
@@ -979,13 +1050,18 @@
             railCancel();
           }}
           onpointerdown={(e) => railDown(e, ws)}
-          onpointerup={() => railUp(ws)}
+          onpointerup={(e) => { if (e.button === 0) railUp(ws); }}
+          onpointercancel={railCancel}
           onkeydown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
+            if (e.key === "ArrowDown" && !e.altKey && !e.metaKey && !e.ctrlKey) {
               e.preventDefault();
-              go(ws);
+              e.stopPropagation();
+              showTerminals(e.currentTarget, ws);
+            } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+              openMenu(e, ws);
             }
           }}
+          onclick={(e) => { if (e.detail === 0) go(ws); }}
           oncontextmenu={(e) => openMenu(e, ws)}>{@render badge(ws, true)}</button
         >
       {/each}
@@ -1001,7 +1077,8 @@
     {/if}
     {#if railHold}
       {@const hw = railHold.ws}
-      <div class="hold-list" style:top="{railHold.y}px" role="menu">
+      <div class="hold-list" style:top="{railHold.y}px" role="menu" data-canvas-keys="own"
+        aria-label={tr("canvas.sidebar.terminals", "Terminals")} tabindex="-1" onkeydown={menuKey}>
         <div class="hold-title">{hw.name}</div>
         {#each hw.terminals ?? [] as term (term.nodeId)}
           <button type="button" role="menuitem" onclick={() => openTerminal(hw, term)}>
@@ -1020,7 +1097,8 @@
 
   {#if menu}
     {@const ws = menu.ws}
-    <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+    <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" data-canvas-keys="own"
+      aria-label={ws.name} tabindex="-1" onkeydown={menuKey}>
       <button type="button" role="menuitem" onclick={() => go(ws)}>{tr("canvas.sidebar.open", "Open")}</button>
       <button type="button" role="menuitem" onclick={() => void startRename(ws)}>{tr("canvas.sidebar.rename", "Rename")}</button>
       <button type="button" role="menuitem" onclick={() => void startEdit(ws)}>{tr("canvas.sidebar.edit", "Edit…")}</button>
@@ -1538,7 +1616,7 @@
     opacity: 0;
   }
   .ws:hover .chev,
-  .ws:focus-visible .chev,
+  .ws:focus-within .chev,
   .chev[aria-expanded="true"] {
     opacity: 1;
   }
@@ -1709,6 +1787,14 @@
   .rail-ws.active {
     border-color: var(--text);
     opacity: 1;
+  }
+  .rail-ws:focus-visible,
+  .chev:focus-visible,
+  .hold-list:focus-visible,
+  .hold-list button:focus-visible,
+  .menu button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .menu {
     position: absolute;
