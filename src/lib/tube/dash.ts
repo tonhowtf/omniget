@@ -1,4 +1,5 @@
 import type { Format, SbCategory, SbMode, SbSegment, Storyboard, StreamSet } from "./types";
+import { markupText } from "$lib/text-markup";
 
 type CodecFamily = "avc1" | "vp9" | "av01" | "mp4a" | "opus" | "other";
 
@@ -323,15 +324,7 @@ export function parseVtt(text: string): Cue[] {
     if (i < 0) continue;
     const [a, rest] = lines[i].split("-->");
     const end = rest.trim().split(/\s+/)[0];
-    const body = lines
-      .slice(i + 1)
-      .join("\n")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&nbsp;/g, " ")
-      .trim();
+    const body = markupText(lines.slice(i + 1).join("\n")).trim();
     if (!body) continue;
     const c = { start: vttTime(a), end: vttTime(end), text: body };
     const prev = cues[cues.length - 1];

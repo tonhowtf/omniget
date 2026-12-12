@@ -37,9 +37,8 @@ function looksLikePath(s: string): boolean {
 
 function linkFileChips(html: string): string {
   return html.replace(/<code>([^<]{1,240})<\/code>/g, (whole, inner: string) => {
-    const raw = inner.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
-    if (!looksLikePath(raw)) return whole;
-    const path = raw.replace(/:\d+(?::\d+)?$/, "");
+    if (!looksLikePath(inner)) return whole;
+    const path = inner.replace(/:\d+(?::\d+)?$/, "");
     return `<code class="file-chip" role="button" tabindex="0" data-path="${escapeHtml(path)}">${inner}</code>`;
   });
 }
