@@ -10,6 +10,7 @@ on:
       - 'mobile/**/Cargo.toml'
       - 'mobile/Cargo.lock'
       - 'mobile/deny.toml'
+      - 'mobile/android/gradle/wrapper/**'
       - '.github/workflows/security.yml'
   schedule:
     - cron: '17 6 * * 1'
@@ -35,6 +36,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check Android wrapper against the Gradle 9.7.1 release checksums
+        if: matrix.workspace == 'mobile'
+        working-directory: mobile/android/gradle/wrapper
+        run: |
+          echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle-wrapper.jar" | sha256sum -c -
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.7.1-bin.zip' gradle-wrapper.properties
+          grep -Fx 'distributionSha256Sum=acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a' gradle-wrapper.properties
 
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
