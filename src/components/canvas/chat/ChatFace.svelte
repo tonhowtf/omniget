@@ -240,28 +240,77 @@
 
   let menuFor = $state<string | null>(null);
   let menuLink = $state<{ url?: string; path?: string } | null>(null);
+  let menuOpener: HTMLElement | null = null;
+  let focusedEntry = $state("");
+  const actionLabel = $derived($t("canvas.palette.section.actions", { default: "Actions" }));
+  const actionTabStop = $derived.by(() => {
+    const entries = chat.entries.filter((e) => e.kind !== "divider" && e.kind !== "interrupted" && !e.id.startsWith("local-"));
+    return entries.find((e) => e.id === focusedEntry)?.id ?? entries.at(-1)?.id;
+  });
   let confirmWipe = $state(false);
 
-  function openMenu(ev: MouseEvent, id: string) {
+  function closeMenu() {
+    menuFor = null;
+    menuOpener?.focus();
+    menuOpener = null;
+  }
+
+  async function openMenu(ev: MouseEvent | KeyboardEvent, id: string) {
     if (id.startsWith("local-")) return;
     ev.preventDefault();
     ev.stopPropagation();
+    if (menuFor === id) return closeMenu();
+    const row = (ev.currentTarget as HTMLElement).closest(".msg");
+    if (!row) return;
+    menuOpener = ev.target instanceof HTMLElement && ev.target.tabIndex >= 0
+      ? ev.target : row.querySelector<HTMLButtonElement>("button.meta");
     menuLink = linkAt(ev.target);
-    menuFor = menuFor === id ? null : id;
+    menuFor = id;
+    await tick();
+    if (menuFor === id) row.querySelector<HTMLButtonElement>(".msg-menu button")?.focus();
+  }
+
+  function actionKey(ev: KeyboardEvent, id: string) {
+    if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) {
+      void openMenu(ev, id);
+      return;
+    }
+    if (scroller) moveFocus(ev, scroller, "button.meta:enabled");
+  }
+
+  function menuKey(ev: KeyboardEvent) {
+    if (ev.key === "Escape" || ev.key === "Tab") {
+      if (ev.key === "Escape") ev.preventDefault();
+      ev.stopPropagation();
+      closeMenu();
+      return;
+    }
+    moveFocus(ev, ev.currentTarget as HTMLElement, "button");
+  }
+
+  function moveFocus(ev: KeyboardEvent, root: HTMLElement, selector: string) {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items = Array.from(root.querySelectorAll<HTMLButtonElement>(selector));
+    const i = items.indexOf(ev.target as HTMLButtonElement);
+    const next = ev.key === "Home" ? 0 : ev.key === "End" ? items.length - 1
+      : (i + (ev.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    items[next]?.focus();
   }
 
   function copyLink(value: string) {
-    menuFor = null;
+    closeMenu();
     void copyText(value);
   }
 
   async function copyEntry(e: ChatEntry) {
-    menuFor = null;
+    closeMenu();
     await navigator.clipboard?.writeText(e.text).catch(() => {});
   }
 
   function quoteEntry(e: ChatEntry) {
-    menuFor = null;
+    closeMenu();
     const q = e.text
       .split("\n")
       .map((l) => `> ${l}`)
@@ -271,7 +320,8 @@
   }
 
   async function deleteEntry(e: ChatEntry) {
-    menuFor = null;
+    closeMenu();
+    input?.focus();
     error = "";
     try {
       await chatDeleteEntry(workspaceId, node.id, e.id, e.thread);
@@ -437,7 +487,7 @@
           oncontextmenu={(ev) => openMenu(ev, e.id)}
         >
           {#if menuFor === e.id}
-            <div class="msg-menu" role="menu" data-canvas-chrome>
+            <div class="msg-menu" role="menu" aria-label={actionLabel} data-canvas-chrome data-canvas-keys="own" tabindex="-1" onkeydown={menuKey}>
               {#if menuLink?.url}
                 {@const url = menuLink.url}
                 <button type="button" role="menuitem" onclick={() => copyLink(url)}>{$t("canvas.rich.copyLink", { default: "Copy link" })}</button>
@@ -445,6 +495,11 @@
                 {@const path = menuLink.path}
                 <button type="button" role="menuitem" onclick={() => copyLink(path)}>{$t("canvas.rich.copyPath", { default: "Copy path" })}</button>
               {/if}
+              {#each e.attachments ?? [] as attachment (attachment.id)}
+                <button type="button" role="menuitem" onclick={() => copyLink(attachment.path)}>
+                  {$t("canvas.rich.copyPath", { default: "Copy path" })} · <bdi>{attachment.filename}</bdi>
+                </button>
+              {/each}
               <button type="button" role="menuitem" onclick={() => copyEntry(e)}>{$t("canvas.chat.copy", { default: "Copy" })}</button>
               <button type="button" role="menuitem" onclick={() => quoteEntry(e)}>{$t("canvas.chat.quote", { default: "Quote" })}</button>
               <button type="button" role="menuitem" class="danger" onclick={() => deleteEntry(e)}>{$t("canvas.chat.deleteMessage", { default: "Delete Message" })}</button>
@@ -478,7 +533,13 @@
               </div>
             {/if}
           </div>
-          <span class="meta">{time(e.ts)}</span>
+          <button type="button" class="meta" data-canvas-chrome data-canvas-keys="own" disabled={e.id.startsWith("local-")}
+            aria-label={`${actionLabel} · ${time(e.ts)} · ${e.text.slice(0, 64) || e.attachments?.[0]?.filename || ""}`}
+            aria-haspopup="menu" aria-expanded={menuFor === e.id}
+            aria-keyshortcuts="Shift+F10 ArrowUp ArrowDown Home End" title={actionLabel}
+            tabindex={actionTabStop === e.id ? 0 : -1}
+            onfocus={() => focusedEntry = e.id} onkeydown={(ev) => actionKey(ev, e.id)}
+            onclick={(ev) => openMenu(ev, e.id)}>{time(e.ts)}</button>
         </div>
       {/if}
     {/each}
@@ -715,6 +776,10 @@
     display: flex;
     flex-direction: column;
     min-width: 140px;
+    max-width: 280px;
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
     padding: 4px;
     border-radius: 8px;
     background: var(--popup-bg, var(--surface));
@@ -729,6 +794,7 @@
     color: var(--text);
     cursor: pointer;
   }
+  .msg-menu button:focus-visible,
   .msg-menu button:hover {
     background: color-mix(in srgb, var(--text) 8%, transparent);
   }
@@ -781,10 +847,17 @@
     margin-bottom: 0;
   }
   .meta {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
     font-size: 10px;
     color: var(--text-muted);
     flex: none;
   }
+  .meta:enabled { cursor: pointer; }
+  .meta:focus-visible,
+  .msg-menu button:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
   .atts {
     display: flex;
     flex-wrap: wrap;

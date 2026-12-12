@@ -32,6 +32,7 @@
     onfocusrequest?: () => void;
   } = $props();
 
+  const panelId = $props.id();
   const engine = useEngine();
   ensureStackController(engine);
 
@@ -58,6 +59,11 @@
     return frontPage(engine.store, node);
   });
   const uniform = $derived(noteColorCss(data.uniformColor));
+  const pageShortcuts = $derived([
+    `Shift+↑ ${tr("settings.rules.move_up", "Move up")}`,
+    `Shift+↓ ${tr("settings.rules.move_down", "Move down")}`,
+    `Shift+Enter ${tr("canvas.portal.deviceNode.detach", "Detach")}`,
+  ].join(" · "));
 
   function commit(ops: Op[]) {
     if (ops.length) engine.commit(ops);
@@ -189,6 +195,47 @@
   function takeOut(p: CanvasNode) {
     engine.commit(removeFromStackOps(engine.store, node, p.id), { selectionAfter: [p.id] });
   }
+
+  async function focusFront() {
+    await tick();
+    const tab = tabsEl?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    (tab ?? strip?.querySelector<HTMLButtonElement>(".name"))?.focus();
+  }
+
+  function activatePage(e: MouseEvent, p: CanvasNode) {
+    // Pointer selection and dragging are already handled by pageUp.
+    if (e.detail !== 0) return;
+    select(p);
+    void focusFront();
+  }
+
+  function pageKey(e: KeyboardEvent, p: CanvasNode, i: number) {
+    if (e.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.shiftKey && e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat) {
+        takeOut(p);
+        void focusFront();
+      }
+      return;
+    }
+    const button = e.currentTarget as HTMLButtonElement;
+    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (e.shiftKey && step) {
+      e.preventDefault();
+      const adjacent = pages[i + step];
+      if (adjacent) {
+        commit(reorderOps(node, p.id, data.tabs.indexOf(adjacent.id)));
+        void tick().then(() => button.focus());
+      }
+    } else if (button.hasAttribute("data-tab") && (step || e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      const next = e.key === "Home" ? 0 : e.key === "End" ? pages.length - 1
+        : (i + step + pages.length) % pages.length;
+      select(pages[next]);
+      void focusFront();
+    }
+  }
 </script>
 
 <div class="stack" class:focused class:selected>
@@ -219,14 +266,19 @@
   </div>
 
   <div class="body">
-  <div class="page">
+  <div class="page" id={panelId} role="tabpanel" aria-label={front?.title || tr("canvas.notes.stackKind", "Fichário")}>
     {#if fanned}
       <div class="fan" data-canvas-chrome>
         {#each pages as p, i (p.id)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
+          <button
+            type="button"
             class="card"
             class:on={front?.id === p.id}
+            data-canvas-keys="own"
+            aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown Shift+Enter"
+            title={pageShortcuts}
+            onclick={(e) => activatePage(e, p)}
+            onkeydown={(e) => pageKey(e, p, i)}
             style:--tab={pageColor(p) ?? "var(--border)"}
             style:--i={i}
             onpointerdown={(e) => pageDown(e, p)}
@@ -235,7 +287,7 @@
           >
             <strong>{p.title || tr("canvas.notes.untitled", "Untitled")}</strong>
             <span>{previews[p.id] ?? ""}</span>
-          </div>
+          </button>
         {/each}
         {#if !pages.length}
           <p class="empty">{tr("canvas.notes.stackEmpty", "Drop notes here")}</p>
@@ -257,7 +309,7 @@
       <p class="empty">{tr("canvas.notes.stackEmpty", "Drop notes here")}</p>
     {/if}
   </div>
-      <div class="tabs" role="tablist" aria-orientation="vertical" data-canvas-chrome bind:this={tabsEl}>
+      <div class="tabs" role="tablist" aria-label={data.name || node.title || tr("canvas.notes.stackKind", "Fichário")} aria-orientation="vertical" data-canvas-chrome data-canvas-keys="own" bind:this={tabsEl}>
         {#each pages as p, i (p.id)}
           {#if drag?.moved && !fanned && drag.overIndex === i && drag.id !== p.id}<span class="drop"></span>{/if}
           <button
@@ -267,8 +319,13 @@
             class:dragging={drag?.id === p.id && drag.moved}
             data-tab
             role="tab"
+            aria-controls={panelId}
             aria-selected={front?.id === p.id}
-            title={p.title ?? ""}
+            tabindex={front?.id === p.id ? 0 : -1}
+            title={`${p.title || tr("canvas.notes.untitled", "Untitled")} · ${pageShortcuts}`}
+            aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown Shift+Enter"
+            onclick={(e) => activatePage(e, p)}
+            onkeydown={(e) => pageKey(e, p, i)}
             style:--tab={pageColor(p) ?? "var(--border)"}
             onpointerdown={(e) => pageDown(e, p)}
             onpointermove={pageMove}
@@ -456,6 +513,9 @@
     align-content: start;
   }
   .card {
+    font: inherit;
+    color: inherit;
+    text-align: start;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -474,6 +534,11 @@
   }
   .card:hover {
     transform: translateY(-2px);
+  }
+  .card:focus-visible,
+  .tab:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
   }
   .card.on {
     border-color: var(--accent);
