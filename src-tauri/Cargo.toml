@@ -139,7 +139,7 @@ fs4 = "1"
 [dev-dependencies]
 libunftp = { version = "0.25", default-features = false, features = ["ring"] }
 unftp-sbe-fs = "0.4"
-spake2 = "0.4"
+spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
