@@ -3,6 +3,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use omniget_devtools::devtools::http::NetworkAccess;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
@@ -66,7 +67,8 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
         return Err("INVALID_ARGUMENTS: the input must be a JSON object".into());
     }
     match family(tool) {
-        Some(Family::Dev) => devtools::call(tool, &input, true).await,
+        // WHY: The bridge authenticates the local CLI. MCP callers get their own principal's policy.
+        Some(Family::Dev) => devtools::call_scoped(tool, &input, true, NetworkAccess::LocalAllowed).await,
         Some(Family::Transfer) => transfer::call(tool, &input, true).await,
         Some(Family::Research) => research::call(tool, &input).await,
         Some(Family::Browser) => crate::mcp::call(app, tool, input).await,
