@@ -147,18 +147,19 @@ pub fn resolve(base: &str, relative: &str) -> String {
     }
 }
 
-fn iv_for(explicit: Option<&str>, sequence: u64) -> [u8; 16] {
-    let mut iv = [0u8; 16];
-    if let Some(hex) = explicit {
-        let hex = hex.trim_start_matches("0x").trim_start_matches("0X");
-        let padded = format!("{hex:0>32}");
-        for (i, byte) in iv.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&padded[i * 2..i * 2 + 2], 16).unwrap_or(0);
-        }
-    } else {
-        iv[8..].copy_from_slice(&sequence.to_be_bytes());
-    }
-    iv
+fn iv_for(explicit: Option<&str>, sequence: u64) -> anyhow::Result<[u8; 16]> {
+    let Some(value) = explicit else {
+        return Ok(u128::from(sequence).to_be_bytes());
+    };
+    let hex = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+        .unwrap_or(value);
+    anyhow::ensure!(
+        (1..=32).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid HLS IV"
+    );
+    Ok(u128::from_str_radix(hex, 16)?.to_be_bytes())
 }
 
 fn decrypt(data: &[u8], key: &[u8], iv: &[u8; 16]) -> anyhow::Result<Vec<u8>> {
@@ -343,7 +344,7 @@ async fn record_track(
                         let kb = fetcher.bytes(&key_url, None).await?;
                         keys.insert(key_url.clone(), kb);
                     }
-                    decrypt(&data, &keys[&key_url], &iv_for(k.iv.as_deref(), seq))?
+                    decrypt(&data, &keys[&key_url], &iv_for(k.iv.as_deref(), seq)?)?
                 }
                 Some(k) if k.method != KeyMethod::None => {
                     anyhow::bail!("This stream is protected (DRM); it cannot be recorded");
@@ -657,11 +658,13 @@ b.ts
 
     #[test]
     fn the_iv_defaults_to_the_media_sequence() {
-        let iv = iv_for(None, 0x0102);
+        let iv = iv_for(None, 0x0102).unwrap();
+        assert!(iv_for(Some("0xffé"), 0).is_err());
+        assert!(iv_for(Some("0xfffffffffffffffffffffffffffffffff"), 0).is_err());
         assert_eq!(&iv[..14], &[0u8; 14]);
         assert_eq!(&iv[14..], &[0x01, 0x02]);
         assert_eq!(
-            iv_for(Some("0x0000000000000000000000000000000A"), 5)[15],
+            iv_for(Some("0x0000000000000000000000000000000A"), 5).unwrap()[15],
             0x0a
         );
     }
