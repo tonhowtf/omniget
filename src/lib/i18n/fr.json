@@ -2876,6 +2876,7 @@
     "searching": "Recherche…",
     "search_empty": "Aucun résultat pour « {{query}} ».",
     "unsupported": "OmniGet ne peut pas encore ouvrir ce site.",
+    "instagram_story_unsupported": "OmniGet ne télécharge pas les stories ni les stories à la une d’Instagram. Collez le lien d’une publication, d’un reel ou d’un carrousel public.",
     "download": "Télécharger",
     "options": "Qualité et plus",
     "advanced": "Avancé",

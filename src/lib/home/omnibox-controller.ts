@@ -4,7 +4,7 @@ export type OmniState =
   | { kind: "idle" }
   | { kind: "detecting" }
   | { kind: "detected"; info: PlatformInfo }
-  | { kind: "unsupported" }
+  | { kind: "unsupported"; instagramStory?: boolean }
   | { kind: "preparing"; platform: string }
   | { kind: "batch"; urls: string[] }
   | { kind: "searching" }

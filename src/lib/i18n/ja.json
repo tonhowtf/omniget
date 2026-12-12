@@ -2876,6 +2876,7 @@
     "searching": "検索中…",
     "search_empty": "「{{query}}」に一致する結果はありません。",
     "unsupported": "このサイトはまだ OmniGet で開けません。",
+    "instagram_story_unsupported": "OmniGet は Instagram のストーリーズやハイライトのダウンロードに対応していません。公開投稿、リール、カルーセルのリンクを貼り付けてください。",
     "download": "ダウンロード",
     "options": "画質など",
     "advanced": "詳細",

@@ -190,7 +190,6 @@
       const settings = getSettings();
       const autoDownload = !!(settings?.download.auto_download_on_paste && settings?.download.clipboard_detection);
       handleInput(true, autoDownload);
-      showToast("info", $t(autoDownload ? "toast.auto_download_started" : "toast.clipboard_url_detected"));
     });
     if (url.trim()) {
       queueMicrotask(() => {
@@ -218,7 +217,10 @@
       return;
     }
     if (downloadBlocked || submitting) return;
-    const timer = setTimeout(() => void submitDownloads(), AUTO_DOWNLOAD_DELAY_MS);
+    const timer = setTimeout(() => {
+      showToast("info", $t("toast.auto_download_started"));
+      void submitDownloads();
+    }, AUTO_DOWNLOAD_DELAY_MS);
     return () => clearTimeout(timer);
   });
 
@@ -411,7 +413,10 @@
           loadTorrentContents(value);
         }
       } else {
-        omniState = { kind: "unsupported" };
+        omniState = {
+          kind: "unsupported",
+          instagramStory: result.platform === "instagram" && result.content_type === "story",
+        };
       }
     } catch {
       if (isCurrent()) {
@@ -1482,9 +1487,11 @@
         </div>
       {:else if omniState.kind === "unsupported"}
         <div class="state-block" role="status">
-          <p class="state-title">{$t("omnibox.unsupported")}</p>
+          <p class="state-title">{omniState.instagramStory ? $t("omnibox.instagram_story_unsupported") : $t("omnibox.unsupported")}</p>
           <div class="error-actions">
-            <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
+            {#if !omniState.instagramStory}
+              <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
+            {/if}
             <button type="button" class="secondary-btn" onclick={openSupportedSites}>{$t("omnibox.see_all")}</button>
           </div>
         </div>

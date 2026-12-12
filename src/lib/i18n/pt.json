@@ -2876,6 +2876,7 @@
     "searching": "Pesquisando…",
     "search_empty": "Nada encontrado para “{{query}}”.",
     "unsupported": "O OmniGet ainda não abre este site.",
+    "instagram_story_unsupported": "O OmniGet não baixa Stories nem Destaques do Instagram. Cole o link de um post, reel ou carrossel público.",
     "download": "Baixar",
     "options": "Qualidade e mais",
     "advanced": "Avançado",

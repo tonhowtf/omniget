@@ -2876,6 +2876,7 @@
     "searching": "Поиск…",
     "search_empty": "По запросу «{{query}}» ничего не найдено.",
     "unsupported": "OmniGet пока не умеет открывать этот сайт.",
+    "instagram_story_unsupported": "OmniGet не скачивает истории и «Актуальное» из Instagram. Вставьте ссылку на общедоступную публикацию, ролик Reels или карусель.",
     "download": "Скачать",
     "options": "Качество и другое",
     "advanced": "Дополнительно",

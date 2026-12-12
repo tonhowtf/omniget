@@ -2876,6 +2876,7 @@
     "searching": "搜索中…",
     "search_empty": "没有找到“{{query}}”的结果。",
     "unsupported": "OmniGet 暂时还打不开这个网站。",
+    "instagram_story_unsupported": "OmniGet 不支持下载 Instagram 快拍或精选快拍。请粘贴公开帖子、Reels 短片或轮播帖的链接。",
     "download": "下载",
     "options": "画质及更多",
     "advanced": "高级",

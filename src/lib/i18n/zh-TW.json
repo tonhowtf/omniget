@@ -2876,6 +2876,7 @@
     "searching": "搜尋中…",
     "search_empty": "找不到「{{query}}」的結果。",
     "unsupported": "OmniGet 目前還無法開啟這個網站。",
+    "instagram_story_unsupported": "OmniGet 不支援下載 Instagram 限時動態或精選動態。請貼上公開貼文、Reels 短片或輪播貼文的連結。",
     "download": "下載",
     "options": "畫質及更多",
     "advanced": "高级",

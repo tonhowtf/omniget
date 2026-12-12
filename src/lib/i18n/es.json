@@ -2876,6 +2876,7 @@
     "searching": "Buscando…",
     "search_empty": "No se encontró nada para «{{query}}».",
     "unsupported": "OmniGet aún no puede abrir este sitio.",
+    "instagram_story_unsupported": "OmniGet no descarga historias ni historias destacadas de Instagram. Pega el enlace a una publicación, un reel o un carrusel de una cuenta pública.",
     "download": "Descargar",
     "options": "Calidad y más",
     "advanced": "Avanzado",

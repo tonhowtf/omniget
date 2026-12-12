@@ -18,8 +18,15 @@ pub enum ParsedContentType {
     Playlist,
     Clip,
     Reel,
+    Story,
     Short,
     Unknown,
+}
+
+impl ParsedContentType {
+    pub fn is_supported(&self) -> bool {
+        !matches!(self, Self::Story)
+    }
 }
 
 pub fn parse_url(url_str: &str) -> Option<ParsedUrl> {
@@ -133,10 +140,7 @@ fn parse_instagram(segments: &[&str]) -> (Option<String>, ParsedContentType) {
             let id = segments.get(1).map(|s| s.to_string());
             (id, ParsedContentType::Reel)
         }
-        Some(&"stories") => {
-            let id = segments.get(2).map(|s| s.to_string());
-            (id, ParsedContentType::Image)
-        }
+        Some(path) if path.eq_ignore_ascii_case("stories") => (None, ParsedContentType::Story),
         Some(username) if !["explore", "accounts", "direct"].contains(username) => {
             (Some(username.to_string()), ParsedContentType::Profile)
         }
@@ -368,6 +372,30 @@ mod link_shape_tests {
         let parsed = parse_url("https://www.youtube.com/live/jNQXAC9IVRw").unwrap();
         assert_eq!(parsed.content_id.as_deref(), Some("jNQXAC9IVRw"));
         assert!(matches!(parsed.content_type, ParsedContentType::Video));
+    }
+
+    #[test]
+    fn instagram_stories_and_highlights_are_not_downloadable_images() {
+        for path in [
+            "stories/example/123",
+            "stories/highlights/456/",
+            "STORIES/HIGHLIGHTS/789",
+        ] {
+            let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
+            assert_eq!(parsed.content_type, ParsedContentType::Story);
+            assert!(!parsed.content_type.is_supported());
+            assert_eq!(parsed.content_id, None);
+        }
+        for (path, expected) in [
+            ("p/ABC123", ParsedContentType::Post),
+            ("p/ABC123/?img_index=2", ParsedContentType::Post),
+            ("reel/ABC123", ParsedContentType::Reel),
+        ] {
+            let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
+            assert_eq!(parsed.content_type, expected);
+            assert!(parsed.content_type.is_supported());
+            assert_eq!(parsed.content_id.as_deref(), Some("ABC123"));
+        }
     }
 
     #[test]

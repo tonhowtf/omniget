@@ -2876,6 +2876,7 @@
     "searching": "در حال جستجو…",
     "search_empty": "چیزی برای «{{query}}» پیدا نشد.",
     "unsupported": "OmniGet هنوز نمی‌تواند این سایت را باز کند.",
+    "instagram_story_unsupported": "OmniGet نمی‌تواند استوری‌ها یا هایلایت‌های اینستاگرام را دانلود کند. پیوند یک پست، ریل یا پست چنداسلایدی عمومی را جای‌گذاری کنید.",
     "download": "Download",
     "options": "کیفیت و بیشتر",
     "advanced": "Advanced",

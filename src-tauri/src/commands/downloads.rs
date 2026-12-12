@@ -75,7 +75,9 @@ pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
             };
             let result = Ok(PlatformInfo {
                 platform: platform_name,
-                supported: true,
+                supported: parsed
+                    .as_ref()
+                    .is_none_or(|p| p.content_type.is_supported()),
                 content_id: parsed.as_ref().and_then(|p| p.content_id.clone()),
                 content_type,
             });

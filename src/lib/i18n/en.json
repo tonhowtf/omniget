@@ -2876,6 +2876,7 @@
     "searching": "Searching…",
     "search_empty": "Nothing found for “{{query}}”.",
     "unsupported": "OmniGet can't open this site yet.",
+    "instagram_story_unsupported": "OmniGet can’t download Instagram Stories or Highlights. Paste a link to a public post, reel or carousel.",
     "download": "Download",
     "options": "Quality and more",
     "advanced": "Advanced",

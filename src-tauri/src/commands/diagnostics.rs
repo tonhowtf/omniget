@@ -14,7 +14,10 @@ pub async fn preflight_batch(
     urls: Vec<String>,
     output_dir: Option<String>,
 ) -> Result<crate::core::preflight::PreflightReport, String> {
-    let checks = classificar_lote(urls, |u| state.registry.find_platform(u).is_some());
+    let checks = classificar_lote(urls, |u| {
+        state.registry.find_platform(u).is_some()
+            && crate::core::url_parser::parse_url(u).is_none_or(|p| p.content_type.is_supported())
+    });
 
     let livre = output_dir
         .map(std::path::PathBuf::from)

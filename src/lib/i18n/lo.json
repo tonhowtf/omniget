@@ -2876,6 +2876,7 @@
     "searching": "ກຳລັງຄົ້ນຫາ…",
     "search_empty": "ບໍ່ພົບຫຍັງສຳລັບ “{{query}}”.",
     "unsupported": "OmniGet ຍັງເປີດເວັບໄຊນີ້ບໍ່ໄດ້.",
+    "instagram_story_unsupported": "OmniGet ບໍ່ຮອງຮັບການດາວໂຫຼດ Stories ຫຼື Highlights ຂອງ Instagram. ກະລຸນາວາງລິ້ງຂອງໂພສ, Reel ຫຼືໂພສຫຼາຍຮູບທີ່ເປັນສາທາລະນະ.",
     "download": "ດາວໂຫຼດ",
     "options": "ຄຸນນະພາບ ແລະ ອື່ນໆ",
     "advanced": "ຂັ້ນສູງ",
