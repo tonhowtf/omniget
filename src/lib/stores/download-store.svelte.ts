@@ -428,6 +428,8 @@ export function syncQueueState(items: QueueItemInfo[]) {
 
     const effectiveSpeed = (dlStatus === "downloading" || dlStatus === "seeding") ? speed : 0;
 
+    // WHY: Updating an existing Map key keeps its old position after a queue reorder.
+    if (dlStatus === "queued") downloads.delete(qi.id);
     downloads.set(qi.id, {
       kind: "generic",
       id: qi.id,

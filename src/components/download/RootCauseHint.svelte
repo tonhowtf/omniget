@@ -29,13 +29,13 @@
 
   $effect(() => {
     const stderr = error;
-    if (!stderr) {
-      diagnosis = null;
-      return;
-    }
+    diagnosis = null;
+    if (!stderr) return;
+    let active = true;
     invoke<Diagnosis | null>("diagnose_download_error", { stderr })
-      .then((d) => (diagnosis = d))
-      .catch(() => (diagnosis = null));
+      .then((d) => { if (active) diagnosis = d; })
+      .catch(() => {});
+    return () => { active = false; };
   });
 
   let kind = $derived(classifyError(error));
@@ -45,7 +45,7 @@
   });
   const NEEDS_UPDATE = /extraction failed|extractor is broken|update yt-dlp/i;
   let wantsUpdate = $derived(diagnosis ? diagnosis.remedy === "update_ytdlp" : NEEDS_UPDATE.test(error));
-  const BROWSER_HELPS = /unsupported url|login|log in|sign in|cookies|members|private|403|401|forbidden|unable to extract|no video formats/i;
+  const BROWSER_HELPS = /unsupported url|login|log in|sign in|cookies|members|private|403|401|forbidden|unable to extract|no video formats|extractor is broken/i;
   let browserUrl = $derived(
     url && /^https?:\/\//i.test(url) && (BROWSER_HELPS.test(error) || diagnosis?.remedy === "import_cookies" || diagnosis?.remedy === "use_impersonation") ? url : null,
   );
@@ -64,14 +64,17 @@
   }
 
   async function updateAndRetry() {
+    if (updating) return;
+    const target = { error, url, downloadId };
     updating = true;
     try {
       await invoke("install_dependency", { name: "yt-dlp" });
-      onRetry?.();
+      if (error === target.error && url === target.url && downloadId === target.downloadId) onRetry?.();
     } catch (e) {
       showToast("error", $t("settings.dependencies.update_failed", { name: "yt-dlp", msg: String(e) }) as string);
+    } finally {
+      updating = false;
     }
-    updating = false;
   }
 </script>
 
@@ -90,6 +93,11 @@
       </button>
     {:else if diagnosis && (RETRY_REMEDIES.includes(diagnosis.remedy) || diagnosis.remedy === "set_up_pot_provider") && onRetry}
       <button class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("error.remedy.retry")}</button>
+    {/if}
+    {#if wantsUpdate || kind === "ffmpeg"}
+      <a class="btn btn-ghost btn-sm" href="/settings?tab=advanced&section=dependencies">
+        {$t("settings.dependencies.title")}
+      </a>
     {/if}
   </div>
   {#if diagnosis || showRaw}

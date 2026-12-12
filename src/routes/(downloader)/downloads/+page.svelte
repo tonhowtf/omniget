@@ -714,14 +714,18 @@
     }
   }
 
-  async function onDrop(e: DragEvent, targetId: number) {
+  function onDrop(e: DragEvent, targetId: number) {
     e.preventDefault();
     const movingId = dragId;
     const position = dropPosition;
     dragId = null;
     dropTargetId = null;
     if (movingId === null || movingId === targetId) return;
+    void moveQueued(movingId, targetId, position);
+  }
 
+  async function moveQueued(movingId: number, targetId: number | undefined, position: "before" | "after") {
+    if (targetId === undefined) return;
     const order = grouped.queued.map((q) => q.id);
     const fromIdx = order.indexOf(movingId);
     if (fromIdx === -1) return;
@@ -926,7 +930,7 @@
             <span class="queue-reorder-hint">{$t('downloads.reorder_hint')}</span>
           {/if}
         </h5>
-        {#each grouped.queued as item (item.id)}
+        {#each grouped.queued as item, index (item.id)}
           <div
             class="queue-drop-zone"
             class:drop-before={dropTargetId === item.id && dropPosition === "before"}
@@ -940,7 +944,7 @@
             ondrop={(e) => onDrop(e, item.id)}
             ondragend={onDragEnd}
           >
-            {@render genericItem(item)}
+            {@render genericItem(item, index)}
           </div>
         {/each}
       {/if}
@@ -1004,12 +1008,12 @@
                   {#if entry.kind}
                     <QueueKindBadge kind={entry.kind} size={14} />
                   {/if}
-                  <span class="history-title">{entry.title || entry.url}</span>
+                  <span class="history-title" dir={entry.title ? "auto" : "ltr"}>{entry.title || entry.url}</span>
                   <span class="history-time">{fmtHistoryTime(entry.completed_at)}</span>
                 </div>
                 <div class="history-item-meta">
                   {#if entry.success && entry.file_size_bytes}
-                    <span class="history-meta-chip">{formatBytes(entry.file_size_bytes)}</span>
+                    <span class="history-meta-chip" dir="ltr">{formatBytes(entry.file_size_bytes)}</span>
                   {/if}
                   {#if !entry.success && entry.error}
                     <span class="history-meta-chip history-meta-error">{entry.error}</span>
@@ -1093,7 +1097,8 @@
   <VideoOpsOverlay filePath={vopPath} onClose={() => (vopPath = null)} />
 {/if}
 
-{#snippet genericItem(item: GenericDownloadItem)}
+{#snippet genericItem(item: GenericDownloadItem, queueIndex?: number)}
+  {@const instagramFolder = item.platform === "instagram" && item.queueKind === "generic"}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="download-item" data-status={item.status} data-phase={item.phase} ondblclick={() => item.status === "complete" && item.filePath && openFile(item.filePath)}>
     <div class="item-row">
@@ -1114,7 +1119,7 @@
       <div class="item-body">
         <div class="item-header">
           <div class="item-header-left">
-            <span class="item-name" id={`download-item-title-${item.id}`} title={item.name}>{item.name}</span>
+            <span class="item-name" dir="auto" id={`download-item-title-${item.id}`} title={item.name}>{item.name}</span>
           </div>
           <div class="item-header-actions">
             {#if item.status === "downloading"}
@@ -1221,7 +1226,7 @@
               </button>
             {:else if item.status === "complete" && item.filePath}
               <button class="action-icon-btn reveal-action open-action" onclick={() => openFile(item.filePath!)}>
-                <span>{$t('downloads.open_file')}</span>
+                <span>{instagramFolder ? $t("global_dl.open_folder") : $t("downloads.open_file")}</span>
               </button>
               <button
                 class="action-icon-btn reveal-action"
@@ -1260,19 +1265,21 @@
                   </svg>
                 </button>
               {/if}
-              <button
-                class="action-icon-btn"
-                onclick={() => removeItemWithFile(item.id)}
-                aria-label={$t('downloads.delete_file')}
-                title={$t('downloads.delete_file')}
-              >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                  <line x1="10" y1="11" x2="10" y2="17" />
-                  <line x1="14" y1="11" x2="14" y2="17" />
-                </svg>
-              </button>
+              {#if !instagramFolder}
+                <button
+                  class="action-icon-btn"
+                  onclick={() => removeItemWithFile(item.id)}
+                  aria-label={$t('downloads.delete_file')}
+                  title={$t('downloads.delete_file')}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                    <line x1="10" y1="11" x2="10" y2="17" />
+                    <line x1="14" y1="11" x2="14" y2="17" />
+                  </svg>
+                </button>
+              {/if}
               <button
                 class="action-icon-btn"
                 class:confirm-remove={pendingRemove === item.id}
@@ -1311,6 +1318,24 @@
                 {/if}
               </button>
             {:else if item.status === "queued"}
+              {#if queueIndex !== undefined && grouped.queued.length > 1 && sortBy === "created" && !searchQuery.trim()}
+                {#each [-1, 1] as step}
+                  {@const nextId = grouped.queued[queueIndex + step]?.id}
+                  {@const label = $t(step < 0 ? 'palette.scales.move_up' : 'palette.scales.move_down', { name: item.name })}
+                  <button
+                    type="button"
+                    class="action-icon-btn queue-move"
+                    aria-disabled={nextId === undefined}
+                    aria-label={label}
+                    title={label}
+                    onclick={() => moveQueued(item.id, nextId, step < 0 ? "before" : "after")}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d={step < 0 ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} />
+                    </svg>
+                  </button>
+                {/each}
+              {/if}
               <button
                 class="action-icon-btn"
                 onclick={() => cancelGenericDownload(item.id)}
@@ -1343,22 +1368,26 @@
         <div class="item-meta">
           <PlatformIcon platform={item.platform} size={14} />
           <span class="meta-text">{platformLabel(item.platform)}</span>
+          {#if instagramFolder && item.fileCount}
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="meta-text">{$t("home.saved_count_other", { count: item.fileCount })}</span>
+          {/if}
           {#if item.author}
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span class="meta-text meta-author" title={item.author}>{item.author}</span>
+            <span class="meta-text meta-author" dir="auto" title={item.author}>{item.author}</span>
           {/if}
           <QueueKindBadge kind={item.queueKind} size={13} />
           {#if formatChip(item)}
-            <span class="format-chip" title={$t('downloads.quality_hint')}>{formatChip(item)}</span>
+            <span class="format-chip" dir="ltr" title={$t('downloads.quality_hint')}>{formatChip(item)}</span>
           {:else if qualityChip(item)}
-            <span class="quality-chip" title={$t('downloads.quality_hint')}>{qualityChip(item)}</span>
+            <span class="quality-chip" dir="ltr" title={$t('downloads.quality_hint')}>{qualityChip(item)}</span>
           {/if}
           {#if item.status === "complete" && (item.totalBytes || item.downloadedBytes)}
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span class="meta-text">{formatBytes(item.totalBytes ?? item.downloadedBytes)}</span>
+            <span class="meta-text" dir="ltr">{formatBytes(item.totalBytes ?? item.downloadedBytes)}</span>
           {:else if item.status === "downloading" && !item.totalBytes && plannedSize(item)}
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span class="meta-text">≈ {formatBytes(plannedSize(item)!)}</span>
+            <span class="meta-text" dir="ltr">≈ {formatBytes(plannedSize(item)!)}</span>
           {/if}
         </div>
 
@@ -1376,14 +1405,14 @@
           {#if isTransferPhase(item.phase)}
             <div class="item-stats">
               {#if item.downloadedBytes > 0}
-                <span>{formatBytes(item.downloadedBytes)}{#if item.totalBytes}{" / "}{formatBytes(item.totalBytes)}{/if}</span>
+                <span dir="ltr">{formatBytes(item.downloadedBytes)}{#if item.totalBytes}{" / "}{formatBytes(item.totalBytes)}{/if}</span>
                 <span class="stats-sep">&middot;</span>
               {/if}
               {#if item.speed > 0}
-                <span class="stat-speed">{formatSpeed(item.speed)}</span>
+                <span class="stat-speed" dir="ltr">{formatSpeed(item.speed)}</span>
                 {#if formatEta(item.etaSeconds)}
                   <span class="stats-sep">&middot;</span>
-                  <span class="eta-pill">ETA {formatEta(item.etaSeconds)}</span>
+                  <span class="eta-pill" dir="ltr">ETA {formatEta(item.etaSeconds)}</span>
                 {/if}
               {/if}
               {#if item.peers != null}
@@ -1402,18 +1431,18 @@
         {:else if item.status === "seeding"}
           <div class="item-stats">
             {#if item.totalBytes}
-              <span>{formatBytes(item.totalBytes)}</span>
+              <span dir="ltr">{formatBytes(item.totalBytes)}</span>
               <span class="stats-sep">&middot;</span>
             {/if}
             {#if item.speed > 0}
-              <span>{formatSpeed(item.speed)}</span>
+              <span dir="ltr">{formatSpeed(item.speed)}</span>
               <DownloadSpeedGraph points={getSpeedHistory(item.id)} />
             {/if}
           </div>
         {:else if item.status === "paused"}
           {#if item.downloadedBytes > 0}
             <div class="item-stats">
-              <span>{formatBytes(item.downloadedBytes)}{#if item.totalBytes}{" / "}{formatBytes(item.totalBytes)}{/if}</span>
+              <span dir="ltr">{formatBytes(item.downloadedBytes)}{#if item.totalBytes}{" / "}{formatBytes(item.totalBytes)}{/if}</span>
             </div>
           {/if}
         {/if}
@@ -1423,7 +1452,7 @@
         {/if}
 
         {#if item.status !== "queued" && item.status !== "complete"}
-          <div class="progress-row">
+          <div class="progress-row" dir="ltr">
             <div class="progress-track">
               <div
                 class="progress-fill"
@@ -1544,7 +1573,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .speed-limit-field {
@@ -1561,7 +1590,7 @@
   .speed-limit-selector {
     height: 24px;
     font-size: var(--text-sm);
-    padding-left: var(--space-2);
+    padding-inline-start: var(--space-2);
     border-radius: 5px;
   }
 
@@ -1740,6 +1769,11 @@
     outline-offset: 1px;
   }
 
+  .queue-move[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
   .action-icon-btn.reveal-action { width: auto; padding: 0 8px; gap: 6px; color: var(--text); font: inherit; font-size: var(--text-sm); }
   .action-icon-btn.open-action { background: var(--cta); color: var(--on-cta); font-weight: 600; }
   @media (hover: hover) { .action-icon-btn.open-action:hover { background: var(--cta-hover); color: var(--on-cta); } }
@@ -1766,7 +1800,7 @@
     align-items: center;
     height: 20px;
     padding: 0 var(--space-2);
-    margin-left: var(--space-1);
+    margin-inline-start: var(--space-1);
     font-size: var(--text-xs);
     font-weight: 600;
     border-radius: var(--radius-full);
@@ -1953,8 +1987,8 @@
     content: "";
     position: absolute;
     top: 0;
-    left: var(--space-3);
-    right: 0;
+    inset-inline-start: var(--space-3);
+    inset-inline-end: 0;
     height: var(--hairline);
     background: var(--separator);
   }
@@ -2019,7 +2053,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .queue-drop-zone {

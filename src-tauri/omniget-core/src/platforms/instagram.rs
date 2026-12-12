@@ -565,8 +565,20 @@ impl InstagramDownloader {
     }
 
     fn first_image(item: &serde_json::Value) -> Option<String> {
-        item.pointer("/image_versions2/candidates/0/url")
-            .and_then(|u| u.as_str())
+        item.pointer("/image_versions2/candidates")
+            .and_then(|c| c.as_array())
+            .and_then(|c| {
+                c.iter()
+                    .find_map(|v| v["url"].as_str().filter(|url| !url.is_empty()))
+            })
+            .or_else(|| item["display_url"].as_str().filter(|url| !url.is_empty()))
+            .or_else(|| {
+                item["display_resources"]
+                    .as_array()?
+                    .iter()
+                    .rev()
+                    .find_map(|v| v["src"].as_str().filter(|url| !url.is_empty()))
+            })
             .map(str::to_string)
     }
 
@@ -574,6 +586,10 @@ impl InstagramDownloader {
         let item = json
             .pointer("/items/0")
             .ok_or_else(|| anyhow!("Instagram mobile API answer has no items"))?;
+        Self::extract_mobile_item(item)
+    }
+
+    fn extract_mobile_item(item: &serde_json::Value) -> anyhow::Result<InstagramMedia> {
         if let Some(carousel) = item.get("carousel_media").and_then(|c| c.as_array()) {
             let items: Vec<CarouselItem> = carousel
                 .iter()
@@ -590,6 +606,13 @@ impl InstagramDownloader {
                     })
                 })
                 .collect();
+            if items.len() != carousel.len()
+                || item["carousel_media_count"]
+                    .as_u64()
+                    .is_some_and(|n| n > items.len() as u64)
+            {
+                return Err(anyhow!("Incomplete Instagram carousel"));
+            }
             if !items.is_empty() {
                 return Ok(InstagramMedia::Carousel { items });
             }
@@ -706,18 +729,24 @@ impl InstagramDownloader {
                             .unwrap_or(false);
 
                         let url = if is_video {
-                            node.get("video_url").and_then(|v| v.as_str())
+                            node["video_url"]
+                                .as_str()
+                                .filter(|url| !url.is_empty())
+                                .map(str::to_string)
                         } else {
-                            node.get("display_url").and_then(|v| v.as_str())
+                            Self::first_image(node)
                         }?;
-
-                        Some(CarouselItem {
-                            url: url.to_string(),
-                            is_video,
-                        })
+                        Some(CarouselItem { url, is_video })
                     })
                     .collect();
 
+                if items.len() != edges.len()
+                    || sidecar["count"]
+                        .as_u64()
+                        .is_some_and(|n| n > items.len() as u64)
+                {
+                    return Err(anyhow!("Incomplete Instagram carousel"));
+                }
                 if !items.is_empty() {
                     return Ok(InstagramMedia::Carousel { items });
                 }
@@ -811,6 +840,17 @@ impl InstagramDownloader {
     }
 
     fn extract_media_from_embed(data: &serde_json::Value) -> anyhow::Result<InstagramMedia> {
+        for media in [data, &data["media"]] {
+            if media["carousel_media"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+            {
+                return Self::extract_mobile_item(media);
+            }
+            if media.pointer("/edge_sidecar_to_children/edges").is_some() {
+                return Self::extract_media_from_gql(media);
+            }
+        }
         if let Some(video_url) = data.get("gql_data").and_then(|g| {
             g.get("shortcode_media")
                 .or_else(|| g.get("xdt_shortcode_media"))
@@ -838,6 +878,60 @@ impl InstagramDownloader {
         }
 
         Err(anyhow!("No media found in embed"))
+    }
+
+    async fn download_carousel<'a, F>(
+        info: &'a MediaInfo,
+        opts: &DownloadOptions,
+        progress: &mpsc::Sender<ProgressUpdate>,
+        mut save: impl FnMut(&'a VideoQuality, std::path::PathBuf) -> F,
+    ) -> anyhow::Result<DownloadResult>
+    where
+        F: std::future::Future<Output = anyhow::Result<u64>>,
+    {
+        let base = sanitize_filename::sanitize(&info.title);
+        let count = info.available_qualities.len();
+        if base.is_empty() || count < 2 {
+            return Err(anyhow!("Invalid Instagram carousel"));
+        }
+        tokio::fs::create_dir_all(&opts.output_dir).await?;
+        let mut folder = opts.output_dir.join(&base);
+        let mut suffix = 1;
+        loop {
+            match tokio::fs::create_dir(&folder).await {
+                Ok(()) => break,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && suffix <= 1000 => {
+                    folder = opts.output_dir.join(format!("{base} ({suffix})"));
+                    suffix += 1;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+        let mut total_bytes = 0u64;
+        for (i, quality) in info.available_qualities.iter().enumerate() {
+            let index = i + 1;
+            let extension = if quality.format == "mp4" {
+                "mp4"
+            } else {
+                "jpg"
+            };
+            let output = folder.join(format!("{index:02}.{extension}"));
+            match save(quality, output).await {
+                Ok(bytes) => total_bytes = total_bytes.saturating_add(bytes),
+                Err(error) => {
+                    let _ = tokio::fs::remove_dir(&folder).await;
+                    return Err(anyhow!("Instagram carousel item {index}/{count}: {error}"));
+                }
+            }
+            let percent = index as f64 * 100.0 / count as f64;
+            let _ = progress.send(ProgressUpdate::percent(percent)).await;
+        }
+        Ok(DownloadResult {
+            file_path: folder,
+            file_size_bytes: total_bytes,
+            duration_seconds: 0.0,
+            torrent_id: None,
+        })
     }
 }
 
@@ -1052,15 +1146,15 @@ impl PlatformDownloader for InstagramDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
-        let count = info.available_qualities.len();
+        let quality = info
+            .available_qualities
+            .first()
+            .ok_or_else(|| anyhow!("No media found in Instagram post"))?;
+        if quality.format == "ytdlp" {
+            return Self::ytdlp_download_post(&quality.url, opts, progress).await;
+        }
 
-        if count == 1 {
-            let quality = info.available_qualities.first().unwrap();
-
-            if quality.format == "ytdlp" {
-                return Self::ytdlp_download_post(&quality.url, opts, progress).await;
-            }
-
+        if info.available_qualities.len() == 1 {
             let filename = format!(
                 "{}.{}",
                 sanitize_filename::sanitize(&info.title),
@@ -1113,67 +1207,29 @@ impl PlatformDownloader for InstagramDownloader {
             }
         }
 
-        let mut total_bytes = 0u64;
-        let mut last_path = opts.output_dir.clone();
-
-        for (i, quality) in info.available_qualities.iter().enumerate() {
-            let filename = format!(
-                "{}_{}.{}",
-                sanitize_filename::sanitize(&info.title),
-                i + 1,
-                quality.format,
-            );
-            let output = opts.output_dir.join(&filename);
-            let (tx, _rx) = mpsc::channel(8);
-
+        Self::download_carousel(info, opts, &progress, |quality, output| async move {
+            let (tx, _) = mpsc::channel(1);
             let mut hdr_map = Self::instagram_headers();
             crate::core::http_client::inject_ua_header(&mut hdr_map, opts.user_agent.as_deref());
-            let headers = Some(hdr_map);
-
-            match download_direct_with_headers(
+            let bytes = download_direct_with_headers(
                 &self.client,
                 &quality.url,
                 &output,
                 tx,
-                headers,
+                Some(hdr_map),
                 Some(&opts.cancel_token),
             )
-            .await
-            {
-                Ok(bytes) => {
-                    let file_path =
-                        crate::core::ytdlp::make_direct_download_compatible(output, None).await;
-                    total_bytes += std::fs::metadata(&file_path)
-                        .map(|m| m.len())
-                        .unwrap_or(bytes);
-                    last_path = file_path;
-
-                    let percent = ((i + 1) as f64 / count as f64) * 100.0;
-                    let _ = progress.send(ProgressUpdate::percent(percent)).await;
-                }
-                Err(e) => {
-                    if Self::is_html_block_error(&e) {
-                        if let Some(post_url) = Self::resolve_fallback_post_url(info, opts) {
-                            tracing::warn!(
-                                "[instagram] carousel item {}/{} returned HTML for {}; falling back to yt-dlp for full post",
-                                i + 1,
-                                count,
-                                post_url
-                            );
-                            return Self::ytdlp_download_post(&post_url, opts, progress).await;
-                        }
-                    }
-                    return Err(e);
-                }
+            .await?;
+            if quality.format != "mp4" {
+                return Ok(bytes);
             }
-        }
-
-        Ok(DownloadResult {
-            file_path: last_path,
-            file_size_bytes: total_bytes,
-            duration_seconds: 0.0,
-            torrent_id: None,
+            let file_path = crate::core::ytdlp::make_direct_download_compatible(output, None).await;
+            Ok(tokio::fs::metadata(file_path)
+                .await
+                .map(|m| m.len())
+                .unwrap_or(bytes))
         })
+        .await
     }
 }
 
@@ -1417,6 +1473,142 @@ mod tests {
             .is_some());
         let err = serde_json::json!({"message":"execution error","status":"fail"});
         assert!(InstagramDownloader::parse_gql_response(&err).is_err());
+    }
+
+    #[test]
+    fn embed_prefers_ordered_carousel_children_over_the_cover() -> anyhow::Result<()> {
+        let payload = serde_json::json!({"media":{
+            "display_url":"cover.jpg",
+            "edge_sidecar_to_children":{"edges":[
+                {"node":{"display_url":"first.jpg"}},
+                {"node":{"is_video":true,"video_url":"second.mp4","display_url":"poster.jpg"}},
+                {"node":{"display_url":"last.jpg"}}
+            ]}
+        }});
+        for data in [&payload, &payload["media"]] {
+            let InstagramMedia::Carousel { items } =
+                InstagramDownloader::extract_media_from_embed(data)?
+            else {
+                anyhow::bail!("expected all carousel items");
+            };
+            let media: Vec<_> = items.iter().map(|i| (i.url.as_str(), i.is_video)).collect();
+            assert_eq!(
+                media,
+                [
+                    ("first.jpg", false),
+                    ("second.mp4", true),
+                    ("last.jpg", false)
+                ]
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn carousel_failure_does_not_report_the_last_file_as_a_complete_post(
+    ) -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut opts = make_opts(None);
+        opts.output_dir = dir.path().into();
+        let mut info = make_info("instagram_partial");
+        info.media_type = MediaType::Carousel;
+        info.available_qualities = ["first", "second"]
+            .into_iter()
+            .map(|url| VideoQuality {
+                label: String::new(),
+                width: 0,
+                height: 0,
+                url: url.to_string(),
+                format: "jpg".into(),
+            })
+            .collect();
+        let (tx, _) = mpsc::channel(1);
+        let result =
+            InstagramDownloader::download_carousel(&info, &opts, &tx, |quality, path| async move {
+                if quality.url == "second" {
+                    anyhow::bail!("test failure");
+                }
+                tokio::fs::write(path, b"first").await?;
+                Ok(5)
+            })
+            .await;
+        assert!(result.is_err_and(|e| e.to_string().contains("2/2")));
+        assert_eq!(
+            tokio::fs::read(dir.path().join("instagram_partial/01.jpg")).await?,
+            b"first"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn carousel_does_not_silently_drop_images_before_the_last_one() -> anyhow::Result<()> {
+        let mut post = serde_json::json!({
+            "edge_sidecar_to_children":{"edges":[
+                {"node":{"display_resources":[{"src":"first-small.jpg"},{"src":"first.jpg"}]}},
+                {"node":{"display_url":"last.jpg"}}
+            ]}
+        });
+        let InstagramMedia::Carousel { items } =
+            InstagramDownloader::extract_media_from_gql(&post)?
+        else {
+            anyhow::bail!("expected carousel");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].url, "first.jpg");
+        post["edge_sidecar_to_children"]["edges"][0] = serde_json::json!({"node":{}});
+        assert!(InstagramDownloader::extract_media_from_gql(&post).is_err());
+        let mobile = serde_json::json!({"items":[{"carousel_media":[{},
+            {"image_versions2":{"candidates":[{"url":"last.jpg"}]}}
+        ]}]});
+        assert!(InstagramDownloader::extract_media_from_mobile(&mobile).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn carousel_returns_a_separate_folder_with_every_file_and_total_bytes(
+    ) -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut opts = make_opts(None);
+        opts.output_dir = dir.path().into();
+        let mut info = make_info("instagram_post");
+        info.media_type = MediaType::Carousel;
+        for (url, format) in [("one", "jpg"), ("two", "mp4"), ("three", "jpg")] {
+            info.available_qualities.push(VideoQuality {
+                label: String::new(),
+                width: 0,
+                height: 0,
+                url: url.into(),
+                format: format.into(),
+            });
+        }
+        let (tx, mut rx) = mpsc::channel(8);
+        let download = async || {
+            InstagramDownloader::download_carousel(
+                &info,
+                &opts,
+                &tx,
+                |quality, output| async move {
+                    tokio::fs::write(output, quality.url.as_bytes()).await?;
+                    Ok(quality.url.len() as u64)
+                },
+            )
+            .await
+        };
+        let first = download().await?;
+        assert!(first.file_path.is_dir());
+        assert_eq!(first.file_path, dir.path().join("instagram_post"));
+        assert_eq!(first.file_size_bytes, 11);
+        let second = download().await?;
+        assert_ne!(first.file_path, second.file_path);
+        for folder in [first.file_path, second.file_path] {
+            for (file, data) in [("01.jpg", "one"), ("02.mp4", "two"), ("03.jpg", "three")] {
+                assert_eq!(tokio::fs::read_to_string(folder.join(file)).await?, data);
+            }
+        }
+        assert_eq!(rx.try_recv()?.percent_value().map(f64::round), Some(33.0));
+        assert_eq!(rx.try_recv()?.percent_value().map(f64::round), Some(67.0));
+        assert_eq!(rx.try_recv()?.percent_value(), Some(100.0));
+        Ok(())
     }
 
     #[test]

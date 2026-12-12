@@ -1,8 +1,8 @@
 <script lang="ts">
   import { readText } from "@tauri-apps/plugin-clipboard-manager";
   import HomeMoreMenu from "#components/home/HomeMoreMenu.svelte";
-  import type { MoreAction } from "$lib/home/omnibox-controller";
-  import { isUrl } from "$lib/home/omnibox-controller";
+  import { isUrl, type MoreAction } from "$lib/home/omnibox-controller";
+  import { linksFromPaste } from "$lib/home/paste-links";
   import { shortcut } from "$lib/platform";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { t } from "$lib/i18n";
@@ -22,7 +22,7 @@
     busyLabel?: string;
     showSubmit?: boolean;
     inputEl?: HTMLInputElement | null;
-    onInput: () => void;
+    onInput: (pasted?: boolean) => void;
     onSubmit: () => void;
     onMore: (action: MoreAction) => void;
   } = $props();
@@ -30,24 +30,28 @@
   let hasText = $derived(url.trim().length > 0);
 
   async function pasteFromClipboard() {
+    const target = inputEl;
+    const previous = url;
     let text = "";
     try {
       text = (await readText()) ?? "";
     } catch {
       try { text = await navigator.clipboard.readText(); } catch {}
     }
+    if (!target?.isConnected || url !== previous) return;
     const trimmed = text.trim();
-    if (!trimmed || !trimmed.split(/\s+/).some(isUrl)) {
+    if (!linksFromPaste(trimmed).length) {
       showToast("info", $t("home.paste_empty") as string);
       inputEl?.focus();
       return;
     }
     url = trimmed;
-    onInput();
+    onInput(true);
     inputEl?.focus();
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && hasText) {
       e.preventDefault();
       onSubmit();
@@ -63,12 +67,13 @@
   <input
     bind:this={inputEl}
     class="url-input"
+    dir={hasText ? isUrl(url.trim()) ? "ltr" : "auto" : undefined}
     type="text"
     placeholder={$t("omnibox.placeholder")}
     aria-label={$t("omnibox.placeholder")}
     aria-busy={busy}
     bind:value={url}
-    oninput={onInput}
+    oninput={(event) => onInput(event instanceof InputEvent && event.inputType === "insertFromPaste")}
     onkeydown={onKey}
     autocomplete="off"
     autocorrect="off"
@@ -88,7 +93,7 @@
   {:else}
     <button type="button" class="paste" onclick={pasteFromClipboard}>
       <span>{$t("home.paste")}</span>
-      <kbd>{shortcut("V")}</kbd>
+      <kbd dir="ltr">{shortcut("V")}</kbd>
     </button>
   {/if}
   {#if busy}
@@ -107,7 +112,8 @@
     gap: 8px;
     width: 100%;
     height: 58px;
-    padding: 0 10px 0 11px;
+    padding-block: 0;
+    padding-inline: 11px 10px;
     border-radius: 20px;
     background: var(--surface);
     box-shadow:
@@ -132,7 +138,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 17px;
+    font-size: var(--text-lg);
     letter-spacing: -0.01em;
     outline: none;
   }
@@ -189,7 +195,7 @@
     align-items: center;
     gap: 8px;
     height: 36px;
-    padding: 0 8px 0 14px;
+    padding-inline: 14px 8px;
     flex-shrink: 0;
     border: none;
     border-radius: 999px;

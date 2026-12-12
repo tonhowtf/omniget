@@ -29,9 +29,32 @@ pub struct AppLaunch {
     pub written_ms: u64,
 }
 
-pub fn starts_hidden<S: AsRef<str>>(args: &[S], start_minimized: bool) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartupVisibility {
+    Visible,
+    Minimized,
+    Hidden,
+}
+
+pub fn startup_visibility<S: AsRef<str>>(
+    args: &[S],
+    start_minimized: bool,
+    tray_available: bool,
+) -> StartupVisibility {
     let has = |flag: &str| args.iter().any(|a| a.as_ref() == flag);
-    has(BACKGROUND_FLAG) || (has(AUTOSTART_FLAG) && start_minimized)
+    if has(BACKGROUND_FLAG) {
+        StartupVisibility::Hidden
+    } else if !has(AUTOSTART_FLAG) || !start_minimized {
+        StartupVisibility::Visible
+    } else if tray_available {
+        StartupVisibility::Hidden
+    } else {
+        StartupVisibility::Minimized
+    }
+}
+
+pub fn starts_hidden<S: AsRef<str>>(args: &[S], start_minimized: bool) -> bool {
+    startup_visibility(args, start_minimized, true) == StartupVisibility::Hidden
 }
 
 pub fn current(background: bool) -> Option<AppLaunch> {
@@ -199,5 +222,16 @@ mod tests {
         assert!(starts_hidden(&["omniget", AUTOSTART_FLAG], true));
         assert!(!starts_hidden(&["omniget", AUTOSTART_FLAG], false));
         assert!(starts_hidden(&["omniget", BACKGROUND_FLAG], false));
+    }
+
+    #[test]
+    fn missing_tray_keeps_login_launches_reachable_and_cli_launches_hidden() {
+        use StartupVisibility::*;
+        let launch = |args: &[&str], minimized| startup_visibility(args, minimized, false);
+        assert_eq!(launch(&[AUTOSTART_FLAG], true), Minimized);
+        assert_eq!(launch(&[AUTOSTART_FLAG], false), Visible);
+        assert_eq!(launch(&["omniget"], true), Visible);
+        assert_eq!(launch(&[BACKGROUND_FLAG], true), Hidden);
+        assert_eq!(launch(&[AUTOSTART_FLAG, BACKGROUND_FLAG], true), Hidden);
     }
 }

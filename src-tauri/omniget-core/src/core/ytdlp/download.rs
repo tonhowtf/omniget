@@ -1,5 +1,22 @@
 use super::*;
 
+pub(super) fn audio_output_args(target: &str, automatic: bool, ffmpeg: bool) -> Vec<String> {
+    let mut args = Vec::new();
+    if automatic && target == "m4a" {
+        args.extend(["-S".into(), "+codec:aac:m4a".into()]);
+    }
+    if ffmpeg || target != "m4a" {
+        args.extend([
+            "-x".into(),
+            "--audio-format".into(),
+            target.into(),
+            "--audio-quality".into(),
+            "0".into(),
+        ]);
+    }
+    args
+}
+
 pub(super) fn parse_destination_line(line: &str) -> Option<String> {
     let line = line.trim();
 
@@ -306,6 +323,7 @@ pub async fn download_video(
     extra_flags: &[String],
     audio_format: Option<&str>,
 ) -> anyhow::Result<DownloadResult> {
+    validate_custom_flags(extra_flags).map_err(anyhow::Error::msg)?;
     let _timer_start = std::time::Instant::now();
 
     if is_youtube_url(url) {
@@ -321,6 +339,7 @@ pub async fn download_video(
     let tuner_host = tuner_host_key(url);
 
     if let Some(argv) = log_hook::current_argv_override() {
+        validate_custom_flags(&argv).map_err(anyhow::Error::msg)?;
         return run_override_command(
             ytdlp,
             url,
@@ -473,18 +492,12 @@ pub async fn download_video(
     ];
     base_args.extend(js_runtime_args());
 
-    if mode == "audio" {
-        let target_fmt = audio_format.unwrap_or("m4a");
-        if format_id.is_none() && target_fmt == "m4a" {
-            base_args.push("-S".to_string());
-            base_args.push("+codec:aac:m4a".to_string());
-        } else {
-            base_args.push("-x".to_string());
-            base_args.push("--audio-format".to_string());
-            base_args.push(target_fmt.to_string());
-            base_args.push("--audio-quality".to_string());
-            base_args.push("0".to_string());
-        }
+    if is_audio_only && !thumbnails_only {
+        base_args.extend(audio_output_args(
+            audio_format.unwrap_or("m4a"),
+            format_id.is_none(),
+            ffmpeg_available,
+        ));
     }
 
     if (format_id.is_none() || full_selector) && mode != "audio" && ffmpeg_available {
@@ -972,6 +985,11 @@ pub async fn download_video(
         let _ = line_reader.await;
         let stderr_content = stderr_reader.await.unwrap_or_default();
 
+        if !thumbnails_only && mode != "mute" && skipped_audio_merge(&stderr_content) {
+            return Err(anyhow!(
+                "FFmpeg not found. Install FFmpeg to download this format."
+            ));
+        }
         if status.success() {
             let _ = progress.send(ProgressUpdate::percent(100.0)).await;
 
@@ -1331,6 +1349,16 @@ pub async fn download_video(
                 || stderr_lower.contains("ffmpeg") && stderr_lower.contains("not found")
                 || stderr_lower.contains("postprocessing")
             {
+                if !ffmpeg_available
+                    && !thumbnails_only
+                    && (is_audio_only || (matches!(mode, "auto" | "video") && format_id.is_none()))
+                    && (stderr_lower.contains("requested format is not available")
+                        || stderr_lower.contains("ffmpeg"))
+                {
+                    return Err(anyhow!(
+                        "FFmpeg not found. Install FFmpeg to download this format."
+                    ));
+                }
                 if format_already_simplified {
                     tracing::warn!(
                         "[yt-dlp] format/postprocessing error after simplification, giving up"

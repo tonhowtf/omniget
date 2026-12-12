@@ -77,12 +77,13 @@ pub(crate) fn download_format_selector(
     mode: &str,
     ffmpeg_available: bool,
 ) -> String {
+    let audio = if ffmpeg_available { "ba/b" } else { "ba" };
     if let Some(fid) = format_id {
         if is_full_format_selector(fid) {
             fid.to_string()
         } else if let Some(h) = quality_height.filter(|h| *h > 0) {
             let fallback = match mode {
-                "audio" => "ba/b".to_string(),
+                "audio" => audio.to_string(),
                 "mute" => format!("bv*[height<={}]/bv*/b", h),
                 _ => {
                     if ffmpeg_available {
@@ -91,7 +92,7 @@ pub(crate) fn download_format_selector(
                             h, h, h
                         )
                     } else {
-                        format!("b[height<={}]/bv*[height<={}]/b", h, h)
+                        format!("b[height<={h}]/b")
                     }
                 }
             };
@@ -101,7 +102,7 @@ pub(crate) fn download_format_selector(
         }
     } else {
         match mode {
-            "audio" => "ba/b".to_string(),
+            "audio" => audio.to_string(),
             "mute" => match quality_height {
                 Some(h) if h > 0 => format!("bv*[height<={}]/bv*/b", h),
                 _ => "bv*/b".to_string(),
@@ -116,10 +117,11 @@ pub(crate) fn download_format_selector(
                         _ => "bv*+ba[ext=m4a]/bv*+ba/b".to_string(),
                     }
                 } else {
-                    tracing::warn!("[yt-dlp] ffmpeg not available, using fallback format selector");
+                    // Without a merger, prefer a complete file even above the requested height.
+                    tracing::warn!("[yt-dlp] ffmpeg unavailable, requesting a muxed format");
                     match quality_height {
-                        Some(h) if h > 0 => format!("b[height<={}]/bv*[height<={}]/b", h, h),
-                        _ => "b/bv*".to_string(),
+                        Some(h) if h > 0 => format!("b[height<={h}]/b"),
+                        _ => "b".to_string(),
                     }
                 }
             }
@@ -149,7 +151,7 @@ pub(crate) fn compatible_format_selector(
 }
 
 pub(crate) fn prefers_compatible_video(format_id: &str) -> bool {
-    format_id.starts_with("bv*[vcodec^=avc1]")
+    format_id.starts_with("bv*[vcodec^=avc1]") || format_id.starts_with("bv[vcodec^=avc1]")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -584,6 +586,10 @@ pub(crate) fn prepare_override_args(
         args.iter()
             .any(|a| a == flag || a.starts_with(&format!("{flag}=")))
     };
+    if !has("--ignore-config", &args) {
+        let index = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        args.insert(index, "--ignore-config".to_string());
+    }
     if !has("--newline", &args) {
         args.push("--newline".to_string());
     }
@@ -1054,8 +1060,7 @@ fn global_cookie_file() -> Option<String> {
 static YTDLP_UPDATING: AtomicBool = AtomicBool::new(false);
 static YTDLP_UPDATE_CHECKED: AtomicBool = AtomicBool::new(false);
 static YTDLP_PATH_CACHE: std::sync::RwLock<Option<Option<PathBuf>>> = std::sync::RwLock::new(None);
-static FFMPEG_LOCATION_CACHE: std::sync::RwLock<Option<Option<String>>> =
-    std::sync::RwLock::new(None);
+static FFMPEG_LOCATION_CACHE: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 static JS_RUNTIME_CACHE: std::sync::RwLock<Option<Option<String>>> = std::sync::RwLock::new(None);
 static RATE_LIMIT_429_COUNT: AtomicU64 = AtomicU64::new(0);
 static RATE_LIMIT_429_LAST_TS: AtomicU64 = AtomicU64::new(0);
@@ -1549,6 +1554,7 @@ pub mod archive;
 mod audio_language;
 mod binaries;
 mod channel_list;
+mod custom_flags;
 mod download;
 mod info;
 pub mod leftovers;
@@ -1558,6 +1564,7 @@ mod size;
 pub use audio_language::*;
 pub use binaries::*;
 pub use channel_list::*;
+pub use custom_flags::validate_custom_flags;
 pub use download::*;
 pub use info::*;
 pub use parse::*;

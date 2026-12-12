@@ -32,6 +32,39 @@ fn folder_for_torrent(session_dir: &Path, listed_dir: &Path, output_dir: &Path) 
     }
 }
 
+fn torrent_progress(stats: &librqbit::TorrentStats) -> Option<ProgressUpdate> {
+    use librqbit::TorrentStatsState;
+
+    match stats.state {
+        // WHY: During initialization librqbit reports disk bytes checked, not data received.
+        TorrentStatsState::Initializing => {
+            return Some(ProgressUpdate::rich(0.0, None, None, Some(0.0), None).indeterminate());
+        }
+        TorrentStatsState::Paused | TorrentStatsState::Error => return None,
+        TorrentStatsState::Live => {}
+    }
+    let total = stats.total_bytes;
+    let downloaded = stats.progress_bytes;
+    let (speed, peers) = stats
+        .live
+        .as_ref()
+        .map(|live| {
+            (
+                live.download_speed.mbps * 1024.0 * 1024.0,
+                Some(live.snapshot.peer_stats.live as u32),
+            )
+        })
+        .unwrap_or((0.0, None));
+    let mut update = if total == 0 {
+        ProgressUpdate::rich(0.0, Some(downloaded), None, Some(speed), None).indeterminate()
+    } else {
+        let pct = (downloaded as f64 / total as f64) * 100.0;
+        ProgressUpdate::rich(pct, Some(downloaded), Some(total), Some(speed), None)
+    };
+    update.peers = peers;
+    Some(update)
+}
+
 #[async_trait]
 impl PlatformDownloader for MagnetDownloader {
     fn name(&self) -> &str {
@@ -104,7 +137,9 @@ impl PlatformDownloader for MagnetDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
-        let _ = progress.send(ProgressUpdate::percent(0.0)).await;
+        let _ = progress
+            .send(ProgressUpdate::percent(0.0).indeterminate())
+            .await;
 
         let url = match info.available_qualities.first() {
             Some(q) => &q.url,
@@ -273,49 +308,14 @@ impl PlatformDownloader for MagnetDownloader {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {
-                    if managed_torrent.is_paused() {
-                        continue;
-                    }
                     let stats = managed_torrent.stats();
-                    let total = stats.total_bytes;
-                    let downloaded = stats.progress_bytes;
-                    let (speed, peers) = stats
-                        .live
-                        .as_ref()
-                        .map(|live| {
-                            (
-                                live.download_speed.mbps * 1024.0 * 1024.0,
-                                Some(live.snapshot.peer_stats.live as u32),
-                            )
-                        })
-                        .unwrap_or((0.0, None));
-
-                    if total == 0 {
-                        let mut update = ProgressUpdate::rich(0.0, Some(downloaded), None, Some(speed), None);
-                        update.peers = Some(peers.unwrap_or(0));
-                        update.indeterminate = true;
-                        let _ = progress.send(update).await;
-                    } else {
-                        let pct = (downloaded as f64 / total as f64) * 100.0;
-                        let mut update = ProgressUpdate::rich(
-                            pct,
-                            Some(downloaded),
-                            Some(total),
-                            Some(speed),
-                            None,
-                        );
-                        update.peers = peers;
-                        let _ = progress.send(update).await;
-                        tracing::debug!(
-                            "[magnet] progress: {:.1}% ({:.1} MB / {:.1} MB)",
-                            pct,
-                            downloaded as f64 / 1_048_576.0,
-                            total as f64 / 1_048_576.0,
-                        );
-                        if downloaded >= total {
-                            tracing::info!("[magnet] download complete from stats (id={})", torrent_id);
-                            break;
-                        }
+                    let Some(update) = torrent_progress(&stats) else {
+                        continue;
+                    };
+                    let _ = progress.send(update).await;
+                    if stats.finished {
+                        tracing::info!("[magnet] download complete from stats (id={})", torrent_id);
+                        break;
                     }
                 }
                 _ = cancel_rx.cancelled() => {
@@ -421,6 +421,57 @@ impl PlatformDownloader for MagnetDownloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snapshot(
+        state: librqbit::TorrentStatsState,
+        bytes: u64,
+        total: u64,
+    ) -> librqbit::TorrentStats {
+        librqbit::TorrentStats {
+            state,
+            progress_bytes: bytes,
+            total_bytes: total,
+            finished: false,
+            uploaded_bytes: 0,
+            error: None,
+            file_progress: Vec::new(),
+            live: None,
+        }
+    }
+
+    #[test]
+    fn checking_existing_files_is_not_download_progress() {
+        use librqbit::TorrentStatsState::{Initializing, Live};
+        for checked in [960, 1000] {
+            let update = torrent_progress(&snapshot(Initializing, checked, 1000)).unwrap();
+            assert_eq!(update.percent_value(), None);
+            assert_eq!(update.downloaded_bytes, None);
+            assert_eq!(update.total_bytes, None);
+            assert_eq!(update.eta_seconds, None);
+            assert_eq!(update.speed_bps, Some(0.0));
+        }
+        let mut stats = snapshot(Live, 25, 500);
+        let live = stats.live.get_or_insert_default();
+        live.download_speed.mbps = 1.25;
+        live.snapshot.peer_stats.live = 3;
+        let update = torrent_progress(&stats).unwrap();
+        assert_eq!(update.percent_value(), Some(5.0));
+        assert_eq!(update.downloaded_bytes, Some(25));
+        assert_eq!(update.total_bytes, Some(500));
+        assert_eq!(update.speed_bps, Some(1_310_720.0));
+        assert_eq!(update.peers, Some(3));
+    }
+
+    #[test]
+    fn pending_or_inactive_torrents_never_report_a_known_percentage() {
+        use librqbit::TorrentStatsState::{Error, Live, Paused};
+        for state in [Paused, Error] {
+            assert!(torrent_progress(&snapshot(state, 20, 100)).is_none());
+        }
+        let update = torrent_progress(&snapshot(Live, 0, 0)).unwrap();
+        assert_eq!(update.percent_value(), None);
+        assert_eq!(update.total_bytes, None);
+    }
 
     #[test]
     fn a_single_file_torrent_lands_in_the_folder_the_user_picked() {

@@ -177,6 +177,7 @@ fn comando_editado_recebe_so_a_instrumentacao_que_falta() {
     let args = prepare_override_args(argv, url, out);
     assert_eq!(args[0], "-f", "o nome do programa sai");
     assert_eq!(args.iter().filter(|a| *a == "--newline").count(), 1);
+    assert!(args.contains(&"--ignore-config".to_string()));
     assert!(args.contains(&"--progress".to_string()));
     assert!(args.contains(&"--no-quiet".to_string()));
     assert!(args.contains(&PROGRESS_TEMPLATE.to_string()));
@@ -263,6 +264,54 @@ fn operator_command_keeps_args_after_the_proxy() {
             < ordered.len() - 2
     );
     assert_eq!(ordered.len(), argv.len());
+}
+
+#[test]
+fn detect_a_skipped_merge_even_when_yt_dlp_exits_successfully() {
+    assert!(skipped_audio_merge(
+        "ERROR: You have requested merging of multiple formats but ffmpeg is not installed. Aborting due to --abort-on-error"
+    ));
+    assert!(skipped_audio_merge(
+        "WARNING: You have requested merging of multiple formats but ffmpeg is not installed. The formats won't be merged."
+    ));
+    assert!(!skipped_audio_merge(
+        "WARNING: ffmpeg is not installed. The downloaded format may not be the best available."
+    ));
+    assert!(!skipped_audio_merge(
+        "[download] merging of multiple formats but ffmpeg is not installed"
+    ));
+}
+
+#[test]
+fn automatic_without_ffmpeg_keeps_sound_before_and_after_a_retry() {
+    assert_eq!(download_format_selector(None, None, "auto", false), "b");
+    assert_eq!(
+        download_format_selector(None, Some(720), "auto", false),
+        "b[height<=720]/b"
+    );
+    assert_eq!(
+        download_format_selector(Some("18"), Some(720), "auto", false),
+        "18/b[height<=720]/b"
+    );
+    assert_eq!(download_format_selector(None, None, "mute", false), "bv*/b");
+    assert_eq!(download_format_selector(None, None, "audio", false), "ba");
+    assert!(download_format_selector(None, None, "auto", true).contains("+ba"));
+}
+
+#[test]
+fn audio_only_extracts_a_combined_stream_instead_of_keeping_the_video() {
+    let flags = audio_output_args("m4a", true, true);
+    assert!(flags
+        .windows(3)
+        .any(|w| w == ["-x", "--audio-format", "m4a"]));
+    assert_eq!(
+        audio_output_args("m4a", true, false),
+        ["-S", "+codec:aac:m4a"]
+    );
+    assert_eq!(
+        download_format_selector(Some("140"), Some(720), "audio", false),
+        "140/ba"
+    );
 }
 
 #[test]

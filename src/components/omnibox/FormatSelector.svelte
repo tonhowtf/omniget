@@ -65,6 +65,8 @@
 
   type Preset = "best" | "music" | "custom" | null;
   let activePreset = $state<Preset>(null);
+  let expanded = $state(true);
+  let panelOpen = $derived(expanded && formats.length > 0);
 
   let bestVA = $derived([...formats].reverse().find(f => f.has_video && f.has_audio) ?? null);
   let bestAudio = $derived([...formats].reverse().find(f => f.has_audio && !f.has_video) ?? null);
@@ -109,6 +111,15 @@
     if (selectedFormatId) onClearFormat();
   }
 
+  function toggleFormats() {
+    if (formats.length) {
+      expanded = !expanded;
+    } else {
+      expanded = true;
+      onLoadFormats();
+    }
+  }
+
   $effect(() => {
     if (!formats.length) {
       activePreset = null;
@@ -123,7 +134,8 @@
 {:else if isYtdlpPlatform(platform)}
   <button
     class="button formats-toggle-btn"
-    onclick={onLoadFormats}
+    onclick={toggleFormats}
+    aria-expanded={panelOpen}
     disabled={loadingFormats}
   >
     {#if loadingFormats}
@@ -135,10 +147,13 @@
     {/if}
     {#if loadingFormats}
       {$t('omnibox.view_formats')}...
-    {:else if formats.length > 0}
+    {:else if panelOpen}
       {$t('omnibox.hide_formats')}
     {:else}
       {$t('omnibox.view_formats')}
+      {#if selectedFormatLabel || selectedAudioLanguage}
+        <span>· {selectedFormatLabel ?? formatAudioLanguage(selectedAudioLanguage)}</span>
+      {/if}
     {/if}
   </button>
 
@@ -151,7 +166,7 @@
     </div>
   {/if}
 
-  {#if formats.length > 0}
+  {#if panelOpen}
     <div class="formats-panel">
       <div class="formats-presets" role="radiogroup" aria-label={$t('omnibox.formats_presets_label')}>
         {#if bestVA || bestVideo}
@@ -292,6 +307,9 @@
   .formats-toggle-btn {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    white-space: normal;
+    max-inline-size: 100%;
     gap: 6px;
     font-size: var(--text-base);
   }

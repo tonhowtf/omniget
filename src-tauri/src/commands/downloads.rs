@@ -380,24 +380,24 @@ fn listed_playlists(
 fn only_selected_items(
     mut info: crate::models::media::MediaInfo,
     selected: &[u32],
-) -> crate::models::media::MediaInfo {
+) -> Result<crate::models::media::MediaInfo, String> {
     let set: std::collections::HashSet<u32> = selected.iter().copied().collect();
-    let filtered: Vec<_> = info
-        .available_qualities
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| set.contains(&((*i as u32) + 1)))
-        .map(|(_, q)| q.clone())
-        .collect();
-    if !filtered.is_empty() {
-        info.available_qualities = filtered;
+    let count = info.available_qualities.len();
+    if set.is_empty() || set.iter().any(|&i| i == 0 || i as usize > count) {
+        return Err("Playlist selection unavailable. Reload the playlist.".into());
     }
-    info
+    let mut index = 0;
+    info.available_qualities.retain(|_| {
+        index += 1;
+        set.contains(&index)
+    });
+    Ok(info)
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command(root = "omniget_ipc")]
 pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, String> {
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let ytdlp_path = ytdlp::find_ytdlp_cached()
         .await
@@ -561,7 +561,6 @@ pub async fn download_from_url_with_args(
     {
         let settings = config::load_settings(&app);
         crate::core::http_client::init_proxy(settings.proxy.clone());
-        crate::core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
         omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
         crate::core::http_fetcher::set_global_max_concurrent_segments(
             settings.advanced.max_concurrent_segments as usize,
@@ -620,7 +619,7 @@ pub async fn download_from_url_with_args(
 
     let cached_info = {
         let info = queue::try_get_cached_info(&url).await;
-        let selected = playlist_items.as_deref().filter(|sel| !sel.is_empty());
+        let selected = playlist_items.as_deref();
         match (info, selected) {
             (info, Some(sel)) if platform_name == "youtube" => {
                 let listed = listed_playlists()
@@ -641,10 +640,10 @@ pub async fn download_from_url_with_args(
                         .map_err(|e| e.to_string())?
                     }
                 };
-                Some(only_selected_items(playlist, sel))
+                Some(only_selected_items(playlist, sel)?)
             }
             (Some(info), Some(sel)) if info.media_type == MediaType::Playlist => {
-                Some(only_selected_items(info, sel))
+                Some(only_selected_items(info, sel)?)
             }
             (info, _) => info,
         }
@@ -707,6 +706,7 @@ pub async fn download_with_custom_args(
     if url.trim().is_empty() {
         return Err("URL is required".to_string());
     }
+    omniget_core::core::ytdlp::validate_custom_flags(&custom_args)?;
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     if let Err(err) = crate::core::path_limits::validate_output_dir(&output_dir) {
         return Err(format!(
@@ -1096,6 +1096,7 @@ pub async fn retry_download_with_command(
     if argv.is_empty() {
         return Err("Command is empty".to_string());
     }
+    omniget_core::core::ytdlp::validate_custom_flags(&argv)?;
     let state_to_emit = {
         let mut q = state.download_queue.lock().await;
         if let Err(e) = q.retry_with_command(download_id, argv) {
@@ -2289,7 +2290,7 @@ mod playlist_selection_tests {
 
     #[test]
     fn selected_items_stay_in_list_order_whatever_order_they_were_ticked() {
-        let picked = only_selected_items(list(5), &[4, 2]);
+        let picked = only_selected_items(list(5), &[4, 2, 4]).unwrap();
         let urls: Vec<&str> = picked
             .available_qualities
             .iter()
@@ -2299,11 +2300,19 @@ mod playlist_selection_tests {
     }
 
     #[test]
-    fn a_selection_that_matches_nothing_keeps_the_whole_list() {
-        assert_eq!(
-            only_selected_items(list(3), &[9]).available_qualities.len(),
-            3
-        );
+    fn invalid_or_stale_selection_never_downloads_unselected_items() {
+        for selected in [&[][..], &[0], &[9], &[1, 9]] {
+            assert!(only_selected_items(list(3), selected).is_err());
+        }
+    }
+
+    #[test]
+    fn large_playlist_keeps_all_requested_items() {
+        let selected: Vec<_> = (1..=60).filter(|&n| n != 15).collect();
+        let picked = only_selected_items(list(60), &selected).unwrap();
+        assert_eq!(picked.available_qualities.len(), 59);
+        assert_eq!(picked.available_qualities[14].url, "u16");
+        assert_eq!(picked.available_qualities[58].url, "u60");
     }
 
     #[test]

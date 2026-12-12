@@ -165,6 +165,28 @@ impl BadgeCache {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    setup_result(create_tray(app), cfg!(windows))
+}
+
+fn setup_result(result: tauri::Result<()>, windows: bool) -> tauri::Result<()> {
+    match result {
+        Err(error) if windows => {
+            tracing::warn!("[startup] Windows tray unavailable, using the taskbar: {error}");
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+#[test]
+fn unavailable_windows_tray_does_not_abort_startup() {
+    let unavailable = || Err(std::io::Error::other("tray unavailable").into());
+    assert!(setup_result(unavailable(), true).is_ok());
+    assert!(setup_result(unavailable(), false).is_err());
+    assert!(setup_result(Ok(()), true).is_ok());
+}
+
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let strings = tray_strings()
         .read()
         .expect("tray strings poisoned")
@@ -217,7 +239,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let icon = app
         .default_window_icon()
         .cloned()
-        .expect("app icon not found");
+        .ok_or_else(|| std::io::Error::other("app icon not found"))?;
 
     BASE_ICON
         .set((icon.rgba().to_vec(), icon.width(), icon.height()))

@@ -24,6 +24,8 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
   "Failed to access the page. Check the link and your connection.":
     "errors.page_access_failed",
   "No video formats found for this link.": "errors.no_formats",
+  "Playlist selection unavailable. Reload the playlist.": "omnibox.playlist_empty",
+  "Playlist empty or unavailable": "omnibox.playlist_empty",
   "TikTok is blocking requests. Try again in a few minutes.":
     "errors.tiktok_blocked",
   "Download timeout — no data received for 30 seconds":

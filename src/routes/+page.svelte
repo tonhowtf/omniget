@@ -30,6 +30,9 @@
     type HomeInputMode,
     type MoreAction,
     type HomeArt,
+    failedBatchUrls,
+    inputFromPrefill,
+    selectionBlocked,
     isUrl,
   } from "$lib/home/omnibox-controller";
   import { formatBytes } from "$lib/stores/download-store.svelte";
@@ -174,6 +177,9 @@
   let externalNotice = $state<ExternalUrlEvent | null>(null);
   let lastExternalPrefillId = $state<number | null>(null);
   let pendingAutoDownload = $state(false);
+  let submission = $state.raw<OmniState | null>(null);
+  let submitting = $derived(submission === omniState);
+  let errorCopyTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => {
     const offClipboardUrl = onClipboardUrl((detectedUrl) => {
@@ -181,14 +187,20 @@
       url = detectedUrl;
       const settings = getSettings();
       const autoDownload = !!(settings?.download.auto_download_on_paste && settings?.download.clipboard_detection);
-      pendingAutoDownload = autoDownload;
-      handleInput(true);
+      handleInput(true, autoDownload);
       showToast("info", $t(autoDownload ? "toast.auto_download_started" : "toast.clipboard_url_detected"));
     });
     if (url.trim()) {
-      queueMicrotask(() => handleInput(true));
+      queueMicrotask(() => {
+        if (lastExternalPrefillId === null) handleInput(true);
+      });
     }
-    return offClipboardUrl;
+    return () => {
+      offClipboardUrl();
+      submission = null;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      clearTimeout(errorCopyTimer);
+    };
   });
 
   $effect(() => {
@@ -198,30 +210,14 @@
   const AUTO_DOWNLOAD_DELAY_MS = 2000;
 
   $effect(() => {
-    if (!pendingAutoDownload) return;
-    if (omniState.kind === "detected") {
-      const info = omniState.info;
-      if (info.platform === "p2p") {
-        pendingAutoDownload = false;
-        return;
-      }
+    if (!pendingAutoDownload || omniState.kind === "detecting") return;
+    if (omniState.kind !== "detected" || omniState.info.platform === "p2p") {
       pendingAutoDownload = false;
-      const snapshotUrl = url;
-      setTimeout(() => {
-        if (url === snapshotUrl && omniState.kind === "detected") {
-          handleAction();
-        }
-      }, AUTO_DOWNLOAD_DELAY_MS);
-    } else if (
-      omniState.kind === "unsupported" ||
-      omniState.kind === "error" ||
-      omniState.kind === "batch" ||
-      omniState.kind === "search-results" ||
-      omniState.kind === "search-empty" ||
-      omniState.kind === "idle"
-    ) {
-      pendingAutoDownload = false;
+      return;
     }
+    if (downloadBlocked || submitting) return;
+    const timer = setTimeout(() => void submitDownloads(), AUTO_DOWNLOAD_DELAY_MS);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -240,15 +236,10 @@
     clearPendingExternalPrefill(incoming.id);
     externalNotice = incoming;
 
-    if (incoming.action !== "prefill") {
-      return;
-    }
-
-    url = incoming.url;
-    if (getSettings()?.download.auto_download_on_paste) {
-      pendingAutoDownload = true;
-    }
-    handleInput(true);
+    const input = inputFromPrefill(incoming);
+    if (!input) return;
+    url = input.url;
+    handleInput(true, input.pasted);
   });
 
 
@@ -304,12 +295,9 @@
     scheduleAt = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function handleAnalyze() {
-    handleInput(true);
+  function handleInput(immediate = false, pasted = false) {
     pendingAutoDownload = false;
-  }
-
-  function handleInput(immediate = false) {
+    if (externalNotice?.url !== url) externalNotice = null;
     if (debounceTimer) clearTimeout(debounceTimer);
     success = null;
     clearMediaPreview();
@@ -379,9 +367,7 @@
 
     if (isUrl(trimmed)) {
       omniState = { kind: "detecting" };
-      if (getSettings()?.download.auto_download_on_paste) {
-        pendingAutoDownload = true;
-      }
+      pendingAutoDownload = pasted && !!getSettings()?.download.auto_download_on_paste;
       if (immediate) {
         detectPlatform(trimmed);
       } else {
@@ -402,10 +388,16 @@
     }
   }
 
+  function currentInput(value: string) {
+    const request = omniState;
+    return () => omniState === request && url.trim() === value;
+  }
+
   async function detectPlatform(value: string) {
+    const isCurrent = currentInput(value);
     try {
       const result = await invoke<PlatformInfo>("detect_platform", { url: value });
-      if (url.trim() !== value) return;
+      if (!isCurrent()) return;
       if (result.supported) {
         omniState = { kind: "detected", info: result };
         invoke("prefetch_media_info", { url: value }).catch(() => {});
@@ -420,13 +412,14 @@
         omniState = { kind: "unsupported" };
       }
     } catch {
-      if (url.trim() === value) {
+      if (isCurrent()) {
         omniState = { kind: "unsupported" };
       }
     }
   }
 
   async function loadPlaylistEntries(targetUrl: string) {
+    const isCurrent = currentInput(targetUrl);
     playlistEntries = [];
     selectedPlaylistItems = new Set();
     playlistLoading = true;
@@ -435,16 +428,14 @@
         "playlist_entries",
         { url: targetUrl }
       );
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       playlistEntries = entries;
       selectedPlaylistItems = new Set(entries.map((e) => e.index));
     } catch {
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       playlistEntries = [];
     } finally {
-      if (url.trim() === targetUrl) {
-        playlistLoading = false;
-      }
+      if (isCurrent()) playlistLoading = false;
     }
   }
 
@@ -457,6 +448,10 @@
 
   function chooseVideoOrList(next: "video" | "list") {
     listChoice = next;
+    if (next === "list") {
+      selectedFormatId = null;
+      selectedAudioLanguage = null;
+    }
     if (next === "list" && playlistEntries.length === 0 && !playlistLoading) {
       loadPlaylistEntries(url.trim());
     }
@@ -483,6 +478,7 @@
   }
 
   async function loadTorrentContents(targetUrl: string) {
+    const isCurrent = currentInput(targetUrl);
     torrentEntries = [];
     selectedTorrentFiles = new Set();
     torrentLoading = true;
@@ -491,26 +487,25 @@
         "torrent_contents",
         { url: targetUrl }
       );
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       torrentEntries = entries;
       selectedTorrentFiles = new Set(entries.map((e) => e.index));
     } catch {
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       torrentEntries = [];
     } finally {
-      if (url.trim() === targetUrl) {
-        torrentLoading = false;
-      }
+      if (isCurrent()) torrentLoading = false;
     }
   }
 
   async function expandPatternInput(pattern: string) {
+    const isCurrent = currentInput(pattern);
     try {
       const res = await invoke<{ urls: string[]; total_count: number; has_tokens: boolean }>(
         "expand_url_pattern",
         { pattern, maxUrls: 500 },
       );
-      if (url.trim() !== pattern) return;
+      if (!isCurrent()) return;
       if (res.has_tokens && res.urls.length > 1) {
         patternPreview = {
           count: res.total_count,
@@ -521,7 +516,7 @@
         return;
       }
     } catch {}
-    if (url.trim() === pattern) {
+    if (isCurrent()) {
       void detectPlatform(pattern);
     }
   }
@@ -723,14 +718,7 @@
 
 
   async function loadFormats() {
-    if (loadingFormats) return;
-    if (formats.length > 0) {
-      formats = [];
-      selectedFormatId = null;
-      selectedAudioLanguage = null;
-      formatError = null;
-      return;
-    }
+    if (loadingFormats || formats.length > 0) return;
     const targetUrl = url.trim();
     if (!targetUrl) {
       formatError = $t("omnibox.formats_error");
@@ -752,7 +740,7 @@
       const msg = typeof e === "string" ? e : e.message ?? "";
       formatError = msg ? translateBackendError(msg, $t) : $t("omnibox.formats_error");
     } finally {
-      loadingFormats = false;
+      if (gen === formatFetchGeneration) loadingFormats = false;
     }
   }
 
@@ -793,30 +781,33 @@
     return info.content_type === "playlist" && (!videoOrList || listChoice === "list");
   }
 
-  async function handleAction() {
-    if (omniState.kind !== "detected") return;
-    const info = omniState.info;
+  let downloadBlocked = $derived(
+    omniState.kind === "detected" && (
+      (wantsList(omniState.info) && selectionBlocked(playlistLoading, playlistEntries.length, selectedPlaylistItems.size, true)) ||
+      selectionBlocked(torrentLoading, torrentEntries.length, selectedTorrentFiles.size)
+    )
+  );
 
+  async function submitDownloads() {
+    if (submitting || downloadBlocked || (omniState.kind !== "detected" && omniState.kind !== "batch")) return;
+    pendingAutoDownload = false;
+    const request = omniState;
+    submission = request;
+    const isCurrent = () => submission === request && omniState === request;
+    try {
+      if (request.kind === "batch") await handleBatchDownload(request.urls, isCurrent);
+      else await handleAction(request.info, isCurrent);
+    } finally {
+      if (submission === request) submission = null;
+    }
+  }
+
+  async function handleAction(info: PlatformInfo, isCurrent: () => boolean) {
     if (info.platform === "p2p") {
       const trimmed = url.trim();
       const code = trimmed.replace(/^p2p:/, "");
       p2pReceiveUrl = trimmed;
       p2pReceiveCode = code;
-      return;
-    }
-
-    const isPlaylist =
-      wantsList(info) && playlistEntries.length > 0;
-
-    if (isPlaylist && selectedPlaylistItems.size === 0) {
-      showToast("error", $t("omnibox.playlist_none_selected") as string);
-      return;
-    }
-
-    const isTorrent = torrentEntries.length > 0;
-
-    if (isTorrent && selectedTorrentFiles.size === 0) {
-      showToast("error", $t("omnibox.torrent_none_selected") as string);
       return;
     }
 
@@ -837,7 +828,7 @@
         title: $t("settings.download.default_output_dir"),
       });
 
-      if (!selected) return;
+      if (!selected || !isCurrent()) return;
 
       outputDir = selected;
     }
@@ -857,6 +848,7 @@
         platform,
       });
 
+      if (!isCurrent()) return;
       if (hit) {
         const options = applyRuleToDownloadOptions(
           {
@@ -881,6 +873,7 @@
     } catch {
     }
 
+    if (!isCurrent()) return;
     const snapshot = {
       duration_secs: mediaPreview?.duration_seconds ?? null,
       chapters: [],
@@ -894,6 +887,7 @@
         current: snapshot,
       });
 
+      if (!isCurrent()) return;
       if (mudou) {
         showToast(
           "info",
@@ -903,12 +897,17 @@
     } catch {
     }
 
+    if (!isCurrent() || downloadBlocked) return;
+    const isPlaylist = wantsList(info) && playlistEntries.length > 0;
+    const isTorrent = torrentEntries.length > 0;
     void invoke("record_media_snapshot", {
       url: currentUrl,
       snapshot,
     }).catch(() => {});
 
     omniState = { kind: "preparing", platform };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     try {
@@ -928,6 +927,7 @@
         stopAt: toEpochMs(scheduleStop),
       });
 
+      if (omniState !== preparing) return;
       persistLastDownloadOptions();
       omniState = { kind: "idle" };
       const first = firstRun;
@@ -937,8 +937,12 @@
       const msg =
         typeof e === "string" ? e : e.message ?? $t("omnibox.error");
 
-    url = currentUrl;
-    omniState = {
+      if (omniState !== preparing) {
+        showToast("error", translateBackendError(msg, $t));
+        return;
+      }
+      url = currentUrl;
+      omniState = {
         kind: "error",
         message: msg,
         originalUrl: currentUrl,
@@ -954,10 +958,7 @@
     problems: { url: string; problem: string | null }[];
   };
 
-  async function handleBatchDownload() {
-    if (omniState.kind !== "batch") return;
-    const batchUrls = omniState.urls;
-
+  async function handleBatchDownload(batchUrls: string[], isCurrent: () => boolean) {
     const settings = getSettings();
     let outputDir = selectedOutputDir || settings?.download.default_output_dir || "";
 
@@ -966,7 +967,7 @@
         directory: true,
         title: $t("settings.download.default_output_dir"),
       });
-      if (!selected) return;
+      if (!selected || !isCurrent()) return;
       outputDir = selected;
     }
 
@@ -976,6 +977,7 @@
         urls: batchUrls,
         outputDir,
       });
+      if (!isCurrent()) return;
       if (report.verdict === "stop") {
         showToast("error", $t("omnibox.preflight_stop", { total: report.total }) as string);
         return;
@@ -991,7 +993,10 @@
     } catch {
     }
 
-    omniState = { kind: "idle" };
+    if (!isCurrent()) return;
+    omniState = { kind: "preparing", platform: "batch" };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     const results = await Promise.allSettled(
@@ -1013,13 +1018,23 @@
           }))
     );
 
-    const queued = results.filter(r => r.status === "fulfilled").length;
-    if (queued > 0) {
-      showToast("info", $t(pluralKey("omnibox.batch_queued", queued), { count: queued }));
+    const failed = failedBatchUrls(paraBaixar, results);
+    const queued = results.length - failed.length;
+    if (queued) showToast("info", $t(pluralKey("omnibox.batch_queued", queued), { count: queued }));
+    if (failed.length) showToast("error", $t("omnibox.batch_failed", { count: failed.length }));
+    if (omniState !== preparing) return;
+    const first = firstRun;
+    if (queued) {
       persistLastDownloadOptions();
-      const first = firstRun;
       markStarted();
-      flashSuccess(first, outputDir);
+    }
+    if (failed.length) {
+      patternPreview = null;
+      url = failed.join(" ");
+      omniState = { kind: "batch", urls: failed };
+    } else {
+      omniState = { kind: "idle" };
+      if (queued) flashSuccess(first, outputDir);
     }
   }
 
@@ -1032,6 +1047,7 @@
 
   async function handleP2pAccept() {
     const currentUrl = p2pReceiveUrl;
+    const request = omniState;
     p2pReceiveCode = null;
     p2pReceiveUrl = "";
 
@@ -1047,7 +1063,10 @@
       outputDir = selected;
     }
 
+    if (omniState !== request) return;
     omniState = { kind: "preparing", platform: "p2p" };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     try {
@@ -1060,11 +1079,14 @@
         referer: null,
         cookieSlug: null,
       });
+      if (omniState !== preparing) return;
       omniState = { kind: "idle" };
       markStarted();
       flashSuccess(false, outputDir);
     } catch (e: any) {
       const msg = typeof e === "string" ? e : e.message ?? $t("omnibox.error");
+      if (omniState !== preparing) return;
+      url = currentUrl;
       omniState = { kind: "error", message: msg, originalUrl: currentUrl, platform: "p2p" };
     }
   }
@@ -1076,7 +1098,7 @@
 
   async function openTorrentFile() {
     const selected = await open({
-      title: "Select .torrent file",
+      title: $t("home.action_torrent"),
       filters: [{ name: "Torrent", extensions: ["torrent"] }],
       multiple: false,
     });
@@ -1156,12 +1178,8 @@
   }
 
   function handleSubmit() {
-    if (omniState.kind === "detected") {
-      void handleAction();
-      return;
-    }
-    if (omniState.kind === "batch") {
-      void handleBatchDownload();
+    if (omniState.kind === "detected" || omniState.kind === "batch") {
+      void submitDownloads();
       return;
     }
     const trimmed = url.trim();
@@ -1173,7 +1191,7 @@
       void detectPlatform(trimmed);
       return;
     }
-    handleAnalyze();
+    handleInput(true);
   }
 
   async function handleDroppedPaths(paths: string[]) {
@@ -1316,7 +1334,8 @@
     try {
       await navigator.clipboard.writeText(message);
       errorCopied = true;
-      setTimeout(() => { errorCopied = false; }, 1600);
+      clearTimeout(errorCopyTimer);
+      errorCopyTimer = setTimeout(() => { errorCopied = false; }, 1600);
     } catch {}
   }
 
@@ -1337,7 +1356,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="home" class:home--advanced={advancedMode} role="region" aria-label={$t("home.inspector_title") as string} tabindex="0" onkeydown={scrollHomeByPage}>
+<div class="home" class:home--advanced={advancedMode} class:home--playlist={omniState.kind === "detected" && omniState.info.content_type === "playlist"} role="region" aria-label={$t("home.inspector_title") as string} tabindex="0" onkeydown={scrollHomeByPage}>
   <div class="home-backdrop" aria-hidden="true"></div>
   <h1 class="sr-only">{$t("home.sr_title")}</h1>
 
@@ -1363,7 +1382,7 @@
       {#if externalNotice}
         <div class="external-card">
           <span class="external-title">{$t('omnibox.external_url_ready')}</span>
-          <span class="external-url">{externalNotice.url}</span>
+          <span class="external-url" dir="ltr">{externalNotice.url}</span>
           <button class="dismiss-btn" onclick={() => { externalNotice = null; }} aria-label={$t('common.close')}>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
           </button>
@@ -1376,7 +1395,7 @@
         {busy}
         {busyLabel}
         showSubmit={omniState.kind === "idle"}
-        onInput={() => handleInput()}
+        onInput={(pasted) => handleInput(false, pasted)}
         onSubmit={handleSubmit}
         onMore={handleMore}
       />
@@ -1420,10 +1439,8 @@
             })}
           </a>
         {/if}
-        {#if !firstRun}
-          {@const mcpHint = splitLink($t("home.mcp_hint") as string)}
-          <p class="first-terms">{mcpHint.before}<a href="/settings?tab=ai&section=connect" class="inline-link">{mcpHint.link}</a>{mcpHint.after}</p>
-        {/if}
+        {@const mcpHint = splitLink($t("home.mcp_hint") as string)}
+        <p class="mcp-hint">{mcpHint.before}<a href="/settings?tab=ai&section=connect" class="inline-link">{mcpHint.link}</a>{mcpHint.after}</p>
       {:else if omniState.kind === "batch"}
         <div class="batch-panel">
           <p class="state-line">{$t(pluralKey("omnibox.batch_detected", omniState.urls.length), { count: omniState.urls.length })}</p>
@@ -1441,7 +1458,9 @@
             <input type="checkbox" bind:checked={thumbnailsOnly} />
             <span>{$t("omnibox.batch_thumbnails_only")}</span>
           </label>
-          <button class="download-primary-btn" onclick={handleBatchDownload}>{$t("omnibox.batch_download_all", { count: omniState.urls.length })}</button>
+          <button class="download-primary-btn" disabled={submitting} onclick={submitDownloads}>
+            {omniState.urls.length === 1 ? $t("omnibox.retry") : $t("omnibox.batch_download_all", { count: omniState.urls.length })}
+          </button>
         </div>
       {:else if omniState.kind === "search-results"}
         <p class="state-line">{$t("omnibox.search_results", { query: url.trim() })}</p>
@@ -1482,7 +1501,7 @@
           <details class="error-details">
             <summary>{$t("omnibox.error_details")}</summary>
             <div class="error-raw">
-              <code>{omniState.message}</code>
+              <code dir="ltr">{omniState.message}</code>
               <button type="button" class="quiet-link" onclick={() => omniState.kind === "error" && copyErrorDetails(omniState.message)}>
                 {errorCopied ? $t("omnibox.error_copied") : $t("omnibox.error_copy")}
               </button>
@@ -1513,15 +1532,18 @@
             {#if playlistLoading}
               <div class="playlist-status"><span class="feedback-spinner"></span> {$t('omnibox.playlist_loading')}</div>
             {:else if playlistEntries.length === 0}
-              <span class="playlist-status">{$t('omnibox.playlist_empty')}</span>
+              <div class="playlist-status" role="status">
+                <span>{$t('omnibox.playlist_empty')}</span>
+                <button type="button" class="playlist-link" onclick={() => loadPlaylistEntries(url.trim())}>{$t('omnibox.retry')}</button>
+              </div>
             {:else}
               <ul class="playlist-list">
                 {#each playlistEntries as entry (entry.index)}
                   <li>
                     <label class="playlist-item">
                       <input type="checkbox" checked={selectedPlaylistItems.has(entry.index)} onchange={() => togglePlaylistItem(entry.index)} />
-                      <span class="playlist-idx">{entry.index}.</span>
-                      <span class="playlist-title">{entry.title}</span>
+                      <span class="playlist-idx" dir="ltr">{entry.index}.</span>
+                      <span class="playlist-title" dir="auto">{entry.title}</span>
                     </label>
                   </li>
                 {/each}
@@ -1570,10 +1592,10 @@
               </button>
             {:else}
               <div class="remote-clip-row">
-                <span class="playlist-count">
+                <span class="playlist-count" dir="ltr">
                   {remoteClipProbe.format.toUpperCase()} · {Math.round(remoteClipProbe.duration_seconds)}s · {formatBytes(remoteClipProbe.total_bytes)}
                 </span>
-                <div class="timerange-inputs">
+                <div class="timerange-inputs" dir="ltr">
                   <input class="timerange-input" type="number" min="0" step="1" bind:value={remoteClipStart} aria-label={$t("omnibox.timerange_start") as string} />
                   <span class="timerange-sep" aria-hidden="true">—</span>
                   <input class="timerange-input" type="number" min="1" step="1" bind:value={remoteClipEnd} aria-label={$t("omnibox.timerange_end") as string} />
@@ -1591,12 +1613,10 @@
             <button type="button" class="cookie-hint-link" onclick={() => goto("/settings?tab=cookies")}>{$t("omnibox.cookie_hint_action")}</button>
           </p>
         {/if}
-          {@const playlistBlocked = wantsList(omniState.info) && (playlistEntries.length > 0 ? selectedPlaylistItems.size === 0 : !!videoOrList)}
-          {@const torrentBlocked = torrentEntries.length > 0 && selectedTorrentFiles.size === 0}
           {#if omniState.info.platform === "bilibili"}
             <BilibiliPreviewExtras {url} accountSlug={selectedCookieSlug && selectedCookieSlug !== "_anonymous" ? selectedCookieSlug : null} />
           {/if}
-          <button class="download-primary-btn" disabled={playlistBlocked || torrentBlocked} onclick={handleAction}>{downloadLabel(omniState.info)}</button>
+          <button class="download-primary-btn" disabled={submitting || downloadBlocked} onclick={submitDownloads}>{downloadLabel(omniState.info)}</button>
           {#if omniState.info.platform !== "direct_file" && omniState.info.platform !== "p2p"}
             <details class="options-panel">
               <summary class="options-toggle">{$t('omnibox.options')}</summary>
@@ -1613,13 +1633,13 @@
                     {#if omniState.info.platform === "vimeo" || omniState.info.platform === "generic"}
                       <div class="referer-input-wrapper">
                         <label class="referer-label" for="referer-input">{$t('omnibox.referer_label')}</label>
-                        <input id="referer-input" class="referer-input" type="text" placeholder={$t('omnibox.referer_placeholder')} bind:value={referer} spellcheck="false" />
+                        <input id="referer-input" dir="ltr" class="referer-input" type="text" placeholder={$t('omnibox.referer_placeholder')} bind:value={referer} spellcheck="false" />
                       </div>
                     {/if}
                     {#if omniState.info.content_type !== "playlist"}
                       <div class="timerange-wrapper">
                         <span class="timerange-label">{$t('omnibox.timerange_label')}</span>
-                        <div class="timerange-inputs">
+                        <div class="timerange-inputs" dir="ltr">
                           <input class="timerange-input" type="text" placeholder={$t('omnibox.timerange_start')} bind:value={clipStart} spellcheck="false" inputmode="numeric" aria-label={$t('omnibox.timerange_start') as string} />
                           <span class="timerange-sep" aria-hidden="true">—</span>
                           <input class="timerange-input" type="text" placeholder={$t('omnibox.timerange_end')} bind:value={clipEnd} spellcheck="false" inputmode="numeric" aria-label={$t('omnibox.timerange_end') as string} />
@@ -1637,7 +1657,7 @@
                           <button type="button" class="schedule-preset" onclick={() => { scheduleAt = ""; scheduleStop = ""; }}>{$t('omnibox.schedule_clear')}</button>
                         {/if}
                       </div>
-                      <div class="timerange-inputs schedule-row">
+                      <div class="timerange-inputs schedule-row" dir="ltr">
                         <input class="timerange-input schedule-date" type="date" value={schedulePart(scheduleAt, "date")} oninput={(e) => { scheduleAt = withSchedulePart(scheduleAt, "date", e.currentTarget.value); }} aria-label={$t('omnibox.schedule_start') as string} />
                         <input class="timerange-input schedule-time" type="time" step="60" value={schedulePart(scheduleAt, "time")} oninput={(e) => { scheduleAt = withSchedulePart(scheduleAt, "time", e.currentTarget.value); }} aria-label={$t('omnibox.schedule_start') as string} />
                         <span class="timerange-sep" aria-hidden="true">—</span>
@@ -1648,7 +1668,7 @@
                     </div>
                     <FormatSelector
                       platform={omniState.info.platform}
-                      isPlaylist={omniState.info.content_type === "playlist"}
+                      isPlaylist={wantsList(omniState.info)}
                       bind:formats
                       bind:selectedFormatId
                       bind:selectedAudioLanguage
@@ -2057,6 +2077,20 @@
     padding-top: clamp(24px, 6vh, 64px);
   }
 
+  .home--playlist {
+    padding-top: clamp(12px, 4vh, 40px);
+  }
+
+  @media (max-height: 800px) {
+    .home--playlist .home-art {
+      display: none;
+    }
+
+    .home--playlist .playlist-list {
+      max-height: clamp(84px, 100vh - 450px, 220px);
+    }
+  }
+
   .home-backdrop {
     position: absolute;
     inset: 0;
@@ -2136,6 +2170,18 @@
   .first-terms {
     font-size: 12px;
     color: var(--text-dim);
+  }
+
+  .mcp-hint {
+    text-align: center;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    margin: 0;
+  }
+
+  .mcp-hint .inline-link {
+    color: var(--accent-text);
+    font-weight: 600;
   }
 
   .inline-link {
@@ -2282,7 +2328,7 @@
     gap: 10px;
     margin-top: 8px;
     padding: 10px 12px;
-    text-align: left;
+    text-align: start;
     border-radius: var(--radius-md);
     background: var(--fill-1);
   }
@@ -2384,6 +2430,7 @@
     cursor: pointer;
   }
 
+  :global([dir="rtl"]) .back-link svg { transform: scaleX(-1); }
   .back-link:hover { color: var(--text); background: var(--fill-1); }
 
   .adv-title {

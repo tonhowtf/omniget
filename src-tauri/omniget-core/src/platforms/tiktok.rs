@@ -375,6 +375,59 @@ impl TikTokDownloader {
     fn extract_duration(detail: &serde_json::Value) -> Option<f64> {
         detail.pointer("/video/duration").and_then(|v| v.as_f64())
     }
+
+    fn ytdlp_target(
+        info: &MediaInfo,
+        mode: Option<&str>,
+        page_url: Option<&str>,
+    ) -> Option<String> {
+        let quality = info.available_qualities.first()?;
+        if quality.format == "ytdlp" {
+            return Some(quality.url.clone());
+        }
+        if mode != Some("audio") || info.media_type == MediaType::Audio {
+            return None;
+        }
+
+        // Native downloads save the whole MP4 or photo set. Extract audio from the post instead.
+        if let Some(page) = page_url.filter(|page| Self::extract_post_id(page).is_some()) {
+            if let Ok(url) = url::Url::parse(page) {
+                if matches!(url.scheme(), "https" | "http")
+                    && url
+                        .host_str()
+                        .is_some_and(|host| host == "tiktok.com" || host.ends_with(".tiktok.com"))
+                {
+                    return Some(page.to_string());
+                }
+            }
+        }
+
+        // The desktop queue may only retain the native tiktok_<author>_<post_id> title.
+        let post_id = info
+            .title
+            .strip_prefix("tiktok_")
+            .and_then(|title| title.rsplit_once('_'))
+            .map(|(_, id)| id)
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+        if let Some(id) = post_id {
+            let kind = match info.media_type {
+                MediaType::Photo | MediaType::Carousel => "photo",
+                _ => "video",
+            };
+            let author = if !info.author.is_empty()
+                && info
+                    .author
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'))
+            {
+                &info.author
+            } else {
+                "i"
+            };
+            return Some(format!("https://www.tiktok.com/@{author}/{kind}/{id}"));
+        }
+        (quality.format == "tiktok_direct").then(|| quality.url.clone())
+    }
 }
 
 #[async_trait]
@@ -504,28 +557,33 @@ impl PlatformDownloader for TikTokDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
-        if let Some(quality) = info.available_qualities.first() {
-            if quality.format == "ytdlp" {
-                let ytdlp_path = crate::core::ytdlp::ensure_ytdlp().await?;
-                return crate::core::ytdlp::download_video(
-                    &ytdlp_path,
-                    &quality.url,
-                    &opts.output_dir,
-                    None,
-                    progress,
-                    opts.download_mode.as_deref(),
-                    opts.format_id.as_deref(),
-                    opts.filename_template.as_deref(),
-                    opts.referer.as_deref().or(Some("https://www.tiktok.com/")),
-                    opts.cancel_token.clone(),
-                    None,
-                    opts.concurrent_fragments,
-                    false,
-                    &[],
-                    opts.audio_format.as_deref(),
-                )
-                .await;
-            }
+        if let Some(target) = Self::ytdlp_target(
+            info,
+            opts.download_mode.as_deref(),
+            opts.page_url.as_deref(),
+        ) {
+            let ytdlp_path = match &opts.ytdlp_path {
+                Some(path) => path.clone(),
+                None => crate::core::ytdlp::ensure_ytdlp().await?,
+            };
+            return crate::core::ytdlp::download_video(
+                &ytdlp_path,
+                &target,
+                &opts.output_dir,
+                None,
+                progress,
+                opts.download_mode.as_deref(),
+                opts.format_id.as_deref(),
+                opts.filename_template.as_deref(),
+                opts.referer.as_deref().or(Some("https://www.tiktok.com/")),
+                opts.cancel_token.clone(),
+                None,
+                opts.concurrent_fragments,
+                false,
+                opts.custom_ytdlp_args.as_deref().unwrap_or_default(),
+                opts.audio_format.as_deref(),
+            )
+            .await;
         }
 
         let cookies = self.captured_cookies.lock().await.clone();
@@ -694,6 +752,59 @@ fn fallback_error(native: anyhow::Error, engine: anyhow::Error) -> anyhow::Error
 #[cfg(test)]
 mod fallback_tests {
     use super::*;
+
+    #[test]
+    fn audio_only_extracts_from_the_post_instead_of_saving_the_native_video() {
+        let mut info = MediaInfo {
+            title: "tiktok_example_user_123456".into(),
+            author: "example_user".into(),
+            platform: "tiktok".into(),
+            duration_seconds: None,
+            thumbnail_url: None,
+            available_qualities: vec![VideoQuality {
+                label: "best".into(),
+                width: 0,
+                height: 0,
+                url: "https://cdn.example/clip.mp4".into(),
+                format: "tiktok_direct".into(),
+            }],
+            media_type: MediaType::Video,
+            file_size_bytes: None,
+        };
+        let target = TikTokDownloader::ytdlp_target;
+        assert_eq!(target(&info, None, None), None);
+        assert_eq!(target(&info, Some("auto"), None), None);
+        assert_eq!(
+            target(&info, Some("audio"), None).as_deref(),
+            Some("https://www.tiktok.com/@example_user/video/123456")
+        );
+        info.media_type = MediaType::Carousel;
+        info.available_qualities[0].format = "jpg".into();
+        assert_eq!(
+            target(&info, Some("audio"), None).as_deref(),
+            Some("https://www.tiktok.com/@example_user/photo/123456")
+        );
+        assert_eq!(target(&info, Some("auto"), None), None);
+
+        info.media_type = MediaType::Video;
+        info.available_qualities[0].format = "tiktok_direct".into();
+        info.title = "old cached title".into();
+        let page = "https://www.tiktok.com/@example_user/video/123456";
+        assert_eq!(
+            target(&info, Some("audio"), Some(page)).as_deref(),
+            Some(page)
+        );
+        let unrelated_page = "https://nottiktok.com/@example_user/video/123456";
+        assert_eq!(
+            target(&info, Some("audio"), Some(unrelated_page)).as_deref(),
+            Some("https://cdn.example/clip.mp4")
+        );
+        info.available_qualities[0].format = "ytdlp".into();
+        info.available_qualities[0].url = page.into();
+        assert_eq!(target(&info, Some("audio"), None).as_deref(), Some(page));
+        assert_eq!(target(&info, Some("auto"), None).as_deref(), Some(page));
+    }
+
     #[test]
     fn engine_statement_survives_the_native_failure() {
         let e = fallback_error(

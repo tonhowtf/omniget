@@ -68,12 +68,16 @@ pub fn parse_url(url_str: &str) -> Option<ParsedUrl> {
 }
 
 fn parse_youtube(parsed: &url::Url, segments: &[&str]) -> (Option<String>, ParsedContentType) {
+    let list_id = parsed
+        .query_pairs()
+        .find(|(k, value)| k == "list" && !value.is_empty())
+        .map(|(_, v)| v.into_owned());
     if let Some(v) = parsed
         .query_pairs()
-        .find(|(k, _)| k == "v")
+        .find(|(k, value)| k == "v" && !value.is_empty())
         .map(|(_, v)| v.to_string())
     {
-        if parsed.query_pairs().any(|(k, _)| k == "list") {
+        if list_id.is_some() {
             return (Some(v), ParsedContentType::Playlist);
         }
         return (Some(v), ParsedContentType::Video);
@@ -82,7 +86,7 @@ fn parse_youtube(parsed: &url::Url, segments: &[&str]) -> (Option<String>, Parse
     if let Some(host) = parsed.host_str() {
         if host.contains("youtu.be") {
             let id = segments.first().map(|s| s.to_string());
-            if parsed.query_pairs().any(|(k, _)| k == "list") {
+            if list_id.is_some() {
                 return (id, ParsedContentType::Playlist);
             }
             return (id, ParsedContentType::Video);
@@ -99,11 +103,9 @@ fn parse_youtube(parsed: &url::Url, segments: &[&str]) -> (Option<String>, Parse
         return (id, ParsedContentType::Video);
     }
 
-    if segments.first() == Some(&"playlist") {
-        let list_id = parsed
-            .query_pairs()
-            .find(|(k, _)| k == "list")
-            .map(|(_, v)| v.to_string());
+    if segments.first() == Some(&"playlist")
+        || (segments.first() == Some(&"watch") && list_id.is_some())
+    {
         return (list_id, ParsedContentType::Playlist);
     }
 
@@ -370,6 +372,13 @@ mod link_shape_tests {
 
     #[test]
     fn video_inside_a_list_is_offered_as_a_list_on_both_hosts() {
+        let list = parse_url("https://www.youtube.com/watch?list=PL1").unwrap();
+        assert_eq!(list.content_id.as_deref(), Some("PL1"));
+        assert_eq!(list.content_type, ParsedContentType::Playlist);
+        assert_eq!(
+            kind("https://www.youtube.com/watch?v=abc&list="),
+            ParsedContentType::Video
+        );
         assert!(matches!(
             kind("https://www.youtube.com/watch?v=abc&list=RDabc"),
             ParsedContentType::Playlist

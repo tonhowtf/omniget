@@ -1811,6 +1811,10 @@ async fn host_slot_unless_cancelled(
     }
 }
 
+fn needs_history_downloader(downloader: &dyn PlatformDownloader, platform: &str) -> bool {
+    downloader.name() == "external" && platform != "mcp_worker"
+}
+
 async fn spawn_download_inner(
     app: tauri::AppHandle,
     queue: Arc<tokio::sync::Mutex<DownloadQueue>>,
@@ -1889,7 +1893,7 @@ async fn spawn_download_inner(
         )
     };
 
-    if downloader.name() == "external" && platform_name != "mcp_worker" {
+    if needs_history_downloader(&*downloader, &platform_name) {
         let app_state = app.state::<crate::AppState>();
         match crate::core::url_resolver::resolve_downloader(&app_state.registry, &url).await {
             Some(resolved) => {
@@ -2842,7 +2846,11 @@ async fn spawn_download_inner(
                 .and_then(|h| h.parse::<u64>().ok());
             let audio_only =
                 opts.download_mode.as_deref() == Some("audio") && dl.file_path.is_file();
-            if ceiling.is_some() || audio_only || external_intent.is_some() {
+            let instagram_carousel = platform_name == "instagram"
+                && info.media_type == crate::models::media::MediaType::Carousel
+                && info.available_qualities.len() > 1;
+            if (ceiling.is_some() && !instagram_carousel) || audio_only || external_intent.is_some()
+            {
                 let probe = if let Some(intent) = external_intent.as_ref() {
                     match intent.destination_identity.as_ref() {
                         Some(identity) => {
@@ -2930,12 +2938,23 @@ async fn spawn_download_inner(
                 }
             }
 
-            let final_size = tokio::fs::metadata(&dl.file_path)
-                .await
-                .map(|m| m.len())
-                .unwrap_or(dl.file_size_bytes);
+            let final_size = if instagram_carousel {
+                dl.file_size_bytes
+            } else {
+                tokio::fs::metadata(&dl.file_path)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(dl.file_size_bytes)
+            };
             let state = {
                 let mut q = queue.lock().await;
+                if instagram_carousel {
+                    if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                        item.kind = Some(QueueKind::Generic);
+                        item.downloaded_bytes = final_size;
+                        item.total_bytes = Some(final_size);
+                    }
+                }
                 if platform_name == "magnet" && dl.torrent_id.is_some() {
                     q.mark_seeding(
                         item_id,
@@ -3483,6 +3502,52 @@ mod source_url_tests {
     fn a_link_saved_redacted_is_reported_as_expired_not_opened() {
         let err = openable_source_url(&redact_url(PRIVATE)).unwrap_err();
         assert!(err.starts_with("LINK_EXPIRED"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod history_retry_tests {
+    use super::*;
+    use crate::core::queue_history::HistoryEntry;
+    use omniget_core::core::registry::PlatformRegistry;
+
+    #[tokio::test]
+    async fn restored_retry_selects_the_registered_downloader() -> Result<(), String> {
+        let mut queue = DownloadQueue::new(1);
+        let entry = HistoryEntry {
+            id: 71,
+            url: "https://media.example.org/v2/playlist/example/playlist.json".into(),
+            title: "Example".into(),
+            platform: "generic".into(),
+            file_path: None,
+            file_size_bytes: None,
+            total_bytes: None,
+            success: false,
+            error: Some("NoopDownloader cannot fetch media info".into()),
+            completed_at: 1,
+            thumbnail_url: None,
+            kind: Some(QueueKind::Video),
+        };
+        assert!(queue.hydrate_entry(&entry, true));
+        queue.retry(entry.id)?;
+        let item = &queue.items[0];
+        assert_eq!(item.status, QueueStatus::Queued);
+        let mut registry = PlatformRegistry::new();
+        let generic: Arc<dyn PlatformDownloader> =
+            Arc::new(omniget_core::platforms::GenericYtdlpDownloader::new());
+        registry.register(generic.clone());
+        assert!(needs_history_downloader(&*item.downloader, &item.platform));
+        assert!(!needs_history_downloader(&*item.downloader, "mcp_worker"));
+        let selected = crate::core::url_resolver::resolve_downloader(&registry, &item.url)
+            .await
+            .ok_or("missing downloader for retry")?;
+        assert_eq!(selected.platform_name, "generic");
+        assert!(Arc::ptr_eq(&selected.downloader, &generic));
+        assert!(!needs_history_downloader(
+            &*selected.downloader,
+            &selected.platform_name
+        ));
+        Ok(())
     }
 }
 

@@ -434,6 +434,8 @@ pub fn run() {
                 let s = storage::config::load_settings(window.app_handle());
                 if s.exit_on_close && !s.run_in_background {
                     tray::request_quit(window.app_handle());
+                } else if cfg!(windows) && window.app_handle().tray_by_id("main-tray").is_none() {
+                    let _ = window.minimize();
                 } else {
                     let _ = window.hide();
                 }
@@ -539,7 +541,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let settings = storage::settings_repository::global().settings();
     core::http_client::init_proxy(settings.proxy.clone());
-    core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
     omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
     core::http_fetcher::set_global_max_concurrent_segments(
         settings.advanced.max_concurrent_segments as usize,
@@ -944,12 +945,22 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         crate::commands::settings::autostart_wanted(&storage::config::load_settings(app.handle())),
     );
 
-    let hidden = launched_hidden(app.handle());
+    use omniget_core::core::app_launch::{startup_visibility, StartupVisibility};
+    let args: Vec<String> = std::env::args().collect();
+    let tray_available = !cfg!(windows) || app.tray_by_id("main-tray").is_some();
+    let visibility = startup_visibility(&args, settings.start_minimized, tray_available);
+    let hidden = visibility == StartupVisibility::Hidden;
+    if visibility == StartupVisibility::Minimized {
+        if let Some(window) = app.get_webview_window("main") {
+            if let Err(error) = window.show().and_then(|_| window.minimize()) {
+                tracing::warn!("[startup] could not minimize to the taskbar: {error}");
+            }
+        }
+    }
     if hidden {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.hide();
         }
-        let args: Vec<String> = std::env::args().collect();
         let has = |flag: &str| args.iter().any(|a| a == flag);
         crate::llm_audit::app_started_hidden(
             if has(omniget_core::core::app_launch::BACKGROUND_FLAG) {
