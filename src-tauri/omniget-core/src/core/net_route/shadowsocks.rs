@@ -191,8 +191,9 @@ pub async fn connect<S>(server: S, route: &Route, target: &Target) -> anyhow::Re
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
+    let password = route.required_password()?;
     let m = method(route.cipher.as_deref().unwrap_or(""))?;
-    let master = master_key(m, route.password.as_deref().unwrap_or(""))?;
+    let master = master_key(m, password)?;
     let mut salt = vec![0u8; m.key_len];
     rand::rng().fill(&mut salt[..]);
     let mut enc = Cipher::new(m.algo, &session_key(m, &master, &salt)?)?;

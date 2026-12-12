@@ -30,6 +30,9 @@ impl std::fmt::Display for Target {
 }
 
 pub async fn open(route: &Route, target: &Target, prefer_doh: bool) -> anyhow::Result<BoxStream> {
+    if matches!(route.kind, RouteKind::Shadowsocks | RouteKind::Trojan) {
+        route.required_password()?;
+    }
     let fut = async {
         match route.kind {
             RouteKind::Direct => {

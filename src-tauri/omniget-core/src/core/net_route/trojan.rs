@@ -10,10 +10,11 @@ use super::route::Route;
 use super::tunnel::{socks_addr, BoxStream, Target};
 
 pub async fn connect(tcp: TcpStream, route: &Route, target: &Target) -> anyhow::Result<BoxStream> {
+    let password = route.required_password()?;
     let sni = route.sni.clone().unwrap_or_else(|| route.host.clone());
     let mut tls = tls_connect(tcp, &sni, route.insecure).await?;
     let mut head = Vec::with_capacity(96);
-    let hash = Sha224::digest(route.password.as_deref().unwrap_or("").as_bytes());
+    let hash = Sha224::digest(password.as_bytes());
     head.extend_from_slice(hex::encode(hash).as_bytes());
     head.extend_from_slice(b"\r\n\x01");
     head.extend(socks_addr(target));
