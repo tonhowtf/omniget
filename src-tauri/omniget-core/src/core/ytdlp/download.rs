@@ -17,6 +17,35 @@ pub(super) fn audio_output_args(target: &str, automatic: bool, ffmpeg: bool) -> 
     args
 }
 
+fn append_embedding_args(
+    args: &mut Vec<String>,
+    ffmpeg: bool,
+    audio_only: bool,
+    metadata: bool,
+    thumbnail: bool,
+) {
+    if !ffmpeg {
+        let line = "[omniget] FFmpeg unavailable, saving original media without embedded tags, chapters or artwork";
+        if let Some(id) = log_hook::current_download_id() {
+            log_hook::emit_log(id, line);
+        }
+        return;
+    }
+    if metadata {
+        args.push("--embed-metadata".into());
+    }
+    if !audio_only {
+        args.push("--embed-chapters".into());
+    }
+    if thumbnail {
+        args.extend([
+            "--embed-thumbnail".into(),
+            "--convert-thumbnails".into(),
+            "jpg".into(),
+        ]);
+    }
+}
+
 pub(super) fn parse_destination_line(line: &str) -> Option<String> {
     let line = line.trim();
 
@@ -659,18 +688,16 @@ pub async fn download_video(
         base_args.push("--split-chapters".to_string());
     }
 
-    if embed_metadata_enabled() {
-        base_args.push("--embed-metadata".to_string());
-    }
-
-    if !is_audio_only && !thumbnails_only {
-        base_args.push("--embed-chapters".to_string());
-    }
-
-    if embed_thumbnail_enabled() {
-        base_args.push("--embed-thumbnail".to_string());
-        base_args.push("--convert-thumbnails".to_string());
-        base_args.push("jpg".to_string());
+    if !thumbnails_only {
+        append_embedding_args(
+            &mut base_args,
+            ffmpeg_available,
+            is_audio_only,
+            embed_metadata_enabled(),
+            embed_thumbnail_enabled(),
+        );
+    } else if ffmpeg_available && embed_thumbnail_enabled() {
+        base_args.extend(["--convert-thumbnails".into(), "jpg".into()]);
     }
 
     if let Some(rate) = speed_limit_value() {
@@ -735,10 +762,10 @@ pub async fn download_video(
             "--sub-format".to_string(),
             "best".to_string(),
         ]);
-        if !keep_vtt_setting() {
+        if ffmpeg_available && !keep_vtt_setting() {
             args.extend(["--convert-subs".to_string(), "srt".to_string()]);
         }
-        if !is_audio_only {
+        if ffmpeg_available && !is_audio_only {
             args.push("--embed-subs".to_string());
         }
         args
@@ -985,7 +1012,9 @@ pub async fn download_video(
         let _ = line_reader.await;
         let stderr_content = stderr_reader.await.unwrap_or_default();
 
-        if !thumbnails_only && mode != "mute" && skipped_audio_merge(&stderr_content) {
+        if (!status.success() && missing_postprocessor(&stderr_content))
+            || (!thumbnails_only && mode != "mute" && skipped_audio_merge(&stderr_content))
+        {
             return Err(anyhow!(
                 "FFmpeg not found. Install FFmpeg to download this format."
             ));
@@ -1949,8 +1978,40 @@ fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
     }
 }
 
+fn missing_postprocessor(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.contains("postprocessing:")
+            && (line.contains("ffmpeg not found") || line.contains("ffprobe not found"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_ffmpeg_keeps_original_media_and_required_format_options() {
+        let mut args = vec!["-f".into(), "best".into()];
+        super::append_embedding_args(&mut args, false, false, true, true);
+        assert_eq!(args, ["-f", "best"]);
+        super::append_embedding_args(&mut args, true, false, true, true);
+        assert_eq!(
+            &args[2..],
+            [
+                "--embed-metadata",
+                "--embed-chapters",
+                "--embed-thumbnail",
+                "--convert-thumbnails",
+                "jpg"
+            ]
+        );
+        assert!(super::missing_postprocessor(
+            "ERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location."
+        ));
+        assert!(!super::missing_postprocessor(
+            "ERROR: Postprocessing: Error opening input file. File not found."
+        ));
+    }
+
     #[tokio::test]
     #[ignore = "needs ffmpeg with libvpx"]
     async fn a_file_in_a_codec_editors_reject_is_converted_to_h264_and_aac() {
