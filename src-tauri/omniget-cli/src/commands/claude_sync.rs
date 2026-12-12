@@ -6,6 +6,7 @@ use omniget_core::core::llm::cli_runtime::accounts::{
     default_profile_dir, AccountStore, CliAccount, CliKind, SHARE_LINK,
 };
 use serde_json::{Map, Value};
+#[cfg(any(target_os = "macos", test))]
 use sha2::{Digest, Sha256};
 
 const HOOK_MARK: &str = "# omniget: conta principal do Claude Code";
@@ -185,7 +186,7 @@ fn base_path() -> Option<PathBuf> {
     omniget_core::core::paths::app_data_dir().map(|d| d.join("llm").join("claude-sync.json"))
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 fn keychain_service(config_dir: &Path) -> String {
     if config_dir.as_os_str().is_empty() {
         return "Claude Code-credentials".to_string();
