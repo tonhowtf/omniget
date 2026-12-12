@@ -2,14 +2,13 @@
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import { useEngine } from "$lib/canvas/engine.svelte";
-  import { isTerminalKind, type CanvasNode } from "$lib/canvas/model/types";
+  import { GRID, isTerminalKind, type CanvasNode, type Rect } from "$lib/canvas/model/types";
   import { nodeKind } from "$lib/canvas/nodes/registry";
   import { agentStates, stateVar } from "$lib/canvas/state/agents.svelte";
   import Icon from "../chrome/Icon.svelte";
   import BlurCover from "../chrome/BlurCover.svelte";
   import DrawingTexts from "./DrawingTexts.svelte";
   import { canvasPrefs } from "$lib/canvas/prefs.svelte";
-  import type { Rect } from "$lib/canvas/model/types";
   import type { DockEdge, DockedPanel } from "$lib/canvas/panels/panels.svelte";
 
   let { onready }: { onready?: (el: HTMLDivElement) => void } = $props();
@@ -120,6 +119,23 @@
     if (d) panels.setDockWidth(id, d.width, true);
   }
 
+  function gripKey(e: KeyboardEvent, dock: DockedPanel, width: number) {
+    if (resizing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    let next: number;
+    if (e.key === "Home") next = panels.snapWidth(0);
+    else if (e.key === "End") next = panels.snapWidth(engine.camera.vw);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const grow = e.key === "ArrowUp" || e.key === (dock.edge === "left" ? "ArrowRight" : "ArrowLeft");
+      const step = grow ? GRID : -GRID;
+      next = panels.snapWidth(width + step);
+      // WHY: The default width attracts the adjacent grid stops.
+      if (next === width) next = panels.snapWidth(width + step * 2);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (next !== dock.width) panels.setDockWidth(dock.nodeId, next);
+  }
+
   let raisedEl = $state<HTMLDivElement | null>(null);
 </script>
 
@@ -227,7 +243,7 @@
           <span class="icon"><Icon d={def.icon} size={14} /></span>
         {/if}
         <span class="title">{node.title || node.kind}</span>
-        <span class="bar-actions">
+        <span class="bar-actions" data-canvas-keys="own">
           {#if item.lifted}
             <button type="button" title={$t("canvas.panels.dockLeft", { default: "Dock left" })} onclick={() => panels.dock(node.id, "left")}>⇤</button>
             <button type="button" title={$t("canvas.panels.dockRight", { default: "Dock right" })} onclick={() => panels.dock(node.id, "right")}>⇥</button>
@@ -278,16 +294,26 @@
         </div>
       </div>
       {#if item.dock && !item.lifted}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="grip"
           data-canvas-chrome
+          data-canvas-keys="own"
+          role="slider"
+          tabindex="0"
+          aria-label={`${node.title || node.kind} · ${$t("canvas.files.sort.size")}`}
+          aria-valuemin={panels.snapWidth(0)}
+          aria-valuemax={Math.max(item.rect.w, panels.snapWidth(engine.camera.vw))}
+          aria-valuenow={item.rect.w}
+          aria-valuetext={`${Math.round(item.rect.w)} px`}
+          onkeydown={(e) => item.dock && gripKey(e, item.dock, item.rect.w)}
           style:left="{item.dock.edge === 'left' ? item.rect.x + item.rect.w - 3 : item.rect.x - 3}px"
           style:top="{item.bar.y}px"
           style:height="{item.rect.h + item.bar.h}px"
           onpointerdown={(e) => item.dock && gripDown(e, node.id, item.dock)}
           onpointermove={gripMove}
           onpointerup={gripUp}
+          onpointercancel={gripUp}
+          onlostpointercapture={gripUp}
         ></div>
       {/if}
     {/each}
@@ -365,13 +391,19 @@
     background: var(--hover, rgba(127, 127, 127, 0.16));
     color: var(--text);
   }
+  .bar-actions button:focus-visible,
+  .grip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
   .grip {
     position: absolute;
     width: 6px;
     cursor: col-resize;
     pointer-events: auto;
   }
-  .grip:hover {
+  .grip:hover,
+  .grip:focus-visible {
     background: color-mix(in srgb, var(--accent) 45%, transparent);
   }
   .dock-hint {

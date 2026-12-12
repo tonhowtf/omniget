@@ -67,12 +67,15 @@
     drag = null;
     seek(f * dur);
   }
-  function pkey(e: KeyboardEvent) {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      e.stopPropagation();
-      seek(mplayer.position + (e.key === "ArrowLeft" ? -5 : 5));
-    }
+  function sliderKey(e: KeyboardEvent, current: number, max: number, step: number, set: (value: number) => void) {
+    if (e.ctrlKey || e.metaKey || e.altKey || max <= 0) return;
+    const target = e.key === "Home" ? 0 : e.key === "End" ? max
+      : e.key === "ArrowLeft" || e.key === "ArrowDown" ? current - step
+      : e.key === "ArrowRight" || e.key === "ArrowUp" ? current + step : null;
+    if (target == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    set(Math.min(max, Math.max(0, target)));
   }
 
   function volAt(x: number) {
@@ -119,6 +122,7 @@
   <div class="pbar" class:floating class:open={ui.nowPlaying && !floating} role="region" aria-label={$t("tube.mplayer.player") as string}>
     <div
       class="prog"
+      dir="ltr"
       bind:this={bar}
       bind:clientWidth={barW}
       class:dragging={drag != null}
@@ -133,7 +137,7 @@
       onpointermove={pmove}
       onpointerup={pup}
       onpointerleave={() => drag == null && (hover = null)}
-      onkeydown={pkey}
+      onkeydown={(e) => sliderKey(e, mplayer.position, dur, 5, seek)}
     >
       <span class="track"><i class="fill" style:width="{pct}%"></i></span>
       <span class="knob" style:left="{pct}%"></span>
@@ -144,7 +148,7 @@
 
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div class="grid" role="presentation" onclick={clickBar}>
-      <div class="start">
+      <div class="start" dir="ltr">
         <button class="ib" onclick={prev} aria-label={$t("tube.player.prev") as string}><TIcon name="prev" size={22} /></button>
         <button class="ib play" onclick={toggle} aria-label={$t(mplayer.playing ? "tube.player.pause" : "tube.player.play") as string}>
           {#if mplayer.buffering && !mplayer.playing}
@@ -189,6 +193,7 @@
         <div class="vol" class:open={volOpen || volDrag} role="group" onpointerenter={() => (volOpen = true)} onpointerleave={() => (volOpen = false)}>
           <div
             class="vtrack"
+            dir="ltr"
             bind:this={volEl}
             role="slider"
             tabindex="0"
@@ -205,13 +210,7 @@
             onpointerup={() => (volDrag = false)}
             onfocus={() => (volOpen = true)}
             onblur={() => (volOpen = false)}
-            onkeydown={(e) => {
-              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                e.preventDefault();
-                e.stopPropagation();
-                setVolume(mplayer.volume + (e.key === "ArrowLeft" ? -0.05 : 0.05));
-              }
-            }}
+            onkeydown={(e) => sliderKey(e, mplayer.muted ? 0 : mplayer.volume, 1, 0.05, setVolume)}
           >
             <span class="vfill" style:width="{(mplayer.muted ? 0 : mplayer.volume) * 100}%"></span>
             <span class="vknob" style:left="{(mplayer.muted ? 0 : mplayer.volume) * 100}%"></span>

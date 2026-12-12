@@ -508,8 +508,14 @@
         {/if}
       </div>
       {#if showShell && termId}
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <pre class="shell-window" title={$t("canvas.chat.shell", { default: "Show terminal (⌘J)" })} onclick={() => onshell?.()}>{shellText}</pre>
+        {#if onshell}
+          <button type="button" class="shell-window" dir="ltr" data-canvas-keys="own"
+            aria-label={$t("canvas.chat.shell", { default: "Show terminal (⌘J)" })}
+            title={$t("canvas.chat.shell", { default: "Show terminal (⌘J)" })}
+            onclick={() => onshell?.()}>{shellText}</button>
+        {:else}
+          <pre class="shell-window" dir="ltr">{shellText}</pre>
+        {/if}
       {/if}
     {/if}
   </div>
@@ -618,6 +624,9 @@
     color: var(--text);
   }
   .shell-window {
+    width: 100%;
+    border: 0;
+    text-align: start;
     margin: 0;
     padding: 8px 10px;
     max-height: 180px;
@@ -627,11 +636,12 @@
     color: #d7d7db;
     font: 11px/1.35 var(--font-mono, ui-monospace, Menlo, monospace);
     white-space: pre;
-    cursor: pointer;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
   }
+  button.shell-window { cursor: pointer; }
+  button.shell-window:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
   .chevron {
     all: unset;
     display: grid;

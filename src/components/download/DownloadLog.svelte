@@ -112,7 +112,7 @@
   {#if showLast}
     <div class="log-last" title={lastLine}>
       <span class="log-last-dot" aria-hidden="true"></span>
-      <code>{lastLine}</code>
+      <code dir="ltr">{lastLine}</code>
     </div>
   {/if}
   <button
@@ -144,7 +144,7 @@
       {#if !lines.length && !loading}
         <div class="log-empty">{$t("downloads.log.empty")}</div>
       {:else}
-        <pre bind:this={preEl} onscroll={onScroll}>{lines.join("\n")}</pre>
+        <pre dir="ltr" bind:this={preEl} onscroll={onScroll}>{lines.join("\n")}</pre>
       {/if}
     </div>
   {/if}
@@ -192,7 +192,7 @@
     gap: 4px;
     height: 20px;
     padding: 0 6px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     background: transparent;
     border: none;
     border-radius: var(--radius-xs);

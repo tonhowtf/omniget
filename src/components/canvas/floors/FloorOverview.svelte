@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { t } from "$lib/i18n";
@@ -26,7 +26,8 @@
   let cursor = $state(0);
   let placed = false;
   let error = $state("");
-  let box: HTMLDivElement | undefined = $state();
+  let list: HTMLOListElement;
+  let closeButton: HTMLButtonElement;
 
   const stack = $derived([...floors].sort((a, b) => (a.isGround ? 1 : b.isGround ? -1 : b.createdAt.localeCompare(a.createdAt))));
 
@@ -42,23 +43,34 @@
         const i = stack.findIndex((x) => x.id === floorId);
         if (i >= 0) cursor = i;
         placed = true;
+      } else {
+        cursor = Math.min(cursor, Math.max(0, stack.length - 1));
       }
     } catch (e) {
       error = errorText(e);
     }
   }
 
-  let unlisten: UnlistenFn | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
-  onMount(async () => {
-    await refresh();
-    box?.focus();
-    unlisten = await listen(EVENT_FLOORS, () => void refresh());
-    timer = setInterval(() => void refresh(), 2000);
-  });
-  onDestroy(() => {
-    unlisten?.();
-    if (timer) clearInterval(timer);
+  onMount(() => {
+    const previous = document.activeElement;
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    list.focus();
+    void refresh();
+    void listen(EVENT_FLOORS, () => void refresh()).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch((e) => { if (!disposed) error = errorText(e); });
+    const timer = setInterval(() => void refresh(), 2000);
+    return () => {
+      disposed = true;
+      unlisten?.();
+      clearInterval(timer);
+      const active = document.activeElement;
+      if (previous instanceof HTMLElement && previous.isConnected && (active === list || active === closeButton || active === document.body)) {
+        previous.focus();
+      }
+    };
   });
 
   function pick(id: string) {
@@ -67,19 +79,22 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
+    if (e.defaultPrevented) return;
+    if (e.key === "Tab") {
+      e.preventDefault();
+      (e.target === list ? closeButton : list).focus();
+    } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       onClose();
-    } else if (e.key === "ArrowUp") {
+    } else if (e.target === list && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
       e.preventDefault();
       e.stopPropagation();
-      cursor = Math.max(0, cursor - 1);
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      e.stopPropagation();
-      cursor = Math.min(stack.length - 1, cursor + 1);
-    } else if (e.key === "Enter") {
+      const last = Math.max(0, stack.length - 1);
+      cursor = e.key === "Home" ? 0 : e.key === "End" ? last
+        : Math.max(0, Math.min(last, cursor + (e.key === "ArrowDown" ? 1 : -1)));
+      list.children[cursor]?.scrollIntoView({ block: "nearest" });
+    } else if (e.target === list && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
       e.stopPropagation();
       const f = stack[cursor];
@@ -95,18 +110,22 @@
 <div
   class="overview"
   data-canvas-chrome
+  data-canvas-keys="own"
   role="dialog"
+  aria-modal="true"
   aria-label={$t("canvas.floors.overview.title", { default: "Floors" })}
   tabindex="-1"
-  bind:this={box}
   onkeydown={onkey}
 >
   <header>
     <h3>{$t("canvas.floors.overview.title", { default: "Floors" })}</h3>
     <span class="hint">{$t("canvas.floors.overview.hint", { default: "↑ ↓ to move, Enter to go, Esc to close" })}</span>
+    <button type="button" bind:this={closeButton} onclick={onClose} aria-label={$t("common.close")}>×</button>
   </header>
   {#if error}<p class="error">{error}</p>{/if}
-  <ol class="stack" role="listbox" tabindex="-1" aria-activedescendant={stack[cursor] ? `floor-${stack[cursor].id}` : undefined}>
+  <ol class="stack" role="listbox" tabindex="0" bind:this={list}
+    aria-label={$t("canvas.floors.overview.title", { default: "Floors" })}
+    aria-activedescendant={stack[cursor] ? `floor-${stack[cursor].id}` : undefined}>
     {#each stack as f, i (f.id)}
       {@const a = activity[f.id]}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -131,7 +150,7 @@
         <div class="label">
           <strong>{f.isGround ? $t("canvas.floors.ground", { default: "Ground" }) : f.name}</strong>
           <span class="muted">
-            {#if f.branch}<code>{f.branch}</code>{/if}
+            {#if f.branch}<code dir="ltr">{f.branch}</code>{/if}
             {#if !f.isGitIsolated && !f.isGround}{$t("canvas.floors.overview.shared", { default: "shares the ground folder" })}{/if}
           </span>
           <span class="stats">
@@ -172,6 +191,17 @@
     margin: 0;
     font-size: 15px;
   }
+  header button {
+    flex: 0 0 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--fill-1);
+    color: var(--text);
+    font-size: 18px;
+    cursor: pointer;
+  }
+  header button:hover { background: var(--fill-2); }
   .hint,
   .muted {
     color: var(--text-muted);
@@ -181,6 +211,8 @@
     color: var(--danger);
     font-size: 12px;
   }
+  header button:focus-visible,
+  .stack:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
   .stack {
     list-style: none;
     margin: 0;

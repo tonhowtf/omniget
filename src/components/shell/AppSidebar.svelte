@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { page } from "$app/state";
   import { t } from "$lib/i18n";
   import NavIcon from "#components/shell/NavIcon.svelte";
   import Avatar from "#components/omni/Avatar.svelte";
   import { getProfile, loadProfile } from "$lib/stores/profile-store.svelte";
-  import { activeNavHref, type NavItem } from "$lib/nav-config";
+  import { activeNavHref, type NavItem, usesSidebarDrawer } from "$lib/nav-config";
   import { isMac } from "$lib/platform";
 
   interface Props {
@@ -27,13 +28,11 @@
 
   const shortcutLabel = isMac() ? "⌃⌘S" : "Ctrl+Shift+S";
 
-  const AUTO_COLLAPSE_BELOW = 1180;
-  let viewportWidth = $state(typeof window === "undefined" ? AUTO_COLLAPSE_BELOW : window.innerWidth);
-  let denseRoute = $derived(/^\/settings(\/|$)/.test(page.url.pathname));
-  let autoCollapsed = $derived(!collapsed && denseRoute && viewportWidth < AUTO_COLLAPSE_BELOW);
+  let viewportWidth = $state(typeof window === "undefined" ? Infinity : window.innerWidth);
+  let autoCollapsed = $derived(usesSidebarDrawer(page.url.pathname, viewportWidth));
   let drawerOpen = $state(false);
   let drawer = $derived(autoCollapsed && drawerOpen);
-  let railCollapsed = $derived(collapsed || (autoCollapsed && !drawerOpen));
+  let railCollapsed = $derived(autoCollapsed ? !drawerOpen : collapsed);
   let collapseButton = $state<HTMLButtonElement | null>(null);
   let aside = $state<HTMLElement | null>(null);
 
@@ -60,7 +59,12 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent) {
-    if (drawer && event.key === "Escape" && !event.defaultPrevented) {
+    if (event.defaultPrevented || event.isComposing) return;
+    const combo = isMac() ? event.ctrlKey && event.metaKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey;
+    if (combo && !event.altKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      onToggle();
+    } else if (drawer && event.key === "Escape") {
       event.preventDefault();
       closeDrawer(true);
     }
@@ -70,7 +74,7 @@
     if (drawer && aside && !aside.contains(event.target as Node)) closeDrawer(false);
   }
 
-  let tip = $state<{ text: string; top: number; left: number } | null>(null);
+  let tip = $state<{ text: string; top: number; offset: number } | null>(null);
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
   let warmTimer: ReturnType<typeof setTimeout> | undefined;
   let warm = false;
@@ -79,8 +83,10 @@
     if (!railCollapsed) return;
     const el = event.currentTarget as HTMLElement;
     const place = () => {
+      if (!railCollapsed || !el.isConnected) return;
       const r = el.getBoundingClientRect();
-      tip = { text, top: r.top + r.height / 2, left: r.right + 8 };
+      const offset = document.dir === "rtl" ? window.innerWidth - r.left : r.right;
+      tip = { text, top: r.top + r.height / 2, offset: offset + 8 };
       warm = true;
     };
     clearTimeout(tipTimer);
@@ -91,12 +97,21 @@
 
   function hideTip() {
     clearTimeout(tipTimer);
+    clearTimeout(warmTimer);
     tip = null;
     warmTimer = setTimeout(() => (warm = false), 300);
   }
 
   $effect(() => {
-    if (!railCollapsed) tip = null;
+    if (!railCollapsed) {
+      clearTimeout(tipTimer);
+      tip = null;
+    }
+  });
+
+  onDestroy(() => {
+    clearTimeout(tipTimer);
+    clearTimeout(warmTimer);
   });
 
 
@@ -141,7 +156,6 @@
   bind:this={aside}
   class="mac-source-list"
   class:collapsed={railCollapsed}
-  class:auto-collapsed={autoCollapsed && !drawerOpen}
   class:sidebar-drawer={drawer}
   aria-label={$t("nav.section_primary")}
 >
@@ -168,7 +182,7 @@
     bind:this={collapseButton}
     onclick={onToggle}
     aria-label={railCollapsed ? $t("nav.expand_sidebar") : $t("nav.collapse_sidebar")}
-    aria-keyshortcuts={autoCollapsed ? undefined : isMac() ? "Control+Meta+S" : "Control+Shift+S"}
+    aria-keyshortcuts={isMac() ? "Control+Meta+S" : "Control+Shift+S"}
     aria-expanded={!railCollapsed}
     onmouseenter={(e) => showTip(e, `${$t("nav.expand_sidebar")} ${shortcutLabel}`)}
     onmouseleave={hideTip}
@@ -185,10 +199,11 @@
       {/if}
     </svg>
     <span class="mac-sidebar-collapse-label">{$t("nav.collapse_sidebar")}</span>
-    <kbd class="mac-sidebar-collapse-kbd">{shortcutLabel}</kbd>
+    <kbd class="mac-sidebar-collapse-kbd" dir="ltr">{shortcutLabel}</kbd>
   </button>
   {#if profile}
-    <a class="mac-sidebar-profile" href="/settings?tab=general&section=profile" title={$t("omni.sidebar_profile")}>
+    <a class="mac-sidebar-profile" href="/settings?tab=general&section=profile" title={$t("omni.sidebar_profile")}
+      aria-label={`${profile.nickname} · ${$t("omni.sidebar_profile")}`}>
       <Avatar tint={profile.skin?.tint} size={30} compact animate="never" />
       <span class="profile-copy"><span class="mac-sidebar-profile-nick">{profile.nickname}</span><small>{$t("profile.sidebar_sub")}</small></span>
     </a>
@@ -196,17 +211,17 @@
 </aside>
 
 {#if tip}
-  <div class="mac-rail-tip" role="tooltip" style:top="{tip.top}px" style:left="{tip.left}px">{tip.text}</div>
+  <div class="mac-rail-tip" role="tooltip" style:top="{tip.top}px" style:inset-inline-start="{tip.offset}px">{tip.text}</div>
 {/if}
 
 <style>
   .mac-sidebar-collapse {
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 32px;
+    gap: var(--space-2);
+    min-height: 32px;
     margin-top: var(--space-2);
-    padding: 0 var(--space-2) 0 12px;
+    padding: var(--space-1) var(--space-2);
     border: none;
     border-radius: var(--radius-md);
     background: transparent;
@@ -218,7 +233,9 @@
   }
   .mac-sidebar-collapse:hover { background: var(--fill-1); color: var(--text); }
   .mac-sidebar-collapse:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-  .mac-sidebar-collapse-label { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mac-sidebar-collapse svg { flex-shrink: 0; }
+  :global([dir="rtl"]) .mac-sidebar-collapse svg { transform: scaleX(-1); }
+  .mac-sidebar-collapse-label { flex: 1; text-align: start; line-height: 1.25; overflow-wrap: anywhere; }
   .mac-sidebar-collapse-kbd {
     font: inherit;
     font-size: var(--text-xs);
@@ -227,11 +244,6 @@
     border-radius: var(--radius-xs);
     background: var(--fill-2);
   }
-  .auto-collapsed { --sidebar-width: 64px; }
-  .auto-collapsed .mac-nav-label,
-  .auto-collapsed .mac-nav-badge { display: none; }
-  .auto-collapsed .mac-nav-section-header { font-size: 0; min-height: 0; height: 1px; width: 24px; margin: 0 auto var(--space-2); padding: 0; background: var(--separator, var(--content-border)); }
-  .auto-collapsed .mac-nav-item { justify-content: center; padding: 0; height: 44px; }
   .sidebar-drawer-spacer { width: 64px; min-width: 64px; flex-shrink: 0; }
   .sidebar-drawer {
     --sidebar-width: 224px;
@@ -268,11 +280,8 @@
 
   .sidebar-navigation { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   :global(.mac-source-list) { overflow-y: hidden; }
-  @media (max-width: 860px) { .profile-copy { display: none; } .mac-sidebar-profile { padding-inline: 8px; } }
   .pinned-link { margin-inline-start: var(--space-3); }
-  .collapsed .pinned-link,
-  .auto-collapsed .pinned-link { margin-inline-start: 0; }
-  @media (max-width: 860px) { .pinned-link { margin-inline-start: 0; } }
+  .collapsed .pinned-link { margin-inline-start: 0; }
   .profile-copy small { display: block; font-size: 11px; line-height: 1.3; color: var(--text-muted); }
   .profile-copy { display: flex; flex-direction: column; min-width: 0; }
   .mac-sidebar-profile { min-height: 44px; box-sizing: border-box; }

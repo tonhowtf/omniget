@@ -398,6 +398,8 @@
       }
       return;
     }
+    if ((e.key === " " || e.key === "Enter") && e.target instanceof Element
+      && e.target.closest('button, a[href], summary, [role="button"]')) return;
     if (e.key === " " && !e.repeat) {
       e.preventDefault();
       spaceDownAt = performance.now();
@@ -422,10 +424,10 @@
       badgeTimer = null;
       engine.showBadges = false;
     }
-    if (e.key === " ") {
+    if (e.key === " " && spaceDownAt) {
       engine.tools.spaceHeld = false;
       engine.tools.setCursor("");
-      if (spaceDownAt && performance.now() - spaceDownAt < 350 && engine.tools.panStarts === spacePans && !isEditableTarget(e.target)) {
+      if (performance.now() - spaceDownAt < 350 && engine.tools.panStarts === spacePans && !isEditableTarget(e.target)) {
         const id = engine.selection.list().find((x) => engine.store.node(x));
         if (id && engine.selection.size === 1) engine.panels.toggleLift(id);
       }

@@ -12,8 +12,8 @@
     type SettingsSection,
   } from "$lib/stores/settings-store.svelte";
   import type { ResetScope } from "$lib/stores/settings-v3-types";
-  import { getUpdateInfo } from "$lib/stores/update-store.svelte";
-  import { installUpdate } from "$lib/updater";
+  import { getUpdateInfo, installAvailableUpdate } from "$lib/stores/update-store.svelte";
+  import { DOWNLOAD_PAGE } from "$lib/updater";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { searchSettings, settingsEntryUrl, type SettingSearchEntry } from "$lib/settings-search";
   import { CATEGORY_LABEL_KEYS, focusWhenReady, resolveSettingsLocation, type SettingsCategory } from "$lib/settings-navigation";
@@ -34,8 +34,8 @@
   let loadState = $derived(getSettingsLoadState());
   let pendingEffects = $derived(getPendingEffects().filter((effect) => effect.retryable));
   let updateInfo = $derived(getUpdateInfo());
-  let updating = $state(false);
-  let updateProgress = $state<number | null>(null);
+  let updating = $derived(!!updateInfo.updating);
+  let updateProgress = $derived(updateInfo.progress ?? null);
   let updateError = $state<string | null>(null);
 
   let location = $derived(resolveSettingsLocation(new URL(page.url.href)));
@@ -123,7 +123,7 @@
   let resetSectionName = $derived(resetScope.kind === "section" ? $t(CATEGORY_LABEL_KEYS[resetScope.section as SettingsCategory]) : "");
 
   async function openDownloadPage() {
-    const url = updateInfo.downloadUrl ?? "https://getomniget.com/download";
+    const url = updateInfo.downloadUrl ?? DOWNLOAD_PAGE;
     try {
       const shell = await import("@tauri-apps/plugin-shell");
       await shell.open(url);
@@ -133,21 +133,18 @@
   }
 
   async function handleUpdate() {
+    if (updating) return;
     if (updateInfo.selfUpdate === false) {
       await openDownloadPage();
       return;
     }
-    updating = true;
-    updateProgress = null;
     updateError = null;
     try {
-      await installUpdate((pct) => { updateProgress = pct; });
+      await installAvailableUpdate();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e || $t("common.error"));
       updateError = $t("settings.update_failed", { error: msg }) as string;
       showToast("error", updateError);
-    } finally {
-      updating = false;
     }
   }
 
@@ -203,22 +200,33 @@
 {/snippet}
 
 {#snippet banner()}
-  {#if updateInfo.available}
-    <div class="settings-banner update-banner">
+  {#if updateInfo.available || updateInfo.signatureBlocked}
+    <div class="settings-banner update-banner" class:blocked={updateInfo.signatureBlocked}>
+      {#if updateInfo.signatureBlocked}<SettingsIcon name="alert" size={20} />{/if}
       <div class="update-banner-copy">
-        <span>
-          {#if updating}
-            {updateProgress !== null
-              ? $t("settings.update_downloading_pct", { percent: String(updateProgress) })
-              : $t("settings.update_downloading")}
-          {:else}
-            {$t("settings.update_available", { version: updateInfo.version })}
+        {#if updateInfo.signatureBlocked}
+          <div role="alert">
+            <strong>{$t("settings.update_blocked")}</strong>
+            <p>{$t("settings.update_signature_failed")}</p>
+          </div>
+        {:else}
+          <span>
+            {#if updating && updateProgress === 100}
+              {$t("settings.update_verifying")}
+            {:else if updating}
+              {updateProgress !== null
+                ? $t("settings.update_downloading_pct", { percent: String(updateProgress) })
+                : $t("settings.update_downloading")}
+            {:else}
+              {@const [before, after] = $t("settings.update_available", { version: "{version}" }).split("{version}")}
+              {before}<bdi dir="ltr">{updateInfo.version}</bdi>{after}
+            {/if}
+          </span>
+          {#if updateInfo.selfUpdate === false}
+            <span class="update-banner-note">{$t("settings.update_manual_hint")}</span>
+          {:else if updateError}
+            <span class="update-banner-error" role="alert">{updateError}</span>
           {/if}
-        </span>
-        {#if updateInfo.selfUpdate === false}
-          <span class="update-banner-note">{$t("settings.update_manual_hint")}</span>
-        {:else if updateError}
-          <span class="update-banner-error" role="alert">{updateError}</span>
         {/if}
       </div>
       <button type="button" class="btn btn-secondary btn-sm" onclick={handleUpdate} disabled={updating}>
@@ -349,6 +357,20 @@
     gap: 2px;
     flex: 1 1 16rem;
     min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .update-banner.blocked {
+    background: color-mix(in srgb, var(--warning) 10%, var(--pane-bg));
+    border-color: color-mix(in srgb, var(--warning) 38%, var(--separator));
+  }
+  .update-banner-copy p { margin: 2px 0 0; }
+  .update-banner .btn {
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+    max-inline-size: 100%;
+    padding-block: var(--space-1);
+    line-height: 1.35;
   }
   .update-banner-note {
     font-size: 12px;

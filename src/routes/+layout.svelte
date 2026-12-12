@@ -54,6 +54,7 @@
   import { createModalTriggers } from "$lib/shell/modal-triggers.svelte";
   import { needsOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { isYtdlpAvailable, isDepsChecked, refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
+  import { engineDependencies } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { rawTranslations, t, locale, isRtlLocale, loadTranslations } from "$lib/i18n";
   import { trayStrings } from "$lib/tray-strings";
@@ -62,6 +63,7 @@
   import { llmNotifyStrings } from "$lib/llm-notify-strings";
   import { focusPayload } from "$lib/ui-focus.svelte";
   import { get } from "svelte/store";
+  import { splitLink } from "$lib/home/plural";
   import { visibleCoreNav } from "$lib/nav-config";
   import { paletteNavEntries } from "$lib/command-palette-nav";
   import { SUPERPOWERS } from "$lib/superpowers/catalog";
@@ -99,20 +101,29 @@
   let engineInstalling = $state(false);
 
   async function installEngine() {
+    if (engineInstalling) return;
     engineInstalling = true;
-    let name = "yt-dlp";
     try {
-      const deps = await invoke<{ name: string; installed: boolean }[]>("check_dependencies");
-      for (const dep of deps) {
-        if (dep.installed || (dep.name !== "yt-dlp" && dep.name !== "ffmpeg")) continue;
-        name = dep.name;
-        await invoke("install_dependency", { name });
+      const rows = await invoke<{ name: string; installed: boolean }[]>("check_dependencies");
+      const deps = engineDependencies(rows);
+      if (!deps) {
+        showToast("error", get(t)("settings.dependencies.load_failed"));
+        return;
       }
-    } catch (e) {
-      showToast("error", get(t)("settings.dependencies.install_failed_retry", { name, msg: String(e) }) as string);
+      for (const { name, installed } of deps) {
+        if (installed) continue;
+        try {
+          await invoke("install_dependency", { name });
+        } catch (e) {
+          showToast("error", get(t)("settings.dependencies.install_failed_retry", { name, msg: String(e) }) as string);
+        }
+      }
+    } catch {
+      showToast("error", get(t)("settings.dependencies.load_failed"));
+    } finally {
+      await refreshYtdlpStatus();
+      engineInstalling = false;
     }
-    await refreshYtdlpStatus();
-    engineInstalling = false;
   }
   let showOnboarding = $derived(needsOnboarding());
 
@@ -309,6 +320,17 @@
       });
     }
 
+    invoke<{ reconnectRequired: boolean }>("tool_mcp_access_get").then((info) => {
+      if (disposed || !info?.reconnectRequired) return;
+      showToast("warning", $t("connect.access.reconnect_notice"), {
+        persistent: true,
+        actions: [{
+          label: $t("settings.agents.connect_title"),
+          onClick: () => goto("/settings?tab=ai&section=connect"),
+        }],
+      });
+    }).catch(() => {});
+
     refreshYtdlpStatus();
     refreshUpdateInfo();
     initChangelog();
@@ -358,20 +380,30 @@
     const tt = get(t);
     const group = tt("command_palette.group_nav");
     const everyNav = visibleCoreNav({ worldEnabled: getSettings()?.world?.enabled ?? true });
+    const toolsGroup = tt("nav.superpowers");
     const entries = paletteNavEntries(everyNav, SUPERPOWERS, superpowerEnabled);
+    entries.splice(1, 0, {
+      id: "nav-mcp",
+      href: "/settings?tab=ai&section=connect",
+      icon: "settings",
+      label: splitLink(tt("home.mcp_hint")).link || tt("settings.agents.connect_title"),
+      keywords: "mcp model context protocol server servidor local claude code codex cursor gemini cli agent agente connect conectar",
+    });
     const musicAt = entries.findIndex((entry) => entry.id === "nav-music");
     const navItems = entries.map((entry) => ({
       id: entry.id,
+      icon: entry.icon,
       label: entry.label ?? tt(entry.labelKey ?? ""),
-      group,
+      group: entry.power ? toolsGroup : group,
       keywords: entry.keywords,
       action: () => goto(entry.href),
     }));
     if (musicAt >= 0) {
       navItems.splice(musicAt + 1, 0, {
         id: "nav-music-stems",
+        icon: "music",
         label: tt("music.tools.stems"),
-        group,
+        group: toolsGroup,
         keywords: "karaoke karaokê separar voz vocal instrumental acapella a capella playback stems faixas remover voz tirar voz cantar letra sincronizada vocal remover voice remover instrumental split stems sing along lyrics",
         action: () => goto("/music?tool=stems"),
       });
@@ -381,7 +413,7 @@
       ...accountPaletteItems(
         getAccounts().accounts,
         {
-          group,
+          group: tt("settings.rebrand.category.ai"),
           switchTo: (label) => `${tt("agents.accounts.palette_switch")} ${label}`,
           openTab: tt("agents.accounts.title"),
         },
@@ -446,19 +478,9 @@
     });
   }
 
-  function onSidebarShortcut(e: KeyboardEvent) {
-    if (bareWindow || e.key.toLowerCase() !== "s" || e.altKey) return;
-    const combo = isMac() ? e.ctrlKey && e.metaKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey;
-    if (!combo) return;
-    e.preventDefault();
-    toggleSidebar();
-  }
-
   let { children }: { children: Snippet } = $props();
 
 </script>
-
-<svelte:window onkeydown={onSidebarShortcut} />
 
 {#if bareWindow}
   {@render children()}

@@ -242,7 +242,7 @@
       </SettingRow>
       <SettingRow id="dl-speed-limit" label={$t("settings.download.speed_limit")} help={$t("settings.download.speed_limit_desc")} settingKey="settings.download.speed_limit" status="download.speed_limit">
         {#snippet control(c)}
-          <div class="speed-limit">
+          <div class="speed-limit" dir="ltr">
             <input
               id={c.id}
               type="number"

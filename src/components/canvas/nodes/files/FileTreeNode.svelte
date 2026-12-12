@@ -55,6 +55,7 @@
   let hits = $state<SearchHit[]>([]);
   let searching = $state(false);
   let active = $state<string | null>(null);
+  let focusKey = $state("");
   let menu = $state<{ entry: FileEntry | null; x: number; y: number } | null>(null);
   let conflict = $state<ConflictView | null>(null);
   let gitBusy = $state<string | null>(null);
@@ -202,6 +203,46 @@
     walk("", 0);
     return out;
   });
+
+  const tabStop = $derived.by(() => {
+    if (focusKey.startsWith("pin:") && pinned.includes(focusKey.slice(4))) return focusKey;
+    if (focusKey.startsWith("row:") && rows.some((r) => r.entry.path === focusKey.slice(4))) return focusKey;
+    return pinned.length ? `pin:${pinned[0]}` : `row:${rows[0]?.entry.path ?? ""}`;
+  });
+
+  function treeKey(event: KeyboardEvent, entry: FileEntry) {
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key;
+    if (key === "ContextMenu" || (event.shiftKey && key === "F10")) {
+      openMenu(event, entry);
+      return;
+    }
+    if (!["Enter", " ", "Home", "End", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "Enter" || key === " ") {
+      if (!event.repeat) openEntry(entry);
+      return;
+    }
+    const row = event.currentTarget as HTMLElement;
+    const items = Array.from(row.parentElement!.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    const index = items.indexOf(row);
+    if (key === "Home") items[0]?.focus();
+    else if (key === "End") items[items.length - 1]?.focus();
+    else if (key === "ArrowDown") items[index + 1]?.focus();
+    else if (key === "ArrowUp") items[index - 1]?.focus();
+    else {
+      const forward = key === (document.dir === "rtl" ? "ArrowLeft" : "ArrowRight");
+      const level = Number(row.getAttribute("aria-level"));
+      if (entry.isDir && expanded.has(entry.path) !== forward) toggle(entry);
+      else if (forward) {
+        const next = items[index + 1];
+        if (Number(next?.getAttribute("aria-level")) > level) next.focus();
+      } else if (level > 1) {
+        items.slice(0, index).reverse().find((item) => Number(item.getAttribute("aria-level")) < level)?.focus();
+      }
+    }
+  }
 
   const badges = $derived.by(() => {
     const map = new Map<string, string>();
@@ -371,12 +412,38 @@
     }
   }
 
-  function openMenu(e: MouseEvent, entry: FileEntry | null) {
+  let menuOpener: HTMLElement | null = null;
+
+  async function openMenu(e: MouseEvent | KeyboardEvent, entry: FileEntry | null) {
     e.preventDefault();
     e.stopPropagation();
-    const x = Math.min(e.clientX, window.innerWidth - 200);
-    const y = Math.min(e.clientY, window.innerHeight - 380);
+    menuOpener = e.currentTarget as HTMLElement;
+    const bounds = menuOpener.getBoundingClientRect();
+    const x = Math.min(e instanceof MouseEvent ? e.clientX : bounds.left, window.innerWidth - 200);
+    const y = Math.min(e instanceof MouseEvent ? e.clientY : bounds.bottom, window.innerHeight - 380);
+    confirmDelete = null;
     menu = { entry, x: Math.max(4, x), y: Math.max(4, y) };
+    await tick();
+    menuEl?.querySelector("button")?.focus({ preventScroll: true });
+  }
+
+  function menuKey(e: KeyboardEvent) {
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      e.stopPropagation();
+      menu = null;
+      confirmDelete = null;
+      menuOpener?.focus();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const buttons = Array.from(menuEl?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []);
+    const index = buttons.indexOf(e.target as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
+      : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
   }
 
   let menuEl = $state<HTMLDivElement | undefined>();
@@ -434,6 +501,7 @@
       e.preventDefault();
       e.stopPropagation();
       editing = null;
+      void tick().then(() => rootEl?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
     }
   }
 
@@ -602,7 +670,7 @@
         spellcheck="false"
       />
     </div>
-    <div class="list" data-canvas-chrome role="tree" aria-label={baseName(root)}>
+    <div class="list" data-canvas-chrome data-canvas-keys="own" role={query.trim() ? "group" : "tree"} aria-label={baseName(root)}>
       {#if query.trim()}
         {#each hits as h (h.path + ":" + (h.line ?? ""))}
           <button
@@ -611,7 +679,7 @@
             onclick={() => openEntry({ name: baseName(h.path), path: h.path, isDir: h.isDir, isSymlink: false, hidden: false, size: 0 }, h.line)}
           >
             <span class="ico">{h.isDir ? "▸" : "·"}</span>
-            <span class="name">{h.path}{h.line ? `:${h.line}` : ""}</span>
+            <span class="name" dir="ltr">{h.path}{h.line ? `:${h.line}` : ""}</span>
             {#if h.preview}<span class="preview">{h.preview}</span>{/if}
           </button>
         {:else}
@@ -622,48 +690,50 @@
           <div class="section">{tr("canvas.files.pinned", "Pinned")}</div>
           {#each pinned as p (p)}
             {@const e = pinnedEntry(p)}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <div class="row" role="treeitem" aria-selected={active === p} tabindex="-1" onclick={() => openEntry(e)} oncontextmenu={(ev) => openMenu(ev, e)}>
+            <div class="row" role="treeitem" aria-level={1} aria-selected={active === p}
+              tabindex={tabStop === `pin:${p}` ? 0 : -1}
+              onfocus={() => focusKey = `pin:${p}`} onkeydown={(event) => treeKey(event, e)}
+              onclick={() => openEntry(e)} oncontextmenu={(ev) => openMenu(ev, e)}>
               <span class="ico">📌</span>
-              <span class="name">{p}</span>
+              <span class="name" dir="ltr">{p}</span>
             </div>
           {/each}
           <div class="section">{baseName(root)}</div>
         {/if}
         {#if editing && editing.mode !== "rename" && editing.dir === ""}
-          <input class="edit" style:margin-left="8px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} placeholder={editing.mode === "new-dir" ? tr("canvas.files.folderName", "Folder name") : tr("canvas.files.fileName", "File name")} />
+          <input class="edit" style:margin-inline-start="8px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} placeholder={editing.mode === "new-dir" ? tr("canvas.files.folderName", "Folder name") : tr("canvas.files.fileName", "File name")} />
         {/if}
         {#each rows as { entry, depth } (entry.path)}
           {@const letter = badges.map.get(entry.path)}
           {@const dirty = entry.isDir && badges.dirs.has(entry.path)}
           {#if editing?.mode === "rename" && editing.entry?.path === entry.path}
-            <input class="edit" style:margin-left="{8 + depth * 14}px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} />
+            <input class="edit" style:margin-inline-start="{8 + depth * 14}px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} />
           {:else}
             <div
               class="row"
               class:active={active === entry.path}
               class:hidden-file={entry.hidden}
               role="treeitem"
+              aria-level={depth + 1}
               aria-selected={active === entry.path}
               aria-expanded={entry.isDir ? expanded.has(entry.path) : undefined}
-              tabindex="-1"
-              style:padding-left="{8 + depth * 14}px"
+              tabindex={tabStop === `row:${entry.path}` ? 0 : -1}
+              onfocus={() => focusKey = `row:${entry.path}`}
+              style:padding-inline-start="{8 + depth * 14}px"
               onpointerdown={(e) => rowDown(e, entry)}
               onpointermove={rowMove}
               onpointerup={(e) => rowUp(e, entry)}
               oncontextmenu={(e) => openMenu(e, entry)}
-              onkeydown={(e) => {
-                if (e.key === "Enter") openEntry(entry);
-              }}
+              onkeydown={(e) => treeKey(e, entry)}
             >
-              <span class="ico">{entry.isDir ? (expanded.has(entry.path) ? "▾" : "▸") : ""}</span>
-              <span class="name" class:dir={entry.isDir}>{entry.name}</span>
+              <span class="ico" class:closed={entry.isDir && !expanded.has(entry.path)}>{entry.isDir ? (expanded.has(entry.path) ? "▾" : "▸") : ""}</span>
+              <span class="name" dir="auto" class:dir={entry.isDir}>{entry.name}</span>
               {#if loadingDirs[entry.path]}<span class="muted small">…</span>{/if}
               {#if letter}<span class="git g-{letter}">{letter}</span>{:else if dirty}<span class="git dotted">•</span>{/if}
             </div>
           {/if}
           {#if editing && editing.mode !== "rename" && entry.isDir && editing.dir === entry.path}
-            <input class="edit" style:margin-left="{8 + (depth + 1) * 14}px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} placeholder={editing.mode === "new-dir" ? tr("canvas.files.folderName", "Folder name") : tr("canvas.files.fileName", "File name")} />
+            <input class="edit" style:margin-inline-start="{8 + (depth + 1) * 14}px" bind:this={editInput} bind:value={editing.text} onkeydown={editKey} onblur={() => void commitEdit()} placeholder={editing.mode === "new-dir" ? tr("canvas.files.folderName", "Folder name") : tr("canvas.files.fileName", "File name")} />
           {/if}
         {:else}
           {#if !loadingDirs[""]}<p class="muted">{tr("canvas.files.emptyFolder", "Empty folder")}</p>{/if}
@@ -681,7 +751,7 @@
 
   {#if menu}
     {@const entry = menu.entry}
-    <div class="menu" data-canvas-chrome role="menu" tabindex="-1" use:portal bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px" onpointerdown={(e) => e.stopPropagation()}>
+    <div class="menu" data-canvas-chrome data-canvas-keys="own" role="menu" tabindex="-1" use:portal bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px" onpointerdown={(e) => e.stopPropagation()} onkeydown={menuKey}>
       {#if entry && !entry.isDir}
         <button type="button" role="menuitem" onclick={() => { const target = entry; menu = null; openEntry(target); }}>{tr("canvas.files.open", "Open")}</button>
       {/if}
@@ -846,7 +916,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: default;
     white-space: nowrap;
     outline: none;
@@ -854,6 +924,11 @@
   .row:hover {
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
+  .row:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+  :global([dir="rtl"]) .ico.closed { transform: scaleX(-1); }
   .row.active {
     background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
@@ -1011,7 +1086,7 @@
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
   }
   .menu button {
-    text-align: left;
+    text-align: start;
     padding: 5px 9px;
     border: none;
     border-radius: 5px;
@@ -1020,6 +1095,7 @@
     font: inherit;
     cursor: pointer;
   }
+  .menu button:focus-visible,
   .menu button:hover {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
@@ -1060,7 +1136,7 @@
   .cname {
     flex: 1;
     min-width: 0;
-    text-align: left;
+    text-align: start;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
