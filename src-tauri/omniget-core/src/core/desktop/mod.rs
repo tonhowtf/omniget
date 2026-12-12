@@ -330,7 +330,36 @@ pub fn is_write_op(op: &str) -> bool {
     matches!(op, "act" | "act_batch")
 }
 
+fn validate_request(value: &Value, depth: u8, remaining: &mut usize) -> Result<(), DesktopError> {
+    let invalid = || DesktopError::InvalidInput("desktop request exceeds limits".into());
+    if depth > 5 {
+        return Err(invalid());
+    }
+    let size = value.as_str().map_or(1, |s| s.len() + 1);
+    *remaining = remaining.checked_sub(size).ok_or_else(invalid)?;
+    match value {
+        Value::Object(fields) if fields.len() <= 32 => {
+            for (name, v) in fields {
+                if name.len() > 64 {
+                    return Err(invalid());
+                }
+                validate_request(v, depth + 1, remaining)?;
+            }
+        }
+        Value::Array(items) if items.len() <= MAX_BATCH_STEPS => {
+            for v in items {
+                validate_request(v, depth + 1, remaining)?;
+            }
+        }
+        Value::Object(_) | Value::Array(_) => return Err(invalid()),
+        _ => {}
+    }
+    Ok(())
+}
+
 pub async fn dispatch_json(args: &Value) -> Result<Value, DesktopError> {
+    let mut remaining = 1024 * 1024;
+    validate_request(args, 0, &mut remaining)?;
     let op = args["op"]
         .as_str()
         .ok_or_else(|| DesktopError::InvalidInput("op is required".into()))?;
@@ -363,26 +392,26 @@ pub async fn dispatch_json(args: &Value) -> Result<Value, DesktopError> {
             }))
         }
         "snapshot" => {
-            let req: SnapshotRequest = serde_json::from_value(args.clone())
-                .map_err(|e| DesktopError::InvalidInput(e.to_string()))?;
+            let req: SnapshotRequest = serde::Deserialize::deserialize(args)
+                .map_err(|e: serde_json::Error| DesktopError::InvalidInput(e.to_string()))?;
             let resp = snapshot(req).await?;
             serde_json::to_value(resp).map_err(|e| DesktopError::ActionFailed(e.to_string()))
         }
         "act" => {
-            let req: ActRequest = serde_json::from_value(args.clone())
-                .map_err(|e| DesktopError::InvalidInput(e.to_string()))?;
+            let req: ActRequest = serde::Deserialize::deserialize(args)
+                .map_err(|e: serde_json::Error| DesktopError::InvalidInput(e.to_string()))?;
             let resp = act(req).await?;
             serde_json::to_value(resp).map_err(|e| DesktopError::ActionFailed(e.to_string()))
         }
         "act_batch" => {
-            let req: ActBatchRequest = serde_json::from_value(args.clone())
-                .map_err(|e| DesktopError::InvalidInput(e.to_string()))?;
+            let req: ActBatchRequest = serde::Deserialize::deserialize(args)
+                .map_err(|e: serde_json::Error| DesktopError::InvalidInput(e.to_string()))?;
             let resp = act_batch(req).await?;
             serde_json::to_value(resp).map_err(|e| DesktopError::ActionFailed(e.to_string()))
         }
         "screenshot" => {
-            let req: ScreenshotRequest = serde_json::from_value(args.clone())
-                .map_err(|e| DesktopError::InvalidInput(e.to_string()))?;
+            let req: ScreenshotRequest = serde::Deserialize::deserialize(args)
+                .map_err(|e: serde_json::Error| DesktopError::InvalidInput(e.to_string()))?;
             let resp = screenshot(req).await?;
             serde_json::to_value(resp).map_err(|e| DesktopError::CaptureFailed(e.to_string()))
         }
@@ -395,6 +424,24 @@ pub async fn dispatch_json(args: &Value) -> Result<Value, DesktopError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_desktop_batches_before_reading_actions() {
+        let step = json!({"action":"key", "modifiers":["shift"], "key":"x"});
+        let mut budget = 8192;
+        assert!(validate_request(
+            &json!({"steps":vec![step.clone(); MAX_BATCH_STEPS]}),
+            0,
+            &mut budget
+        )
+        .is_ok());
+        assert!(validate_request(
+            &json!({"steps":vec![step; MAX_BATCH_STEPS + 1]}),
+            0,
+            &mut budget
+        )
+        .is_err());
+    }
 
     #[test]
     fn encodes_webp_jpeg_and_png() {
