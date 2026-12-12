@@ -3,7 +3,7 @@ FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac3
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl file git pkg-config rpm xz-utils zip zsync \
+      build-essential binutils ca-certificates curl file git pkg-config rpm xz-utils zip zsync \
       libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
       libpipewire-0.3-dev libssl-dev clang libclang-dev patchelf xdg-utils \
     && rm -rf /var/lib/apt/lists/*

@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appImageUpdateInfo, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
 
 const USAGE = `usage: node scripts/release-local.mjs [options]
 
@@ -144,8 +145,10 @@ if (dryRun) {
 
 const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 const appImageArch = { "x86_64-unknown-linux-gnu": "amd64", "aarch64-unknown-linux-gnu": "aarch64" }[target];
-if (appImageArch) {
-  const info = `gh-releases-zsync|tonhowtf|omniget|latest|*_${appImageArch}.AppImage.zsync`;
+const formats = flag("--bundles")?.toLowerCase().split(",") ?? ["all"];
+const includeAppImage = appImageArch && (formats.includes("all") || formats.includes("appimage"));
+if (includeAppImage) {
+  const info = appImageUpdateInfo(appImageArch);
   Object.assign(env, { VERSION: version, LDAI_UPDATE_INFORMATION: info, UPDATE_INFORMATION: info });
 }
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
@@ -292,7 +295,7 @@ if (stage === "all" && !has("--skip-build")) {
   const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
   const buildArgs = ["tauri", "build", "--target", target];
-  if (appImageArch) {
+  if (includeAppImage) {
     const desktopTemplate = join(cargoTarget, target, "omniget.desktop.template");
     mkdirSync(join(cargoTarget, target), { recursive: true });
     writeFileSync(desktopTemplate, [
@@ -331,9 +334,15 @@ if (isMac) {
     (f) => f.replace(/^.*\.app\.tar\.gz/, `omniget_${version}_${arch}.app.tar.gz`),
   );
 } else {
-  if (appImageArch) {
+  if (includeAppImage) {
     const image = `omniget_${version}_${appImageArch}.AppImage`;
-    collect(join(bundleDir, "appimage"), (f) => f === image || f === image + ".sig", (f) => f);
+    const imageDir = join(bundleDir, "appimage");
+    if (process.platform === "linux") {
+      const source = join(imageDir, image);
+      if (!existsSync(source)) fail(`missing AppImage: ${source}`);
+      verifyAppImageUpdateInfo(source, appImageUpdateInfo(appImageArch));
+    }
+    collect(imageDir, (f) => f === image || f === image + ".sig", (f) => f);
     if (copied.includes(image)) {
       const delta = image + ".zsync";
       run("zsyncmake", ["-o", delta, "-u", image, image], { cwd: outDir });
