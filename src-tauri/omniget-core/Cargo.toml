@@ -42,7 +42,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 url = "2"
 urlencoding = "2"
 rand = "0.10.0"
-base64 = "0.22.1"
+base64 = "0.23.1"
 sha2 = "0.10"
 hmac = "0.12"
 spake2 = "0.4"

@@ -35,7 +35,7 @@ directories = "6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 sha2 = "0.10"
 hex = "0.4"
-base64 = "0.22.1"
+base64 = "0.23.1"
 constant_time_eq = "0.4"
 rand = "0.10.0"
 tower-http = { version = "0.6", features = ["cors"] }

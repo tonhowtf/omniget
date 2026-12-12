@@ -22,7 +22,7 @@ format-raw = ["dep:rawler"]
 [dependencies]
 acadrust = { version = "0.6.8", default-features = false, optional = true }
 anyhow = "1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 blake3 = "1"
 chardetng = "0.1"
 chrono = { version = "0.4", features = ["serde"] }

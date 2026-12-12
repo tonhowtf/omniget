@@ -12,7 +12,7 @@ ignored = ["omniget-workspace-hack"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
 rand = "0.10.0"

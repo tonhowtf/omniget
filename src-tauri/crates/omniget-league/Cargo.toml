@@ -11,7 +11,7 @@ doctest = false
 ignored = ["omniget-workspace-hack"]
 
 [dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 futures = "0.3"
 native-tls = "0.2.18"
 omniget-app-hooks = { path = "../omniget-app-hooks" }
