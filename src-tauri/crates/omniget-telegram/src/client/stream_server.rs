@@ -432,6 +432,7 @@ async fn video_codec(input: &str) -> String {
             "stream=codec_name",
             "-of",
             "csv=p=0",
+            "-i",
         ])
         .arg(input)
         .stdin(std::process::Stdio::null())
