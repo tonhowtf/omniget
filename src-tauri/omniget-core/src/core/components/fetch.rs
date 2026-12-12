@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use super::cache::{self, CacheEntry};
 use super::{validate_url, CACHE_TTL_SECS, FETCH_TIMEOUT_SECS, MAX_BODY_BYTES};
+use crate::core::http_client::PublicResolver;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FetchError {
@@ -29,24 +30,6 @@ pub struct FetchResult {
     pub from_cache: bool,
     pub stale: bool,
     pub offline_error: Option<FetchError>,
-}
-
-struct PublicResolver;
-
-impl reqwest::dns::Resolve for PublicResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let public: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await?
-                .filter(|a| !super::is_private_ip(a.ip()))
-                .collect();
-            if public.is_empty() {
-                return Err("the host resolves only to private addresses".into());
-            }
-            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
 }
 
 fn client() -> Result<reqwest::Client, FetchError> {

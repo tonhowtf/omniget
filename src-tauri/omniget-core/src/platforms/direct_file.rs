@@ -52,18 +52,50 @@ fn filename_from_url(url: &str) -> String {
         .unwrap_or_else(|| "download".to_string())
 }
 
-async fn probe_client() -> Option<reqwest::Client> {
+fn can_probe(url: &url::Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.');
+            host.contains('.') && !host.ends_with(".localhost") && !host.ends_with(".local")
+        }
+        Some(url::Host::Ipv4(ip)) => crate::core::egress::is_public(ip.into()),
+        Some(url::Host::Ipv6(ip)) => crate::core::egress::is_public(ip.into()),
+        None => false,
+    }
+}
+
+fn probe_client() -> Option<reqwest::Client> {
     http_client::apply_global_proxy(reqwest::Client::builder())
+        .dns_resolver(std::sync::Arc::new(http_client::PublicResolver))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 || !can_probe(attempt.url()) {
+                attempt.error("disallowed probe redirect")
+            } else {
+                attempt.follow()
+            }
+        }))
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .ok()
 }
 
 pub async fn probe_file(url: &str) -> Option<crate::core::http_fetcher::RemoteProbe> {
-    let client = probe_client().await?;
-    crate::core::http_fetcher::probe_remote(&client, url, None, std::time::Duration::from_secs(8))
-        .await
-        .ok()
+    let target = url::Url::parse(url).ok().filter(can_probe)?;
+    let client = probe_client()?;
+    crate::core::http_fetcher::probe_remote(
+        &client,
+        target.as_str(),
+        None,
+        std::time::Duration::from_secs(8),
+    )
+    .await
+    .ok()
 }
 
 const PAGE_EXTENSIONS: &[&str] = &[
@@ -152,7 +184,7 @@ pub async fn looks_like_direct_file(url: &str) -> bool {
         ),
         _ => false,
     };
-    tracing::debug!("[direct_file] probe {} → direct_file={}", url, hit);
+    tracing::debug!("[direct_file] probe direct_file={}", hit);
     if let Ok(mut cache) = direct_probe_cache().lock() {
         cache.retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(600));
         cache.insert(url.to_string(), (std::time::Instant::now(), hit));
@@ -305,6 +337,24 @@ impl PlatformDownloader for DirectFileDownloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_probes_and_redirects_require_public_http_targets() {
+        assert!(can_probe(
+            &"https://example.org/file?part=3".parse().unwrap()
+        ));
+        for url in [
+            "file:///report.pdf",
+            "http://localhost/",
+            "http://server.local/",
+            "http://127.0.0.1/",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "https://user@example.org/",
+        ] {
+            assert!(!can_probe(&url.parse().unwrap()), "{url}");
+        }
+    }
 
     #[test]
     fn a_finished_file_with_the_same_name_is_never_overwritten() {
