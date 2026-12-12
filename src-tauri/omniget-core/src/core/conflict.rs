@@ -90,7 +90,7 @@ pub fn resolve_output_path(wanted: PathBuf, policy: ConflictPolicy) -> ConflictR
         ConflictPolicy::KeepBoth => ConflictResolution::UsePath(next_available_path(&wanted)),
         ConflictPolicy::Skip => ConflictResolution::SkipExisting(wanted),
         ConflictPolicy::Overwrite => ConflictResolution::UsePath(wanted),
-        ConflictPolicy::OverwriteTrash => match trash::delete(&wanted) {
+        ConflictPolicy::OverwriteTrash => match crate::core::recycle_bin::move_to_trash(&wanted) {
             Ok(()) => ConflictResolution::UsePath(wanted),
             Err(err) => {
                 tracing::warn!(

@@ -42,7 +42,6 @@ thiserror = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-util = { version = "0.7", features = ["rt"] }
-trash = "5"
 unicode-normalization = "0.1"
 url = "2"
 urlencoding = "2"

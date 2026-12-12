@@ -296,7 +296,7 @@ pub fn delete(dir: &Path, path: &Path, use_os_trash: bool) -> Result<Deleted, Bo
         return Err(BoardError::NotFound);
     }
     let thumb = thumb_path(dir, &name);
-    if use_os_trash && trash::delete(path).is_ok() {
+    if use_os_trash && omniget_core::core::recycle_bin::move_to_trash(path).is_ok() {
         let _ = fs::remove_file(&thumb);
         return Ok(Deleted {
             method: "os",

@@ -192,36 +192,8 @@ fn remove_link(path: &Path, _m: &Metadata) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-// WHY: The shell uses a single-threaded COM apartment; a reused worker may already use MTA.
-#[cfg(any(windows, test))]
-fn isolated_trash<T: Send>(
-    operation: impl FnOnce() -> Result<T, String> + Send,
-) -> Result<T, String> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name("omniget-recycle".into())
-            .spawn_scoped(scope, operation)
-            .map_err(|e| e.to_string())?
-            .join()
-            .map_err(|_| "Recycle Bin operation failed".to_string())?
-    })
-}
-
-pub(crate) fn trash_operation<T: Send>(
-    operation: impl FnOnce() -> Result<T, String> + Send,
-) -> Result<T, String> {
-    #[cfg(windows)]
-    {
-        isolated_trash(operation)
-    }
-    #[cfg(not(windows))]
-    {
-        operation()
-    }
-}
-
 pub fn to_trash(path: &Path) -> Result<(), String> {
-    trash_operation(|| trash::delete(path).map_err(|e| e.to_string()))
+    omniget_core::core::recycle_bin::move_to_trash(path)
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -414,26 +386,6 @@ pub fn age_days(m: &Metadata) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn trash_uses_a_fresh_thread_even_if_the_caller_has_an_incompatible_apartment() {
-        thread_local! { static MTA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-        MTA.set(true);
-        let result = isolated_trash(|| {
-            assert!(!MTA.get(), "CoInitializeEx: 0x80010106");
-            Ok("recycled")
-        });
-        assert_eq!(result.as_deref(), Ok("recycled"));
-        assert!(MTA.get());
-    }
-
-    #[test]
-    fn trash_preserves_file_errors_and_reports_worker_failures() {
-        let denied = isolated_trash::<()>(|| Err("access denied".into()));
-        assert_eq!(denied, Err("access denied".into()));
-        let crash = isolated_trash::<()>(|| panic!("mock COM failure"));
-        assert!(crash.is_err());
-    }
 
     #[test]
     fn wildcard_matches_within_a_segment() {

@@ -632,7 +632,7 @@ pub fn delete_item(conn: &Connection, id: i64, trash_file: bool) -> Result<(), L
     if trash_file {
         let p = Path::new(&item.file_path);
         if p.exists() {
-            let _ = trash::delete(p);
+            let _ = crate::core::recycle_bin::move_to_trash(p);
         }
     }
     Ok(())

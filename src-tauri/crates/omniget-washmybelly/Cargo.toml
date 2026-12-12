@@ -34,7 +34,6 @@ serde_yaml = "0.9.34"
 sha2 = "0.11"
 sysinfo = "0.39.6"
 tempfile = "=3.27.0"
-trash = "5"
 uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 xxhash-rust = { version = "0.8.18", features = ["xxh3"] }

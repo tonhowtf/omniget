@@ -60,6 +60,7 @@ pub mod pokemon_names;
 pub mod pot_provider;
 pub mod process;
 pub mod proxy_pool;
+pub mod recycle_bin;
 pub mod redirect;
 pub mod registry;
 pub mod remote_clip;
