@@ -2888,7 +2888,7 @@
     "batch_file_title": "Selecciona un archivo .txt con URLs",
     "batch_file_empty": "No se encontraron URLs válidas en el archivo",
     "mode_auto": "Auto",
-    "mode_audio": "Solo audio (MP3)",
+    "mode_audio": "Solo audio ({{format}})",
     "mode_mute": "Vídeo sin sonido",
     "quality": "Calidad",
     "quality_best": "Mejor calidad",

@@ -2888,7 +2888,7 @@
     "batch_file_title": "選擇包含 URL 的 .txt 檔案",
     "batch_file_empty": "檔案中找不到有效的 URL",
     "mode_auto": "自動",
-    "mode_audio": "僅音訊 (MP3)",
+    "mode_audio": "僅音訊 ({{format}})",
     "mode_mute": "無聲影片",
     "quality": "畫質",
     "quality_best": "最佳畫質",

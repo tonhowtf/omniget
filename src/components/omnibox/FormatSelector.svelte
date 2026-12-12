@@ -24,6 +24,10 @@
     platform,
     isPlaylist = false,
     formats = $bindable([]),
+    downloadMode,
+    selectedQuality,
+    customFormatsOpen = $bindable(false),
+    mergeAudio = false,
     selectedFormatId = $bindable<string | null>(null),
     selectedAudioLanguage = $bindable<string | null>(null),
     loadingFormats = false,
@@ -64,7 +68,11 @@
   }
 
   type Preset = "best" | "music" | "custom" | null;
-  let activePreset = $state<Preset>(null);
+  let activePreset = $derived<Preset>(
+    customFormatsOpen ? "custom" :
+    downloadMode === "audio" ? "music" :
+    downloadMode === "auto" && selectedQuality === "best" ? "best" : null
+  );
   let expanded = $state(true);
   let panelOpen = $derived(expanded && formats.length > 0);
 
@@ -94,20 +102,8 @@
     return !["telegram", "unknown"].includes(p);
   }
 
-  function applyBest() {
-    activePreset = "best";
-    if (selectedFormatId) onClearFormat();
-    onPresetBest?.();
-  }
-
-  function applyMusic() {
-    activePreset = "music";
-    if (selectedFormatId) onClearFormat();
-    onPresetMusic?.();
-  }
-
   function toggleCustom() {
-    activePreset = activePreset === "custom" ? null : "custom";
+    customFormatsOpen = !customFormatsOpen;
     if (selectedFormatId) onClearFormat();
   }
 
@@ -120,11 +116,6 @@
     }
   }
 
-  $effect(() => {
-    if (!formats.length) {
-      activePreset = null;
-    }
-  });
 </script>
 
 {#if isYtdlpPlatform(platform) && isPlaylist}
@@ -174,7 +165,7 @@
             type="button"
             class="preset-pill"
             class:active={activePreset === "best"}
-            onclick={applyBest}
+            onclick={onPresetBest}
             role="radio"
             aria-checked={activePreset === "best"}
           >
@@ -189,7 +180,7 @@
             type="button"
             class="preset-pill"
             class:active={activePreset === "music"}
-            onclick={applyMusic}
+            onclick={onPresetMusic}
             role="radio"
             aria-checked={activePreset === "music"}
           >
@@ -223,7 +214,7 @@
           <select
             class="audio-language-select"
             value={selectedAudioLanguage ?? originalLanguage}
-            disabled={!!selectedFormatId}
+            disabled={!!selectedFormatId && !mergeAudio}
             onchange={(e) => { selectedAudioLanguage = pickedAudioLanguage(languages, e.currentTarget.value); }}
           >
             {#if !originalLanguage}
@@ -239,7 +230,7 @@
       {#if selectedFormatId}
         <div class="format-selected">
           <span class="format-selected-label">{selectedFormatLabel}</span>
-          <button class="format-clear-btn" onclick={() => { onClearFormat(); activePreset = null; }} aria-label={$t('common.close')}>
+          <button class="format-clear-btn" onclick={onClearFormat} aria-label={$t('common.close')}>
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
@@ -269,6 +260,7 @@
             <button
               class="format-row"
               class:format-row-selected={selectedFormatId === fmt.format_id}
+              aria-pressed={selectedFormatId === fmt.format_id}
               onclick={() => onSelectFormat(fmt.format_id)}
             >
               <span class="format-id">{fmt.format_id}</span>

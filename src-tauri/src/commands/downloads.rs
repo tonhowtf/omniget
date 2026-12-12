@@ -462,25 +462,35 @@ pub async fn download_from_url(
     subtitle_lang: Option<String>,
     engine: Option<String>,
     audio_language: Option<String>,
+    merge_audio: Option<bool>,
 ) -> Result<DownloadStarted, String> {
-    let format_id = match audio_language.as_deref().filter(|code| !code.is_empty()) {
-        Some(code) => {
-            if !omniget_core::core::ytdlp::valid_audio_language(code) {
-                return Err("Invalid audio language".to_string());
-            }
-            omniget_core::core::ytdlp::audio_language_format(
-                format_id.as_deref(),
-                quality
-                    .as_deref()
-                    .and_then(|q| q.trim_end_matches('p').parse::<u32>().ok()),
-                download_mode.as_deref().unwrap_or("auto"),
-                config::load_settings(&app).download.video_compatibility == "compatible",
-                omniget_core::core::ffmpeg::is_ffmpeg_available().await,
-                code,
-            )
+    let language = audio_language.as_deref().filter(|code| !code.is_empty());
+    if language.is_some_and(|code| !omniget_core::core::ytdlp::valid_audio_language(code)) {
+        return Err("Invalid audio language".to_string());
+    }
+    let mut format_id = format_id;
+    if merge_audio == Some(true) || language.is_some() {
+        let mode = download_mode.as_deref().unwrap_or("auto");
+        let height = quality
+            .as_deref()
+            .and_then(|q| q.trim_end_matches('p').parse::<u32>().ok());
+        let ffmpeg = omniget_core::core::ffmpeg::is_ffmpeg_available().await;
+        if merge_audio == Some(true) {
+            format_id = format_id.map(|id| {
+                omniget_core::core::ytdlp::video_with_audio_format(&id, height, mode, ffmpeg)
+            });
         }
-        None => format_id,
-    };
+        if let Some(code) = language {
+            format_id = omniget_core::core::ytdlp::audio_language_format(
+                format_id.as_deref(),
+                height,
+                mode,
+                config::load_settings(&app).download.video_compatibility == "compatible",
+                ffmpeg,
+                code,
+            );
+        }
+    }
     download_from_url_with_args(
         app,
         state,
@@ -1191,6 +1201,7 @@ pub async fn restore_recovery(
             item.quality,
             item.format_id,
             item.referer,
+            None,
             None,
             None,
             None,

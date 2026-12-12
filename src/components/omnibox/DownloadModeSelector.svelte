@@ -1,13 +1,16 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
+  import { getSettings } from "$lib/stores/settings-store.svelte";
 
   let { downloadMode = $bindable("auto" as "auto" | "audio" | "mute"), onChange = undefined } = $props();
+  let audioFormat = $derived((getSettings()?.download.music_audio_format || "m4a").toUpperCase());
 </script>
 
 <div class="mode-group">
   <button
     class="mode-btn"
     class:active={downloadMode === "auto"}
+    aria-pressed={downloadMode === "auto"}
     onclick={() => { downloadMode = "auto"; onChange?.(); }}
   >
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -18,6 +21,7 @@
   <button
     class="mode-btn"
     class:active={downloadMode === "audio"}
+    aria-pressed={downloadMode === "audio"}
     onclick={() => { downloadMode = "audio"; onChange?.(); }}
   >
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -25,11 +29,12 @@
       <circle cx="6" cy="18" r="3" />
       <circle cx="18" cy="16" r="3" />
     </svg>
-    {$t('omnibox.mode_audio')}
+    {$t('omnibox.mode_audio', { format: audioFormat })}
   </button>
   <button
     class="mode-btn"
     class:active={downloadMode === "mute"}
+    aria-pressed={downloadMode === "mute"}
     onclick={() => { downloadMode = "mute"; onChange?.(); }}
   >
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -148,6 +148,32 @@ pub fn with_audio_language(selector: &str, code: &str) -> Option<String> {
     Some(format!("{}/{}", narrowed.join("/"), selector))
 }
 
+pub fn video_with_audio_format(
+    id: &str,
+    quality_height: Option<u32>,
+    mode: &str,
+    ffmpeg_available: bool,
+) -> String {
+    if mode != "auto"
+        || id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return id.to_owned();
+    }
+    // Fall back to a complete file if the requested video and audio cannot be merged.
+    let muxed = match quality_height {
+        Some(h) if h > 0 => format!("b[height<={h}]/b"),
+        _ => "b".to_owned(),
+    };
+    if ffmpeg_available {
+        format!("{id}+ba[ext=m4a]/{id}+ba/{muxed}")
+    } else {
+        muxed
+    }
+}
+
 pub fn audio_language_format(
     format_id: Option<&str>,
     quality_height: Option<u32>,
@@ -180,6 +206,30 @@ pub fn cached_audio_languages(url: &str) -> Vec<AudioLanguage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_only_with_audio_keeps_the_target_and_supports_languages() {
+        let selector = video_with_audio_format("137", Some(1080), "auto", true);
+        assert_eq!(selector, "137+ba[ext=m4a]/137+ba/b[height<=1080]/b");
+        assert!(with_audio_language(&selector, "pt")
+            .unwrap()
+            .starts_with("137+ba[ext=m4a][language^=pt]/137+ba[language^=pt]/"));
+        assert_eq!(
+            video_with_audio_format("137", Some(1080), "auto", false),
+            "b[height<=1080]/b"
+        );
+        assert_eq!(video_with_audio_format("137", None, "auto", false), "b");
+    }
+
+    #[test]
+    fn video_only_with_audio_respects_explicit_modes_and_selectors() {
+        for id in ["137+140", "137+ba/b", "bv[height<=720]+ba", "18/22"] {
+            assert_eq!(video_with_audio_format(id, None, "auto", true), id);
+        }
+        for mode in ["mute", "audio"] {
+            assert_eq!(video_with_audio_format("137", None, mode, true), "137");
+        }
+    }
 
     fn fixture() -> Vec<FormatInfo> {
         let json = serde_json::json!({ "formats": [

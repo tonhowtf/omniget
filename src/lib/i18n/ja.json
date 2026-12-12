@@ -2888,7 +2888,7 @@
     "batch_file_title": "URL を含む .txt ファイルを選択",
     "batch_file_empty": "ファイル内に有効な URL が見つかりません",
     "mode_auto": "自動",
-    "mode_audio": "音声のみ (MP3)",
+    "mode_audio": "音声のみ ({{format}})",
     "mode_mute": "音声なしの動画",
     "quality": "画質",
     "quality_best": "最高画質",

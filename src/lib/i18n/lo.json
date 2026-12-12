@@ -2888,7 +2888,7 @@
     "batch_file_title": "ເລືອກໄຟລ໌ .txt ທີ່ມີ URL",
     "batch_file_empty": "ບໍ່ພົບ URL ທີ່ຖືກຕ້ອງໃນໄຟລ໌",
     "mode_auto": "ອັດຕະໂນມັດ",
-    "mode_audio": "ສຽງຢ່າງດຽວ (MP3)",
+    "mode_audio": "ສຽງຢ່າງດຽວ ({{format}})",
     "mode_mute": "ວິດີໂອບໍ່ມີສຽງ",
     "quality": "ຄຸນນະພາບ",
     "quality_best": "ຄຸນນະພາບດີທີ່ສຸດ",

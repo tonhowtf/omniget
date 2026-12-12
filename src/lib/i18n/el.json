@@ -2888,7 +2888,7 @@
     "batch_file_title": "Επιλέξτε ένα αρχείο .txt με URLs",
     "batch_file_empty": "Δεν βρέθηκαν έγκυρα URLs στο αρχείο",
     "mode_auto": "Αυτόματη",
-    "mode_audio": "Μόνο ήχος (MP3)",
+    "mode_audio": "Μόνο ήχος ({{format}})",
     "mode_mute": "Βίντεο χωρίς ήχο",
     "quality": "Ποιότητα",
     "quality_best": "Καλυτερη ποιοτητα",

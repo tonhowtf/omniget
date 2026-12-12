@@ -2888,7 +2888,7 @@
     "batch_file_title": "یک فایل .txt با URLها انتخاب کنید",
     "batch_file_empty": "هیچ URL معتبری در فایل پیدا نشد",
     "mode_auto": "Auto",
-    "mode_audio": "فقط صدا (MP3)",
+    "mode_audio": "فقط صدا ({{format}})",
     "mode_mute": "ویدیو بدون صدا",
     "quality": "Quality",
     "quality_best": "بهترین کیفیت",

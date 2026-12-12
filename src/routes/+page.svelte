@@ -51,7 +51,7 @@
   import { platformDisplayName } from "$lib/platform-display-names";
   import { browserMayHelp, classifyError, type ErrorKind } from "$lib/home/friendly-error";
   import { pluralKey, splitLink } from "$lib/home/plural";
-  import { applyRuleToDownloadOptions, type RuleThen } from "$lib/download-rule-options";
+  import { applyRuleToDownloadOptions, selectDownloadQuality, shouldMergeAudio, type RuleThen } from "$lib/download-rule-options";
   import { focusWhenReady, parseHomeTarget } from "$lib/settings-navigation";
 
   type DownloadStarted = {
@@ -109,6 +109,7 @@
   let remoteClipStart = $state("0");
   let remoteClipEnd = $state("30");
   let selectedFormatId = $state<string | null>(null);
+  let customFormatsOpen = $state(false);
   let selectedAudioLanguage = $state<string | null>(null);
   let formats = $state<FormatInfo[]>([]);
   let loadingFormats = $state(false);
@@ -129,6 +130,7 @@
   let hasAudioOnly = $derived(
     formats.some(f => f.has_audio && !f.has_video)
   );
+  let mergeAudio = $derived(shouldMergeAudio(formats, selectedFormatId, downloadMode));
 
   type CookieAccount = {
     slug: string;
@@ -331,7 +333,7 @@
       : "best";
     downloadMode = savedMode === "audio" || savedMode === "mute" ? savedMode : "auto";
     downloadModeExplicit = false;
-    selectedFormatId = null;
+    clearFormatSelection();
     selectedAudioLanguage = null;
     formats = [];
     loadingFormats = false;
@@ -449,7 +451,7 @@
   function chooseVideoOrList(next: "video" | "list") {
     listChoice = next;
     if (next === "list") {
-      selectedFormatId = null;
+      clearFormatSelection();
       selectedAudioLanguage = null;
     }
     if (next === "list" && playlistEntries.length === 0 && !playlistLoading) {
@@ -745,24 +747,34 @@
   }
 
   function selectFormat(formatId: string) {
+    const format = formats.find(f => f.format_id === formatId);
+    if (!format) return;
+    if (format.has_audio && !format.has_video) downloadMode = "audio";
+    else if (format.has_video && downloadMode === "audio") downloadMode = "auto";
+    downloadModeExplicit = true;
     selectedFormatId = formatId;
   }
 
   function clearFormatSelection() {
+    customFormatsOpen = false;
     selectedFormatId = null;
+  }
+
+  function onModeChange() {
+    clearFormatSelection();
+    downloadModeExplicit = true;
+  }
+
+  function selectQuality(choice: string) {
+    const next = selectDownloadQuality(downloadMode, selectedQuality, choice);
+    downloadMode = next.mode;
+    selectedQuality = next.quality;
+    onModeChange();
   }
 
   function presetBest() {
-    selectedFormatId = null;
     downloadMode = "auto";
-    downloadModeExplicit = true;
-    selectedQuality = "best";
-  }
-
-  function presetMusic() {
-    selectedFormatId = null;
-    downloadMode = "audio";
-    downloadModeExplicit = true;
+    selectQuality("best");
   }
 
   function persistLastDownloadOptions() {
@@ -836,8 +848,18 @@
     const currentUrl = url.trim();
     const platform = info.platform;
 
-    let ruleQuality = selectedQuality;
-    let ruleDownloadMode: "audio" | "mute" | null = downloadMode === "auto" ? null : downloadMode;
+    const manualHeight = mergeAudio ? formats.find(f => f.format_id === selectedFormatId)?.height : null;
+    const choice = {
+      outputDir,
+      outputDirExplicit: hasExplicitOutputDir,
+      mode: downloadMode,
+      modeExplicit: downloadModeExplicit,
+      quality: manualHeight ? `${manualHeight}p` : selectedQuality,
+      formatId: selectedFormatId,
+    };
+    const includeAudio = mergeAudio;
+    const audioLanguage = selectedFormatId && !includeAudio ? null : selectedAudioLanguage;
+    let options = applyRuleToDownloadOptions(choice, null);
 
     try {
       const hit = await invoke<{
@@ -850,20 +872,7 @@
 
       if (!isCurrent()) return;
       if (hit) {
-        const options = applyRuleToDownloadOptions(
-          {
-            outputDir,
-            outputDirExplicit: hasExplicitOutputDir,
-            mode: downloadMode,
-            modeExplicit: downloadModeExplicit,
-            quality: selectedQuality,
-            formatId: selectedFormatId,
-          },
-          hit.then,
-        );
-        outputDir = options.outputDir;
-        ruleQuality = options.quality;
-        ruleDownloadMode = options.downloadMode;
+        options = applyRuleToDownloadOptions(choice, hit.then);
 
         showToast(
           "info",
@@ -913,11 +922,12 @@
     try {
       await invoke<DownloadStarted>("download_from_url", {
         url: currentUrl,
-        outputDir,
-        downloadMode: ruleDownloadMode,
-        quality: ruleQuality,
-        formatId: selectedFormatId,
-        audioLanguage: selectedFormatId ? null : selectedAudioLanguage,
+        outputDir: options.outputDir,
+        downloadMode: options.downloadMode,
+        quality: options.quality,
+        formatId: choice.formatId,
+        mergeAudio: includeAudio,
+        audioLanguage,
         referer: referer.trim() || null,
         cookieSlug: selectedCookieSlug,
         timeRange: buildTimeRange(),
@@ -932,7 +942,7 @@
       omniState = { kind: "idle" };
       const first = firstRun;
       markStarted();
-      flashSuccess(first, outputDir);
+      flashSuccess(first, options.outputDir);
     } catch (e: any) {
       const msg =
         typeof e === "string" ? e : e.message ?? $t("omnibox.error");
@@ -1621,8 +1631,15 @@
             <details class="options-panel">
               <summary class="options-toggle">{$t('omnibox.options')}</summary>
               <div class="options-content">
-                <DownloadModeSelector bind:downloadMode onChange={() => { selectedFormatId = null; downloadModeExplicit = true; }} />
-                <QualityPicker bind:selectedQuality selectedFormatId {availableHeights} {hasAudioOnly} />
+                <DownloadModeSelector bind:downloadMode onChange={onModeChange} />
+                <QualityPicker
+                  {selectedQuality}
+                  {selectedFormatId}
+                  audioOnly={downloadMode === "audio"}
+                  {availableHeights}
+                  {hasAudioOnly}
+                  onSelect={selectQuality}
+                />
                 <OutputLocationPicker bind:selectedOutputDir />
                 {#if cookieAccounts.length > 1}
                   <CookieAccountPicker accounts={cookieAccounts} bind:selectedSlug={selectedCookieSlug} />
@@ -1669,6 +1686,10 @@
                     <FormatSelector
                       platform={omniState.info.platform}
                       isPlaylist={wantsList(omniState.info)}
+                      {downloadMode}
+                      {selectedQuality}
+                      bind:customFormatsOpen
+                      {mergeAudio}
                       bind:formats
                       bind:selectedFormatId
                       bind:selectedAudioLanguage
@@ -1678,7 +1699,7 @@
                       onSelectFormat={selectFormat}
                       onClearFormat={clearFormatSelection}
                       onPresetBest={presetBest}
-                      onPresetMusic={presetMusic}
+                      onPresetMusic={() => selectQuality("audio")}
                     />
                   </div>
                 </details>
