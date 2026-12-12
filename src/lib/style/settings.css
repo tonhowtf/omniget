@@ -145,7 +145,8 @@
 
 .select {
   height: var(--control-h);
-  padding: 0 26px 0 var(--space-3);
+  padding-block: 0;
+  padding-inline: var(--space-3) 26px;
   font-size: var(--text-base);
   font-weight: 400;
   background-color: var(--control-bg);
@@ -162,6 +163,10 @@
   background-repeat: no-repeat;
   background-position: right 8px center;
   background-size: 12px 12px;
+}
+
+.select:dir(rtl) {
+  background-position: left 8px center;
 }
 
 .select:focus-visible {

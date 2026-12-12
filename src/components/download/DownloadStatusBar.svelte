@@ -98,6 +98,7 @@
     {#if busy || showComplete}
       <div
         class="progress dl-track"
+        dir="ltr"
         class:indeterminate={indeterminate}
         role="progressbar"
         aria-label={$t("downloads.status_bar.region_label") as string}
