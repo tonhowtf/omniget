@@ -2093,7 +2093,7 @@
       "default_output_dir": "Default folder",
       "path_too_long": "This folder path is long ({{current}}/{{limit}} characters). Downloads with long filenames may fail — pick a shorter folder.",
       "choose_folder": "Choose",
-      "remove_saved_dir": "Remove",
+      "remove_saved_dir": "Remove from list",
       "always_ask_path": "Always ask where to save",
       "video_quality": "Video quality",
       "video_quality_desc": "Default quality when you don't pick one in the link bar.",
