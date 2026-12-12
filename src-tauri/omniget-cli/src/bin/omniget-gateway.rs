@@ -553,6 +553,9 @@ async fn mcp(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Respons
     if !app.limits.admit(Some(auth.index)) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
+    if body.len() > 65536 {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => return StatusCode::BAD_REQUEST.into_response(),

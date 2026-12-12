@@ -182,6 +182,8 @@ fn client() -> &'static reqwest::Client {
     C.get_or_init(|| {
         reqwest::Client::builder()
             .use_rustls_tls()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .user_agent("social-desktop-client")
             .build()
@@ -201,6 +203,20 @@ async fn send(
     } else {
         format!("{API}{path}")
     };
+    let url = reqwest::Url::parse(&url).map_err(|_| "Invalid GitHub address")?;
+    let host = if accept == "text/html" {
+        "github.com"
+    } else {
+        "api.github.com"
+    };
+    if url.scheme() != "https"
+        || url.host_str() != Some(host)
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Unexpected GitHub origin".into());
+    }
     let mut req = client()
         .request(method.clone(), url)
         .header("Accept", accept);

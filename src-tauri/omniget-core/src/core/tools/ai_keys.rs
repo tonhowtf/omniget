@@ -794,7 +794,7 @@ mod tests {
 
         let after = std::fs::read_to_string(sb.vault()).unwrap();
         for secret in ["sk-or-legacy", "sk-relay", "panel-token"] {
-            assert!(!after.contains(secret), "{secret} still in {after}");
+            assert!(!after.contains(secret), "a secret was not redacted");
         }
         let backup = report.backup.clone().unwrap();
         assert!(std::fs::read_to_string(&backup)

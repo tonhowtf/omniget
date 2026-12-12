@@ -857,6 +857,9 @@ fn fail(e: PhoneError) -> Response {
 }
 
 fn parse<T: DeserializeOwned>(body: &Bytes) -> Result<T, PhoneError> {
+    if body.is_empty() || body.len() > MAX_BODY_BYTES {
+        return Err(PhoneError::BadRequest("invalid request size".into()));
+    }
     serde_json::from_slice(body).map_err(|_| PhoneError::BadRequest("malformed request".into()))
 }
 

@@ -1080,6 +1080,9 @@ pub async fn assist_mcp_response(
     headers: &HeaderMap,
     body: &[u8],
 ) -> (StatusCode, Option<serde_json::Value>) {
+    if body.len() > MCP_BODY_LIMIT {
+        return (StatusCode::PAYLOAD_TOO_LARGE, None);
+    }
     let msg: serde_json::Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => {

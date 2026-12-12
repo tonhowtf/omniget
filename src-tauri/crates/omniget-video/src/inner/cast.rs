@@ -723,6 +723,7 @@ async fn start_lan(local: IpAddr, upstream: String) -> Result<Lan, String> {
         client: reqwest::Client::builder()
             .use_rustls_tls()
             .connect_timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .build()
             .map_err(|e| e.to_string())?,
@@ -788,7 +789,20 @@ async fn lan_proxy(
         Some(q) => format!("{}/{}?{}", ctx.upstream, rest, q),
         None => format!("{}/{}", ctx.upstream, rest),
     };
-    let mut req = ctx.client.get(&url);
+    let Ok(target) = reqwest::Url::parse(&url) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(base) = reqwest::Url::parse(&ctx.upstream) else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    if target.origin() != base.origin()
+        || !target
+            .path()
+            .starts_with(&format!("{}/", base.path().trim_end_matches('/')))
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut req = ctx.client.get(target);
     if let Some(r) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, r.clone());
     }

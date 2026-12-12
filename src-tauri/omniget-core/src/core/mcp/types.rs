@@ -589,7 +589,7 @@ mod tests {
         headers.insert("Authorization".into(), "secret:gone".into());
         let err = resolve_headers_with(&headers, |_| Ok(None)).unwrap_err();
         assert_eq!(err.code, ERR_MCP_HTTP);
-        assert!(err.message.contains("gone"), "{}", err.message);
+        assert!(err.message.contains("gone"));
     }
 
     #[test]
@@ -645,7 +645,7 @@ mod tests {
         env.insert("GITHUB_TOKEN".into(), "secret:gone".into());
         let err = resolve_env_with(&env, |_| Ok(None)).unwrap_err();
         assert_eq!(err.code, ERR_MCP_HTTP);
-        assert!(err.message.contains("env GITHUB_TOKEN"), "{}", err.message);
+        assert!(err.message.contains("env GITHUB_TOKEN"));
     }
 
     #[test]

@@ -425,6 +425,19 @@ pub fn file_store_accounts(ns: Namespace) -> Vec<String> {
     names
 }
 
+/// The Linux Secret Service backend (zbus with the tokio feature) calls block_on and panics
+/// inside a tokio worker ("Cannot start a runtime from within a runtime"): run it on a plain thread.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    #[cfg(target_os = "linux")]
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::spawn(f)
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    }
+    f()
+}
+
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn keyring_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(service, account).map_err(|e| e.to_string())
@@ -436,10 +449,13 @@ fn keyring_get_raw(service: &str, account: &str) -> Result<Option<String>, Strin
     if let Some(found) = test_keyring::intercept_read(service, account) {
         return Ok(found);
     }
-    keyring_entry(service, account).and_then(|e| match e.get_password() {
-        Ok(t) => Ok(Some(t)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(err.to_string()),
+    let (service, account) = (service.to_string(), account.to_string());
+    off_runtime(move || {
+        keyring_entry(&service, &account).and_then(|e| match e.get_password() {
+            Ok(t) => Ok(Some(t)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(err.to_string()),
+        })
     })
 }
 
@@ -449,9 +465,12 @@ fn keyring_delete_raw(service: &str, account: &str) -> Result<(), String> {
     if test_keyring::intercept_delete(service, account) {
         return Ok(());
     }
-    keyring_entry(service, account).and_then(|e| match e.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(err.to_string()),
+    let (service, account) = (service.to_string(), account.to_string());
+    off_runtime(move || {
+        keyring_entry(&service, &account).and_then(|e| match e.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        })
     })
 }
 
@@ -464,10 +483,11 @@ fn keyring_set(service: &str, account: &str, value: &str) -> Option<Result<(), S
     if test_keyring::intercept_write(service, account, value) {
         return Some(Ok(()));
     }
-    Some(
-        keyring_entry(service, account)
-            .and_then(|e| e.set_password(value).map_err(|e| e.to_string())),
-    )
+    let (service, account, value) = (service.to_string(), account.to_string(), value.to_string());
+    Some(off_runtime(move || {
+        keyring_entry(&service, &account)
+            .and_then(|e| e.set_password(&value).map_err(|e| e.to_string()))
+    }))
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
