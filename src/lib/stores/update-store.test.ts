@@ -153,4 +153,43 @@ describe("verified app updates", () => {
     expect(store.getUpdateInfo().signatureBlocked).toBeFalsy();
     expect(native.downloadAndInstall).not.toHaveBeenCalled();
   });
+
+  it("offers the download page until installer support can be confirmed", async () => {
+    native.invoke.mockRejectedValueOnce(new Error("Install detection unavailable"));
+    await store.refreshUpdateInfo();
+    expect(store.getUpdateInfo()).toMatchObject({
+      available: true, selfUpdate: false, downloadUrl: "https://getomniget.com/download",
+    });
+    await store.installAvailableUpdate();
+    expect(native.downloadAndInstall).not.toHaveBeenCalled();
+    native.invoke.mockResolvedValueOnce({
+      kind: "installer", self_update: true, download_url: "https://getomniget.com/download/windows",
+    });
+    await store.refreshUpdateInfo();
+    expect(store.getUpdateInfo()).toMatchObject({ installKind: "installer", selfUpdate: true });
+  });
+
+  it("does not run the installer if the second check cannot confirm support", async () => {
+    await store.refreshUpdateInfo();
+    native.invoke.mockRejectedValueOnce(new Error("Install detection unavailable"));
+    await store.installAvailableUpdate();
+    expect(store.getUpdateInfo()).toMatchObject({
+      available: true, installKind: "unknown", selfUpdate: false, updating: false, downloadUrl: page,
+    });
+    expect(native.downloadAndInstall).not.toHaveBeenCalled();
+    expect(native.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("respects the Windows portable result from a second detection", async () => {
+    const windows = "https://getomniget.com/download/windows";
+    native.invoke.mockResolvedValueOnce({ kind: "installer", self_update: true, download_url: windows });
+    await store.refreshUpdateInfo();
+    native.invoke.mockResolvedValueOnce({ kind: "portable", self_update: false, download_url: windows });
+    await store.installAvailableUpdate();
+    expect(store.getUpdateInfo()).toMatchObject({
+      available: true, installKind: "portable", selfUpdate: false, downloadUrl: windows,
+    });
+    expect(native.downloadAndInstall).not.toHaveBeenCalled();
+    expect(native.relaunch).not.toHaveBeenCalled();
+  });
 });

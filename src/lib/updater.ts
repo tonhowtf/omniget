@@ -41,11 +41,11 @@ export async function getInstallInfo(): Promise<InstallInfo> {
   try {
     const info = await invoke<InstallInfo>("get_install_info");
     const official = ["windows", "macos", "linux"].some((os) => info.download_url === `${DOWNLOAD_PAGE}/${os}`);
-    return { ...info, download_url: official ? info.download_url : DOWNLOAD_PAGE };
+    return { ...info, self_update: info.self_update === true, download_url: official ? info.download_url : DOWNLOAD_PAGE };
   } catch {
     return {
       kind: "unknown",
-      self_update: true,
+      self_update: false,
       download_url: DOWNLOAD_PAGE,
     };
   }
@@ -80,11 +80,9 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
   }
 }
 
-export async function installUpdate(onProgress?: (percent: number | null) => void): Promise<void> {
+export async function installUpdate(onProgress?: (percent: number | null) => void): Promise<InstallInfo | void> {
   const info = await getInstallInfo();
-  if (!info.self_update) {
-    throw new Error("This installation must be updated from the download page.");
-  }
+  if (!info.self_update) return info;
   const update = await withTimeout(
     check({ proxy: await proxyUrl() }),
     CHECK_TIMEOUT_MS,

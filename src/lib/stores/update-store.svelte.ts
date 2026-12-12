@@ -22,7 +22,12 @@ export async function installAvailableUpdate(): Promise<void> {
   current.updating = true;
   current.progress = null;
   try {
-    await installUpdate((percent) => { current.progress = percent; });
+    const manual = await installUpdate((percent) => { current.progress = percent; });
+    if (manual) {
+      current.installKind = manual.kind;
+      current.selfUpdate = false;
+      if (manual.kind !== "unknown" || !current.downloadUrl) current.downloadUrl = manual.download_url;
+    }
   } catch (error) {
     if (!isUpdateSignatureError(error)) throw error;
     updateInfo = blockedUpdate(current.downloadUrl);
