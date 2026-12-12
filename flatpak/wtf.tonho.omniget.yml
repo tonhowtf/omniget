@@ -173,9 +173,9 @@ modules:
         npm_config_cache: /run/build/omniget/flatpak-node/npm-cache
         npm_config_legacy_peer_deps: 'true'
     build-commands:
-      - npm install --offline
+      - npm ci --offline --ignore-scripts --no-audit
       - node browser-extension/sync.mjs
-      - npx vite build
+      - npm run build
       - cargo --offline build --release --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/omniget /app/bin/omniget
       - mkdir -p /app/lib/omniget/browser-extension
