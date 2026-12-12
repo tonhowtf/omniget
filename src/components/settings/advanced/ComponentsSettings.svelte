@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { isMac } from "$lib/platform";
+  import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
   import type { DependencyStatus } from "../settings-helpers";
@@ -54,14 +55,7 @@
       await refreshYtdlpStatus();
       showToast("success", $t(wasInstalled ? "settings.dependencies.update_success" : "settings.dependencies.install_success", { name, version }) as string);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      const brew = name === "FFmpeg" ? "ffmpeg" : name === "yt-dlp" ? "yt-dlp" : null;
-      const key = wasInstalled ? "settings.dependencies.update_failed" : brew && isMac() ? "settings.dependencies.install_failed" : "settings.dependencies.install_failed_retry";
-      const formatted = msg === "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED"
-        ? $t("settings.dependencies.windows_ffmpeg_blocked", {
-            pick_file: $t("settings.dependencies.pick_custom_file"),
-          })
-        : $t(key, { name, msg, brew: brew ?? "" });
+      const formatted = installationError(name, e, $t, wasInstalled, isMac());
       rowErrors = { ...rowErrors, [name]: formatted };
       showToast("error", formatted);
       await loadDeps();

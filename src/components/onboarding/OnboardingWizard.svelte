@@ -5,7 +5,8 @@
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
-  import { engineDependencies } from "$lib/engine-dependencies";
+  import { engineDependencies, installationError } from "$lib/engine-dependencies";
+  import { isMac } from "$lib/platform";
   import { goto } from "$app/navigation";
   import Mascot from "#components/mascot/Mascot.svelte";
   import StepAiTools from "#components/central/onboarding/StepAiTools.svelte";
@@ -89,7 +90,7 @@
       await loadDeps();
       await refreshYtdlpStatus();
     } catch (e) {
-      depErrors[name] = e instanceof Error ? e.message : String(e);
+      depErrors[name] = installationError(name, e, $t, false, isMac());
     } finally {
       installingDep = null;
     }
@@ -240,7 +241,7 @@
                 {/if}
               </div>
               {#if !dep.installed && depErrors[dep.name]}
-                <p class="dep-error" role="alert">{$t("settings.dependencies.install_failed_retry", { name: dep.name, msg: depErrors[dep.name] })}</p>
+                <p class="dep-error" role="alert">{depErrors[dep.name]}</p>
               {/if}
             {/each}
             {#if depsFailed}
