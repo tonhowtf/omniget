@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
     HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ,
@@ -11,6 +11,26 @@ use super::parse::{RegEntry, Root, UNINSTALL};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ValueStep {
+    Read,
+    Grow(usize),
+    Skip,
+    Stop,
+}
+
+fn value_step(status: u32, capacity: usize, required: usize) -> ValueStep {
+    const MAX_BYTES: usize = 1 << 20;
+    match status {
+        ERROR_SUCCESS => ValueStep::Read,
+        ERROR_MORE_DATA if required > capacity && required <= MAX_BYTES => {
+            ValueStep::Grow(required.max(capacity * 2).min(MAX_BYTES))
+        }
+        ERROR_MORE_DATA => ValueStep::Skip,
+        _ => ValueStep::Stop,
+    }
 }
 
 pub struct Key(HKEY);
@@ -48,11 +68,11 @@ impl Key {
                     std::ptr::null_mut(),
                 )
             };
-            if rc == ERROR_NO_MORE_ITEMS {
-                break;
+            if rc == ERROR_MORE_DATA {
+                continue;
             }
             if rc != ERROR_SUCCESS {
-                continue;
+                break;
             }
             out.push(String::from_utf16_lossy(&buf[..len as usize]));
         }
@@ -64,7 +84,7 @@ impl Key {
         let mut name = vec![0u16; 16_384];
         let mut data: Vec<u8> = vec![0u8; 4096];
         let mut i = 0u32;
-        loop {
+        while i < 100_000 {
             let mut name_len = name.len() as u32;
             let mut data_len = data.len() as u32;
             let mut kind = 0u32;
@@ -80,19 +100,17 @@ impl Key {
                     &mut data_len,
                 )
             };
-            if rc == ERROR_NO_MORE_ITEMS {
-                break;
-            }
-            if rc == ERROR_MORE_DATA {
-                data.resize((data_len as usize).max(data.len() * 2).min(1 << 20), 0);
-                if data.len() >= (1 << 20) && data_len as usize > data.len() {
-                    i += 1;
+            match value_step(rc, data.len(), data_len as usize) {
+                ValueStep::Stop => break,
+                ValueStep::Grow(size) => {
+                    data.resize(size, 0);
+                    continue;
                 }
-                continue;
-            }
-            i += 1;
-            if rc != ERROR_SUCCESS {
-                continue;
+                ValueStep::Skip => {
+                    i += 1;
+                    continue;
+                }
+                ValueStep::Read => i += 1,
             }
             let n = String::from_utf16_lossy(&name[..name_len as usize]);
             let d = &data[..data_len as usize];
@@ -233,4 +251,30 @@ pub fn services() -> Vec<(String, String)> {
             Some((name, image))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS};
+
+    #[test]
+    fn inventory_retries_only_when_a_larger_value_buffer_can_help() {
+        assert_eq!(value_step(ERROR_SUCCESS, 4096, 20), ValueStep::Read);
+        assert_eq!(value_step(ERROR_ACCESS_DENIED, 4096, 0), ValueStep::Stop);
+        assert_eq!(value_step(ERROR_NO_MORE_ITEMS, 4096, 0), ValueStep::Stop);
+        assert_eq!(
+            value_step(ERROR_MORE_DATA, 4096, 8192),
+            ValueStep::Grow(8192)
+        );
+        assert_eq!(value_step(ERROR_MORE_DATA, 4096, 4096), ValueStep::Skip);
+        assert_eq!(
+            value_step(ERROR_MORE_DATA, 4096, (1 << 20) + 1),
+            ValueStep::Skip
+        );
+        assert_eq!(
+            value_step(ERROR_MORE_DATA, 1 << 20, 1 << 20),
+            ValueStep::Skip
+        );
+    }
 }

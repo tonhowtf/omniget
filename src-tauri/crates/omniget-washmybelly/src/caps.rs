@@ -93,10 +93,12 @@ fn on_path(program: &str) -> bool {
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let out = omniget_core::core::process::std_command(program)
-        .args(args)
-        .output()
-        .ok()?;
+    let mut command = omniget_core::core::process::std_command(program);
+    command.args(args);
+    #[cfg(windows)]
+    let out = super::apps::windows::run::sys::output_with_timeout(command, 5).ok()?;
+    #[cfg(not(windows))]
+    let out = command.output().ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -109,11 +111,7 @@ fn is_admin() -> bool {
     }
     #[cfg(windows)]
     {
-        omniget_core::core::process::std_command("net")
-            .args(["session"])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
+        output("net", &["session"]).is_some()
     }
 }
 
