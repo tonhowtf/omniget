@@ -19,6 +19,28 @@ export type App = {
 
 export type AppsList = { apps: App[]; total: number; partial?: boolean };
 
+export const INVENTORY_TIMEOUT_MS = 150_000;
+
+export function inventoryRead<T>(request: Promise<T>, ms: number, timeoutMessage: string, signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(stop, ms);
+    function cleanup() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+    function stop() {
+      cleanup();
+      reject(new Error(timeoutMessage));
+    }
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
+    request.then(
+      (result) => { cleanup(); resolve(result); },
+      (error) => { cleanup(); reject(error); },
+    );
+  });
+}
+
 type Confidence = "high" | "medium" | "low";
 
 type Leftover = {

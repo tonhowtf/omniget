@@ -187,17 +187,19 @@ fn restore_from_trash(originals: &[PathBuf]) -> Result<String, String> {
         )
     ))]
     {
-        let items = trash::os_limited::list().map_err(|e| e.to_string())?;
-        let wanted: Vec<_> = items
-            .into_iter()
-            .filter(|i| originals.iter().any(|o| i.original_path() == *o))
-            .collect();
-        if wanted.is_empty() {
-            return Err("not in the Trash anymore".into());
-        }
-        let n = wanted.len();
-        trash::os_limited::restore_all(wanted).map_err(|e| e.to_string())?;
-        Ok(format!("{n} item(s) back from the Trash"))
+        super::fsops::trash_operation(|| {
+            let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+            let wanted: Vec<_> = items
+                .into_iter()
+                .filter(|i| originals.iter().any(|o| i.original_path() == *o))
+                .collect();
+            if wanted.is_empty() {
+                return Err("not in the Trash anymore".into());
+            }
+            let n = wanted.len();
+            trash::os_limited::restore_all(wanted).map_err(|e| e.to_string())?;
+            Ok(format!("{n} item(s) back from the Trash"))
+        })
     }
     #[cfg(target_os = "macos")]
     {

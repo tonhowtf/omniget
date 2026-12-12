@@ -32,11 +32,13 @@ impl Probe for DiskProbe {
     }
 }
 
-pub struct ListProbe;
+pub struct ListProbe {
+    pub check_paths: bool,
+}
 
 impl Probe for ListProbe {
     fn exists(&self, path: &str) -> bool {
-        Path::new(path).is_file()
+        self.check_paths && Path::new(path).is_file()
     }
 
     fn nullsoft(&self, _path: &str) -> bool {
@@ -150,6 +152,13 @@ pub struct MsiProduct {
     pub publisher: Option<String>,
     pub location: Option<String>,
     pub machine: bool,
+}
+
+pub fn enumerate_msi(
+    mut read: impl FnMut(u32) -> Result<Option<MsiProduct>, u32>,
+) -> Vec<MsiProduct> {
+    // WHY: MsiEnumProductsExW only accepts the next index after ERROR_SUCCESS.
+    (0..20_000).map_while(|i| read(i).ok()).flatten().collect()
 }
 
 pub fn msi_to_app(p: &MsiProduct) -> App {
@@ -606,6 +615,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn msi_does_not_increment_the_product_index_on_an_installer_error() {
+        let mut calls = Vec::new();
+        let apps = enumerate_msi(|index| {
+            calls.push(index);
+            match index {
+                0 => Ok(Some(MsiProduct::default())),
+                1 => Ok(None),
+                _ => Err(5),
+            }
+        });
+        assert_eq!(apps.len(), 1);
+        assert_eq!(calls, [0, 1, 2]);
+    }
+
+    #[test]
     fn listing_classifies_an_uninstaller_without_reading_it() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("uninstall.exe");
@@ -624,11 +648,16 @@ mod tests {
             .collect(),
         };
         let env = |_: &str| -> Option<String> { None };
-        let listed = entry_to_app(&e, &ListProbe, &env).unwrap();
+        let quick_probe = ListProbe { check_paths: false };
+        assert!(!quick_probe.exists(&exe.to_string_lossy()));
+        let quick = entry_to_app(&e, &quick_probe, &env).unwrap();
+        let listed = entry_to_app(&e, &ListProbe { check_paths: true }, &env).unwrap();
         let deep = entry_to_app(&e, &DiskProbe, &env).unwrap();
         assert_eq!(x(&listed, "installer_kind"), Some("other"));
         assert_eq!(x(&deep, "installer_kind"), Some("nsis"));
         assert_eq!(listed.id, deep.id);
+        assert_eq!(quick.id, deep.id);
+        assert_eq!(quick.removable, deep.removable);
         assert!(listed.removable);
     }
 }
