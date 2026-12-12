@@ -7485,6 +7485,7 @@
       "iosTitle": "iOS 模拟器",
       "androidTitle": "Android 模拟器",
       "deviceNode": {
+        "keyboard": "{{name}}。按方向键移动光标，按 Enter 或空格键点按。若支持滑动，请按 Shift 加方向键。按 Tab 退出控制。",
         "hint": "选择一个设备并连接",
         "pick": "设备",
         "none": "未找到设备",

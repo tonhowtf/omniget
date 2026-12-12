@@ -7485,6 +7485,7 @@
       "iosTitle": "iOS シミュレーター",
       "androidTitle": "Android エミュレーター",
       "deviceNode": {
+        "keyboard": "{{name}}。矢印キーでポインターを移動し、Enter またはスペースでタップします。スワイプが可能な場合は Shift と矢印キーを押します。Tab で操作を終了します。",
         "hint": "デバイスを選んで接続してください",
         "pick": "デバイス",
         "none": "デバイスが見つかりません",

@@ -7485,6 +7485,7 @@
       "iosTitle": "Simulateur iOS",
       "androidTitle": "Émulateur Android",
       "deviceNode": {
+        "keyboard": "{{name}}. Déplacez le pointeur avec les flèches. Appuyez sur Entrée ou Espace pour toucher l’écran. Maj et une flèche permettent de balayer si possible. Tab pour quitter.",
         "hint": "Choisissez un appareil et connectez-le",
         "pick": "Appareil",
         "none": "Aucun appareil trouvé",

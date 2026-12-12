@@ -47,6 +47,9 @@
   let watching = false;
 
   const canTouch = $derived(!!info?.capabilities?.tap);
+  const canSwipe = $derived(!!info?.capabilities?.swipe);
+  const interactive = $derived(canTouch && !busy && lod !== "far" && !!frame?.file && frame.w > 0 && frame.h > 0);
+  let cursor = $state({ x: 0.5, y: 0.5 });
   const mine = $derived(devices.filter((d) => d.platform === platform));
   const picked = $derived(mine.find((d) => d.id === choice));
 
@@ -114,28 +117,74 @@
     watchDevice(node.id, v).catch(() => {});
   }
 
-  let down: { x: number; y: number; at: number; px: number; py: number } | null = null;
+  function pointAt(x: number, y: number) {
+    if (!frame) return null;
+    const rect = { left: 0, top: 0, width: frame.w, height: frame.h };
+    return toDevicePoint(rect, frame, x * frame.w, y * frame.h);
+  }
+
+  function onScreenKey(e: KeyboardEvent) {
+    if (!interactive || !frame || e.defaultPrevented || e.isComposing) return;
+    const modified = e.ctrlKey || e.metaKey || e.altKey;
+    if (e.key === "Enter" || e.key === " ") {
+      if (e.repeat || modified || e.shiftKey) e.preventDefault();
+      return;
+    }
+    if (modified) return;
+    const dx = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const dy = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = Math.min(frame.w, frame.h) / 40;
+    const unit = frame.scale > 0 ? frame.scale : 1;
+    const move = (value: number, delta: number, size: number) =>
+      Math.max(0, Math.min(1 - unit / size, value + delta * (e.shiftKey ? 0.35 : step / size)));
+    const x = move(cursor.x, dx, frame.w);
+    const y = move(cursor.y, dy, frame.h);
+    if (!e.shiftKey) {
+      cursor = { x, y };
+    } else if (canSwipe && !e.repeat) {
+      const from = pointAt(cursor.x, cursor.y);
+      const to = pointAt(x, y);
+      if (from && to && (from.x !== to.x || from.y !== to.y)) {
+        act("swipe", { ...from, x2: to.x, y2: to.y, durationMs: 300 });
+      }
+    }
+  }
+
+  function onActivate(e: MouseEvent) {
+    if (e.detail !== 0 || !interactive) return;
+    const point = pointAt(cursor.x, cursor.y);
+    if (point) act("tap", point);
+  }
+
+  let down: { id: number; x: number; y: number; at: number; px: number; py: number } | null = null;
 
   function onDown(e: PointerEvent) {
-    if (!canTouch || !frame || !screenEl || e.button !== 0) return;
+    if (!interactive || !frame || !screenEl || e.button !== 0 || !e.isPrimary) return;
     const p = toDevicePoint(screenEl.getBoundingClientRect(), frame, e.clientX, e.clientY);
     if (!p) return;
     e.preventDefault();
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    down = { ...p, at: performance.now(), px: e.clientX, py: e.clientY };
+    const button = e.currentTarget as HTMLButtonElement;
+    button.blur();
+    button.setPointerCapture(e.pointerId);
+    down = { ...p, id: e.pointerId, at: performance.now(), px: e.clientX, py: e.clientY };
   }
 
   function onUp(e: PointerEvent) {
     const d = down;
+    if (!d || d.id !== e.pointerId) return;
     down = null;
-    if (!d || !frame || !screenEl) return;
+    if (!interactive || !frame || !screenEl) return;
     e.stopPropagation();
     const moved = Math.hypot(e.clientX - d.px, e.clientY - d.py);
     if (moved < TAP_SLOP) {
       act("tap", { x: d.x, y: d.y });
       return;
     }
+    if (!canSwipe) return;
     const r = screenEl.getBoundingClientRect();
     const fit = Math.min(r.width / frame.w, r.height / frame.h) || 1;
     const s = frame.scale || 1;
@@ -258,17 +307,35 @@
       {/if}
     </div>
   {/if}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="screen"
-    class:touch={canTouch}
-    bind:this={screenEl}
-    onpointerdown={onDown}
-    onpointerup={onUp}
-    onpointercancel={() => (down = null)}
-  >
+  <div class="screen" bind:this={screenEl}>
     {#if frame}
-      <img src={frameSrc(frame.file, frame.seq)} alt={info?.device.name ?? ""} draggable="false" />
+      <img src={frameSrc(frame.file, frame.seq)} alt={interactive ? "" : info?.device.name ?? ""} draggable="false" />
+      {#if interactive}
+        {@const radius = Math.min(frame.w, frame.h) * 0.025}
+        <button
+          class="touch"
+          type="button"
+          data-canvas-keys="own"
+          aria-label={$t("canvas.portal.deviceNode.keyboard", { name: info?.device.name })}
+          aria-keyshortcuts={canSwipe
+            ? "ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
+            : "ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space"}
+          onkeydown={onScreenKey}
+          onclick={onActivate}
+          onpointerdown={onDown}
+          onpointerup={onUp}
+          onlostpointercapture={(e) => { if (down?.id === e.pointerId) down = null; }}
+        >
+          <svg viewBox={`0 0 ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <rect width={frame.w} height={frame.h} fill="none" stroke="var(--accent)" stroke-width="4" vector-effect="non-scaling-stroke" />
+            <g transform={`translate(${cursor.x * frame.w} ${cursor.y * frame.h})`}>
+              <circle r={radius} fill="none" stroke="black" stroke-width="4" vector-effect="non-scaling-stroke" />
+              <circle r={radius} fill="none" stroke="white" stroke-width="2" vector-effect="non-scaling-stroke" />
+              <circle r={radius / 3} fill="var(--accent)" />
+            </g>
+          </svg>
+        </button>
+      {/if}
     {:else}
       <div class="empty">
         <Icon d="M7 3h10v18H7z M11 18h2" size={28} />
@@ -399,9 +466,29 @@
     background: transparent;
     user-select: none;
   }
-  .screen.touch {
+  .touch {
+    all: unset;
+    position: absolute;
+    inset: 0;
     cursor: pointer;
     touch-action: none;
+  }
+  .nav:focus-visible,
+  .go:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+  .touch svg {
+    display: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .touch:focus-visible svg {
+    display: block;
   }
   .screen img {
     width: 100%;

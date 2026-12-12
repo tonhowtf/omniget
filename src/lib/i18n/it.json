@@ -7485,6 +7485,7 @@
       "iosTitle": "Simulatore iOS",
       "androidTitle": "Emulatore Android",
       "deviceNode": {
+        "keyboard": "{{name}}. Usa le frecce per spostare il puntatore e premi Invio o Spazio per toccare. Maiusc e una freccia consentono di scorrere, se disponibile. Premi Tab per uscire.",
         "hint": "Scegli un dispositivo e collegalo",
         "pick": "Dispositivo",
         "none": "Nessun dispositivo trovato",

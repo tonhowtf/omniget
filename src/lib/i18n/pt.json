@@ -7485,6 +7485,7 @@
       "iosTitle": "Simulador iOS",
       "androidTitle": "Emulador Android",
       "deviceNode": {
+        "keyboard": "{{name}}. Use as setas para mover o ponto e Enter ou Espaço para tocar. Para deslizar, quando disponível, segure Shift e pressione uma seta. Use Tab para sair.",
         "hint": "Escolha um aparelho e conecte",
         "pick": "Aparelho",
         "none": "Nenhum aparelho encontrado",

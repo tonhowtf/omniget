@@ -7485,6 +7485,7 @@
       "iosTitle": "Simulador de iOS",
       "androidTitle": "Emulador de Android",
       "deviceNode": {
+        "keyboard": "{{name}}. Usa las flechas para mover el punto y pulsa Intro o Espacio para tocar. Mayús y una flecha permiten deslizar si está disponible. Pulsa Tab para salir.",
         "hint": "Elige un dispositivo y conéctalo",
         "pick": "Dispositivo",
         "none": "No se encontraron dispositivos",

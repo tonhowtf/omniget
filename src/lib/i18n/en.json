@@ -7485,6 +7485,7 @@
       "iosTitle": "iOS Simulator",
       "androidTitle": "Android emulator",
       "deviceNode": {
+        "keyboard": "{{name}}. Move the pointer with the arrow keys. Press Enter or Space to tap. To swipe when available, hold Shift and press an arrow key. Press Tab to leave.",
         "hint": "Pick a device and attach it",
         "pick": "Device",
         "none": "No devices found",
