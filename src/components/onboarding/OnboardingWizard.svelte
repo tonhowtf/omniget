@@ -19,7 +19,14 @@
 
   type Intent = "agent" | "downloads";
 
-  const TOTAL_STEPS = 5;
+  const STEP_TITLES = [
+    "onboarding.welcome_title",
+    "onboarding.intent_title",
+    "onboarding.deps_title",
+    "agents.central.onboarding.title",
+    "onboarding.done_title",
+  ];
+  const TOTAL_STEPS = STEP_TITLES.length;
 
   const LANGUAGES: [string, string][] = [
     ["en", "English"],
@@ -49,6 +56,7 @@
 
   let missingDeps = $derived(deps.filter((d) => !d.installed));
   let allInstalled = $derived(depsLoaded && missingDeps.length === 0);
+  let stepTitle = $derived($t(STEP_TITLES[step - 1]));
   let progress = $derived(Math.round((step / TOTAL_STEPS) * 100));
 
   $effect(() => {
@@ -139,15 +147,17 @@
 <dialog
   bind:this={dialogEl}
   class="onboarding-dialog"
+  aria-labelledby="onboarding-step-title"
   oncancel={(e) => e.preventDefault()}
 >
   <div class="wizard">
     <div class="wizard-header">
-      <div class="wizard-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={$t("onboarding.step_of", { current: step, total: TOTAL_STEPS })}>
+      <div class="wizard-progress" dir="ltr" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={$t("onboarding.step_of", { current: step, total: TOTAL_STEPS })}>
         <div class="wizard-progress-fill" style:width="{progress}%"></div>
       </div>
-      <span class="step-indicator">
+      <span class="step-indicator" role="status" aria-atomic="true">
         {$t("onboarding.step_of", { current: step, total: TOTAL_STEPS })}
+        <span id="onboarding-step-title" class="step-announcement">{stepTitle}</span>
       </span>
       <button class="skip-btn" onclick={skip}>
         {$t("onboarding.skip")}
@@ -158,7 +168,7 @@
       {#if step === 1}
         <div class="step step-welcome">
           <Mascot emotion="idle" />
-          <h2>{$t("onboarding.welcome_title")}</h2>
+          <h2>{stepTitle}</h2>
           <p class="step-desc">{$t("onboarding.welcome_desc")}</p>
           <div class="pref-list">
             <label class="pref-row" for="onboarding-language">
@@ -193,7 +203,7 @@
         </div>
       {:else if step === 2}
         <div class="step step-intent">
-          <h2>{$t("onboarding.intent_title")}</h2>
+          <h2>{stepTitle}</h2>
           <p class="step-desc">{$t("onboarding.intent_desc")}</p>
           <div class="intent-list" role="radiogroup" aria-label={$t("onboarding.intent_title")}>
             {#each [["agent", "onboarding.intent_agent", "onboarding.intent_agent_desc"], ["downloads", "onboarding.intent_downloads", "onboarding.intent_downloads_desc"]] as [id, label, desc] (id)}
@@ -214,19 +224,19 @@
         </div>
       {:else if step === 3}
         <div class="step step-deps">
-          <h2>{$t("onboarding.deps_title")}</h2>
+          <h2>{stepTitle}</h2>
           <p class="step-desc">{$t("onboarding.deps_desc")}</p>
           <div class="deps-list">
             {#each deps as dep (dep.name)}
               <div class="dep-row" data-installed={dep.installed}>
                 <span class="dep-dot" aria-hidden="true"></span>
-                <span class="dep-name">{dep.name}</span>
+                <span class="dep-name" id={`onboarding-dep-${dep.name}`}><bdi dir="ltr">{dep.name}</bdi></span>
                 {#if installingDep === dep.name}
                   <span class="spinner dep-spinner"></span>
                 {:else if dep.installed}
-                  <span class="dep-version">{dep.version ? `v${dep.version}` : $t("settings.dependencies.status_installed")}</span>
+                  <span class="dep-version" dir={dep.version ? "ltr" : "auto"}>{dep.version ? `v${dep.version}` : $t("settings.dependencies.status_installed")}</span>
                 {:else}
-                  <button class="btn btn-secondary btn-sm" disabled={!!installingDep} onclick={() => handleInstallDep(dep.name)}>
+                  <button class="btn btn-secondary btn-sm" aria-describedby={`onboarding-dep-${dep.name}`} disabled={!!installingDep} onclick={() => handleInstallDep(dep.name)}>
                     {$t("settings.dependencies.install")}
                   </button>
                 {/if}
@@ -252,7 +262,7 @@
           {#if settings}
             <div class="folder-row">
               <span class="folder-label">{$t("onboarding.folder_current")}</span>
-              <span class="folder-path" title={settings.download.default_output_dir}>{settings.download.default_output_dir}</span>
+              <span class="folder-path" dir="ltr" title={settings.download.default_output_dir}>{settings.download.default_output_dir}</span>
               <button class="btn btn-ghost btn-sm" onclick={chooseFolder}>
                 {$t("onboarding.folder_change")}
               </button>
@@ -267,7 +277,7 @@
       {:else}
         <div class="step step-done">
           <Mascot emotion="complete" />
-          <h2>{$t("onboarding.done_title")}</h2>
+          <h2>{stepTitle}</h2>
           <p class="step-desc">{$t(intent === "agent" ? "onboarding.done_desc_agent" : "onboarding.done_desc")}</p>
           <p class="step-note">{$t("onboarding.more_later")}</p>
         </div>
@@ -364,6 +374,15 @@
     height: 100%;
     background: var(--accent);
     transition: width var(--duration-slow) var(--ease-out);
+  }
+
+  .step-announcement {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .step-indicator {
@@ -510,8 +529,7 @@
     content: "";
     position: absolute;
     top: 0;
-    left: var(--space-3);
-    right: 0;
+    inset-inline: var(--space-3) 0;
     height: var(--hairline);
     background: var(--separator);
   }
@@ -570,7 +588,7 @@
 
   .dep-name {
     flex: 1;
-    text-align: left;
+    text-align: start;
     font-size: var(--text-base);
     font-weight: 500;
     color: var(--text);
@@ -631,8 +649,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    direction: rtl;
-    text-align: left;
+    text-align: start;
     font-family: var(--font-mono);
     color: var(--text);
   }
