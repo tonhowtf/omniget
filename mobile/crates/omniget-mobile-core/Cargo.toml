@@ -45,7 +45,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "
 clipboard-rs = { version = "0.3", optional = true }
 
 # 解压 yt-dlp 官方目录版（Windows、Linux 的自动更新；macOS 照旧用 ditto）。只开 deflate（纯 Rust 的 miniz_oxide），MIT
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # macos-system-configuration：读不到 scutil 时退回 reqwest 自己读系统代理。只在 macOS 上开（iOS、Android 用不上）
 [target.'cfg(target_os = "macos")'.dependencies]
