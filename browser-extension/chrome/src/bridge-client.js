@@ -61,7 +61,7 @@ export async function saveBridgeConfig(
         [STORAGE_KEY_ENDPOINT]: trimEndpoint(endpoint),
         [STORAGE_KEY_TOKEN]: typeof token === "string" ? token.trim() : "",
       },
-      () => resolve(true)
+      () => resolve(!globalThis.chrome?.runtime?.lastError)
     );
   });
 }
@@ -161,6 +161,7 @@ export async function pairWithEndpoint(
   if (!fetchImpl) return { ok: false, reason: "no-fetch" };
   const endpoint = trimEndpoint(confirmedEndpoint);
   if (!endpoint) return { ok: false, reason: "no-endpoint" };
+  if (!storage?.set) return { ok: false, reason: "storage-failed" };
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   try {
@@ -173,7 +174,8 @@ export async function pairWithEndpoint(
     const parsed = await response.json().catch(() => null);
     const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
     if (!parsed?.ok || !token) return { ok: false, reason: "no-token" };
-    await saveBridgeConfig({ endpoint, token }, { storage });
+    const saved = await saveBridgeConfig({ endpoint, token }, { storage }).catch(() => false);
+    if (!saved) return { ok: false, reason: "storage-failed" };
     return { ok: true, reason: "paired", endpoint };
   } catch (error) {
     return { ok: false, reason: "error", message: error?.message ?? String(error) };
@@ -462,22 +464,56 @@ const OFFLINE_QUEUE_KEY = "omniget_offline_enqueue_buffer";
 const OFFLINE_TTL_MS = 5 * 60 * 1000;
 const OFFLINE_MAX_ITEMS = 20;
 
+const offlineFlushes = new WeakMap();
+let offlineWrites = Promise.resolve();
+
+function editOfflineQueue(session, now, edit) {
+  const update = offlineWrites.then(async () => {
+    const data = await session.get(OFFLINE_QUEUE_KEY);
+    const list = Array.isArray(data?.[OFFLINE_QUEUE_KEY]) ? data[OFFLINE_QUEUE_KEY] : [];
+    const fresh = list
+      .filter((entry) => entry && now - (entry.queuedAt || 0) <= OFFLINE_TTL_MS)
+      .map((entry) => entry.id ? entry : { ...entry, id: crypto.randomUUID() });
+    const next = edit(fresh).slice(-OFFLINE_MAX_ITEMS);
+    if (list.length !== next.length || list.some((item, i) => item !== next[i])) {
+      await session.set({ [OFFLINE_QUEUE_KEY]: next });
+    }
+    return next;
+  });
+  offlineWrites = update.catch(() => {});
+  return update;
+}
+
 export async function bufferOfflinePayload(
   payload,
   { session = globalThis.chrome?.storage?.session, now = Date.now() } = {}
 ) {
   if (!session?.get || !session?.set) return false;
   try {
-    const data = await session.get(OFFLINE_QUEUE_KEY);
-    const list = Array.isArray(data?.[OFFLINE_QUEUE_KEY]) ? data[OFFLINE_QUEUE_KEY] : [];
-    const fresh = list.filter((e) => e && now - (e.queuedAt || 0) <= OFFLINE_TTL_MS);
-    fresh.push({ payload, queuedAt: now });
-    const bounded = fresh.slice(-OFFLINE_MAX_ITEMS);
-    await session.set({ [OFFLINE_QUEUE_KEY]: bounded });
+    await editOfflineQueue(session, now, (list) => [
+      ...list, { id: crypto.randomUUID(), payload, queuedAt: now },
+    ]);
     return true;
   } catch {
     return false;
   }
+}
+
+async function retryOfflinePayloads(session, now, fetchImpl, storage) {
+  const pending = await editOfflineQueue(session, now, (list) => list);
+  if (!pending.length) return { flushed: 0, remaining: 0 };
+
+  const sent = new Set();
+  for (const item of pending) {
+    const res = await sendViaBridge(item.payload, { fetchImpl, storage }).catch(() => null);
+    if (res?.ok) sent.add(item.id);
+    else if (!res || res.reason === "fetch-failed") break;
+  }
+
+  const remaining = await editOfflineQueue(session, now, (list) =>
+    list.filter((item) => !sent.has(item.id))
+  );
+  return { flushed: sent.size, remaining: remaining.length };
 }
 
 export async function flushOfflinePayloads({
@@ -487,35 +523,13 @@ export async function flushOfflinePayloads({
   now = Date.now(),
 } = {}) {
   if (!session?.get || !session?.set) return { flushed: 0, remaining: 0 };
-  let list = [];
-  try {
-    const data = await session.get(OFFLINE_QUEUE_KEY);
-    list = Array.isArray(data?.[OFFLINE_QUEUE_KEY]) ? data[OFFLINE_QUEUE_KEY] : [];
-  } catch {
-    return { flushed: 0, remaining: 0 };
-  }
-  const fresh = list.filter((e) => e && now - (e.queuedAt || 0) <= OFFLINE_TTL_MS);
-  if (fresh.length === 0) return { flushed: 0, remaining: 0 };
-
-  let flushed = 0;
-  const remaining = [];
-  for (const item of fresh) {
-    const res = await sendViaBridge(item.payload, { fetchImpl, storage });
-    if (res?.ok) {
-      flushed++;
-    } else {
-      remaining.push(item);
-      if (res?.reason === "fetch-failed") {
-        const idx = fresh.indexOf(item);
-        remaining.push(...fresh.slice(idx + 1));
-        break;
-      }
-    }
-  }
-  try {
-    await session.set({ [OFFLINE_QUEUE_KEY]: remaining });
-  } catch {}
-  return { flushed, remaining: remaining.length };
+  const current = offlineFlushes.get(session);
+  if (current) return current;
+  const flush = retryOfflinePayloads(session, now, fetchImpl, storage)
+    .catch(() => ({ flushed: 0, remaining: 0 }))
+    .finally(() => offlineFlushes.delete(session));
+  offlineFlushes.set(session, flush);
+  return flush;
 }
 
 async function bridgeJsonRequest(

@@ -230,7 +230,7 @@ if (typeof document !== "undefined") {
       endpointInput.value = found.endpoint;
       setDiscovery(
         "found",
-        `Found ${describeApp(found.endpoint, found.version)}. If that is your OmniGet, click "Pair extension" in OmniGet → Settings → Network → Browser extension, then click "Pair now" here.`
+        `Found ${describeApp(found.endpoint, found.version)}. If that is your OmniGet, click "Pair extension" in OmniGet → Settings → Integrations → Browser extension, then click "Pair now" here.`
       );
       endpointHint.textContent =
         "Auto-detected — change only if your OmniGet runs on a different host.";
@@ -259,7 +259,11 @@ if (typeof document !== "undefined") {
       setStatus("Paste the pairing token first.", "error");
       return;
     }
-    await saveBridgeConfig({ endpoint, token });
+    const saved = await saveBridgeConfig({ endpoint, token }).catch(() => false);
+    if (!saved) {
+      setStatus("The browser could not save this pairing. Check extension storage and try again.", "error");
+      return;
+    }
     setStatus("Saved. The extension will use this token from now on.", "ok");
   });
 
@@ -292,8 +296,16 @@ if (typeof document !== "undefined") {
         setStatus("Paired — you're all set.", "ok");
         return;
       }
+      if (result?.reason === "storage-failed") {
+        setStatus("The browser could not save this pairing. Check extension storage and pair again.", "error");
+        return;
+      }
+      if (result?.reason !== "window-closed") {
+        setStatus("Pairing failed. Check that OmniGet is running and try again.", "error");
+        return;
+      }
       setStatus(
-        `${app} has no open pairing window. In OmniGet, go to Settings → Network → Browser extension and click "Pair extension", then click "Pair now" again within 2 minutes.`,
+        `${app} has no open pairing window. In OmniGet, go to Settings → Integrations → Browser extension and click "Pair extension", then click "Pair now" again within 2 minutes.`,
         "error"
       );
     });

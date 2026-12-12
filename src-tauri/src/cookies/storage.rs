@@ -200,8 +200,16 @@ pub struct IngestSource {
 fn ensure_cookie_dir(dir: &std::path::Path) -> std::io::Result<()> {
     for ancestor in [dir.parent(), Some(dir)].into_iter().flatten() {
         if ancestor.is_file() {
-            let backup = ancestor.with_extension("legacy");
-            let _ = fs::rename(ancestor, &backup);
+            // WHY: Unlike rename, hard_link cannot replace an existing backup.
+            match fs::hard_link(ancestor, ancestor.with_extension("legacy")) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let suffix = format!("legacy-{}", uuid::Uuid::new_v4());
+                    fs::hard_link(ancestor, ancestor.with_extension(suffix))?;
+                }
+                Err(err) => return Err(err),
+            }
+            fs::remove_file(ancestor)?;
         }
     }
     fs::create_dir_all(dir)
@@ -598,15 +606,37 @@ mod tests {
 
     #[test]
     fn ensure_cookie_dir_recovers_from_file_collision() {
-        let root = std::env::temp_dir().join(format!("omniget-cookie-dir-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        let colliding = root.join("youtube.com");
+        let root = tempfile::tempdir().unwrap();
+        let colliding = root.path().join("youtube.com");
         fs::write(&colliding, b"legacy cookie file").unwrap();
 
         ensure_cookie_dir(&colliding).unwrap();
         assert!(colliding.is_dir());
-        assert!(root.join("youtube.legacy").is_file());
-        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            fs::read(root.path().join("youtube.legacy")).unwrap(),
+            b"legacy cookie file"
+        );
+    }
+
+    #[test]
+    fn ensure_cookie_dir_preserves_earlier_backups() {
+        let root = tempfile::tempdir().unwrap();
+        let cookies = root.path().join("cookies");
+        let backup = root.path().join("cookies.legacy");
+        fs::write(&backup, b"earlier backup").unwrap();
+        fs::write(&cookies, b"legacy data").unwrap();
+
+        let bucket = cookies.join("youtube.com");
+        ensure_cookie_dir(&bucket).unwrap();
+        ensure_cookie_dir(&bucket).unwrap();
+
+        assert!(bucket.is_dir());
+        assert_eq!(fs::read(&backup).unwrap(), b"earlier backup");
+        let mut entries = fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file() && path != &backup);
+        assert_eq!(fs::read(entries.next().unwrap()).unwrap(), b"legacy data");
+        assert!(entries.next().is_none());
     }
 }
