@@ -238,7 +238,7 @@ pub async fn delete(app: &AppHandle, id: &str) -> Result<Value, String> {
     #[cfg(target_vendor = "apple")]
     if storage::named_stores_available() {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        if let Err(e) = app.remove_data_store(storage::store_id(&k)).await {
+        if let Err(e) = app.remove_profile(storage::store_id(&k)).await {
             tracing::warn!("[portal] removing the data store of session {id}: {e}");
         }
     }
