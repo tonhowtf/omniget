@@ -99,6 +99,11 @@
     openNowPlaying();
   }
 
+  function openMenu(e: MouseEvent) {
+    const anchor = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = e.detail === 0 ? { x: anchor.left, y: anchor.bottom } : { x: e.clientX, y: e.clientY };
+  }
+
   async function like(v: boolean) {
     if (!song) return;
     try {
@@ -183,7 +188,7 @@
           <button class="ib sm" class:on={song.liked === true} onclick={() => like(true)} aria-pressed={song.liked === true} aria-label={$t("tube.mplayer.like") as string}>
             <span class="pop" class:liked={song.liked === true}><TIcon name={song.liked === true ? "thumbs-up-fill" : "thumbs-up"} size={20} /></span>
           </button>
-          <button class="ib sm" onclick={(e) => (menu = { x: e.clientX, y: e.clientY })} aria-label={$t("tube.mplayer.more") as string}>
+          <button class="ib sm" onclick={openMenu} aria-haspopup="menu" aria-expanded={!!menu} aria-label={$t("tube.mplayer.more") as string}>
             <TIcon name="more-vert" size={20} />
           </button>
         {/if}

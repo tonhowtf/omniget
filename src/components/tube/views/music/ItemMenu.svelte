@@ -23,6 +23,8 @@
   let { item, x, y, onclose }: { item: Item; x: number; y: number; onclose: () => void } = $props();
 
   let el = $state<HTMLDivElement>();
+  let opener: HTMLElement | null = null;
+  let saveButton = $state<HTMLButtonElement>();
   let left = $state(0);
   let top = $state(0);
   let song = $derived(songFromItem(item));
@@ -39,16 +41,23 @@
     top = y + r.height > window.innerHeight - 8 ? Math.max(8, y - r.height) : y;
   }
 
+  function dismiss() {
+    if (opener?.isConnected && el?.contains(document.activeElement)) opener.focus({ preventScroll: true });
+    onclose();
+  }
+
   onMount(() => {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     void place();
-    el?.querySelector<HTMLButtonElement>("button")?.focus();
+    el?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     const down = (e: PointerEvent) => {
       if (el && !el.contains(e.target as Node)) onclose();
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
-        onclose();
+        dismiss();
       }
     };
     const scroll = () => onclose();
@@ -63,13 +72,20 @@
   });
 
   function run(fn: () => unknown) {
-    onclose();
+    dismiss();
     void fn();
+  }
+
+  async function back() {
+    view = "main";
+    await place();
+    saveButton?.focus({ preventScroll: true });
   }
 
   async function openSave() {
     view = "save";
-    void place();
+    await place();
+    el?.querySelector<HTMLButtonElement>(".im-head button")?.focus({ preventScroll: true });
     if (!song) return;
     try {
       lists = await api.savePlaylists(song.id);
@@ -96,7 +112,7 @@
     try {
       await api.createPlaylist(title, [song.id], true);
       showToast("success", $t("tube.music.toast_added_to", { name: title }) as string);
-      onclose();
+      dismiss();
     } catch (e) {
       showToast("error", String(e));
     }
@@ -136,7 +152,7 @@
 >
   {#if view === "save"}
     <div class="im-head">
-      <button class="yt-btn yt-btn--icon" onclick={() => ((view = "main"), void place())} aria-label={$t("tube.common.back") as string}><TIcon name="back" size={20} /></button>
+      <button class="yt-btn yt-btn--icon" onclick={back} aria-label={$t("tube.common.back") as string}><TIcon name="back" size={20} /></button>
       <span>{$t("tube.music.save_to_playlist")}</span>
     </div>
     {#if listsError}
@@ -166,7 +182,7 @@
     <button class="yt-menu-item" role="menuitem" onclick={() => run(() => likeSong(song!, !song!.liked))}>
       <TIcon name={song.liked ? "thumbs-up-fill" : "thumbs-up"} size={20} />{song.liked ? $t("tube.music.unlike") : $t("tube.music.like")}
     </button>
-    <button class="yt-menu-item" role="menuitem" onclick={openSave}><TIcon name="save" size={20} />{$t("tube.music.save_to_playlist")}</button>
+    <button class="yt-menu-item" bind:this={saveButton} role="menuitem" onclick={openSave}><TIcon name="save" size={20} />{$t("tube.music.save_to_playlist")}</button>
     {#if song.artists.length || song.album}
       <div class="yt-menu-sep"></div>
     {/if}
@@ -215,6 +231,7 @@
   }
   .im :global(.yt-menu-item) { height: 40px; }
   .im :global(.yt-menu-item:hover) { background: var(--ytm-chip, var(--yt-tonal)); }
+  .im button:focus-visible { outline: 2px solid var(--ytm-link, var(--yt-link)); outline-offset: -2px; }
   .im-head { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; font: var(--yt-type-body-strong); border-bottom: 1px solid var(--ytm-divider, var(--yt-divider)); margin-bottom: 8px; }
   .im-lists { max-height: 240px; }
   .im-skel { height: 28px; margin: 6px 16px; }
