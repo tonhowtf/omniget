@@ -125,7 +125,7 @@ pub struct RepoCommand {
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
-    format!("{:x}", h.finalize())
+    hex::encode(h.finalize())
 }
 
 fn is_agent_id(s: &str) -> bool {

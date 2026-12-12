@@ -195,7 +195,7 @@ fn sha(parts: &[&str]) -> String {
         h.update((p.len() as u64).to_be_bytes());
         h.update(p.as_bytes());
     }
-    format!("{:x}", h.finalize())
+    hex::encode(h.finalize())
 }
 
 fn fingerprint<T: Serialize>(kind: &str, value: &T) -> Result<String, String> {

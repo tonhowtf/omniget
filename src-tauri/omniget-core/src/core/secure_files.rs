@@ -746,7 +746,7 @@ impl Root {
             Ok(Snapshot {
                 file: frozen,
                 bytes: total,
-                digest: format!("{:x}", hash.finalize()),
+                digest: hex::encode(hash.finalize()),
                 identity,
             })
         }
@@ -1405,7 +1405,7 @@ mod replace_os {
             }
             out.extend_from_slice(&buf[..n]);
         }
-        let digest = format!("{:x}", Sha256::digest(&out));
+        let digest = hex::encode(Sha256::digest(&out));
         Ok((out, digest))
     }
     fn swap(a_dir: &File, a: &CStr, b_dir: &File, b: &CStr) -> std::io::Result<()> {
@@ -1613,7 +1613,7 @@ mod replace_os {
         if new.len() as u64 > max {
             return Err(c::SIZE.into());
         }
-        let digest = format!("{:x}", Sha256::digest(&new));
+        let digest = hex::encode(Sha256::digest(&new));
 
         let tmp = format!(".omniget-{}.replace", uuid::Uuid::new_v4());
         let tmp_os = std::ffi::OsStr::new(&tmp);
@@ -1792,7 +1792,7 @@ mod replace_tests {
         (dir, root, stage, base.join("ws"))
     }
     fn sha(b: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(b))
+        hex::encode(Sha256::digest(b))
     }
     #[test]
     fn replace_commits_verified_revision_and_new_inode() {

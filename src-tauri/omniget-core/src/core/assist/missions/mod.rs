@@ -1126,10 +1126,9 @@ pub fn create_external(
         criterion.origin = Origin::Proposed;
     }
     new.auth_origin = "external_mcp".into();
-    let fingerprint = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(grant_id, &new)).map_err(|_| "INVALID_MISSION")?)
-    );
+    let fingerprint = hex::encode(Sha256::digest(
+        serde_json::to_vec(&(grant_id, &new)).map_err(|_| "INVALID_MISSION")?,
+    ));
     create_inner(
         db,
         new,

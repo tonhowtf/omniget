@@ -3,7 +3,6 @@ use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use sha2::{Digest, Sha256};
 
 pub(super) const DIR_NAME: &str = "ffmpeg-shutter";
 
@@ -80,9 +79,7 @@ pub(super) async fn install_into(bin_dir: &Path) -> anyhow::Result<PathBuf> {
 
 fn stage_archive(archive_path: &Path, target: &Path) -> anyhow::Result<()> {
     let mut archive = File::open(archive_path)?;
-    let mut hasher = Sha256::new();
-    io::copy(&mut archive, &mut hasher)?;
-    let actual = hex::encode(hasher.finalize());
+    let (actual, _) = crate::core::checksum::sha256_reader(&mut archive)?;
     anyhow::ensure!(
         actual == ARCHIVE_SHA256,
         "Shutter Encoder FFmpeg archive SHA-256 mismatch (expected {ARCHIVE_SHA256}, got {actual})"

@@ -102,7 +102,7 @@ pub(super) fn with_db<T>(
     store()?.with_conn(|| "POLICY_LOCK".to_string(), f)
 }
 fn digest(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    hex::encode(Sha256::digest(value.as_bytes()))
 }
 pub const SCOPES: &[&str] = &[
     "app_observe",

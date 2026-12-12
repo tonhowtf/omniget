@@ -332,7 +332,7 @@ pub(crate) fn sha(parts: &[&str]) -> String {
         }
         h.update(p.as_bytes());
     }
-    format!("{:x}", h.finalize())
+    hex::encode(h.finalize())
 }
 
 pub(crate) fn content_hash(principal: &str, scope: &str, content: &str) -> String {

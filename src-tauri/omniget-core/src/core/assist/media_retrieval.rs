@@ -100,7 +100,7 @@ fn validate_media(bytes: Vec<u8>, declared: &str) -> Result<Collected, String> {
     if declared != mime && declared != "application/octet-stream" {
         return Err(fail("MEDIA_MIME_MISMATCH"));
     }
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = hex::encode(Sha256::digest(&bytes));
     Ok(Collected {
         bytes,
         mime: mime.to_owned(),

@@ -183,10 +183,9 @@ pub fn all_expired(netscape: &str, now_secs: i64) -> bool {
 
 fn account_ref(bucket: &str, slug: &str) -> String {
     use sha2::{Digest, Sha256};
-    let d = format!(
-        "{:x}",
-        Sha256::digest(format!("omniget-account\0{bucket}\0{slug}").as_bytes())
-    );
+    let d = hex::encode(Sha256::digest(
+        format!("omniget-account\0{bucket}\0{slug}").as_bytes(),
+    ));
     format!("acct_{}", &d[..16])
 }
 

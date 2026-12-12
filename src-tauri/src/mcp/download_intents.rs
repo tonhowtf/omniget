@@ -91,7 +91,7 @@ fn with_conn<T>(f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<
     policy::with_db(f)
 }
 fn hash(args: &Value) -> String {
-    format!("{:x}", Sha256::digest(args.to_string().as_bytes()))
+    hex::encode(Sha256::digest(args.to_string().as_bytes()))
 }
 fn decode(body: String, stage: String) -> Result<Intent, String> {
     let mut i: Intent = serde_json::from_str(&body).map_err(|_| "DOWNLOAD_INTENT_INVALID")?;
@@ -424,15 +424,12 @@ fn now_ms() -> u64 {
 }
 fn host_hash(url: &str) -> Result<String, String> {
     let u = url::Url::parse(url).map_err(|_| "INVALID_URL")?;
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(
-            u.host_str()
-                .ok_or("INVALID_URL")?
-                .to_ascii_lowercase()
-                .as_bytes()
-        )
-    ))
+    Ok(hex::encode(Sha256::digest(
+        u.host_str()
+            .ok_or("INVALID_URL")?
+            .to_ascii_lowercase()
+            .as_bytes(),
+    )))
 }
 fn retry_after(error: &str) -> Option<u64> {
     error
