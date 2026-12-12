@@ -4,7 +4,7 @@
 
 <p align="center">
   Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
-  Or just paste a link and keep the video, the music, the torrent or the course you bought. yt-dlp and FFmpeg install themselves.
+  Or just paste a link and keep the video, the music, the torrent or the course you bought. You can install yt-dlp and FFmpeg inside OmniGet.
 </p>
 
 <p align="center">
@@ -22,6 +22,10 @@
   · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
+<p align="center">
+  <a href="#install">Install</a> · <a href="SUPPORT.md">Get help</a> · <a href="SECURITY.md">Security</a> · <a href="#build-from-source">Build from source</a> · <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
 <table>
   <tr>
     <th width="50%">Connect your agent</th>
@@ -33,7 +37,7 @@
   </tr>
   <tr>
     <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent reads logged-in pages and your chats, packs a folder into one prompt and queues downloads (on macOS for now).<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
-    <td valign="top">Paste a link, pick a quality, press Enter. No terminal, no Python, nothing else to install. Courses from Hotmart, Udemy or Kiwify come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. No terminal or Python setup needed. Courses from Hotmart, Udemy or Kiwify come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
   </tr>
 </table>
 
@@ -154,13 +158,13 @@ Paste a link, pick a quality, press Enter. No link yet? Type a few words in the 
 | **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, survives a restart |
 | **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
 
-yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
+OmniGet can install and update yt-dlp, FFmpeg, aria2 and gallery-dl. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
 
 <a id="keep-what-is-yours"></a>
 
 ### Courses you bought: Hotmart, Udemy, Kiwify
 
-OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
 <a id="the-canvas"></a>
 
@@ -190,49 +194,56 @@ Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 
 ## Install
 
-**[Download from getomniget.com](https://getomniget.com/download)**. If an update fails signature verification, stop the update. Download the installer from this page and check its hash before opening it.
+**[Download OmniGet](https://getomniget.com/download)** · [Installation guide](https://getomniget.com/docs/install) · [Troubleshooting](https://getomniget.com/docs/troubleshooting)
 
-| | |
+| System | File |
 |---|---|
-| **Windows 10 and 11** | Installer `.exe`, portable `.zip`, `.msi` |
-| **macOS 10.15+** | `.dmg` for Apple Silicon and Intel, or `brew install --cask tonhowtf/tap/omniget` |
-| **Linux x86_64** | `.deb`, `.rpm`, `.AppImage`, or `curl -fsSL https://getomniget.com/install.sh \| sh` |
+| **Windows 10 and 11** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
+| **macOS 10.15+** | Choose the Apple Silicon or Intel `.dmg` for your Mac. Drag OmniGet into Applications. |
+| **Linux x86_64** | Choose `.deb` for Debian or Ubuntu, `.rpm` for Fedora or openSUSE, or `.AppImage` for other distributions. |
 
-The Homebrew cask may trail the current release. Check its version with `brew info --cask tonhowtf/tap/omniget` before installing.
+Before opening the file, [check its SHA-256](https://getomniget.com/docs/install#check-the-hash) against the value beside that filename on the download page. If the updater reports a [signature error](https://getomniget.com/docs/troubleshooting#update-signature-error), stop the update.
+
+After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**. Click **Install** next to each missing tool. FFmpeg joins video and audio.
 
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows:** the installer is unsigned and SmartScreen may warn about it. Keep protection enabled. Stop if you cannot verify the source or if the file hash differs.
-- **macOS:** the app is signed with a Developer ID and notarized by Apple. A copy older than 1.0.2 was not: if Gatekeeper calls that one "damaged", install the current version.
-- **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
-- **Antivirus:** keep protection enabled. If a scan flags a file, verify its source and hash and share the detection name and file version with the project.
+- **Windows** may warn about the unsigned installer. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
+- **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
+- **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).
 
 </details>
 
-<details>
-<summary>Command line and building from source</summary>
+Still stuck? Read the [support guide](SUPPORT.md) or ask in [public chat](https://getomniget.com/contact#chat). Share your OS, OmniGet version and a redacted error message. Leave out cookies, tokens and private links. [Report vulnerabilities privately](SECURITY.md).
 
-`omniget-cli` and `omniget-mcp` come with every release; see the [command line guide](https://getomniget.com/docs/cli).
+### Command line
+
+Download the separate [CLI archive](https://getomniget.com/download#cli-h), verify it and extract it. In that folder, run `./omniget-cli download --help` on macOS or Linux, or `.\omniget-cli.exe download --help` in Windows PowerShell. See the [CLI guide](https://getomniget.com/docs/cli).
+
+### Build from source
+
+Follow the [setup guide](CONTRIBUTING.md#setup) for Rust, Node.js and pnpm. Use the Node.js version in [`.nvmrc`](.nvmrc). On Ubuntu, install the system packages used by [CI](.github/workflows/ci.yml) first.
 
 ```bash
-omniget-cli download <url> -q 1080 -o ~/Videos
+sudo apt-get update
+sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+  librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev
 ```
 
-To build, you need [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/). `pnpm tauri dev` uses its own profile, so it never touches an installed OmniGet. Read [CONTRIBUTING.md](CONTRIBUTING.md) before sending code.
+From the repository root, build and run the development app in its own profile.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
-
-</details>
 
 ## FAQ
 
 ### Can OmniGet download my Hotmart, Udemy or Kiwify course?
 
-Yes, the lessons your own account can open. Open the course under **Courses & Sites**, sign in and tick the lessons. Lessons with copy protection (DRM) are marked **Protected** and skipped, and no setting changes that. See the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+Yes, the lessons your own account can open. Open the course under **Courses & Sites**, sign in and tick the lessons. Lessons with copy protection (DRM) are marked **Protected** and skipped, and no setting changes that. See the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
 ### Where do I download it, and which OmniGet is the original?
 
@@ -240,7 +251,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
-Windows may warn about the unsigned installer. See [Install](#install) and compare your file with the SHA-256 on the [download page](https://getomniget.com/download). The macOS build is signed and notarized.
+Keep protection enabled. Windows may warn about the unsigned installer. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
 
 ### A download that used to work now fails. What do I do?
 
