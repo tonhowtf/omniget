@@ -558,10 +558,7 @@ pub fn enabled() -> bool {
 }
 
 pub fn set_enabled(on: bool) -> Result<(), String> {
-    access::set(access::Access {
-        enabled: on,
-        ..access::get()
-    })
+    access::set_enabled(on)
 }
 
 pub const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);

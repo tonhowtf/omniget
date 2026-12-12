@@ -148,6 +148,15 @@ function demoBudget() {
   };
 }
 
+const reconnectRequired = localStorage.getItem("omniget.preview.mcpReconnect") === "1";
+let previewAccess = {
+  access: { enabled: true, open: false, askFirst: false, disabledScopes: [], disabledAreas: [], reconnectRequired },
+  reconnectRequired,
+  configUnavailable: false,
+  scopes: ["discover", "enqueue", "history"],
+  areas: [{ area: "downloads", commands: 3 }],
+};
+
 export const fixtures: Record<string, Fixture> = {
   settings_get_v3: snapshot,
   settings_patch_v3: ({ request }) => {
@@ -402,6 +411,22 @@ export const fixtures: Record<string, Fixture> = {
     approvalsDemo() === "corner"
       ? [{ request_id: "req-demo", tool_call_id: "call-demo", tool: "fs_apply_patch", agent: "Reviewer", kind: "file_change", asked_ms: Date.now() - 20000, deadline_ms: null, can_always: true, preview: "src/lib/a.ts", impact: { files: 3, added: 42, removed: 7, outside: true } }]
       : [],
+  tool_mcp_access_get: () => structuredClone(previewAccess),
+  tool_mcp_access_set: ({ access }) => {
+    const next = access as typeof previewAccess.access;
+    const pending = previewAccess.reconnectRequired && next.reconnectRequired && !next.open;
+    if (!pending) localStorage.removeItem("omniget.preview.mcpReconnect");
+    previewAccess = {
+      ...previewAccess,
+      access: { ...next, enabled: previewAccess.access.enabled, reconnectRequired: pending },
+      reconnectRequired: pending,
+    };
+    return structuredClone(previewAccess);
+  },
+  tool_mcp_status: () => ({ enabled: previewAccess.access.enabled, bridge_enabled: true, url: "", snippets: [] }),
+  tool_mcp_set_enabled: ({ enabled }) => (previewAccess.access.enabled = Boolean(enabled)),
+  connect_tools: () => [{ id: "codex", name: "Codex", installed: true, connected: false, skill: false }],
+  connect_tunnel_status: () => ({ state: "off", url: null, error: null }),
   connect_pending: () =>
     approvalsDemo() === "dialog"
       ? [{ id: "connect-demo", client: "claude-code", client_name: "Claude Code", workspace: "/preview/project", browser: false, code: "4821", created_ms: Date.now() }]
@@ -432,7 +457,16 @@ export const fixtures: Record<string, Fixture> = {
   }),
   "plugin:app|name": () => "OmniGet",
   "plugin:app|tauri_version": () => "2.0.0",
-  "plugin:updater|check": empty,
+  get_updater_proxy_url: empty,
+  "plugin:resources|close": empty,
+  "plugin:updater|check": () => {
+    const mode = localStorage.getItem("omniget.preview.update");
+    if (mode === "missing-signature") throw new Error("Missing signature");
+    return mode === "bad-signature" ? { rid: 1, currentVersion: "0.0.0", version: "1.0.0", body: "Preview" } : null;
+  },
+  "plugin:updater|download_and_install": () => {
+    throw new Error("The signature verification failed");
+  },
   "plugin:window|is_maximized": () => false,
   "plugin:window|is_fullscreen": () => false,
   "plugin:window|is_focused": () => true,

@@ -3,6 +3,7 @@ use super::{
     ToolDef,
 };
 use omniget_core::platforms::PlatformDownloader;
+use omniget_devtools::devtools::http::NetworkAccess;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
@@ -30,6 +31,14 @@ pub fn catalog(p: &Principal) -> Vec<Value> {
 
 fn devtools_write(p: &Principal) -> bool {
     p.scopes.iter().any(|s| s == "devtools_write")
+}
+
+fn devtools_network(p: &Principal) -> NetworkAccess {
+    if p.scopes.iter().any(|s| s == "local_network") {
+        NetworkAccess::LocalAllowed
+    } else {
+        NetworkAccess::PublicOnly
+    }
 }
 
 fn system_change(p: &Principal) -> bool {
@@ -865,7 +874,13 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if let Some(url) = crate::commands::devtools::mcp::url_of(n, &a) {
                 check_network(p, url).await?;
             }
-            crate::commands::devtools::mcp::call(n, &a, devtools_write(p)).await?
+            crate::commands::devtools::mcp::call_scoped(
+                n,
+                &a,
+                devtools_write(p),
+                devtools_network(p),
+            )
+            .await?
         }
         n if crate::commands::transfer::mcp::TOOLS.contains(&n) => {
             if let Some(url) = crate::commands::transfer::mcp::url_of(&a) {
@@ -1662,6 +1677,18 @@ mod tests {
             name: "T".into(),
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn devtools_network_access_requires_an_explicit_scope() {
+        assert_eq!(
+            devtools_network(&principal(&["devtools_read", "devtools_write"])),
+            NetworkAccess::PublicOnly
+        );
+        assert_eq!(
+            devtools_network(&principal(&["devtools_read", "local_network"])),
+            NetworkAccess::LocalAllowed
+        );
     }
 
     fn entry(catalog: &[Value], name: &str) -> Value {

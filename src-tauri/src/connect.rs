@@ -560,6 +560,33 @@ fn add_cli_agents(app: &AppHandle) -> Vec<String> {
     added
 }
 
+fn connection_scopes(
+    access: &crate::mcp::access::Access,
+    agents: bool,
+    approvals: bool,
+    browser: bool,
+    has_executors: bool,
+) -> Result<Vec<String>, &'static str> {
+    let mut scopes: Vec<String> = DOWNLOAD_SCOPES.iter().map(|s| s.to_string()).collect();
+    if agents {
+        scopes.extend(AGENT_SCOPES.iter().map(|s| s.to_string()));
+        if has_executors {
+            scopes.push("orchestration_create".into());
+        }
+    }
+    if approvals && agents {
+        scopes.push("approvals_respond".into());
+    }
+    if browser {
+        scopes.push("global_downloader".into());
+    }
+    scopes.retain(|scope| !access.disabled_scopes.contains(scope));
+    if scopes.is_empty() {
+        return Err("NO_PERMISSIONS");
+    }
+    Ok(scopes)
+}
+
 pub fn connect(
     app: &AppHandle,
     client: &str,
@@ -570,9 +597,8 @@ pub fn connect(
 ) -> Result<Connected, String> {
     use omniget_core::core::assist::authority;
     let target = connectable(client).ok_or("UNKNOWN_CLIENT")?;
-    if !crate::mcp::enabled() {
-        crate::mcp::set_enabled(true)?;
-    }
+    let access = crate::mcp::access::get();
+    connection_scopes(&access, agents, approvals, browser, workspace.is_some())?;
     let new_agents = if agents {
         add_cli_agents(app)
     } else {
@@ -583,23 +609,11 @@ pub fn connect(
     } else {
         Vec::new()
     };
-    let access = crate::mcp::access::get();
-    let mut scopes: Vec<String> = DOWNLOAD_SCOPES.iter().map(|s| s.to_string()).collect();
-    if agents {
-        scopes.extend(AGENT_SCOPES.iter().map(|s| s.to_string()));
-        if !bots.is_empty() {
-            scopes.push("orchestration_create".into());
-        }
+    let scopes = connection_scopes(&access, agents, approvals, browser, !bots.is_empty())?;
+    if !access.enabled {
+        crate::mcp::set_enabled(true)?;
     }
-    if approvals && agents {
-        scopes.push("approvals_respond".into());
-    }
-    if browser {
-        scopes.push("global_downloader".into());
-    }
-    if !access.ask_first {
-        scopes = access.scopes();
-    }
+    let can_run = scopes.iter().any(|scope| scope == "orchestration_create");
     let name = connection_name(&target.name);
     let previous: Vec<String> = crate::mcp::policy::list()?
         .into_iter()
@@ -613,7 +627,7 @@ pub fn connect(
         e
     };
     let mut agent_names = Vec::new();
-    if let (Some(ws), false) = (workspace, bots.is_empty()) {
+    if let (Some(ws), true) = (workspace, can_run) {
         let mut revisions = BTreeMap::new();
         for bot in &bots {
             revisions.insert(
@@ -675,7 +689,7 @@ pub fn connect(
             new_agents.join(", ")
         ));
     }
-    if agents && workspace.is_some() && agent_names.is_empty() {
+    if agents && workspace.is_some() && bots.is_empty() {
         message.push_str(
             " No AI agent is set up in OmniGet yet, so it cannot start agents; add one in OmniGet → LLM.",
         );
@@ -930,4 +944,73 @@ pub fn connect_prompt(app: AppHandle) -> String {
         "Connect to OmniGet: run curl -s \"http://127.0.0.1:{}/connect\" and follow the steps.",
         port(&app)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::access::Access;
+
+    #[test]
+    fn connect_grants_only_the_selected_permissions_in_both_confirmation_modes(
+    ) -> Result<(), &'static str> {
+        for ask_first in [false, true] {
+            let access = Access {
+                ask_first,
+                ..Access::default()
+            };
+            let downloads = connection_scopes(&access, false, true, false, false)?;
+            assert_eq!(downloads.as_slice(), DOWNLOAD_SCOPES);
+            let mut expected = downloads.clone();
+            expected.push("global_downloader".to_string());
+            assert_eq!(
+                connection_scopes(&access, false, false, true, false)?,
+                expected
+            );
+
+            let mut agents = downloads;
+            agents.extend(AGENT_SCOPES.iter().map(|scope| scope.to_string()));
+            assert_eq!(
+                connection_scopes(&access, true, false, false, false)?,
+                agents
+            );
+            agents.push("orchestration_create".into());
+            agents.push("approvals_respond".into());
+            assert_eq!(connection_scopes(&access, true, true, false, true)?, agents);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn connect_respects_disabled_permissions() -> Result<(), &'static str> {
+        let access = Access {
+            disabled_scopes: vec!["history".into(), "global_downloader".into()],
+            ..Access::default()
+        };
+        let scopes = connection_scopes(&access, false, false, true, false)?;
+        assert!(scopes.iter().any(|s| s == "enqueue"));
+        assert!(!scopes
+            .iter()
+            .any(|s| s == "history" || s == "global_downloader"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_connection_is_refused_before_installation() {
+        let access = Access {
+            disabled_scopes: DOWNLOAD_SCOPES
+                .iter()
+                .map(|scope| scope.to_string())
+                .collect(),
+            ..Access::default()
+        };
+        assert_eq!(
+            connection_scopes(&access, false, false, false, false),
+            Err("NO_PERMISSIONS")
+        );
+        assert_eq!(
+            connection_scopes(&access, false, false, true, false),
+            Ok(vec!["global_downloader".into()])
+        );
+    }
 }

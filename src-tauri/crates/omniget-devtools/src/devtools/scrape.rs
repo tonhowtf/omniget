@@ -24,6 +24,8 @@ pub enum Format {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FetchRequest {
+    #[serde(skip)]
+    pub network: http::NetworkAccess,
     pub url: String,
     pub urls: Vec<String>,
     pub format: Format,
@@ -55,6 +57,8 @@ pub struct Pages {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SelectRequest {
+    #[serde(skip)]
+    pub network: http::NetworkAccess,
     pub url: Option<String>,
     pub html: Option<String>,
     pub selector: String,
@@ -1173,9 +1177,13 @@ pub fn next_move(error: &DevError, attempt: u32, pooled: bool) -> Move {
     }
 }
 
-async fn get_once(url: &url::Url, route: &http::Route) -> Result<Fetched, DevError> {
+async fn get_once(
+    url: &url::Url,
+    route: &http::Route,
+    network: http::NetworkAccess,
+) -> Result<Fetched, DevError> {
     let client = route
-        .apply(reqwest::Client::builder())?
+        .client_builder(url, network, None)?
         .timeout(FETCH_TIMEOUT)
         .user_agent(http::USER_AGENT)
         .build()
@@ -1229,12 +1237,16 @@ async fn get_once(url: &url::Url, route: &http::Route) -> Result<Fetched, DevErr
     })
 }
 
-pub(super) async fn get(raw: &str, proxy: Option<&str>) -> Result<Fetched, DevError> {
+pub(super) async fn get(
+    raw: &str,
+    proxy: Option<&str>,
+    network: http::NetworkAccess,
+) -> Result<Fetched, DevError> {
     let url = http::checked_url(raw)?;
     let mut attempt = 1;
     loop {
         let route = http::route(proxy, &url)?;
-        let result = get_once(&url, &route).await;
+        let result = get_once(&url, &route, network).await;
         route.report(!matches!(&result, Err(e) if switches_route(e)));
         let error = match result {
             Ok(mut fetched) => {
@@ -1318,7 +1330,7 @@ fn build_page(
 }
 
 pub async fn fetch(request: FetchRequest) -> Result<Page, DevError> {
-    let fetched = get(&request.url, request.proxy.as_deref()).await?;
+    let fetched = get(&request.url, request.proxy.as_deref(), request.network).await?;
     let mut page = match request.selector.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(selector) => {
             let base = url::Url::parse(&fetched.final_url).ok();
@@ -1390,7 +1402,9 @@ pub async fn fetch_many(request: FetchRequest) -> Result<Pages, DevError> {
 async fn markup(request: &SelectRequest) -> Result<String, DevError> {
     match (&request.html, &request.url) {
         (Some(html), _) => Ok(html.clone()),
-        (None, Some(url)) => Ok(get(url, request.proxy.as_deref()).await?.body),
+        (None, Some(url)) => Ok(get(url, request.proxy.as_deref(), request.network)
+            .await?
+            .body),
         (None, None) => Err(DevError::InvalidInput("pass url or html".into())),
     }
 }
