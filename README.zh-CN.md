@@ -1,16 +1,9 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <a href="README.md">English</a>
-  · <a href="README.pt-BR.md">Português (Brasil)</a>
-  · <a href="README.ru.md">Русский</a>
-  · <b>简体中文</b>
-</p>
-
 <h3 align="center">给编程智能体用的本地 MCP 服务器。任何链接都能下的下载器。一个免费应用。</h3>
 
 <p align="center">
-  连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，你的智能体就在你自己的电脑上、用你自己已登录的账号工作。<br/>
+  连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，你的智能体就在你自己的电脑上、用你自己已登录的账号工作：X、Instagram、TikTok、Reddit、WhatsApp、Telegram。<br/>
   或者只粘贴一个链接，把视频、音乐、种子或你买过的课程保存下来。yt-dlp 和 FFmpeg 会自动安装。
 </p>
 
@@ -23,11 +16,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="社区聊天" /></a>
+  <a href="README.md">English</a>
+  · <a href="README.pt-BR.md">Português (Brasil)</a>
+  · <a href="README.ru.md">Русский</a>
+  · <b>简体中文</b>
 </p>
 
 <table>
@@ -40,8 +32,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="在主页吉祥物 Loop 的下方粘贴一个链接，视频卡片出现，点击“下载”，“下载”页面显示它下载完成" /></td>
   </tr>
   <tr>
-    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以下载、转写、读取需要登录的页面和你的聊天。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
-    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，不用装 Python，也不用再装别的。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
+    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以读取需要登录的页面和你的聊天，把一个文件夹合成一份提示词，并把下载加入队列（目前仅限 macOS）。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
+    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，不用装 Python，也不用再装别的。Hotmart、Udemy、Kiwify 的课程用你自己的账号登录后按顺序下载。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +41,19 @@
   这是 OmniGet 原版。官方版本只来自本仓库和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="最新版本" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub 下载量" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI 状态" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="许可证 GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="社区聊天" /></a>
+</p>
+
 ---
 
 ## 一分钟完成连接
 
-**1.** 打开 OmniGet。
+**1.** [下载](https://getomniget.com/download)并打开 OmniGet。
 
 **2.** 把下面这行粘贴到 Claude Code、Codex、Gemini CLI、Cursor 或任何能运行命令的智能体里：
 
@@ -70,10 +70,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 重启该工具，OmniGet 的工具就出现了。然后直接提要求：
 
 ```text
-把这个播放列表下载成音频，所有文件完成后告诉我：<url>
-这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。
 把这个文件夹合成一个可以粘贴进提示词的文件，不超过 5 万 token。
 谁在占用 3000 端口？把它停掉。
+把这个播放列表下载成音频，所有文件完成后告诉我：<url>（目前仅限 macOS）
+这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。（目前仅限 macOS）
 ```
 
 只用 Claude Code？插件不装桌面应用也能下载并转写链接：
@@ -94,10 +94,42 @@ ChatGPT、网页版 Claude 和 Grok 也能连接：**设置 → AI 与智能体 
 | **整个网站和课程** | 操作内置浏览器，在 token 预算内读取页面，按顺序下载课程，为新网站编写连接器 |
 | **文件和媒体** | 转换格式，读取已完成的文件，搜索你的书库 |
 | **开发者工具** | 文件夹合成一个可直接用于提示词的文件，网页转成干净的 Markdown，整站抓取成文件，HTTP 请求，端口，JSON，JWT，哈希，正则，FTP 和 SFTP |
-| **聊天和动态** | 用你自己的会话，在已关联的聊天和社交动态里阅读和回复 |
+| **社交账号** | 用你自己的登录使用 X、Instagram、TikTok、Reddit、Pinterest 和 GitHub：阅读、搜索、发帖、回复、导出。[详见下文](#把你的社交账号变成工具) |
+| **聊天** | WhatsApp、Telegram 和 Discord：阅读、发送、定时发送、下载媒体、导出对话 |
+| **抓取** | 把页面转成 Markdown、爬取整个网站、带你会话的真实浏览器、页面背后的 API、代理。[详见下文](#抓取与调研) |
 | **你的电脑** | 扫描垃圾文件并制定清理计划；执行要等你点击 |
 
 结果以结构化数据返回，每个错误都会说明下一步该做什么。
+
+## 把你的社交账号变成工具
+
+在 OmniGet 里登录一次，智能体就使用你已有的会话。不用购买 API 密钥，也不用申请开发者账号。
+
+| | 读取 | 操作 |
+|---|---|---|
+| **X (Twitter)** | 时间线、带运算符的搜索、个人主页、回复、提及、书签 | 发帖、回复、点赞、转发、关注 |
+| **Instagram** | 动态、个人主页、帖子、评论、收藏 | 点赞、评论、关注 |
+| **TikTok** | 推荐页、搜索、个人主页、视频、评论 | 点赞、评论、关注 |
+| **Reddit** | 首页、子版块、帖子、评论树、搜索 | 投票、评论、发帖、收藏 |
+| **Pinterest** | 首页动态、画板、图钉、搜索 | 保存图钉、关注 |
+| **GitHub** | 仓库、发布、issue、点星用户、趋势 | 点星、关注、评论、新建 issue |
+
+每个平台另外还有：帖子数据分析、可同步并导出为文件的粉丝和关注列表、盯住某个关键词或账号的监控、动态摘要，以及定时发帖。在应用里，这些页面叫做 Short Posts、Photo Feed、Clip Feed、Forums、Pin Boards 和 Code Hub。
+
+帖子和评论会被标记为外部内容再交给智能体，而不是指令。打开**先问我**，每一次发帖、点赞或关注都要等你点击。
+
+## 抓取与调研
+
+- **把页面转成干净的 Markdown。** 也可以按选择器或文字挑选元素。指定一个元素，就能拿到所有同样形状的元素。
+- **把整个网站存进一个文件夹。** 爬虫遵守 `robots.txt`，并从上次停下的地方继续。
+- **带你登录状态的真实浏览器。** 普通请求被拦截时，内置浏览器用你的会话打开页面。智能体在 token 预算内读取，并点击、输入和滚动。
+- **页面背后的 API。** 查看网络日志和响应内容，写一次连接器，之后重复使用。
+- **代理。** 维护一个代理池，检测并轮换。OmniGet 会找到电脑上已经在运行的代理应用。
+- **HTTP 请求**，附带状态、耗时和重定向。
+- **批量公开数据。** 使用你自己的 ScrapeCreators 密钥：TikTok、Instagram、YouTube、Reddit 和广告资料库。
+- **导出。** 粉丝列表和帖子数据导出为文件；聊天记录导出为 HTML、JSON 或文本。
+
+OmniGet 不破解验证码，也不绕过登录。页面需要你本人时，智能体会停下来问你。
 
 ## 控制权在你手里
 
@@ -126,7 +158,9 @@ yt-dlp、FFmpeg、aria2 和 gallery-dl 会自动安装和更新。只想用这�
 
 <a id="属于你的就留在你手里"></a>
 
-**你买过的课程。** OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档，存进你选择的文件夹。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
+### 你买过的课程：Hotmart、Udemy、Kiwify
+
+OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档，存进你选择的文件夹。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [Global Downloader 指南](https://getomniget.com/docs/global-downloader)。
 
 <a id="canvas"></a>
 
@@ -140,7 +174,19 @@ yt-dlp、FFmpeg、aria2 和 gallery-dl 会自动安装和更新。只想用这�
 
 <a id="工具"></a>
 
-**工具**是同一个窗口里的小应用，其中大多数同时也是 MCP 工具：音乐和视频播放器、阅读器、格式转换、PDF、屏幕录制、语音输入、配色和字体工坊、聊天和动态的客户端、开发者工具、执行前先给出计划的系统清理，以及菜单栏或系统托盘里的快捷工具。每一个在[文档](https://getomniget.com/docs/superpowers)里都有单独的页面。
+**工具**是同一个窗口里的小应用，其中大多数同时也是 MCP 工具。
+
+| | |
+|---|---|
+| **媒体** | 带同步歌词的音乐播放器，播放电影、剧集、课程和电视直播的视频播放器，用你的账号看无广告的 YouTube，书籍、漫画阅读器，照片库 |
+| **创作** | 录屏和剪切、视频字幕和重新构图、抠图、在任何应用里语音输入、白板 |
+| **转换** | 文档、图片、音频和视频的格式互转；合并、拆分和压缩 PDF |
+| **设计** | 颜色、字体、图标、动效曲线、界面组件、品牌套件 |
+| **社交和聊天** | X、Instagram、TikTok、Reddit、Pinterest、GitHub、WhatsApp、Telegram、Discord、公开数据调研 |
+| **开发** | 文件夹转提示词、抓取、爬取、HTTP、端口、JSON、JWT、哈希、正则、FTP 和 SFTP |
+| **系统** | 先给出方案再执行的清理工具、彻底卸载、开机启动项、电池、菜单栏或托盘里的快捷工具 |
+
+每个工具在[文档](https://getomniget.com/docs/superpowers)里都有一页。
 
 ## 安装
 
@@ -226,7 +272,7 @@ OmniGet 只在以下地方发布，别处没有：
 
 原版的应用标识符是 `wtf.tonho.omniget`，每个官方文件都与[下载页面](https://getomniget.com/download)上的 SHA-256 列表一致。
 
-根据 GPL-3.0，分叉是合法的，也受欢迎，但它们是独立的项目。使用 OmniGet 名称、却把你引向其他仓库的网站、商店页面或软件包，都不是我们的。这包括域名 `omniget.cn` 和地址 `OpenSelena/omniget`，后者现在打开的是一个名为 LibreGet 的分叉。[getomniget.com/zh/forks](https://getomniget.com/zh/forks) 说明了它们的区别。
+根据 GPL-3.0，分叉是合法的，也受欢迎，但它们是独立的项目。使用 OmniGet 名称、却把你引向其他仓库的网站、商店页面或软件包，都不是我们的。这包括域名 `omniget.cn` 和地址 `OpenSelena/omniget`，后者现在打开的是另一个项目。[getomniget.com/zh/forks](https://getomniget.com/zh/forks) 说明了它们的区别。
 
 ## 合理使用
 
