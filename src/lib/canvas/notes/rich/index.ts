@@ -361,7 +361,14 @@ async function linkPaths(root: HTMLElement, base: string | null) {
   }
 }
 
+const verifiedPaths = new WeakMap<HTMLElement, Hit & { line?: number }>();
+
 function markPath(el: HTMLElement, hit: Hit, line?: number) {
+  verifiedPaths.set(el, { ...hit, line });
+  if (!el.matches('a[href]')) {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+  }
   el.classList.add('rich-path');
   el.dataset.richPath = hit.abs;
   if (hit.isDir) el.dataset.richDir = '';
@@ -492,8 +499,19 @@ export function richMarkdown(node: HTMLElement, initial: RichOptions = {}) {
     queueMicrotask(run);
   });
   const click = (e: MouseEvent) => onClick(e, opts);
+  const keydown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.altKey || !opts.onOpenPath) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!(e.target instanceof HTMLElement)) return;
+    const hit = verifiedPaths.get(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) opts.onOpenPath(hit.abs, hit.isDir, hit.line);
+  };
   const context = (e: MouseEvent) => onContext(e, node, opts);
   node.addEventListener('click', click);
+  node.addEventListener('keydown', keydown);
   node.addEventListener('contextmenu', context);
   node.classList.add('rich-md');
   run();
@@ -506,6 +524,7 @@ export function richMarkdown(node: HTMLElement, initial: RichOptions = {}) {
     destroy() {
       observer.disconnect();
       node.removeEventListener('click', click);
+      node.removeEventListener('keydown', keydown);
       node.removeEventListener('contextmenu', context);
       if (menuEl && node.contains(menuEl)) closeMenu();
     },
