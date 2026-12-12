@@ -128,7 +128,7 @@ pub async fn install_dependency(name: String, force: Option<bool>) -> Result<Str
                     return Err(e.to_string());
                 }
             } else {
-                crate::core::ytdlp::ensure_ytdlp()
+                crate::core::ytdlp::install_ytdlp()
                     .await
                     .map_err(|e| e.to_string())?;
             }
