@@ -6,6 +6,11 @@
   import type { CanvasNode } from "$lib/canvas/model/types";
   import Markdown from "#components/central/threads/Markdown.svelte";
   import { ENGINE_KEY, type CanvasEngine } from "$lib/canvas/engine.svelte";
+  import { nodeForPath } from "$lib/canvas/files/open";
+  import { nearestFreeSpot } from "$lib/canvas/interaction/snap";
+  import { sizeFor } from "$lib/canvas/nodes/registry";
+  import { isNoteFile } from "$lib/canvas/notes/api";
+  import { prefSize } from "$lib/canvas/prefs.svelte";
   import { linkAt, richMarkdown } from "$lib/canvas/notes/rich";
   import { copyText } from "$lib/canvas/notes/rich/clipboard";
   import { openPathOnCanvas, workspaceDir } from "$lib/canvas/notes/rich/open";
@@ -391,6 +396,17 @@
     }
   }
 
+  function addAttachmentToCanvas(a: ChatAttachment) {
+    closeMenu();
+    if (!richEngine || !a.path) return;
+    const kind = isNoteFile(a.path) ? "note" : a.isImage ? "image" : "file";
+    const { w, h } = prefSize(kind) ?? sizeFor(kind);
+    const spot = nearestFreeSpot(node.x + node.w + 40, node.y, w, h, richEngine.store.nodes);
+    const added = nodeForPath(richEngine, a.path, false, spot);
+    richEngine.selection.set([added.id]);
+    richEngine.reveal(added.id);
+  }
+
   function dragAttachment(e: DragEvent, a: ChatAttachment) {
     if (!e.dataTransfer) return;
     e.dataTransfer.effectAllowed = "copy";
@@ -499,6 +515,11 @@
                 <button type="button" role="menuitem" onclick={() => copyLink(attachment.path)}>
                   {$t("canvas.rich.copyPath", { default: "Copy path" })} · <bdi>{attachment.filename}</bdi>
                 </button>
+                {#if richEngine && attachment.path}
+                  <button type="button" role="menuitem" onclick={() => addAttachmentToCanvas(attachment)}>
+                    {$t("canvas.partituras.addToCanvas", { default: "Add to canvas" })} · <bdi>{attachment.filename}</bdi>
+                  </button>
+                {/if}
               {/each}
               <button type="button" role="menuitem" onclick={() => copyEntry(e)}>{$t("canvas.chat.copy", { default: "Copy" })}</button>
               <button type="button" role="menuitem" onclick={() => quoteEntry(e)}>{$t("canvas.chat.quote", { default: "Quote" })}</button>
