@@ -21,7 +21,10 @@ pub enum QueueCommand {
             help = "Maximum URLs when expanding a pattern"
         )]
         max_urls: usize,
-        #[arg(long, help = "Open the app prefilled instead of auto-starting")]
+        #[arg(
+            long,
+            help = "Open one link in the app for review instead of auto-starting"
+        )]
         draft: bool,
     },
     #[command(about = "List items currently in the running app download queue")]
@@ -61,11 +64,46 @@ fn status_name(item: &Value) -> &str {
 }
 
 fn is_terminal(item: &Value) -> bool {
-    matches!(status_name(item), "Complete" | "Error")
+    matches!(status_name(item), "Complete" | "Error" | "Seeding")
 }
 
 fn all_requested_terminal(ids: &[u64], items: &[Value]) -> bool {
     !ids.is_empty() && ids.len() == items.len() && items.iter().all(is_terminal)
+}
+
+fn validate_draft(draft: bool, count: usize) -> Result<()> {
+    if draft && count > 1 {
+        return Err(crate::output::CliError::Coded {
+            code: "ERR_USAGE",
+            exit_code: crate::output::EXIT_USAGE,
+            message: "--draft accepts one link at a time. Review each link separately.".into(),
+            hint: None,
+            launch: None,
+        }
+        .into());
+    }
+    Ok(())
+}
+
+fn partial_receipts(completed: &[Value]) -> Vec<Value> {
+    completed
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let response = &item["response"];
+            let action = response["action"]
+                .as_str()
+                .filter(|s| matches!(*s, "queued" | "already-queued" | "prefill"));
+            json!({
+                "index": index + 1,
+                "response": {
+                    "ok": true,
+                    "action": action,
+                    "downloadId": response["downloadId"].as_u64()
+                }
+            })
+        })
+        .collect()
 }
 
 fn add_message(receipt: &Value) -> String {
@@ -152,23 +190,44 @@ pub async fn execute(cmd: QueueCommand, json_out: bool, proxy: Option<String>) -
             draft,
         } => {
             let urls = if pattern || omniget_core::core::url_template::has_template_tokens(&url) {
-                omniget_core::core::url_template::expand_url_template(&url, max_urls)?.urls
+                omniget_core::core::url_template::expand_url_template(&url, max_urls)
+                    .map_err(|error| match error {
+                        omniget_core::core::url_template::TemplateError::InvalidRange(_) => {
+                            anyhow::anyhow!("Invalid range in URL pattern")
+                        }
+                        other => other.into(),
+                    })?
+                    .urls
             } else {
                 vec![url]
             };
+            let count = urls.len();
+            validate_draft(draft, count)?;
             let bridge = super::launch::connect().await?;
-            let mut results = Vec::with_capacity(urls.len());
-            for u in urls {
-                let resp = bridge
-                    .post(
-                        "/v1/enqueue",
-                        json!({
-                            "url": u,
-                            "draft": draft,
-                            "waitForResult": true,
-                        }),
-                    )
-                    .await?;
+            let mut results = Vec::with_capacity(count);
+            let mut pending_draft = false;
+            for (index, u) in urls.into_iter().enumerate() {
+                let outcome = if pending_draft {
+                    Err((
+                        "ERR_QUEUE_PREFILL",
+                        "Review the previous link in OmniGet before adding more links.",
+                    ))
+                } else {
+                    bridge.enqueue(&u, draft).await
+                };
+                let resp = outcome.map_err(|(code, message)| {
+                    if json_out && !results.is_empty() {
+                        crate::output::print_json(&partial_receipts(&results));
+                    }
+                    crate::output::CliError::Coded {
+                        code,
+                        exit_code: crate::output::EXIT_ERROR,
+                        message: format!("Stopped at link {} of {count}. {message}", index + 1),
+                        hint: None,
+                        launch: None,
+                    }
+                })?;
+                pending_draft = resp["action"] == "prefill";
                 if json_out {
                     results.push(json!({ "url": u, "response": resp }));
                 } else {
@@ -315,6 +374,31 @@ mod tests {
         ));
         assert!(!all_requested_terminal(&[7, 8], &[done.clone(), active]));
         assert!(all_requested_terminal(&[7, 8], &[done, failed]));
+    }
+
+    #[test]
+    fn finished_torrents_can_keep_seeding() {
+        let torrent = json!({"id": 7, "status": {"type": "Seeding"}, "percent": 100.0});
+        assert!(all_requested_terminal(&[7], &[torrent]));
+    }
+
+    #[test]
+    fn a_draft_can_only_fill_one_link() {
+        assert!(validate_draft(true, 1).is_ok());
+        assert!(validate_draft(false, 2).is_ok());
+        assert!(validate_draft(true, 2).is_err());
+    }
+
+    #[test]
+    fn partial_receipts_keep_ids_without_echoing_urls_or_other_data() {
+        let completed = [json!({
+            "url": "https://example.org/path?token=private",
+            "response": {"ok": true, "action": "queued", "downloadId": 7, "note": "private"}
+        })];
+        let partial = partial_receipts(&completed);
+        assert_eq!(partial[0]["response"]["downloadId"], 7);
+        assert_eq!(partial[0]["index"], 1);
+        assert!(!serde_json::to_string(&partial).unwrap().contains("private"));
     }
 
     #[test]
