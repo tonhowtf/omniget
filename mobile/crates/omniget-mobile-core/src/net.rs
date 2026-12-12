@@ -424,6 +424,85 @@ pub fn build_client(s: &Settings) -> reqwest::Client {
     build_with(&effective(s))
 }
 
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !ip.is_private() && !ip.is_loopback() && !ip.is_link_local() && !ip.is_documentation()
+                && a != 0 && a < 224
+                && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 192 && (b == 0 || (b == 88 && c == 99)))
+                && !(a == 198 && matches!(b, 18 | 19))
+        }
+        std::net::IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            (a & 0xe000) == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b < 0x200 || b == 0xdb8)) && !(a == 0x3fff && b <= 0xfff)
+        }
+    }
+}
+
+fn public_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    host.contains('.') && ![".localhost", ".local", ".lan", ".internal", ".home.arpa"].iter().any(|suffix| host.ends_with(suffix))
+}
+
+fn valid_media_url(url: &url::Url, allow_loopback: bool) -> bool {
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() || url.port() == Some(0) {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => public_ip(ip.into()) || (allow_loopback && ip.is_loopback()),
+        Some(url::Host::Ipv6(ip)) => public_ip(ip.into()) || (allow_loopback && ip.is_loopback()),
+        Some(url::Host::Domain(host)) => public_name(host) || (allow_loopback && host == "localhost"),
+        None => false,
+    }
+}
+
+pub fn media_url(raw: &str, allow_loopback: bool) -> anyhow::Result<url::Url> {
+    if raw.len() <= 65_536 && !raw.chars().any(char::is_control) {
+        if let Ok(url) = url::Url::parse(raw.trim()) {
+            if valid_media_url(&url, allow_loopback) {
+                return Ok(url);
+            }
+        }
+    }
+    anyhow::bail!(crate::tr!("链接不完整"))
+}
+
+pub(crate) fn linked_media(base: &url::Url, target: &url::Url) -> bool {
+    valid_media_url(target, base.origin() == target.origin())
+}
+
+fn public_media_addresses(addresses: &[std::net::SocketAddr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|addr| public_ip(addr.ip()))
+}
+
+struct MediaResolver;
+
+impl reqwest::dns::Resolve for MediaResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if public_name(name.as_str()) && !public_media_addresses(&addresses) {
+                return Err("Non-public media address".into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+fn checked_client(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder.dns_resolver(std::sync::Arc::new(MediaResolver)).redirect(reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("Too many redirects");
+        }
+        if !attempt.previous().first().is_some_and(|base| linked_media(base, attempt.url())) {
+            return attempt.error("Media redirect is not allowed");
+        }
+        attempt.follow()
+    }))
+}
+
 pub fn build_with(eff: &Effective) -> reqwest::Client {
     let mut b = reqwest::Client::builder().user_agent(UA).connect_timeout(Duration::from_secs(15));
     if eff.unknown {
@@ -443,7 +522,7 @@ pub fn build_with(eff: &Effective) -> reqwest::Client {
     if let Some(tls) = platform_tls() {
         b = b.use_preconfigured_tls(tls);
     }
-    b.build().unwrap_or_else(|_| reqwest::Client::new())
+    checked_client(b).build().unwrap_or_else(|_| checked_client(reqwest::Client::builder().no_proxy()).build().expect("default HTTP client"))
 }
 
 // ------------------------------------------------------------------ 手机上的证书校验
@@ -545,6 +624,28 @@ pub fn status(s: &Settings) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_targets_keep_local_inputs_separate_from_public_links() {
+        let public = media_url("https://media.example/watch", false).unwrap();
+        let local = media_url("http://127.0.0.1:8000/movie", true).unwrap();
+        assert!(linked_media(&local, &local.join("chunk").unwrap()));
+        assert!(!linked_media(&public, &local));
+        assert!(linked_media(&public, &public.join("chunk").unwrap()));
+        assert!(!linked_media(&local, &url::Url::parse("http://127.0.0.1:9000/").unwrap()));
+        for invalid in ["not-a-link", "ftp://media.example/test", "http://localhost/", "http://[::1]/", "https://media.example/\n", "http://192.168.1.1/"] {
+            assert!(media_url(invalid, false).is_err());
+        }
+    }
+
+    #[test]
+    fn media_resolution_rejects_non_public_address_sets() {
+        let public = std::net::SocketAddr::from(([8, 8, 8, 8], 0));
+        let local = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        assert!(public_media_addresses(&[public]));
+        assert!(!public_media_addresses(&[public, local]));
+        assert!(!public_media_addresses(&[]));
+    }
 
     // 实测：本机（Surge）`scutil --proxy` 的输出
     const SURGE: &str = "<dictionary> {

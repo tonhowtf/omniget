@@ -325,6 +325,30 @@ fn check_dir(d: &Option<String>) -> Result<Option<PathBuf>> {
     }
 }
 
+fn library_query(args: &Value) -> Result<crate::library::Query> {
+    let invalid = || anyhow!("BAD_ARGS: invalid library query");
+    let fields = args.as_object().ok_or_else(invalid)?;
+    let valid_text = |v: &Value| v.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0'));
+    for (key, value) in fields {
+        let valid = match key.as_str() {
+            "q" | "query" | "keyword" | "site" | "source" | "format" | "category" => valid_text(value),
+            "type" | "kind" => matches!(value.as_str(), Some("audio" | "video" | "image" | "site" | "page" | "web")),
+            "tags" => value.as_array().is_some_and(|tags| tags.len() <= 64 && tags.iter().all(valid_text)),
+            "since" => value.as_str().is_some_and(|s| time::Date::parse(s, &time::macros::format_description!("[year]-[month]-[day]")).is_ok()),
+            "days" => value.as_i64().is_some_and(|n| n >= 0 && n.checked_mul(86_400_000).is_some()),
+            "cat" | "category_id" => value.as_i64().is_some_and(|n| n >= 0),
+            "limit" | "offset" => value.as_u64().is_some_and(|n| u32::try_from(n).is_ok()),
+            _ => false,
+        };
+        if !valid {
+            return Err(invalid());
+        }
+    }
+    let mut q: crate::library::Query = serde_json::from_value(args.clone()).map_err(|_| invalid())?;
+    q.limit = Some(q.limit.unwrap_or(20).min(200));
+    Ok(q)
+}
+
 fn asset_json(a: &crate::library::Asset, cats: &[crate::library::Category]) -> Value {
     let category = a.category_id.and_then(|id| cats.iter().find(|c| c.id == id)).map(|c| c.name.clone());
     json!({
@@ -775,8 +799,7 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
             Ok(json!({"path": out, "asset_id": nid, "duration": dur, "inputs": files.iter().map(|(id, _)| id).collect::<Vec<_>>()}))
         }
         "library_query" => {
-            let mut q: crate::library::Query = serde_json::from_value(a.clone()).unwrap_or_default();
-            q.limit = Some(q.limit.unwrap_or(20).min(200));
+            let q = library_query(a)?;
             let (items, total) = core.lib.query(&q)?;
             let (cats, _) = core.lib.categories()?;
             Ok(json!({"count": total, "items": items.iter().map(|x| asset_json(x, &cats)).collect::<Vec<_>>()}))
@@ -857,6 +880,20 @@ pub fn describe(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_queries_keep_filters_or_fail_as_a_whole() {
+        let q = library_query(&json!({"keyword":"loop","type":"audio","source":"demo","tags":["live"],"limit":500})).unwrap();
+        assert_eq!(q.q.as_deref(), Some("loop"));
+        assert_eq!(q.kind.as_deref(), Some("audio"));
+        assert_eq!(q.site.as_deref(), Some("demo"));
+        assert_eq!(q.limit, Some(200));
+        assert_eq!(library_query(&json!({})).unwrap().limit, Some(20));
+        for args in [json!([]), json!({"q":[]}), json!({"tags":[true]}), json!({"days":i64::MAX}), json!({"days":-1}), json!({"since":"not-a-date"}), json!({"unknown":true})] {
+            assert!(library_query(&args).is_err());
+        }
+    }
+
     #[test]
     fn names() {
         assert_eq!(display_name("library_query"), "omniget.library.query");

@@ -8,7 +8,7 @@ use super::{now_ms, Remote, Session, Shared};
 use crate::proto::{self, code, AddJob, LibQuery, PairReq, SpakeFinish, SpakeStart, SpakeStarted};
 use axum::body::{Body, Bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Extension, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -25,6 +25,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 type St = State<Remote>;
+const MAX_REQUEST_BYTES: usize = 512 * 1024;
 
 /// 已经验过令牌的手机（中间件放进请求里）
 #[derive(Clone)]
@@ -55,6 +56,7 @@ pub fn router(r: Remote) -> Router {
         .merge(authed)
         .fallback(not_allowed)
         .method_not_allowed_fallback(not_allowed)
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(r)
 }
 
@@ -93,15 +95,41 @@ fn fail(e: anyhow::Error) -> Response {
 }
 
 /// 请求体 → 结构。多了字段、类型不对都拒掉
-fn parse<T: DeserializeOwned>(b: &Bytes) -> Result<T, Response> {
-    serde_json::from_slice(b).map_err(|e| {
-        tracing::debug!("手机发来的请求不对：{e}");
-        bad(tr!("请求的格式不对"))
-    })
+fn parse<T: DeserializeOwned>(b: &Bytes, fields: &[&str]) -> Result<T, Response> {
+    let invalid = || bad(tr!("请求的格式不对"));
+    if b.len() > MAX_REQUEST_BYTES || b.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(invalid());
+    }
+    let body: Value = serde_json::from_slice(b).map_err(|_| invalid())?;
+    let object = body.as_object().ok_or_else(invalid)?;
+    let valid_text = |v: &Value, max| v.as_str().is_some_and(|s| s.len() <= max && !s.chars().any(char::is_control));
+    for (name, value) in object {
+        if !fields.contains(&name.as_str()) {
+            return Err(invalid());
+        }
+        let valid = match name.as_str() {
+            "url" => valid_text(value, 4096),
+            "ids" => value.as_array().is_some_and(|ids| ids.len() <= omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize && ids.iter().all(|id| valid_text(id, 1024))),
+            "index" => value.is_u64(),
+            "audio_only" => value.is_boolean(),
+            "quality" | "format" | "preset" => value.is_null() || valid_text(value, 512),
+            _ => valid_text(value, 512),
+        };
+        if !valid {
+            return Err(invalid());
+        }
+    }
+    serde_json::from_value(body).map_err(|_| invalid())
 }
 
 fn path_id(p: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Result<u64, Response> {
     p.map(|x| x.0).map_err(|_| not_found())
+}
+
+fn remote_media_allowed(r: &Remote, raw: &str) -> bool {
+    let local_only = r.0.opts.bind.is_some_and(|ip| ip.is_loopback());
+    let canonical = omniget_mobile_core::detect::canonical(raw);
+    [raw, &canonical].iter().all(|url| omniget_mobile_core::net::media_url(url, local_only).is_ok())
 }
 
 /// 任务给手机看的样子：去掉电脑上的文件路径、录直播的中间目录、本机的封面文件路径
@@ -168,7 +196,7 @@ fn live_pairing(s: &Shared) -> Result<(), Response> {
 
 /// 扫二维码配对：一次性码对了就发令牌
 async fn pair(State(r): St, body: Bytes) -> Response {
-    let req: PairReq = match parse(&body) {
+    let req: PairReq = match parse(&body, &["code", "name", "platform"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -199,7 +227,7 @@ async fn pair(State(r): St, body: Bytes) -> Response {
 /// 6 位数配对第一步：收手机的 SPAKE2 消息，回电脑的消息和确认码。每次开始算试一次（一次只能验证一个猜测）
 async fn pair_start(State(r): St, body: Bytes) -> Response {
     use spake2::{Ed25519Group, Identity, Password, Spake2};
-    let req: SpakeStart = match parse(&body) {
+    let req: SpakeStart = match parse(&body, &["msg"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -244,7 +272,7 @@ async fn pair_start(State(r): St, body: Bytes) -> Response {
 
 /// 6 位数配对第二步：手机的确认码对了（手机知道 6 位数、看到的是这张证书）就发令牌
 async fn pair_finish(State(r): St, body: Bytes) -> Response {
-    let req: SpakeFinish = match parse(&body) {
+    let req: SpakeFinish = match parse(&body, &["session", "confirm", "name", "platform"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -294,13 +322,12 @@ async fn jobs(State(r): St) -> Json<Value> {
 
 /// 加任务：只认链接、清晰度、格式、只要声音、预设名。来源记成 `remote:<手机名>`，桌面端写「来自 iPhone」
 async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Response {
-    let a: AddJob = match parse(&body) {
+    let a: AddJob = match parse(&body, &["url", "quality", "format", "audio_only", "preset"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
     let url = a.url.trim();
-    let ok = url.len() <= 4096 && url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-    if !ok {
+    if !remote_media_allowed(&r, url) {
         return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
     }
     let req = AddRequest {
@@ -329,7 +356,7 @@ async fn action(State(r): St, id: Result<Path<u64>, axum::extract::rejection::Pa
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: ActBody = match parse(&body) {
+    let b: ActBody = match parse(&body, &["action"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -354,7 +381,7 @@ async fn variant(State(r): St, id: Result<Path<u64>, axum::extract::rejection::P
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: VariantBody = match parse(&body) {
+    let b: VariantBody = match parse(&body, &["index"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -379,7 +406,7 @@ async fn entries(State(r): St, id: Result<Path<u64>, axum::extract::rejection::P
         Ok(x) => x,
         Err(e) => return e,
     };
-    let b: EntriesBody = match parse(&body) {
+    let b: EntriesBody = match parse(&body, &["ids"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
@@ -400,12 +427,12 @@ struct ProbeBody {
 
 /// 读取视频信息（标题、时长、封面、各清晰度大小）。不带任何登录状态
 async fn probe(State(r): St, body: Bytes) -> Response {
-    let b: ProbeBody = match parse(&body) {
+    let b: ProbeBody = match parse(&body, &["url"]) {
         Ok(x) => x,
         Err(e) => return e,
     };
     let url = b.url.trim().to_string();
-    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+    if !remote_media_allowed(&r, &url) {
         return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
     }
     let core = &r.0.core;
@@ -420,6 +447,9 @@ async fn probe(State(r): St, body: Bytes) -> Response {
 
 async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejection::QueryRejection>) -> Response {
     let Ok(Query(q)) = q else { return bad(tr!("请求的格式不对")) };
+    if q.days.is_some_and(|n| n < 0 || n.checked_mul(86_400_000).is_none()) {
+        return bad(tr!("请求的格式不对"));
+    }
     let query = omniget_mobile_core::library::Query {
         q: q.q,
         kind: q.kind,
@@ -639,4 +669,21 @@ async fn ws_loop(mut ws: WebSocket, s: Arc<Shared>, p: Phone) {
         }
     }
     s.set_online(&p.id, -1);
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn request_bodies_have_a_bounded_flat_shape() {
+        let valid = Bytes::from_static(br#"{"url":"https://media.example/video"}"#);
+        assert!(parse::<ProbeBody>(&valid, &["url"]).is_ok());
+        for invalid in [r#"[]"#, r#"{"url":{}}"#, r#"{"url":"media","extra":true}"#, r#"{"url":42}"#] {
+            assert!(parse::<ProbeBody>(&Bytes::copy_from_slice(invalid.as_bytes()), &["url"]).is_err());
+        }
+        assert!(parse::<ProbeBody>(&Bytes::from(vec![b' '; MAX_REQUEST_BYTES + 1]), &["url"]).is_err());
+        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":["one","two"]}"#), &["ids"]).is_ok());
+        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":[1]}"#), &["ids"]).is_err());
+    }
 }

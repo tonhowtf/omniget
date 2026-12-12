@@ -63,8 +63,13 @@ pub fn handles(url: &str) -> bool {
 
 /// 短链跟一次跳转，返回落到的地址
 async fn follow(http: &reqwest::Client, url: &str) -> Option<String> {
-    let r = tokio::time::timeout(Duration::from_secs(15), http.get(url).send()).await.ok()?.ok()?;
-    Some(r.url().to_string())
+    let target = crate::net::media_url(url, false).ok()?;
+    if target.host_str() != Some("v.douyin.com") || target.port().is_some() {
+        return None;
+    }
+    let r = tokio::time::timeout(Duration::from_secs(15), http.get(target).send()).await.ok()?.ok()?;
+    let landed = crate::net::media_url(r.url().as_str(), false).ok()?;
+    video_id(landed.as_str()).map(|_| landed.to_string())
 }
 
 /// 抖音的视频：从看不见的网页里读。不是抖音的视频、或者没有看不见的网页（命令行、手机）时返回 None，照旧交给下载引擎

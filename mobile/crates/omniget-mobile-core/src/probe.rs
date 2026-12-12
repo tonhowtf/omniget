@@ -263,19 +263,7 @@ async fn file(http: &reqwest::Client, url: &str, headers: &BTreeMap<String, Stri
     if h.is_stream() {
         return Err(anyhow::Error::new(crate::errors::radio(format!("audio stream without length (icy={}): {url}", h.icy))));
     }
-    // HEAD 的回应没有正文，reqwest 的 content_length() 给不出大小，直接读头
-    let size = match h.size {
-        Some(s) => Some(s),
-        None => {
-            let mut r = http.head(url);
-            for (k, v) in headers {
-                r = r.header(k, v);
-            }
-            r = jar.apply(r, url, headers);
-            r.send().await.ok().and_then(|r| r.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok())).filter(|n: &u64| *n > 0)
-        }
-    };
-    Ok(Some(ProbeInfo { kind: "file".into(), title: Some(h.filename), size, ..Default::default() }))
+    Ok(Some(ProbeInfo { kind: "file".into(), title: Some(h.filename), size: h.size, ..Default::default() }))
 }
 
 #[cfg(test)]
