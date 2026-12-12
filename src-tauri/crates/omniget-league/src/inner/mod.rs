@@ -66,9 +66,15 @@ async fn get_client() -> Result<LcuClient, String> {
     Ok(discovered)
 }
 
+// WHY: The two loopback APIs use Riot's private CA, published at https://static.developer.riotgames.com/docs/lol/riotgames.pem.
+const RIOT_CA: &[u8] = include_bytes!("riotgames.pem");
+
 static HTTP_CLIENT: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
     reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
+        .use_rustls_tls()
+        .tls_built_in_root_certs(false)
+        .add_root_certificate(reqwest::Certificate::from_pem(RIOT_CA).ok()?)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(10))
         .no_proxy()
         .build()
