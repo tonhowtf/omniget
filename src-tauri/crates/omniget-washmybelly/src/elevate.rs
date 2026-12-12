@@ -113,23 +113,32 @@ fn key_path(dir: &Path) -> PathBuf {
 }
 
 pub fn key(dir: &Path) -> Result<Vec<u8>, String> {
+    use std::io::{ErrorKind, Write};
     let path = key_path(dir);
-    if let Ok(k) = std::fs::read(&path) {
-        if k.len() >= 32 {
-            return Ok(k);
+    let read = || {
+        let bytes = std::fs::read(&path)?;
+        if bytes.len() < 32 {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "Invalid signing key",
+            ));
         }
+        Ok(bytes)
+    };
+    match read() {
+        Ok(bytes) => return Ok(bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
     }
-    let mut k = vec![0u8; 32];
-    for chunk in k.chunks_mut(16) {
-        chunk.copy_from_slice(&uuid::Uuid::new_v4().into_bytes()[..chunk.len()]);
+    let fresh = rand::random::<[u8; 32]>();
+    let mut pending = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    pending.write_all(&fresh).map_err(|e| e.to_string())?;
+    pending.as_file().sync_all().map_err(|e| e.to_string())?;
+    match pending.persist_noclobber(&path) {
+        Ok(_) => Ok(fresh.to_vec()),
+        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => read().map_err(|e| e.to_string()),
+        Err(e) => Err(e.error.to_string()),
     }
-    std::fs::write(&path, &k).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(k)
 }
 
 fn mac_of(key: &[u8], ops: &[ElevatedOp], expires: i64, nonce: &str) -> Result<String, String> {
@@ -500,6 +509,23 @@ pub fn copy_command(ops: &[ElevatedOp]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn signing_key_is_private_and_never_silently_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::key_path(dir.path());
+        let key = super::key(dir.path()).unwrap();
+        assert_eq!(key.len(), 32);
+        assert_eq!(super::key(dir.path()).unwrap(), key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+        std::fs::write(&path, b"incomplete").unwrap();
+        assert!(super::key(dir.path()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"incomplete");
+    }
+
     #[test]
     fn the_helper_refuses_a_plan_swapped_after_approval_and_a_planted_result_file() {
         let dir = std::env::temp_dir().join(format!("omniget-elevate-{}", uuid::Uuid::new_v4()));

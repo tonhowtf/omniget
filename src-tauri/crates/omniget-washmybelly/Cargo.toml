@@ -24,6 +24,7 @@ omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
 once_cell = "1"
 plist = "1"
+rand = "0.10"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "multipart", "socks"] }
 roxmltree = "0.21.1"

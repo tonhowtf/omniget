@@ -7130,6 +7130,7 @@ dependencies = [
  "omniget-workspace-hack",
  "once_cell",
  "plist",
+ "rand 0.10.4",
  "regex",
  "reqwest 0.12.28",
  "roxmltree 0.21.2",
