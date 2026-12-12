@@ -64,7 +64,13 @@ pub fn archive_name(url: &str) -> String {
     format!("{h:016x}.sqlite3")
 }
 
-pub fn sync_args(url: &str, output_dir: &str, archive: &Path, first: bool) -> Vec<String> {
+pub fn sync_args(
+    url: &str,
+    output_dir: &str,
+    archive: &Path,
+    first: bool,
+    cookies: Option<&Path>,
+) -> Vec<String> {
     let mut a = vec![
         "--no-colors".to_string(),
         "-d".to_string(),
@@ -76,8 +82,7 @@ pub fn sync_args(url: &str, output_dir: &str, archive: &Path, first: bool) -> Ve
         a.push("--abort".to_string());
         a.push(ABORT_AFTER_KNOWN.to_string());
     }
-    a.push("--".to_string());
-    a.push(url.to_string());
+    super::gallery_grab::append_gallery_source(&mut a, url, cookies);
     a
 }
 
@@ -142,17 +147,19 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
         .await
         .ok_or_else(|| "gallery-dl is not available on this computer".to_string())?;
 
-    let mut cmd = omniget_core::core::process::command(&bin);
-    cmd.args(sync_args(&url, &output_dir, &archive, first));
-    if let Some(cookies) = url::Url::parse(&url)
+    let cookies = url::Url::parse(&url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .and_then(|host| omniget_core::platforms::cookie_provider::cookie_path_for(&host))
-        .filter(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false))
-    {
-        cmd.arg("--cookies").arg(cookies);
-    }
-    let output = cmd
+        .filter(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false));
+    let output = omniget_core::core::process::command(&bin)
+        .args(sync_args(
+            &url,
+            &output_dir,
+            &archive,
+            first,
+            cookies.as_deref(),
+        ))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -161,15 +168,7 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
     let mut child = output;
     let stdout = child.stdout.take().ok_or("No output from gallery-dl")?;
     let stderr = child.stderr.take().ok_or("No output from gallery-dl")?;
-    let err_task = tokio::spawn(async move {
-        let mut buf = String::new();
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(l)) = lines.next_line().await {
-            buf.push_str(&l);
-            buf.push('\n');
-        }
-        buf
-    });
+    let err_task = tokio::spawn(super::gallery_grab::last_gallery_error(stderr, cookies));
     let (mut saved, mut skipped, mut folder) = (0usize, 0usize, None::<String>);
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -189,15 +188,9 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
         }
     }
     let status = child.wait().await.map_err(|e| e.to_string())?;
-    let stderr_text = err_task.await.unwrap_or_default();
+    let error = err_task.await.unwrap_or_default();
     if !status.success() && saved == 0 && skipped == 0 {
-        let detail = stderr_text
-            .lines()
-            .rev()
-            .find(|l| l.contains("[error]"))
-            .map(|l| l.split("[error]").last().unwrap_or(l).trim().to_string())
-            .unwrap_or_else(|| "gallery-dl could not read this profile".to_string());
-        return Err(detail);
+        return Err(error.unwrap_or_else(|| "gallery-dl could not read this profile".to_string()));
     }
 
     let mut list = load(&dir);
@@ -230,4 +223,36 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
         skipped,
         first_sync: first,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_places_cookie_options_before_the_only_url() {
+        let url = "https://example.test/profile";
+        let archive = Path::new("history.sqlite3");
+        let cookies = Path::new("session files/example.txt");
+        for first in [true, false] {
+            for session in [None, Some(cookies)] {
+                let args = sync_args(url, "media", archive, first, session);
+                let mut expected = vec![
+                    "--no-colors",
+                    "-d",
+                    "media",
+                    "--download-archive",
+                    "history.sqlite3",
+                ];
+                if !first {
+                    expected.extend(["--abort", "20"]);
+                }
+                if session.is_some() {
+                    expected.extend(["--cookies", "session files/example.txt"]);
+                }
+                expected.extend(["--", url]);
+                assert_eq!(args, expected);
+            }
+        }
+    }
 }

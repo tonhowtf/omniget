@@ -82,13 +82,46 @@ pub fn grab_args(
         a.push("--filesize-min".to_string());
         a.push(format!("{kb}k"));
     }
-    if let Some(c) = cookies {
-        a.push("--cookies".to_string());
-        a.push(c.to_string_lossy().into_owned());
-    }
-    a.push("--".to_string());
-    a.push(url.to_string());
+    append_gallery_source(&mut a, url, cookies);
     a
+}
+
+pub(super) fn append_gallery_source(
+    args: &mut Vec<String>,
+    url: &str,
+    cookies: Option<&std::path::Path>,
+) {
+    if let Some(path) = cookies {
+        args.push("--cookies".to_string());
+        args.push(path.to_string_lossy().into_owned());
+    }
+    // gallery-dl treats everything after this separator as input URLs.
+    args.push("--".to_string());
+    args.push(url.to_string());
+}
+
+fn gallery_error(line: &str, cookies: Option<&std::path::Path>) -> Option<String> {
+    let detail = line.rsplit_once("[error]")?.1.trim();
+    if let Some(name) = cookies.and_then(|path| path.file_name()) {
+        if detail.contains(name.to_string_lossy().as_ref()) {
+            return Some("gallery-dl could not read the session file".to_string());
+        }
+    }
+    Some(detail.chars().take(1024).collect())
+}
+
+pub(super) async fn last_gallery_error(
+    stderr: tokio::process::ChildStderr,
+    cookies: Option<PathBuf>,
+) -> Option<String> {
+    let mut last = None;
+    let mut lines = BufReader::new(stderr).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if let Some(detail) = gallery_error(&line, cookies.as_deref()) {
+            last = Some(detail);
+        }
+    }
+    last
 }
 
 #[tauri::command(root = "omniget_ipc")]
@@ -201,15 +234,7 @@ async fn run(
         }
         (saved, skipped)
     });
-    let err_reader = tokio::spawn(async move {
-        let mut buf = String::new();
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            buf.push_str(&line);
-            buf.push('\n');
-        }
-        buf
-    });
+    let err_reader = tokio::spawn(last_gallery_error(stderr, cookies));
 
     let status = tokio::select! {
         s = child.wait() => s.map_err(|e| e.to_string())?,
@@ -219,7 +244,7 @@ async fn run(
         }
     };
     let (saved, skipped) = reader.await.unwrap_or_default();
-    let stderr_text = err_reader.await.unwrap_or_default();
+    let error = err_reader.await.unwrap_or_default();
     let bytes: u64 = saved
         .iter()
         .filter_map(|p| std::fs::metadata(p).ok())
@@ -232,13 +257,7 @@ async fn run(
         .unwrap_or_else(|| output_dir.to_string());
 
     if !status.success() && saved.is_empty() {
-        let detail = stderr_text
-            .lines()
-            .rev()
-            .find(|l| l.contains("[error]"))
-            .map(|l| l.split("[error]").last().unwrap_or(l).trim().to_string())
-            .unwrap_or_else(|| "gallery-dl could not read this page".to_string());
-        return Err(detail);
+        return Err(error.unwrap_or_else(|| "gallery-dl could not read this page".to_string()));
     }
     Ok(GalleryGrabResult {
         folder,
@@ -253,5 +272,44 @@ pub fn gallery_grab_cancel() -> bool {
     match CURRENT.lock() {
         Ok(cur) => cur.as_ref().map(|t| t.cancel()).is_some(),
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn grab_places_cookie_options_before_the_only_url() {
+        let url = "https://example.test/gallery";
+        let cookies = Path::new("session files/example.txt");
+        for session in [None, Some(cookies)] {
+            let args = grab_args(url, "media", &[], Some(50), session);
+            let mut expected = vec!["--no-colors", "-d", "media", "--filesize-min", "50k"];
+            if session.is_some() {
+                expected.extend(["--cookies", "session files/example.txt"]);
+            }
+            expected.extend(["--", url]);
+            assert_eq!(args, expected);
+        }
+    }
+
+    #[test]
+    fn gallery_errors_do_not_reveal_the_session_file() {
+        let cookies = Some(Path::new("session files/example.txt"));
+        assert_eq!(gallery_error("info", cookies), None);
+        assert_eq!(
+            gallery_error("[error] HTTP 404", cookies).as_deref(),
+            Some("HTTP 404")
+        );
+        assert_eq!(
+            gallery_error(
+                "[error] Could not open 'session files/example.txt'",
+                cookies
+            )
+            .as_deref(),
+            Some("gallery-dl could not read the session file")
+        );
     }
 }
