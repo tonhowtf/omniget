@@ -63,10 +63,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
 tauri-utils = { version = "2", default-features = false }
 tauri-plugin-shell = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "socks"] }
@@ -157,7 +157,7 @@ block2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSImage", "NSBitmapImageRep"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+webkit2gtk = { version = "3", features = ["v2_38"] }
 keyring = { version = "3", features = ["async-secret-service", "crypto-rust", "tokio"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
