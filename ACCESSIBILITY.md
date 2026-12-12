@@ -1,31 +1,41 @@
 # Accessibility
 
-OmniGet should be usable with a keyboard, with a screen reader, with less motion and in your own language. This page says what the app does today, where it still falls short, and how to report a barrier. It describes what is true now, and it changes in the same pull request as the code.
+OmniGet has had no formal accessibility audit and makes no claim of WCAG conformance. A barrier that stops you from using a feature is a bug.
 
-## What the app does today
+## Controls in OmniGet 1.0.3
 
-- **Less motion.** Settings → Appearance → Reduce motion swaps movement for simple fades. If your system already asks for less motion, the app follows it without the switch.
-- **Less transparency.** Reduce transparency, in the same place, uses solid backgrounds instead of see-through panels.
-- **Themes.** Light and dark themes, plus more under More themes.
-- **Languages.** The interface is translated into 12 languages on [Weblate](https://hosted.weblate.org/engage/omniget/), and anyone can add or fix one in the browser.
-- **Labels and roles.** Buttons, dialogs and lists carry names and roles for assistive technology. The accessibility lint of `svelte-check` runs on every pull request and has to pass.
-- **Another way in for many tasks.** Much of what the app does is also reachable through the local MCP server and `omniget-cli`, so an agent or a script can run a task that the interface makes hard. Two things still need the app window: setting up a connection, and approving an action that waits for your yes, such as a system cleanup.
+- **Settings › Appearance › Reading and comfort** includes **Reduce motion** and **Reduce transparency**. OmniGet also follows the system preference for less motion.
+- **Settings › Appearance › Theme** lets you choose light or dark mode.
+- **Settings › General › Language** offers 12 languages. For wording or text that gets cut off, see [Review a language](SUPPORT.md#review-a-language).
+- The built-in players can show subtitles supplied with a download.
+- The local MCP server and `omniget-cli` provide another way to run many tasks. Setting up a connection and approving actions still require the app window.
 
-## Known barriers
+## Known gaps and work in development
 
-- **No outside audit.** OmniGet has not been through a formal accessibility audit, and it does not claim conformance with WCAG.
-- **Screen readers.** Nobody who uses VoiceOver, NVDA or Orca every day has gone through the app from start to finish yet. Reports are collected in [#448](https://github.com/tonhowtf/omniget/issues/448).
-- **Keyboard gaps.** The source has several dozen places where an accessibility lint is switched off (`svelte-ignore a11y_`). Some are fine, such as a backdrop that closes a dialog which Escape also closes. Others are click targets that still need a keyboard path; the list is in [#446](https://github.com/tonhowtf/omniget/issues/446).
-- **The Canvas.** It is a spatial surface built around a pointer. Arranging and connecting items with the keyboard alone is limited.
-- **Right to left.** Persian is translated, and the layout does not mirror yet ([#447](https://github.com/tonhowtf/omniget/issues/447)).
-- **Captions.** The built-in players show the subtitles a download came with. They do not create captions for media that has none.
+Arranging and connecting Canvas items by keyboard remains limited. Persian uses right-to-left text, but some controls may still appear on the wrong side.
+
+Development builds after 1.0.3 add keyboard access to more Canvas menus and simulator controls ([#446](https://github.com/tonhowtf/omniget/issues/446)) and improve Persian layout in Downloads and Canvas ([#447](https://github.com/tonhowtf/omniget/issues/447)). These changes are not in 1.0.3.
+
+## Try one task
+
+Use your usual keyboard or screen reader, such as VoiceOver on macOS, NVDA or Narrator on Windows, or Orca on Linux. Pick one task and stop at the first barrier.
+
+1. Go to **Settings › General › More options**. Select **Show advanced options** if needed, then **Welcome guide › Open guide**. Check where focus lands when you leave.
+2. Open **Downloads**. Find a completed item and check whether you can hear its status and open its folder.
+3. Change the language under **Settings › General › Language**. Check whether the selected language is announced.
 
 ## Report a barrier
 
-- [Open an issue](https://github.com/tonhowtf/omniget/issues/new/choose) with the bug form. Say which screen, what you were trying to do, and the assistive technology and system you use.
-- No GitHub account: [getomniget.com/contact](https://getomniget.com/contact).
+Add screen reader feedback to [#448](https://github.com/tonhowtf/omniget/issues/448). For another barrier, use the [bug form](https://github.com/tonhowtf/omniget/issues/new?template=bug_report.yml). Without a GitHub account, use the [public support chat](https://getomniget.com/contact#chat).
 
-A barrier that stops you from using a feature is a bug, and it is handled like one.
+Include four details. A text report is enough.
+
+- Your system, OmniGet version and app language. Find the version in **About & community › About**. Identify development builds.
+- Your screen reader and version, or the keyboard controls you used.
+- The task, screen, last key pressed and where focus moved.
+- What you heard or saw and what you expected instead.
+
+Public reports should omit personal details, private links, paths, cookies and tokens. Send security reports privately through the [security policy](SECURITY.md).
 
 ## For contributors
 

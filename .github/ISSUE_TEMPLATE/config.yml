@@ -2,7 +2,19 @@ blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
     url: https://github.com/tonhowtf/omniget/security/policy
-    about: Do not report security issues here. See the security policy.
+    about: Follow the security policy to report a vulnerability privately.
+  - name: Installation and update help
+    url: https://getomniget.com/docs/troubleshooting
+    about: Check common startup and update problems. Use the bug form if the problem persists.
+  - name: Screen reader feedback
+    url: https://github.com/tonhowtf/omniget/issues/448
+    about: Describe one task, your reader and version, what you heard and what you expected.
+  - name: Review a translation
+    url: https://github.com/tonhowtf/omniget/issues/449
+    about: Choose a language to review, find Weblate or report text that gets cut off.
+  - name: Help translate OmniGet into Turkish
+    url: https://hosted.weblate.org/engage/omniget/-/tr/
+    about: "Help with #442 in your browser. Turkish is not yet selectable in OmniGet 1.0.3."
   - name: Questions and discussion
     url: https://github.com/tonhowtf/omniget/discussions
     about: For general questions, ideas or help, use Discussions.
