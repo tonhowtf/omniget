@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import DialogContainer from "#components/dialog/DialogContainer.svelte";
 
   interface PreviewNode {
     floorId: string;
@@ -52,7 +53,9 @@
   const tr = (key: string, fallback: string, vars?: Record<string, unknown>) =>
     $t(key, { default: fallback, ...(vars ?? {}) });
 
-  let busy = $state(false);
+  const titleId = $props.id();
+  let isOpen = $state(true);
+  let busy = $state(true);
   let error = $state<string | null>(null);
   let preview = $state<ImportPreview | null>(null);
   let importName = $state("");
@@ -174,11 +177,10 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="overlay" data-canvas-chrome onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="panel" role="dialog" aria-modal="true">
+<DialogContainer bind:isOpen {titleId} onClose={onclose}>
+  <div class="panel">
     {#if mode.kind === "import"}
-      <h3>{tr("canvas.workspaceIo.importTitle", "Import workspace")}</h3>
+      <h3 id={titleId}>{tr("canvas.workspaceIo.importTitle", "Import workspace")}</h3>
       {#if preview}
         <p class="muted">{tr("canvas.workspaceIo.exportedAt", "Exported {{when}}", { when: when(preview.exportedAt) })}</p>
         <label>
@@ -226,7 +228,7 @@
         </button>
       </div>
     {:else}
-      <h3>{tr("canvas.workspaceIo.backupsTitle", "Backups of {{name}}", { name: mode.name })}</h3>
+      <h3 id={titleId}>{tr("canvas.workspaceIo.backupsTitle", "Backups of {{name}}", { name: mode.name })}</h3>
       <p class="muted">
         {tr("canvas.workspaceIo.backupsHint", "Taken every hour when something changed, and before deleting, landing, importing or restoring.")}
       </p>
@@ -257,32 +259,21 @@
         </button>
       </div>
     {/if}
-    {#if error}<p class="error">{error}</p>{/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>
-</div>
+</DialogContainer>
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgb(0 0 0 / 0.3);
-  }
   .panel {
-    width: min(460px, calc(100vw - 32px));
-    max-height: calc(100vh - 64px);
     overflow: auto;
+    overflow-wrap: anywhere;
     padding: 16px;
-    border-radius: 12px;
-    background: var(--popup-bg, var(--surface));
-    border: 1px solid var(--border);
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
-    color: var(--text);
     font-size: 13px;
     user-select: text;
+  }
+  .panel :is(button, input, summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   h3 {
     margin: 0 0 8px;
@@ -303,6 +294,7 @@
   }
   input {
     flex: 1;
+    min-width: 0;
     padding: 6px 8px;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -334,6 +326,7 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     justify-content: flex-end;
     margin-top: 12px;

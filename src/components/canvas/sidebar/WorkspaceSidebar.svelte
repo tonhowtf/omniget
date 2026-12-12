@@ -176,7 +176,7 @@
   }
 
   function onKeyUp(e: KeyboardEvent) {
-    if (e.key !== "Meta" || !mac) return;
+    if (ioPanel || e.key !== "Meta" || !mac) return;
     const now = performance.now();
     if (!metaClean || now - metaDownAt > 350) {
       lastTap = 0;
@@ -194,6 +194,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (ioPanel) return;
     if (e.key === "Meta") {
       metaDownAt = performance.now();
       metaClean = !e.shiftKey && !e.altKey && !e.ctrlKey;
@@ -546,6 +547,13 @@
     }
   }
 
+  async function closeIoPanel() {
+    const trigger = menuTrigger;
+    ioPanel = null;
+    await tick();
+    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
+  }
+
   async function importWs() {
     menu = null;
     try {
@@ -878,6 +886,7 @@
   class:closed={!canvasUi.sidebarOpen}
   class:hidden={!canvasUi.sidebarOpen && !sidebarUi.mini}
   data-canvas-chrome
+  data-canvas-keys={ioPanel ? "own" : undefined}
   bind:this={host}
   aria-label={tr("canvas.sidebar.title", "Workspaces")}
 >
@@ -1129,8 +1138,8 @@
         type="button"
         role="menuitem"
         onclick={() => {
-          menu = null;
           ioPanel = { kind: "backups", workspaceId: ws.id, name: ws.name };
+          menu = null;
         }}>{tr("canvas.workspaceIo.backups", "Backups…")}</button
       >
       <div class="sep"></div>
@@ -1176,7 +1185,7 @@
   {#if ioPanel}
     <WorkspaceIoPanel
       mode={ioPanel}
-      onclose={() => (ioPanel = null)}
+      onclose={closeIoPanel}
       onimported={(id) => void afterImport(id)}
       onrestored={() => void workspaces.refresh()}
     />
