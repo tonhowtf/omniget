@@ -187,6 +187,10 @@ export const fixtures: Record<string, Fixture> = {
   usage_tray_resize: empty,
 
   check_ytdlp_available: () => true,
+  check_dependencies: () => [
+    { name: "yt-dlp", installed: true, version: "2026.12.06", source: "managed", path: "/preview/bin/yt-dlp", outdated: false },
+    { name: "FFmpeg", installed: true, version: "8.0", source: "managed", path: "/preview/bin/ffmpeg", outdated: false },
+  ],
   validate_output_path: () => ({ limit: 260, current: 40, reserve: 40, ok: true }),
   cookies_list: () => ({ registry: { buckets: {} }, cookies_dir: "/preview/cookies" }),
   video_status: () => ({

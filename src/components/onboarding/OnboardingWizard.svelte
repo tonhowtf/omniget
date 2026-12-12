@@ -4,8 +4,8 @@
   import { t, locale, loadTranslations } from "$lib/i18n";
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
-  import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
-  import { engineDependencies, installationError } from "$lib/engine-dependencies";
+  import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
+  import { installationError } from "$lib/engine-dependencies";
   import { isMac } from "$lib/platform";
   import { goto } from "$app/navigation";
   import Mascot from "#components/mascot/Mascot.svelte";
@@ -66,19 +66,11 @@
   async function loadDeps() {
     const id = ++checkId;
     depsFailed = false;
-    try {
-      const all = await invoke<DependencyStatus[]>("check_dependencies");
-      if (id !== checkId) return;
-      const engine = engineDependencies(all);
-      deps = engine ?? [];
-      depsLoaded = !!engine;
-      depsFailed = !engine;
-    } catch {
-      if (id !== checkId) return;
-      deps = [];
-      depsLoaded = false;
-      depsFailed = true;
-    }
+    const engine = await refreshEngineStatus();
+    if (id !== checkId) return;
+    deps = engine ?? [];
+    depsLoaded = !!engine;
+    depsFailed = !engine;
   }
 
   async function handleInstallDep(name: string) {
@@ -88,7 +80,6 @@
     try {
       await invoke("install_dependency", { name });
       await loadDeps();
-      await refreshYtdlpStatus();
     } catch (e) {
       depErrors[name] = installationError(name, e, $t, false, isMac());
     } finally {

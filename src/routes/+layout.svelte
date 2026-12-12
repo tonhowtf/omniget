@@ -53,8 +53,8 @@
   import { getChangelogVisible, initChangelog } from "$lib/stores/changelog-store.svelte";
   import { createModalTriggers } from "$lib/shell/modal-triggers.svelte";
   import { needsOnboarding } from "$lib/stores/onboarding-store.svelte";
-  import { isYtdlpAvailable, isDepsChecked, refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
-  import { engineDependencies } from "$lib/engine-dependencies";
+  import { getMissingEngineTools, refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
+  import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { rawTranslations, t, locale, isRtlLocale, loadTranslations } from "$lib/i18n";
   import { trayStrings } from "$lib/tray-strings";
@@ -96,16 +96,15 @@
   let primaryNav = $derived(allNav.filter((item) => item.group === "primary"));
   let appNav = $derived(allNav.filter((item) => item.group === "app"));
 
-  let ytdlpDismissed = $state(false);
-  let ytdlpMissing = $derived(isDepsChecked() && !isYtdlpAvailable());
+  let engineDismissed = $state(false);
+  let missingTools = $derived(getMissingEngineTools());
   let engineInstalling = $state(false);
 
   async function installEngine() {
     if (engineInstalling) return;
     engineInstalling = true;
     try {
-      const rows = await invoke<{ name: string; installed: boolean }[]>("check_dependencies");
-      const deps = engineDependencies(rows);
+      const deps = await refreshEngineStatus();
       if (!deps) {
         showToast("error", get(t)("settings.dependencies.load_failed"));
         return;
@@ -115,13 +114,13 @@
         try {
           await invoke("install_dependency", { name });
         } catch (e) {
-          showToast("error", get(t)("settings.dependencies.install_failed_retry", { name, msg: String(e) }) as string);
+          showToast("error", installationError(name, e, get(t), false, isMac()));
         }
       }
     } catch {
       showToast("error", get(t)("settings.dependencies.load_failed"));
     } finally {
-      await refreshYtdlpStatus();
+      await refreshEngineStatus();
       engineInstalling = false;
     }
   }
@@ -331,7 +330,7 @@
       });
     }).catch(() => {});
 
-    refreshYtdlpStatus();
+    void refreshEngineStatus();
     refreshUpdateInfo();
     initChangelog();
 
@@ -491,10 +490,14 @@
   <div class="shell-body" style:--shell-bottom-inset={`${shellLayout.bottomInset}px`}>
     <AppToolbar />
 
-    {#if ytdlpMissing && !ytdlpDismissed}
+    {#if missingTools.length > 0 && !engineDismissed}
       <div class="ytdlp-banner" role="alert">
         <span class="ytdlp-banner-text">
-          {$t("ytdlp_missing_banner.text")}
+          {#if missingTools.length === 1}
+            <bdi dir="ltr">{missingTools[0]}</bdi> · {$t("settings.dependencies.status_missing")}
+          {:else}
+            {$t("ytdlp_missing_banner.text")}
+          {/if}
         </span>
         <div class="ytdlp-banner-actions">
           <button type="button" class="ytdlp-banner-link" onclick={installEngine} disabled={engineInstalling}>
@@ -507,7 +510,7 @@
           <button
             type="button"
             class="ytdlp-banner-close"
-            onclick={() => (ytdlpDismissed = true)}
+            onclick={() => (engineDismissed = true)}
             aria-label={$t("ytdlp_missing_banner.dismiss") as string}
           >
             ✕

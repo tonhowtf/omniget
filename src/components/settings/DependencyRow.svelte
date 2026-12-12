@@ -173,8 +173,9 @@
   let customPath = $state<string | null>(null);
   let lastCustomPath = $state<string | null>(null);
 
+  let usingCustomFile = $derived(source === "custom" || !!customPath);
   let sourceLabel = $derived(
-    customPath ? ($t("settings.dependencies.custom_in_use") as string) : source === "system" ? "PATH" : source === "managed" ? ($t("settings.dependencies.source_managed") as string) : source === "flatpak" ? "Flatpak" : "",
+    usingCustomFile ? ($t("settings.dependencies.custom_in_use") as string) : source === "system" ? "PATH" : source === "managed" ? ($t("settings.dependencies.source_managed") as string) : source === "flatpak" ? "Flatpak" : "",
   );
 
   async function loadCustomPath() {
@@ -243,7 +244,7 @@
     </span>
     {#if error}
       <p class="deps-error" role="alert">{error}</p>
-      {#if supportsCustomFile}
+      {#if supportsCustomFile && !usingCustomFile}
         <button type="button" class="btn btn-ghost btn-sm" disabled={busy || checking} onclick={handlePickCustom} aria-describedby={`dep-${name}-name`}>
           {$t("settings.dependencies.pick_custom_file")}
         </button>
@@ -266,7 +267,11 @@
       {#if busy || checking}
         <span class="dep-spinner" aria-hidden="true"></span>
         <span class="dep-busy-text" role="status">{$t("settings.rebrand.state.loading")}</span>
-      {:else}
+      {:else if usingCustomFile}
+        <button type="button" class="button dep-btn" aria-describedby={`dep-${name}-name`} onclick={handlePickCustom}>
+          {$t("settings.dependencies.pick_custom_file")}
+        </button>
+      {:else if source !== "flatpak"}
         <button class="button dep-btn" aria-describedby={`dep-${name}-name`} onclick={onInstall}>
           {#if installed}
             {source === "system" ? $t("settings.dependencies.download_managed") : $t("settings.dependencies.update")}
