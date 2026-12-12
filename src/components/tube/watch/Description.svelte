@@ -46,11 +46,14 @@
       <Runs runs={info.description} videoId={info.id} {onseek} />
     </div>
   {/if}
-  {#if !open && (overflows || !hasText)}
-    <button class="toggle" onclick={(e) => { e.stopPropagation(); open = true; }}>{$t("tube.watch.more")}</button>
-  {:else if open}
-    <button class="toggle less" onclick={(e) => { e.stopPropagation(); open = false; }}>{$t("tube.watch.less")}</button>
-  {/if}
+  <button
+    type="button"
+    class="toggle"
+    class:less={open}
+    class:compact={!open && !overflows && hasText}
+    aria-expanded={open}
+    onclick={(e) => { e.stopPropagation(); open = !open; }}
+  >{$t(open ? "tube.watch.less" : "tube.watch.more")}</button>
 </div>
 
 <style>
@@ -103,6 +106,13 @@
   .toggle.less {
     display: block;
     margin-top: 16px;
+  }
+  .toggle.compact:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .toggle:focus-visible {
     outline: 2px solid var(--yt-link);

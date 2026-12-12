@@ -1,5 +1,6 @@
 type CommandPaletteItem = {
   id: string;
+  icon?: string;
   label: string;
   group: string;
   keywords?: string;
@@ -57,8 +58,8 @@ export function moveCommandPaletteSelection(delta: number, filteredCount: number
   selectedIndex = (selectedIndex + delta + filteredCount) % filteredCount;
 }
 
-export function runCommandPaletteSelected(filtered: CommandPaletteItem[]) {
-  const item = filtered[selectedIndex];
+export function runCommandPaletteSelected(filtered: CommandPaletteItem[], index = selectedIndex) {
+  const item = filtered[index];
   if (!item) return;
   closeCommandPalette();
   item.action();

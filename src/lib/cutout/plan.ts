@@ -1,4 +1,4 @@
-import type { Click, CutItem, CutOutcome, Inspected, InstallProgress, Status } from "./types";
+import type { Click, CutItem, CutOutcome, Inspected, InstallProgress, Preview, Status } from "./types";
 
 export const MODEL_CHOICES = [
   { id: "u2netp", label: "cutout.model_fast", hint: "cutout.model_fast_hint" },
@@ -84,6 +84,20 @@ export function pointIn(clientX: number, clientY: number, rect: { left: number; 
   const y = (clientY - rect.top) / rect.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return null;
   return { x, y };
+}
+
+export function movePoint(
+  point: Pick<Click, "x" | "y">,
+  preview: Pick<Preview, "width" | "height">,
+  key: string,
+  fine: boolean,
+) {
+  const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
+  const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
+  if (!dx && !dy) return null;
+  const step = (value: number, delta: number, size: number) =>
+    Math.max(0, Math.min(1, value + delta * (fine ? 1 / Math.max(1, size) : 0.05)));
+  return { x: step(point.x, dx, preview.width), y: step(point.y, dy, preview.height) };
 }
 
 export function addClick(clicks: Click[], click: Click): Click[] {

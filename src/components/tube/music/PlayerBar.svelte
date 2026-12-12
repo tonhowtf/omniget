@@ -489,7 +489,8 @@
     margin-top: -1px;
     background: rgba(255, 255, 255, 0.3);
   }
-  .vol.open .vtrack {
+  .vol.open .vtrack,
+  .vtrack:focus-visible {
     width: 100px;
     margin-right: 6px;
     overflow: visible;

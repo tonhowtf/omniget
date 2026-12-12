@@ -39,6 +39,10 @@ function onRoute(path: string, href: string): boolean {
   return path === href || (href !== "/" && path.startsWith(`${href}/`));
 }
 
+export function usesSidebarDrawer(path: string, width: number): boolean {
+  return width <= 860 || (width < 1180 && onRoute(path, "/settings"));
+}
+
 export function activeNavHref(items: NavItem[], path: string): string | null {
   const direct = items.find((item) => onRoute(path, item.href));
   if (direct) return direct.href;

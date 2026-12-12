@@ -2,6 +2,31 @@ import type { BotAvatarType } from "bot-avatars";
 import { paceOf } from "./pace";
 
 type Edge = "top" | "right" | "bottom" | "left";
+type Position = { edge: Edge; along: Record<string, number> };
+
+export function moveStrip({ edge, along }: Position, key: string, changeEdge: boolean): Position | null {
+  if (changeEdge) {
+    const directions = new Map<string, Edge>([
+      ["ArrowLeft", "left"], ["ArrowRight", "right"], ["ArrowUp", "top"], ["ArrowDown", "bottom"],
+    ]);
+    const next = directions.get(key);
+    return next && next !== edge ? { edge: next, along } : null;
+  }
+  const current = Math.round((along[edge] ?? 0.5) * 100);
+  const vertical = edge === "left" || edge === "right";
+  let next: number;
+  switch (key) {
+    case "Home": next = 0; break;
+    case "End": next = 100; break;
+    case "ArrowLeft": next = current - 5; break;
+    case "ArrowRight": next = current + 5; break;
+    case "ArrowUp": next = current + (vertical ? -5 : 5); break;
+    case "ArrowDown": next = current + (vertical ? 5 : -5); break;
+    default: return null;
+  }
+  return { edge, along: { ...along, [edge]: Math.min(100, Math.max(0, next)) / 100 } };
+}
+
 export type Activity = "idle" | "working" | "waiting" | "done";
 export type Tone = "calm" | "amber" | "red";
 

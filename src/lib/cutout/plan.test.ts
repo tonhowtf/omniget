@@ -9,6 +9,7 @@ import {
   modelBytes,
   modelReady,
   moveFrame,
+  movePoint,
   newRows,
   pending,
   pointIn,
@@ -102,6 +103,15 @@ describe("clicks", () => {
     expect(pointIn(99, 100, rect)).toBeNull();
     expect(pointIn(200, 151, rect)).toBeNull();
     expect(pointIn(0, 0, { left: 0, top: 0, width: 0, height: 0 })).toBeNull();
+  });
+
+  it("moves a keyboard marker by image pixels without leaving the frame", () => {
+    const preview = { width: 200, height: 100 };
+    expect(movePoint({ x: 0.5, y: 0.5 }, preview, "ArrowRight", true)).toEqual({ x: 0.505, y: 0.5 });
+    expect(movePoint({ x: 0.5, y: 0.5 }, preview, "ArrowUp", false)).toEqual({ x: 0.5, y: 0.45 });
+    expect(movePoint({ x: 0, y: 1 }, preview, "ArrowLeft", false)).toEqual({ x: 0, y: 1 });
+    expect(movePoint({ x: 0, y: 1 }, preview, "ArrowDown", true)).toEqual({ x: 0, y: 1 });
+    expect(movePoint({ x: 0, y: 1 }, preview, "Tab", true)).toBeNull();
   });
 
   it("keeps the latest clicks and undoes the last one", () => {

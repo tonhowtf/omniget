@@ -214,8 +214,8 @@
     </div>
   </header>
 
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <div class="scroller" bind:this={scroller} onscroll={onScroll} onclick={clickLinks} role="log" aria-live="polite" aria-label={channel.name} tabindex="-1">
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+  <div class="scroller" bind:this={scroller} onscroll={onScroll} onclick={clickLinks} role="log" aria-live="polite" aria-label={channel.name} tabindex="0">
     {#if feed.loading && feed.messages.length}
       <div class="older"><span class="spinner"></span></div>
     {:else if feed.loaded && !feed.hasOlder && !feed.error}
@@ -309,7 +309,11 @@
     overflow-y: auto;
     overflow-anchor: none;
     padding: var(--space-2) 0 var(--space-2);
-    outline: none;
+  }
+
+  .scroller:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .older {
