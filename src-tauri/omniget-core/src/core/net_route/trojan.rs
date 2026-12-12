@@ -37,11 +37,9 @@ pub async fn tls_connect(
 }
 
 fn client_config(insecure: bool) -> Arc<rustls::ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .expect("rustls protocol versions");
+    let builder = rustls::ClientConfig::builder();
     let mut cfg = if insecure {
+        let provider = Arc::clone(builder.crypto_provider());
         builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoVerify(provider)))

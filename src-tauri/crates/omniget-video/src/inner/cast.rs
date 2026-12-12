@@ -423,15 +423,14 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAny {
     }
 }
 
-fn tls_config() -> Result<Arc<rustls::ClientConfig>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
+fn tls_config() -> Arc<rustls::ClientConfig> {
+    let builder = rustls::ClientConfig::builder();
+    let provider = Arc::clone(builder.crypto_provider());
+    let cfg = builder
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
         .with_no_client_auth();
-    Ok(Arc::new(cfg))
+    Arc::new(cfg)
 }
 
 enum Incoming {
@@ -462,7 +461,7 @@ impl Channel {
         .map_err(|_| "The TV did not answer".to_string())?
         .map_err(|_| "Can't reach the TV".to_string())?;
         let _ = tcp.set_nodelay(true);
-        let connector = tokio_rustls::TlsConnector::from(tls_config()?);
+        let connector = tokio_rustls::TlsConnector::from(tls_config());
         let tls = tokio::time::timeout(
             Duration::from_secs(6),
             connector.connect(rustls::pki_types::ServerName::IpAddress(host.into()), tcp),

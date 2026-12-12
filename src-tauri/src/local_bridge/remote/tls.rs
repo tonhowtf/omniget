@@ -177,10 +177,7 @@ pub fn acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
     static ACC: OnceLock<Result<tokio_rustls::TlsAcceptor, String>> = OnceLock::new();
     ACC.get_or_init(|| {
         let id = identity()?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| format!("REMOTE_TLS: {e}"))?
+        let mut cfg = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(
                 vec![rustls::pki_types::CertificateDer::from(id.cert_der.clone())],
@@ -264,11 +261,10 @@ impl rustls::client::danger::ServerCertVerifier for Pinned {
 }
 
 pub fn pinned_client(pin: &str) -> rustls::ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let pin = pin.trim_start_matches("sha256/").to_string();
-    let mut cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .expect("default versions")
+    let builder = rustls::ClientConfig::builder();
+    let provider = Arc::clone(builder.crypto_provider());
+    let mut cfg = builder
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pinned { pin, provider }))
         .with_no_client_auth();
