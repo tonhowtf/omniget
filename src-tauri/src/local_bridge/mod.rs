@@ -1108,26 +1108,30 @@ pub async fn assist_mcp_response(
     if body.len() > MCP_BODY_LIMIT {
         return (StatusCode::PAYLOAD_TOO_LARGE, None);
     }
+    // WHY: Authenticate before allocating a JSON tree. Dispatch rechecks expiry and revocation.
+    let Some(token) = bearer_of(headers)
+        .filter(|t| omniget_core::core::assist::projection::validate(db, t, now_ms()).is_some())
+    else {
+        return (StatusCode::UNAUTHORIZED, None);
+    };
     let msg: serde_json::Value = match serde_json::from_slice(body) {
         Ok(v) => v,
-        Err(e) => {
-            if bearer_of(headers)
-                .and_then(|t| omniget_core::core::assist::projection::validate(db, &t, now_ms()))
-                .is_none()
-            {
-                return (StatusCode::UNAUTHORIZED, None);
-            }
+        Err(_) => {
             return (
                 StatusCode::BAD_REQUEST,
                 Some(
-                    serde_json::json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("parse error: {e}") } }),
+                    serde_json::json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "parse error" } }),
                 ),
             );
         }
     };
-    match omniget_core::core::assist::projection::handle(db, bearer_of(headers).as_deref(), &msg)
-        .await
+    if let Some(err) = msg
+        .as_array()
+        .and_then(|batch| crate::mcp::batch_shape_error(batch))
     {
+        return (StatusCode::OK, Some(err));
+    }
+    match omniget_core::core::assist::projection::handle(db, Some(&token), &msg).await {
         Err(_) => (StatusCode::UNAUTHORIZED, None),
         Ok(Some(reply)) => (StatusCode::OK, Some(reply)),
         Ok(None) => (StatusCode::ACCEPTED, None),
@@ -1153,6 +1157,32 @@ async fn mcp_get() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn assist_requires_a_grant_before_parsing_and_limits_batches() {
+        use omniget_core::core::assist::{db::AssistDb, projection};
+        let db = AssistDb::open_in_memory().unwrap();
+        let mut headers = HeaderMap::new();
+        assert_eq!(
+            assist_mcp_response(&db, &headers, b"{").await,
+            (StatusCode::UNAUTHORIZED, None)
+        );
+        let grant = projection::issue(&db, "sample", "fixture", None, &[], false, 60_000).unwrap();
+        headers.insert(
+            "authorization",
+            format!("Bearer {}", grant.token).parse().unwrap(),
+        );
+        assert_eq!(
+            assist_mcp_response(&db, &headers, b"{").await.0,
+            StatusCode::BAD_REQUEST
+        );
+        let ping = serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"ping"});
+        let batch = serde_json::to_vec(&vec![ping.clone(); crate::mcp::BATCH_MAX + 1]).unwrap();
+        let (_, error) = assist_mcp_response(&db, &headers, &batch).await;
+        assert_eq!(error.unwrap()["error"]["code"], -32600);
+        let (_, ok) = assist_mcp_response(&db, &headers, ping.to_string().as_bytes()).await;
+        assert_eq!(ok.unwrap()["result"], serde_json::json!({}));
+    }
 
     #[test]
     fn queue_receipts_are_opt_in_and_keep_draft_intent() {

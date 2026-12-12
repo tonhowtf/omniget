@@ -1270,7 +1270,7 @@ pub async fn handle_body(
     }
 }
 
-fn batch_shape_error(items: &[Value]) -> Option<Value> {
+pub(crate) fn batch_shape_error(items: &[Value]) -> Option<Value> {
     if items.is_empty() {
         return Some(rpc_error(
             Value::Null,
