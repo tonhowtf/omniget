@@ -75,11 +75,6 @@ impl PlatformDownloader for MagnetDownloader {
         url.starts_with("magnet:")
             || omniget_core::platforms::is_bare_info_hash(url)
             || url.ends_with(".torrent")
-            || (std::path::Path::new(url).exists()
-                && std::path::Path::new(url)
-                    .extension()
-                    .map(|e| e == "torrent")
-                    .unwrap_or(false))
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
@@ -100,16 +95,9 @@ impl PlatformDownloader for MagnetDownloader {
                     }
                 }
             }
-        } else {
-            let path = std::path::Path::new(url);
-            if path.exists() {
-                if let Some(stem) = path.file_stem() {
-                    title = stem.to_string_lossy().to_string();
-                }
-            } else if url.ends_with(".torrent") {
-                if let Some(name) = url.rsplit('/').next() {
-                    title = name.trim_end_matches(".torrent").to_string();
-                }
+        } else if url.ends_with(".torrent") {
+            if let Some(stem) = Path::new(url).file_stem() {
+                title = stem.to_string_lossy().into_owned();
             }
         }
 
@@ -215,8 +203,8 @@ impl PlatformDownloader for MagnetDownloader {
         {
             AddTorrent::from_url(url)
         } else {
-            let path = std::path::Path::new(url);
-            if path.exists() && path.extension().map(|e| e == "torrent").unwrap_or(false) {
+            let path = Path::new(url);
+            if path.extension().is_some_and(|e| e == "torrent") && path.exists() {
                 let bytes = tokio::fs::read(path)
                     .await
                     .map_err(|e| anyhow::anyhow!("Failed to read .torrent file: {}", e))?;
@@ -421,6 +409,22 @@ impl PlatformDownloader for MagnetDownloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn torrent_detection_and_titles_do_not_require_a_local_file() {
+        let downloader = MagnetDownloader::new(Default::default());
+        for (input, expected) in [
+            ("fixture/Some Album.torrent", "Some Album"),
+            ("https://example.invalid/Album.torrent", "Album"),
+        ] {
+            assert!(downloader.can_handle(input));
+            let info = downloader.get_media_info(input).await.unwrap();
+            assert_eq!(info.title, expected);
+        }
+        assert!(downloader.can_handle("magnet:?dn=Example"));
+        assert!(downloader.can_handle(&"a".repeat(40)));
+        assert!(!downloader.can_handle("fixture/Some Album.mp4"));
+    }
 
     fn snapshot(
         state: librqbit::TorrentStatsState,
