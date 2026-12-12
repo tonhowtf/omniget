@@ -10,7 +10,9 @@ A map of the OmniGet codebase for someone about to change it. It says where thin
 - [A Tauri command](#a-tauri-command)
 - [The MCP server](#the-mcp-server)
 - [A download, end to end](#a-download-end-to-end)
+- [Queue receipts](#queue-receipts)
 - [Managed tools](#managed-tools)
+- [Desktop updates](#desktop-updates)
 - [The frontend](#the-frontend)
 - [The browser extension](#the-browser-extension)
 - [Data on disk](#data-on-disk)
@@ -64,7 +66,7 @@ The Cargo workspace is `src-tauri/Cargo.toml` (22 members total).
 | `src-tauri/src/commands/` | Tauri commands, one file or folder per feature |
 | `src-tauri/src/core/` | App-side code around the core: the queue, URL resolution, the download journal, recovery |
 | `src-tauri/src/mcp.rs`, `mcp/` | The MCP server |
-| `src-tauri/src/local_bridge*.rs` | The local HTTP server and its routes |
+| [`src-tauri/src/local_bridge/`](src-tauri/src/local_bridge/) | Local HTTP routes, authentication and queue receipts |
 | `src-tauri/omniget-core/src/platforms/` | One extractor per site, plus `generic_ytdlp` and `direct_file` |
 | `src-tauri/omniget-core/src/core/` | The core by area: `ytdlp/`, `dependencies.rs`, `ffmpeg.rs`, `tools/`, `llm/`, `mcp/`, `global_dl/` and the feature areas |
 | `src-tauri/capabilities/` | Tauri plugin and event permissions per window |
@@ -116,20 +118,38 @@ Prefer a few dense tools with a required `op` over many thin ones. Results are s
 5. **The queue.** `src-tauri/src/core/queue.rs` calls `downloader.download(...)` and turns its progress updates into events.
 6. **Back to the screen.** The events are `queue-state-update`, `queue-item-progress`, `download-log-update` and `media-info-preview`. `src/lib/stores/download-listener.ts` listens and feeds the download store.
 
+## Queue receipts
+
+The [CLI queue command](src-tauri/omniget-cli/src/commands/queue.rs) requests a result from the [local bridge](src-tauri/src/local_bridge/mod.rs) when it posts to `/v1/enqueue`. The browser extension can still submit requests asynchronously.
+
+| Action | What the client should do |
+|---|---|
+| `queued` or `already-queued` | Keep the returned `downloadId` and use it for status or cancellation. |
+| `prefill` | Wait for the person to review the link in the app. There is no job ID yet. |
+| No action from an older app | Check the queue before retrying. The app only acknowledged the request. |
+
+If a batch stops, the CLI exits with an error and reports the position of the first unconfirmed link. In JSON mode it also returns the previous receipts with their positions, omitting the input URLs. A missing ID cannot satisfy `queue wait`. A torrent can finish downloading and continue seeding.
+
 ## Managed tools
 
-OmniGet downloads yt-dlp, FFmpeg, gallery-dl and others for the user, into `bin/` inside the data folder (`omniget-core/src/core/dependencies.rs`). Nothing downloaded runs unchecked:
+OmniGet manages download tools in the data folder. [Tool discovery](src-tauri/omniget-core/src/core/dependencies.rs) also supports custom executable paths. A custom FFmpeg can use the executable ffprobe in the same folder.
 
 - yt-dlp is checked against the `SHA2-256SUMS` of its release.
 - Assets from GitHub releases are checked against the digest the GitHub API reports. No digest, no install.
-- FFmpeg from other hosts is checked against the published `.sha256`.
+- The [Windows x64 FFmpeg installer](src-tauri/omniget-core/src/core/dependencies/windows_ffmpeg.rs) verifies the pinned archive digest before extraction and checks both FFmpeg and ffprobe.
 - aria2c is downloaded only on Windows, against a pinned hash.
-- A binary installed through `install_staged_binary` is staged and has to answer `--version` before it replaces the old one. The single-file yt-dlp and the aria2c installers rely on the hash alone.
+- `install_staged_binary` runs a version check on the staged executable before replacing the old one. The [yt-dlp installer](src-tauri/omniget-core/src/core/ytdlp/binaries.rs) has its own verification path.
+
+## Desktop updates
+
+[Install detection](src-tauri/src/commands/app_lifecycle.rs) determines whether the current package can update itself. The [updater](src/lib/updater.ts) checks again before installation. An MSI install needs a signed MSI target. Portable installs and unsupported package types use the official download page.
+
+The [manifest generator](scripts/make-latest-json.mjs) checks each updater signature against the public key bundled with the app. The Linux build also checks the AppImage update metadata before producing a delta index. Run the offline fixtures with `node --test scripts/updater-signature.test.mjs scripts/release/appimage-update.test.mjs`.
 
 ## The frontend
 
 - Svelte 5 with runes. Screens are in `src/routes/`; feature code is in `src/lib/<feature>/`.
-- Interface text lives in `src/lib/i18n/en.json`. The other languages come from Weblate. `pnpm check:i18n` flags missing keys and hard-coded text.
+- Interface text lives in `src/lib/i18n/en.json`. The other languages come from Weblate and translation PRs. `pnpm check:i18n` flags missing keys and hard-coded text.
 - `pnpm dev:web` opens the whole interface in a browser with no Rust build. `src/lib/dev/browser-preview/` answers `invoke` calls from `fixtures.ts`, then from empty values inferred from the types. See [scripts/dev/README.md](scripts/dev/README.md).
 
 ## The browser extension

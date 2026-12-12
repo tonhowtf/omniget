@@ -13,7 +13,7 @@ Everyone else takes part through pull requests, issues, translations and the com
 1. It arrives as a pull request. Larger changes are easier to accept when an issue or a discussion came first.
 2. CI has to pass, and the pull request has to follow [CONTRIBUTING.md](CONTRIBUTING.md).
 3. The maintainer reviews it, and may ask for changes or decline it.
-4. Merged work ships in the next release and is listed in [CHANGELOG.md](CHANGELOG.md).
+4. A merged change is available in the source tree. Check the [release notes](CHANGELOG.md) and [official downloads](https://getomniget.com/download) to see which changes have reached installers.
 
 Product direction follows one rule that settles most arguments: the MCP server is the main product and the downloader comes second.
 
@@ -32,7 +32,7 @@ This project depends on one person, and this page does not hide it. There is no 
 What does not depend on him:
 
 - **The code.** OmniGet is GPL-3.0. The full source, the build instructions and the release workflow are in this repository, and anyone may fork it and ship their own builds.
-- **The app you installed.** It runs on your computer and needs no account. Downloads, the MCP server and the tools keep working without any server of this project.
+- **Local use.** Installed tools and the local MCP server run on your machine. Downloads still depend on the source site and may require your own account. Updates, the helper catalog and relay features rely on network services.
 
 What does depend on him:
 

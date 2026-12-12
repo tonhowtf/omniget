@@ -1,6 +1,6 @@
 # Contributing to OmniGet
 
-Thanks for helping. This page is the short version of how the project works: how to get it running, what the checks are, and the few rules that keep the codebase tidy. Questions go to [Discord](https://discord.gg/jgdxyPy7Vn); bugs and ideas go to [Issues](https://github.com/tonhowtf/omniget/issues).
+Start with a change you can check locally. If you're looking for help with an installation or download, see [Getting help](SUPPORT.md). For a security report, follow the [private reporting instructions](SECURITY.md).
 
 ## Contents
 
@@ -17,7 +17,9 @@ Thanks for helping. This page is the short version of how the project works: how
 
 ## Where to start
 
-- **Read [ARCHITECTURE.md](ARCHITECTURE.md)** first. It maps the crates, shows where a Tauri command and an MCP tool live, and follows one download from the pasted link to the file.
+- **Reproduce a problem.** Find an [open bug](https://github.com/tonhowtf/omniget/issues?q=is%3Aissue+is%3Aopen+label%3Abug). Include the version, OS and installer type. Use a public test link or a local fixture and remove any personal data.
+- **Try a keyboard task.** Pick a folder, change a queue item or rename a Canvas group. [Accessibility](ACCESSIBILITY.md) explains what to record.
+- **Trace a change.** The [architecture guide](ARCHITECTURE.md) follows a download through the interface, commands and queue.
 - **Pick something small.** Issues labelled [`good first issue`](https://github.com/tonhowtf/omniget/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) are scoped for a first pull request, and [`help wanted`](https://github.com/tonhowtf/omniget/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) ones are open to anyone. Comment on the issue before you start, so two people do not do the same work.
 - **Translate.** The interface is translated on [Weblate](https://hosted.weblate.org/engage/omniget/), in the browser, with no setup.
 - **Bigger idea?** Open a [discussion](https://github.com/tonhowtf/omniget/discussions) or an issue before writing code. The public board at [getomniget.com/contact](https://getomniget.com/contact) shows what is already being worked on.
@@ -27,16 +29,16 @@ Thanks for helping. This page is the short version of how the project works: how
 | Tool | Version | Where it comes from |
 |---|---|---|
 | [Rust](https://rustup.rs/) | pinned | `rust-toolchain.toml`; rustup installs it on the first `cargo` call |
-| [Node.js](https://nodejs.org/) | 20, 22 or 24+ | `.nvmrc` has the recommended version (`nvm use`, `fnm use`) |
+| [Node.js](https://nodejs.org/) | 22.17+ on 22.x, or 24+ | Use Node 24 from [`.nvmrc`](.nvmrc) with `nvm use` or `fnm use` |
 | [pnpm](https://pnpm.io/) | pinned | `packageManager` in `package.json`; `corepack enable` picks it up |
 
-On Linux, install the system libraries listed under [Build from source](README.md#build-from-source) first.
+For the desktop app, follow the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. The [Ubuntu CI job](.github/workflows/ci.yml) also installs the ALSA, PipeWire and Clang development packages. For interface work you can start with the browser preview.
 
 ```bash
 git clone https://github.com/tonhowtf/omniget.git
 cd omniget
-pnpm install
-pnpm tauri dev
+pnpm install --frozen-lockfile
+pnpm dev:web
 ```
 
 Use pnpm. `package-lock.json` exists only for the Flatpak build and the version bump; do not update it by hand.
@@ -45,18 +47,18 @@ Use pnpm. `package-lock.json` exists only for the Flatpak build and the version 
 
 - **`pnpm tauri dev`** runs the app with hot reload for the frontend and a rebuild on Rust changes. A debug build uses its own profile, `omniget-dev` in your platform data folder (`~/Library/Application Support` on macOS, `~/.local/share` on Linux, `%APPDATA%` on Windows), so it never reads or writes the settings, keys, history and databases of the OmniGet you have installed, and it can run next to it. It also keeps secrets in the encrypted file store inside that profile instead of the OS keyring, keeps its WebView data (logins, local storage) in `webview/` inside it on Windows and Linux, and takes its bridge port from 47760 to 47769, so it never takes the installed app's port (47720 to 47729) or the extension pairing with it. Two things are still shared: the unpacked extension that **Browser extension** settings export, and the autostart entry if you turn autostart on from a dev build. Set `OMNIGET_DEV_REAL_PROFILE=1` to use your real profile again, or `OMNIGET_DATA_DIR=/some/folder` to pick another one.
 - **`pnpm dev:app`** is the supervised loop for scripts and automation: one Vite process, one Cargo watcher, an isolated profile, and JSON commands to wait for a revision and take a screenshot (`pnpm dev:wait`, `pnpm dev:capture`, `pnpm dev:stop`). See [scripts/dev/README.md](scripts/dev/README.md). Do not run `pnpm tauri dev` against the same session.
-- **`pnpm dev`** runs only the Vite frontend, without the Rust side.
+- **`pnpm dev:web`** opens the browser preview with sample data from [the preview fixtures](src/lib/dev/browser-preview/fixtures.ts). Use it to check layout, translations and keyboard navigation. Check native dialogs, filesystem changes and actual downloads in `pnpm tauri dev`.
 
 ## Checks
 
-Run these before you push. CI runs the same checks on every pull request and has to pass before a merge, and a full run takes a long time, so running them first saves you a round trip.
+For a small change, run the matching check below first. Run `pnpm verify` before submitting. In the PR, record the checks that passed and any platform you could not try.
 
 | Command | What it does |
 |---|---|
 | `pnpm verify` | Every check, in one command, with one table of results at the end |
 | `pnpm verify --changed` | Only the areas your branch touched since it left `main` (commits, working tree and new files) |
 | `pnpm verify --fix` | Runs `cargo fmt --all` first |
-| `pnpm hooks:install` | Opt-in: a pre-push hook (`scripts/git-hooks/`) that runs `pnpm verify --changed`. `pnpm hooks:uninstall` removes it; `git push --no-verify` skips it once |
+| `pnpm verify --serial` | Run checks one at a time on machines with limited memory |
 
 `pnpm verify` builds Rust in `~/.cache/omniget/target`, shared by every checkout and worktree, so a second clone does not pay the cold build again. `CARGO_TARGET_DIR` still wins, and `OMNIGET_SHARED_TARGET=0` goes back to `src-tauri/target`. They use [sccache](https://github.com/mozilla/sccache) when it is installed.
 
@@ -79,12 +81,12 @@ The individual steps, if you want to run one by hand:
 ## Project rules
 
 - **Clippy baseline.** `scripts/clippy-baseline.mjs --check` fails on any new warning. Fix the warning; never run `pnpm update:clippy-baseline` to hide one of yours.
-- **Interface text.** A key is born in `src/lib/i18n/en.json`. The other languages come from [Weblate](https://hosted.weblate.org/engage/omniget/) or from translation PRs; do not add machine translations to them in a feature PR. Run `pnpm generate:i18n-keys` and commit the generated `src/lib/i18n/keys.ts`.
+- **Interface text.** Start in `src/lib/i18n/en.json` and keep keys and placeholders consistent across catalogs. Translations come through [Weblate](https://hosted.weblate.org/engage/omniget/) or human translation PRs. Run `pnpm check:i18n` and check the affected screen in context. Set the language under **Settings → General → Language**.
 - **Tauri commands and events.** A new command is defined, registered in `generate_handler!` in `src-tauri/src/handlers.rs` and called from the frontend in the same PR; a new frontend permission goes in `src-tauri/capabilities/`. The name Rust emits (`app.emit("x")`) must be exactly the name the frontend listens to (`listen("x")`). `pnpm check:ipc` catches drift.
 - **Browser extension.** Edit `browser-extension/chrome/`, then run `pnpm extension:sync` to copy the shared files to `firefox/`.
 - **Removing a feature removes everything only it used:** Rust commands and their registration, `invoke` calls, components, stores, i18n keys, assets in `static/`, capabilities and system permissions (`Info.plist`, `Entitlements.plist`, `.deb` depends), dependencies in `Cargo.toml` and `package.json`, and its README section and images. Grep for the feature's name afterwards.
 - **READMEs.** `README.md` is the source. `README.pt-BR.md`, `README.zh-CN.md` and `README.ru.md` keep the same sections in the same order; change all four in the same PR, leaving English text where you cannot translate.
-- **Similar code.** Follow the style of the file around you, including how much it comments and in which language.
+- **Similar code.** Follow the surrounding style and write technical comments in English.
 
 ## Who decides
 
