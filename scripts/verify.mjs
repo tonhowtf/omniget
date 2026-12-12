@@ -219,7 +219,11 @@ function webChecks() {
 }
 
 function extraChecks() {
-  const jobs = [nodeCheck("test:updater", ["--test", join("scripts", "updater-signature.test.mjs")])];
+  const jobs = [nodeCheck("test:updater", [
+    "--test",
+    join("scripts", "updater-signature.test.mjs"),
+    join("scripts", "release", "appimage-update.test.mjs"),
+  ])];
   if (wants("ipc")) {
     jobs.push(nodeCheck("check:ipc", [join("scripts", "check-ipc.mjs")]));
     jobs.push(nodeCheck("check:ipc:test", ["--test", join("scripts", "check-ipc.test.mjs")]));
