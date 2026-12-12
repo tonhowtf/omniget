@@ -27,6 +27,7 @@ const PLATFORMS = [
   ["amd64.AppImage.sig", "linux-x86_64"],
   ["aarch64.AppImage.sig", "linux-aarch64"],
   ["x64-setup.exe.sig", "windows-x86_64"],
+  ["x64_en-US.msi.sig", "windows-x86_64-msi"],
 ];
 
 const manifest = {
@@ -38,7 +39,10 @@ const manifest = {
 
 const files = readdirSync(dir);
 for (const [suffix, platform] of PLATFORMS) {
-  const sig = files.find((f) => f.endsWith(suffix) && f.includes(version));
+  const sig = files.find((f) => f.endsWith(`_${version}_${suffix}`));
+  if (!sig && platform === "windows-x86_64-msi" && files.some((f) => f.endsWith(`_${version}_x64_en-US.msi`))) {
+    throw new Error("missing updater signature for the Windows MSI");
+  }
   if (!sig) continue;
   const bundle = sig.slice(0, -".sig".length);
   if (!files.includes(bundle)) {

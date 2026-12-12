@@ -352,7 +352,9 @@ if (isMac) {
   collect(join(bundleDir, "deb"), (f) => f.endsWith(".deb"), (f) => f);
   collect(join(bundleDir, "rpm"), (f) => f.endsWith(".rpm"), (f) => f);
   collect(join(bundleDir, "nsis"), (f) => /-setup\.exe(\.sig)?$/.test(f), (f) => f);
-  collect(join(bundleDir, "msi"), (f) => f.endsWith(".msi"), (f) => f);
+  if (installerKinds.includes("msi")) {
+    collect(join(bundleDir, "msi"), (f) => f.includes(`_${version}_`) && /\.msi(\.sig)?$/.test(f), (f) => f);
+  }
   if (target.includes("windows")) {
     const exe = join(cargoTarget, target, "release", "omniget.exe");
     const portable = `omniget_${version}_x64-portable.zip`;

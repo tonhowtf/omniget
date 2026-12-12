@@ -61,6 +61,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function hasMatchingPackage(info: InstallInfo, raw?: Record<string, unknown>): boolean {
+  if (!info.self_update || info.kind !== "msi") return info.self_update;
+  const targets = raw?.platforms;
+  if (!targets || typeof targets !== "object" || !("windows-x86_64-msi" in targets)) return false;
+  const msi = targets["windows-x86_64-msi"];
+  return !!msi && typeof msi === "object"
+    && "url" in msi && typeof msi.url === "string" && msi.url.endsWith(".msi")
+    && "signature" in msi && typeof msi.signature === "string" && msi.signature.trim().length > 0;
+}
+
 export async function checkForUpdate(): Promise<UpdateInfo> {
   const info = await getInstallInfo();
   try {
@@ -70,7 +80,7 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
       available: !!update,
       version: update?.version,
       body: update?.body,
-      selfUpdate: info.self_update,
+      selfUpdate: hasMatchingPackage(info, update?.rawJson),
       installKind: info.kind,
       downloadUrl: info.download_url,
     };
@@ -90,6 +100,10 @@ export async function installUpdate(onProgress?: (percent: number | null) => voi
   );
   if (!update) {
     throw new Error("The update is no longer available from the update server.");
+  }
+  if (!hasMatchingPackage(info, update.rawJson)) {
+    await update.close().catch(() => {});
+    return { ...info, self_update: false };
   }
   let downloaded = 0;
   let total: number | null = null;

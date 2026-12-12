@@ -53,3 +53,18 @@ test("release assembly rejects a mismatched signer before writing latest.json", 
   assert.match(result.stderr, /key mismatch/);
   assert.equal(existsSync(join(dir, "latest.json")), false);
 });
+
+test("release assembly requires a verified signature for the Windows MSI target", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "omniget-msi-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const bundle = join(dir, `omniget_${version}_x64_en-US.msi`);
+  const run = () => spawnSync(process.execPath, [
+    fileURLToPath(new URL("./make-latest-json.mjs", import.meta.url)), dir,
+  ], { encoding: "utf8" });
+  writeFileSync(bundle, file);
+  assert.match(run().stderr, /missing updater signature/);
+  writeFileSync(`${bundle}.sig`, fixture());
+  assert.match(run().stderr, /key mismatch/);
+  assert.equal(existsSync(join(dir, "latest.json")), false);
+});

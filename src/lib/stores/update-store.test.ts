@@ -180,6 +180,28 @@ describe("verified app updates", () => {
     expect(native.relaunch).not.toHaveBeenCalled();
   });
 
+  it("never replaces a managed MSI with the fallback Windows setup program", async () => {
+    const windows = "https://getomniget.com/download/windows";
+    const msi = { kind: "msi", self_update: true, download_url: windows };
+    native.invoke.mockImplementation(async (command: string) => command === "get_install_info" ? msi : null);
+    const platforms = {
+      "windows-x86_64": { url: "https://getomniget.com/dl/v2.0.0/setup.exe", signature: "setup" },
+    };
+    native.check.mockResolvedValue({ ...release, rawJson: { platforms } });
+    await store.refreshUpdateInfo();
+    expect(store.getUpdateInfo()).toMatchObject({ available: true, selfUpdate: false, downloadUrl: windows });
+    const target = { url: "https://getomniget.com/dl/v2.0.0/omniget_2.0.0_x64_en-US.msi", signature: "msi" };
+    native.check.mockResolvedValueOnce({
+      ...release, rawJson: { platforms: { ...platforms, "windows-x86_64-msi": target } },
+    });
+    await store.refreshUpdateInfo();
+    expect(store.getUpdateInfo().selfUpdate).toBe(true);
+    await store.installAvailableUpdate();
+    expect(store.getUpdateInfo().selfUpdate).toBe(false);
+    expect(native.downloadAndInstall).not.toHaveBeenCalled();
+    expect(native.relaunch).not.toHaveBeenCalled();
+  });
+
   it("respects the Windows portable result from a second detection", async () => {
     const windows = "https://getomniget.com/download/windows";
     native.invoke.mockResolvedValueOnce({ kind: "installer", self_update: true, download_url: windows });
