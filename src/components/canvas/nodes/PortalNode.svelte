@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { t } from "$lib/i18n";
   import { useEngine } from "$lib/canvas/engine.svelte";
   import type { CanvasNode } from "$lib/canvas/model/types";
@@ -190,6 +190,7 @@
 
   let designing = $state(false);
   let designEv = $state<DesignEvent | null>(null);
+  let designTrigger = $state<HTMLButtonElement>();
   const offDesign = onDesign((ev) => {
     if (ev.nodeId !== node.id) return;
     designing = false;
@@ -199,6 +200,14 @@
     }
     designEv = ev;
   }).catch(() => () => {});
+
+  function closeDesignSheet() {
+    designEv = null;
+    policy.kick();
+    void tick().then(() => {
+      if (!designEv && designTrigger?.isConnected) designTrigger.focus({ preventScroll: true });
+    });
+  }
 
   async function toggleDesign() {
     if (designing) {
@@ -353,10 +362,7 @@
   <PortalDesignSheet
     event={designEv}
     {workspaceId}
-    onclose={() => {
-      designEv = null;
-      policy.kick();
-    }}
+    onclose={closeDesignSheet}
     onsent={(name) =>
       showToast("info", $t("canvas.portal.design.sent", { default: "Sent to {{name}}", name }) as string, 4000)}
   />
@@ -416,6 +422,7 @@
       <button
         type="button"
         class="nav"
+        bind:this={designTrigger}
         class:on={designing}
         title={$t("canvas.portal.design.toggle", { default: "Design mode: ask an agent about part of the page" })}
         aria-label={$t("canvas.portal.design.toggle", { default: "Design mode: ask an agent about part of the page" })}
@@ -568,6 +575,10 @@
   .nav:hover:not(:disabled) {
     background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text);
+  }
+  .nav:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .nav.on {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
