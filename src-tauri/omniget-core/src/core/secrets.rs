@@ -12,7 +12,7 @@ pub const SECRETS_DIR_ENV: &str = "OMNIGET_SECRETS_DIR";
 
 const STORE_FILE: &str = "secrets.bin";
 const KEY_FILE: &str = "secrets.key";
-const IV_LEN: usize = 16;
+pub const IV_LEN: usize = 16;
 const MAC_LEN: usize = 32;
 
 type Enc = cbc::Encryptor<aes::Aes256>;
@@ -109,7 +109,7 @@ impl FileSecretStore {
         let Some(key) = read_key(&dir, false)? else {
             return Ok(HashMap::new());
         };
-        let plain = decrypt(&key, &blob)?;
+        let plain = decrypt_store(&key, &blob)?;
         serde_json::from_slice(&plain)
             .map_err(|e| format!("secrets: the secret store is corrupt: {}", e))
     }
@@ -122,7 +122,7 @@ impl FileSecretStore {
             .ok_or_else(|| "secrets: could not create the store key".to_string())?;
         let plain = serde_json::to_vec(map)
             .map_err(|e| format!("secrets: could not encode the secret store: {}", e))?;
-        write_private(&dir.join(STORE_FILE), &encrypt(&key, &plain)?)
+        write_private(&dir.join(STORE_FILE), &encrypt_store(&key, &plain)?)
     }
 }
 
@@ -225,7 +225,7 @@ fn mac_of(key: &[u8; 32]) -> Result<HmacSha256, String> {
         .map_err(|_| "secrets: invalid authentication key".to_string())
 }
 
-fn encrypt(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
+pub fn encrypt_store(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
     let enc_key = derive(key, b"enc");
     let iv: [u8; IV_LEN] = rand::random();
     let mut buf = vec![0u8; plain.len() + 16];
@@ -244,7 +244,7 @@ fn encrypt(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
+pub fn decrypt_store(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
     if blob.len() < IV_LEN + MAC_LEN {
         return Err("secrets: the secret store is truncated".to_string());
     }
@@ -279,12 +279,12 @@ mod tests {
             "aa42e1016a53998db240fcf3fcf6c579101594c2e8e49d3cc801e3da7f1c74b3",
         ))
         .unwrap();
-        assert_eq!(decrypt(&key, &legacy).unwrap(), plain);
-        let mut written = encrypt(&key, plain).unwrap();
+        assert_eq!(decrypt_store(&key, &legacy).unwrap(), plain);
+        let mut written = encrypt_store(&key, plain).unwrap();
         assert_eq!(written.len(), legacy.len());
-        assert_eq!(decrypt(&key, &written).unwrap(), plain);
+        assert_eq!(decrypt_store(&key, &written).unwrap(), plain);
         written[0] ^= 1;
-        assert!(decrypt(&key, &written).is_err());
+        assert!(decrypt_store(&key, &written).is_err());
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -334,10 +334,10 @@ mod tests {
     #[test]
     fn a_tampered_store_fails_its_integrity_check() {
         let key = rand::random();
-        let mut blob = encrypt(&key, b"{\"a\":\"b\"}").unwrap();
+        let mut blob = encrypt_store(&key, b"{\"a\":\"b\"}").unwrap();
         let n = blob.len();
         blob[n - 1] ^= 0xff;
-        assert!(decrypt(&key, &blob).is_err());
+        assert!(decrypt_store(&key, &blob).is_err());
     }
 
     #[cfg(unix)]

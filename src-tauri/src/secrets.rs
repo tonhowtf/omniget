@@ -1,18 +1,11 @@
-use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256};
+use omniget_core::core::secrets::{decrypt_store as decrypt, encrypt_store as encrypt};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 pub const SESSIONS_FILE: &str = "sessions.bin";
 const KEY_FILE: &str = "session.key";
-pub const IV_LEN: usize = 16;
-const MAC_LEN: usize = 32;
-
-type Enc = cbc::Encryptor<aes::Aes256>;
-type Dec = cbc::Decryptor<aes::Aes256>;
-type HmacSha256 = Hmac<Sha256>;
+pub use omniget_core::core::secrets::IV_LEN;
 
 pub const SECRETS_DIR_ENV: &str = "OMNIGET_SECRETS_DIR";
 pub const KEYRING_ENV: &str = "OMNIGET_KEYRING";
@@ -700,7 +693,7 @@ impl FileStore {
             .ok_or_else(|| "secrets: could not create the store key".to_string())?;
         let plain = serde_json::to_vec(map)
             .map_err(|e| format!("secrets: could not encode the secret store: {}", e))?;
-        let blob = encrypt(&key, &plain);
+        let blob = encrypt(&key, &plain)?;
         write_private_atomic(&self.dir.join(SESSIONS_FILE), &blob)
     }
 
@@ -787,59 +780,6 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result
 }
 
-fn derive(key: &[u8; 32], label: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(key);
-    hasher.update(label);
-    hasher.finalize().into()
-}
-
-pub(crate) fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
-    let enc_key = derive(key, b"enc");
-    let mac_key = derive(key, b"mac");
-    let mut iv = [0u8; IV_LEN];
-    rand::Rng::fill_bytes(&mut rand::rng(), &mut iv);
-    let mut buf = vec![0u8; plain.len() + 16];
-    buf[..plain.len()].copy_from_slice(plain);
-    let ct_len = Enc::new(&enc_key.into(), &iv.into())
-        .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
-        .map(|ct| ct.len())
-        .unwrap_or(0);
-    buf.truncate(ct_len);
-    let mut out = Vec::with_capacity(IV_LEN + buf.len() + MAC_LEN);
-    out.extend_from_slice(&iv);
-    out.extend_from_slice(&buf);
-    let mut mac = HmacSha256::new_from_slice(&mac_key).unwrap_or_else(|_| {
-        HmacSha256::new_from_slice(b"omnidisc").expect("hmac accepts any key length")
-    });
-    mac.update(&out);
-    out.extend_from_slice(&mac.finalize().into_bytes());
-    out
-}
-
-pub(crate) fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
-    if blob.len() < IV_LEN + MAC_LEN {
-        return Err("secrets: the secret store is truncated".to_string());
-    }
-    let (body, tag) = blob.split_at(blob.len() - MAC_LEN);
-    let mac_key = derive(key, b"mac");
-    let mut mac = HmacSha256::new_from_slice(&mac_key).unwrap_or_else(|_| {
-        HmacSha256::new_from_slice(b"omnidisc").expect("hmac accepts any key length")
-    });
-    mac.update(body);
-    mac.verify_slice(tag)
-        .map_err(|_| "secrets: the secret store failed its integrity check".to_string())?;
-    let (iv, ct) = body.split_at(IV_LEN);
-    let enc_key = derive(key, b"enc");
-    let mut iv_arr = [0u8; IV_LEN];
-    iv_arr.copy_from_slice(iv);
-    let mut buf = ct.to_vec();
-    Dec::new(&enc_key.into(), &iv_arr.into())
-        .decrypt_padded::<Pkcs7>(&mut buf)
-        .map(|pt| pt.to_vec())
-        .map_err(|_| "secrets: the secret store could not be decrypted".to_string())
-}
-
 #[cfg(test)]
 pub mod test_env {
     use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -901,7 +841,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(super::decrypt(&key, &legacy).unwrap(), plain);
-        let mut written = super::encrypt(&key, plain);
+        let mut written = super::encrypt(&key, plain).unwrap();
         assert_eq!(written.len(), legacy.len());
         assert_eq!(super::decrypt(&key, &written).unwrap(), plain);
         written[0] ^= 1;

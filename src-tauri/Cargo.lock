@@ -6424,14 +6424,12 @@ dependencies = [
 name = "omniget"
 version = "1.0.3"
 dependencies = [
- "aes 0.9.4",
  "anyhow",
  "async-trait",
  "axum",
  "base64 0.23.1",
  "block2",
  "bytes",
- "cbc 0.2.1",
  "chrono",
  "constant_time_eq 0.6.1",
  "data-encoding",
@@ -6443,7 +6441,6 @@ dependencies = [
  "futures",
  "h2",
  "hex 0.4.3",
- "hmac 0.13.0",
  "http",
  "image",
  "keyring",
