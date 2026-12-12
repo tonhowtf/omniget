@@ -983,6 +983,38 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+async fn stop_torrents_on_exit(
+    session_mutex: &tokio::sync::Mutex<Option<Arc<librqbit::Session>>>,
+    budget: std::time::Duration,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(budget, async {
+        let session = session_mutex.lock().await.clone();
+        if let Some(session) = session {
+            session.stop().await;
+            tracing::info!("torrent session stopped cleanly");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn torrent_shutdown_budget_includes_waiting_for_the_session() {
+    use std::time::Duration;
+
+    let session = tokio::sync::Mutex::new(None);
+    let guard = session.lock().await;
+    let result = tokio::time::timeout(
+        Duration::from_secs(1),
+        stop_torrents_on_exit(&session, Duration::from_millis(5)),
+    )
+    .await;
+    assert!(matches!(result, Ok(Err(_))));
+    drop(guard);
+    assert!(stop_torrents_on_exit(&session, Duration::from_secs(1))
+        .await
+        .is_ok());
+}
+
 #[inline(never)]
 fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
     if let tauri::RunEvent::ExitRequested { .. } = &event {
@@ -1001,21 +1033,14 @@ fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
             .await;
         });
         let state = app_handle.state::<AppState>();
-        let session_mutex = state.torrent_session.clone();
-        tauri::async_runtime::block_on(async move {
-            let session_guard = session_mutex.lock().await;
-            let session = session_guard.as_ref().cloned();
-            drop(session_guard);
-            if let Some(session) = session {
-                match tokio::time::timeout(std::time::Duration::from_secs(5), session.stop()).await
-                {
-                    Ok(()) => tracing::info!("torrent session stopped cleanly"),
-                    Err(_) => {
-                        tracing::warn!("torrent session stop timed out after 5s; exiting anyway")
-                    }
-                }
-            }
-        });
+        if tauri::async_runtime::block_on(stop_torrents_on_exit(
+            &state.torrent_session,
+            std::time::Duration::from_secs(5),
+        ))
+        .is_err()
+        {
+            tracing::warn!("torrent session stop timed out after 5s; exiting anyway");
+        }
         crate::core::queue::flush_on_exit(std::time::Duration::from_secs(2));
         crate::core::download_journal::flush_on_exit(std::time::Duration::from_secs(2));
     }
