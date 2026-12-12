@@ -2861,6 +2861,8 @@
       "rotated": "Aria2 RPC シークレットを更新しました。"
     },
     "cli_install": {
+      "separate": "CLI は別パッケージです。omniget-cli のフルパスを指定するか、そのフォルダーを PATH に追加してください。",
+      "guide": "CLI 設定ガイド",
       "title": "コマンドラインツール (omniget)",
       "desc": "ターミナルやスクリプトから使えるよう omniget を PATH に追加します。",
       "status_installed": "PATH にインストール済み",

@@ -2861,6 +2861,8 @@
       "rotated": "Aria2 RPC 密钥已轮换。"
     },
     "cli_install": {
+      "separate": "CLI 需要单独下载。请使用 omniget-cli 的完整路径，或将其所在文件夹添加到 PATH。",
+      "guide": "CLI 设置指南",
       "title": "命令行工具 (omniget)",
       "desc": "将 omniget 命令安装到 PATH，方便在终端与脚本中调用。",
       "status_installed": "已安装到 PATH",

@@ -2861,6 +2861,8 @@
       "rotated": "Aria2 RPC secret rotated."
     },
     "cli_install": {
+      "separate": "The CLI comes in a separate package. Use the full path to omniget-cli or add its folder to PATH.",
+      "guide": "CLI setup guide",
       "title": "Command-line tool (omniget)",
       "desc": "Add the omniget CLI binary to your PATH for terminal and script automation.",
       "status_installed": "Installed on PATH",

@@ -2861,6 +2861,8 @@
       "rotated": "ປ່ຽນລະຫັດລັບ Aria2 RPC ແລ້ວ."
     },
     "cli_install": {
+      "separate": "CLI ມາໃນແພັກເກດແຍກຕ່າງຫາກ. ໃຊ້ເສັ້ນທາງເຕັມຂອງ omniget-cli ຫຼື ເພີ່ມໂຟນເດີຂອງມັນໃສ່ PATH.",
+      "guide": "ຄູ່ມືຕັ້ງຄ່າ CLI",
       "title": "ເຄື່ອງມືແຖວຄຳສັ່ງ (omniget)",
       "desc": "ເພີ່ມ omniget CLI ໃສ່ PATH ສຳລັບເທີມິນໍ ແລະ ສະຄຣິບ.",
       "status_installed": "ຕິດຕັ້ງໃນ PATH ແລ້ວ",

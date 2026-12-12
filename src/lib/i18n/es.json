@@ -2861,6 +2861,8 @@
       "rotated": "Secreto Aria2 RPC renovado."
     },
     "cli_install": {
+      "separate": "La CLI viene en un paquete aparte. Usa la ruta completa a omniget-cli o añade su carpeta al PATH.",
+      "guide": "Guía de la CLI",
       "title": "Herramienta CLI (omniget)",
       "desc": "Añade el binario omniget a tu PATH para usarlo desde la terminal.",
       "status_installed": "Instalado en PATH",
