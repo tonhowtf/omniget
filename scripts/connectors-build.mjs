@@ -6,14 +6,16 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
-import { verifyUpdaterFile } from "./updater-signature.mjs";
+import { verifyUpdaterFile, verifyUpdaterSignature } from "./updater-signature.mjs";
 
-const USAGE = `Usage: node scripts/connectors-build.mjs <output-dir> [--only id,id] [--source dir] [--base-url url] [--url-map file]
+const USAGE = `Usage: node scripts/connectors-build.mjs <output-dir> [--only id,id] [--merge-from catalog.json] [--preview] [--source dir] [--base-url url] [--url-map file]
 
 Builds <output-dir>/packages/<id>-<version>.omniconnector, <output-dir>/catalog.json and
 <output-dir>/catalog.json.sig from the connector folders in ../connectors. Nothing is uploaded.
 
 --only      connectors to include (default: every folder with a manifest.json)
+--merge-from  retain other entries from a verified catalog with its adjacent .sig
+--preview   write packages and catalog.preview.json without using the signing key
 --source    folder with the connectors (default: ../connectors)
 --base-url  where the packages will be served (default: https://getomniget.com/connectors/packages)
 --url-map   JSON file {"<package file name>": "https://..."} for hosts that pick the file name
@@ -36,7 +38,7 @@ function flag(name) {
   const i = args.indexOf(name);
   if (i < 0) return undefined;
   const value = args[i + 1];
-  if (!value) fail(`${name} needs a value`);
+  if (!value || value.startsWith("--")) fail(`${name} needs a value`);
   args.splice(i, 2);
   return value;
 }
@@ -47,6 +49,8 @@ if (args.includes("-h") || args.includes("--help")) {
 }
 
 const only = flag("--only")?.split(",").map((s) => s.trim()).filter(Boolean);
+const mergeFrom = flag("--merge-from");
+const preview = args.includes("--preview");
 const source = resolve(flag("--source") ?? join(root, "..", "connectors"));
 const baseUrl = (flag("--base-url") ?? "https://getomniget.com/connectors/packages").replace(/\/+$/, "");
 const urlMapFile = flag("--url-map");
@@ -207,7 +211,27 @@ function sign(file) {
   if (r.status !== 0 || !existsSync(`${file}.sig`)) fail(`signing failed\n${r.stderr ?? ""}`);
 }
 
+function previousCatalog() {
+  if (!mergeFrom) return [];
+  const file = resolve(mergeFrom);
+  if (file === join(out, "catalog.json")) fail("keep the base catalog outside the output directory");
+  const signature = readFileSync(`${file}.sig`, "utf8").trim();
+  const bytes = readFileSync(file);
+  const { plugins } = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+  verifyUpdaterSignature(plugins.updater.pubkey, signature, () => bytes);
+  const { connectors } = JSON.parse(bytes.toString("utf8"));
+  if (!Array.isArray(connectors) || !connectors.length) fail("empty or invalid base catalog");
+  const ids = new Set();
+  for (const entry of connectors) {
+    validIdentity(entry, file);
+    if (ids.has(entry.id)) fail(`duplicate connector in base catalog: ${entry.id}`);
+    ids.add(entry.id);
+  }
+  return connectors;
+}
+
 if (!existsSync(source)) fail(`no connectors at ${source}`);
+const previous = previousCatalog();
 const dirs = readdirSync(source)
   .filter((name) => statSync(join(source, name)).isDirectory() && existsSync(join(source, name, "manifest.json")))
   .filter((name) => !only || only.includes(name))
@@ -215,13 +239,29 @@ const dirs = readdirSync(source)
 for (const id of only ?? []) if (!dirs.includes(id)) fail(`no connector folder named ${id}`);
 if (!dirs.length) fail("no connectors to build");
 
+if (preview && ["catalog.json", "catalog.json.sig", "pointer.json"].some((file) => existsSync(join(out, file)))) {
+  fail("use a separate directory for a preview");
+}
 rmSync(join(out, "packages"), { recursive: true, force: true });
 rmSync(join(out, "catalog.json"), { force: true });
 rmSync(join(out, "catalog.json.sig"), { force: true });
 mkdirSync(join(out, "packages"), { recursive: true });
 
-const connectors = dirs.map((name) => buildOne(join(source, name)));
+const updates = dirs.map((name) => buildOne(join(source, name)));
+const byId = new Map(updates.map((entry) => [entry.id, entry]));
+if (byId.size !== updates.length) fail("duplicate connector IDs in packages");
+const connectors = previous.map((entry) => {
+  const replacement = byId.get(entry.id);
+  byId.delete(entry.id);
+  return replacement ?? entry;
+});
+connectors.push(...byId.values());
 const catalog = { generated_at: Math.floor(Date.now() / 1000), connectors };
+if (preview) {
+  writeFileSync(join(out, "catalog.preview.json"), `${JSON.stringify(catalog, null, 2)}\n`);
+  console.log(`Preview only: ${updates.length} packages, ${connectors.length} catalog entries. Nothing was signed or uploaded.`);
+  process.exit(0);
+}
 const catalogFile = join(out, "catalog.json");
 writeFileSync(catalogFile, `${JSON.stringify(catalog, null, 2)}\n`);
 sign(catalogFile);

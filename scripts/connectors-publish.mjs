@@ -5,11 +5,13 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const USAGE = `Usage: node scripts/connectors-publish.mjs <output-dir> [--only id,id]
+const USAGE = `Usage: node scripts/connectors-publish.mjs <output-dir> [--only id,id] [--merge-from catalog.json] [--preview]
 
 Builds the packages, uploads them and the signed catalog to catbox.moe, and writes
 <output-dir>/pointer.json. Serve pointer.json at the catalog address the app reads
-(https://getomniget.com/connectors/catalog.json); the app follows it and checks the signature.`;
+(https://getomniget.com/connectors/catalog.json); the app follows it and checks the signature.
+For partial updates use --only with --merge-from and the original signed catalog plus .sig.
+Without --merge-from, --only replaces the catalog. Use --preview to skip signing and uploading.`;
 
 const HOST = "https://catbox.moe/user/api.php";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,6 +51,7 @@ async function sameBytes(url, file) {
 }
 
 build([]);
+if (rest.includes("--preview")) process.exit(0);
 const map = {};
 for (const name of readdirSync(join(out, "packages")).sort()) {
   const file = join(out, "packages", name);
