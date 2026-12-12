@@ -28,7 +28,9 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directories:
+      - /src-tauri
+      - /mobile
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
