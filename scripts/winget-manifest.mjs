@@ -90,6 +90,8 @@ InstallModes:
 - silent
 - silentWithProgress
 UpgradeBehavior: install
+InstallerSwitches:
+  Upgrade: /UPDATE
 ProductCode: ${productName}
 ReleaseDate: ${date}
 AppsAndFeaturesEntries:
