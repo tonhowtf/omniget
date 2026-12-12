@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
-use omniget_canvas_core::canvas::model::{is_safe_id, NodeKind, NoteData};
+use omniget_canvas_core::canvas::model::is_safe_id;
 use omniget_canvas_core::canvas::store::CanvasStore;
 use omniget_canvas_core::canvas::{assets, chat, notes};
 use serde_json::{json, Value};
@@ -99,17 +99,6 @@ fn check_ids(ids: &[&str]) -> Result<(), String> {
     }
 }
 
-fn note_node(s: &CanvasStore, ws: &str, floor: &str, id: &str) -> Result<NoteData, String> {
-    check_ids(&[ws, floor, id])?;
-    let node = s
-        .read(ws, floor, |d| d.node(id).cloned())?
-        .ok_or_else(|| format!("CANVAS_NOT_FOUND: note {id}"))?;
-    if node.kind != NodeKind::Note {
-        return Err(format!("CANVAS_INVALID: node {id} is not a note"));
-    }
-    Ok(node.data_as::<NoteData>().unwrap_or_default())
-}
-
 pub fn list_all() -> Result<Value, String> {
     let s = store();
     let mut out = Vec::new();
@@ -120,7 +109,7 @@ pub fn list_all() -> Result<Value, String> {
             .iter()
             .map(|f| (f.id.as_str(), f.name.as_str()))
             .collect();
-        let items: Vec<Value> = notes::list(&s, &ws.id)
+        let items: Vec<Value> = notes::list_managed(&s, &ws.id)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|n| {
@@ -146,9 +135,10 @@ pub fn list_all() -> Result<Value, String> {
 }
 
 pub fn read_note(ws: &str, floor: &str, id: &str) -> Result<Value, String> {
+    check_ids(&[ws, floor, id])?;
     let s = store();
-    let data = note_node(&s, ws, floor, id)?;
-    let c = notes::read(&s, ws, floor, id)?;
+    let note = notes::managed_note(&s, ws, floor, id)?;
+    let c = note.read()?;
     Ok(json!({
         "id": id,
         "ws": ws,
@@ -157,7 +147,7 @@ pub fn read_note(ws: &str, floor: &str, id: &str) -> Result<Value, String> {
         "text": c.text,
         "revision": c.revision,
         "external": c.is_external,
-        "locked": data.is_content_locked,
+        "locked": note.locked(),
         "updated": c.last_modified_at,
     }))
 }
@@ -170,9 +160,9 @@ pub fn write_note(
     base: &str,
     origin: &str,
 ) -> Result<Value, String> {
+    check_ids(&[ws, floor, id])?;
     let s = store();
-    note_node(&s, ws, floor, id)?;
-    let c = notes::write(&s, ws, floor, id, text, Some(base), origin)?;
+    let c = notes::managed_note(&s, ws, floor, id)?.write(text, base, origin)?;
     Ok(json!({
         "id": id,
         "title": c.display_name,
@@ -281,20 +271,9 @@ fn load_note_image(ws: &str, raw: &str) -> Result<(Vec<u8>, &'static str), Strin
     check_ids(&[ws])?;
     let s = store();
     let meta = s.workspace(ws)?;
-    let mut referenced = false;
+    let referenced =
+        notes::managed_text_matches(&s, ws, |text| image_refs(text).iter().any(|r| r == raw))?;
     let mut bases: Vec<PathBuf> = Vec::new();
-    for n in notes::list(&s, ws)? {
-        let text = std::fs::read_to_string(&n.path).unwrap_or_default();
-        if !image_refs(&text).iter().any(|r| r == raw) {
-            continue;
-        }
-        referenced = true;
-        if n.is_external {
-            if let Some(dir) = FsPath::new(&n.path).parent() {
-                bases.push(dir.to_path_buf());
-            }
-        }
-    }
     if let Some(wd) = meta.working_directory.filter(|w| !w.trim().is_empty()) {
         bases.push(PathBuf::from(wd));
     }
@@ -359,7 +338,8 @@ pub fn save_image(
     let (ext, mime) = sniff_image(bytes)
         .ok_or("CANVAS_INVALID: not a supported image (png, jpeg, gif, webp, heic)")?;
     let s = store();
-    note_node(&s, ws, floor, id)?;
+    check_ids(&[ws, floor, id])?;
+    notes::managed_note(&s, ws, floor, id)?;
     let file = image_file_name(name, ext);
     let path = chat::save_inbox_attachment(&s, ws, &file, bytes)?;
     let abs = path.to_string_lossy().into_owned();

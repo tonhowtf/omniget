@@ -123,6 +123,82 @@ fn node(store: &CanvasStore, ws: &str, floor: &str, node_id: &str) -> Result<Can
         .ok_or_else(|| format!("CANVAS_NOT_FOUND: node {node_id}"))
 }
 
+fn managed_data(data: &NoteData) -> bool {
+    data.path.is_none()
+        && !data.is_external
+        && data.file_name.as_deref().is_some_and(|name| {
+            name.ends_with(".md")
+                && !name.starts_with('.')
+                && !name.contains(['/', '\\', ':', '\0'])
+        })
+}
+
+fn managed_file(path: &Path, data: &NoteData) -> bool {
+    if !managed_data(data) {
+        return false;
+    }
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let regular_or_missing =
+        |target: &Path, directory: bool| match std::fs::symlink_metadata(target) {
+            Ok(meta) if directory => meta.is_dir(),
+            Ok(meta) => meta.is_file(),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        };
+    regular_or_missing(dir, true) && regular_or_missing(path, false)
+}
+
+pub struct ManagedNote<'a> {
+    store: &'a CanvasStore,
+    ws: &'a str,
+    floor: &'a str,
+    node: CanvasNode,
+    locked: bool,
+}
+
+pub fn managed_note<'a>(
+    store: &'a CanvasStore,
+    ws: &'a str,
+    floor: &'a str,
+    node_id: &str,
+) -> Result<ManagedNote<'a>, String> {
+    let node = node(store, ws, floor, node_id)?;
+    let (path, data) = note_path(store, ws, &node)?;
+    if !managed_file(&path, &data) {
+        return Err("CANVAS_NOT_FOUND: note not available".into());
+    }
+    Ok(ManagedNote {
+        store,
+        ws,
+        floor,
+        node,
+        locked: data.is_content_locked,
+    })
+}
+
+impl ManagedNote<'_> {
+    pub fn locked(&self) -> bool {
+        self.locked
+    }
+
+    pub fn read(&self) -> Result<NoteContent, String> {
+        read_node(self.store, self.ws, &self.node)
+    }
+
+    pub fn write(&self, text: &str, base: &str, origin: &str) -> Result<NoteContent, String> {
+        write_node(
+            self.store,
+            self.ws,
+            self.floor,
+            &self.node,
+            text,
+            Some(base),
+            origin,
+        )
+    }
+}
+
 fn content(node: &CanvasNode, path: &Path, d: &NoteData, text: String) -> NoteContent {
     let display_name = if d.has_custom_name {
         node.title.clone().unwrap_or_else(|| derive_name(&text))
@@ -207,14 +283,18 @@ pub fn read(
     node_id: &str,
 ) -> Result<NoteContent, String> {
     let n = node(store, ws, floor, node_id)?;
-    let (path, d) = note_path(store, ws, &n)?;
+    read_node(store, ws, &n)
+}
+
+fn read_node(store: &CanvasStore, ws: &str, n: &CanvasNode) -> Result<NoteContent, String> {
+    let (path, d) = note_path(store, ws, n)?;
     let text = match read_text(&path) {
         Ok(t) => t,
         Err(_) if !path.exists() && d.path.is_none() => String::new(),
         Err(e) => return Err(e),
     };
-    let c = content(&n, &path, &d, text);
-    watch(store, ws, node_id, &path, &c.revision);
+    let c = content(n, &path, &d, text);
+    watch(store, ws, &n.id, &path, &c.revision);
     Ok(c)
 }
 
@@ -227,11 +307,24 @@ pub fn write(
     if_revision: Option<&str>,
     origin: &str,
 ) -> Result<NoteContent, String> {
+    let n = node(store, ws, floor, node_id)?;
+    write_node(store, ws, floor, &n, text, if_revision, origin)
+}
+
+fn write_node(
+    store: &CanvasStore,
+    ws: &str,
+    floor: &str,
+    n: &CanvasNode,
+    text: &str,
+    if_revision: Option<&str>,
+    origin: &str,
+) -> Result<NoteContent, String> {
     if text.len() > MAX_NOTE_BYTES {
         return Err("CANVAS_INVALID: note is larger than 8 MB".into());
     }
-    let n = node(store, ws, floor, node_id)?;
-    let (path, d) = note_path(store, ws, &n)?;
+    let node_id = n.id.as_str();
+    let (path, d) = note_path(store, ws, n)?;
     if d.is_content_locked {
         return Err(format!("CANVAS_NOTE_LOCKED: {node_id}"));
     }
@@ -246,7 +339,7 @@ pub fn write(
         }
     }
     write_note_file(store, &path, text.as_bytes())?;
-    let c = content(&n, &path, &d, text.to_string());
+    let c = content(n, &path, &d, text.to_string());
     watch(store, ws, node_id, &path, &c.revision);
 
     if !d.has_custom_name && n.title.as_deref() != Some(c.display_name.as_str()) {
@@ -265,6 +358,14 @@ pub fn write(
 }
 
 pub fn list(store: &CanvasStore, ws: &str) -> Result<Vec<NoteSummary>, String> {
+    list_notes(store, ws, false)
+}
+
+pub fn list_managed(store: &CanvasStore, ws: &str) -> Result<Vec<NoteSummary>, String> {
+    list_notes(store, ws, true)
+}
+
+fn note_nodes(store: &CanvasStore, ws: &str) -> Result<Vec<(String, CanvasNode)>, String> {
     let meta = store.workspace(ws)?;
     let mut owned: Vec<(String, CanvasNode)> = Vec::new();
     for f in &meta.floors {
@@ -277,12 +378,40 @@ pub fn list(store: &CanvasStore, ws: &str) -> Result<Vec<NoteSummary>, String> {
         })?;
         owned.extend(notes.into_iter().map(|n| (f.id.clone(), n)));
     }
+    Ok(owned)
+}
+
+pub fn managed_text_matches(
+    store: &CanvasStore,
+    ws: &str,
+    matches: impl Fn(&str) -> bool,
+) -> Result<bool, String> {
+    for (_, n) in note_nodes(store, ws)? {
+        let Ok((path, data)) = note_path(store, ws, &n) else {
+            continue;
+        };
+        if managed_file(&path, &data) && read_text(&path).is_ok_and(|text| matches(&text)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn list_notes(
+    store: &CanvasStore,
+    ws: &str,
+    managed_only: bool,
+) -> Result<Vec<NoteSummary>, String> {
+    let owned = note_nodes(store, ws)?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (floor, n) in &owned {
         let Ok((path, d)) = note_path(store, ws, n) else {
             continue;
         };
+        if managed_only && !managed_file(&path, &d) {
+            continue;
+        }
         let text = read_text(&path).unwrap_or_default();
         let c = content(n, &path, &d, text);
         seen.insert(path.clone());
@@ -298,7 +427,12 @@ pub fn list(store: &CanvasStore, ws: &str) -> Result<Vec<NoteSummary>, String> {
             preview: c.preview,
         });
     }
-    if let Ok(rd) = std::fs::read_dir(store.notes_dir(ws)) {
+    let loose_files = if managed_only {
+        None
+    } else {
+        std::fs::read_dir(store.notes_dir(ws)).ok()
+    };
+    if let Some(rd) = loose_files {
         for e in rd.flatten() {
             let p = e.path();
             if seen.contains(&p) || p.extension().and_then(|x| x.to_str()) != Some("md") {
@@ -529,4 +663,36 @@ pub fn poll_changes(store: &CanvasStore) -> Vec<NoteEvent> {
         store.emit(StoreEvent::Note(ev.clone()));
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_notes_require_a_plain_host_file_name() {
+        let mut note = NoteData {
+            file_name: Some("draft-1234.md".into()),
+            ..NoteData::default()
+        };
+        assert!(managed_data(&note));
+        note.path = Some("external".into());
+        assert!(!managed_data(&note));
+        note.path = None;
+        note.is_external = true;
+        assert!(!managed_data(&note));
+        note.is_external = false;
+        for name in [
+            "",
+            "file",
+            ".hidden.md",
+            "folder/note.md",
+            "folder\\note.md",
+            "other:note.md",
+        ] {
+            note.file_name = Some(name.into());
+            assert!(!managed_data(&note));
+        }
+        assert!(!managed_data(&NoteData::default()));
+    }
 }

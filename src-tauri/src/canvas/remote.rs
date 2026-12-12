@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use omniget_canvas_core::canvas::model::{CanvasNode, TerminalData};
+use omniget_canvas_core::canvas::ops::Op;
 use omniget_canvas_core::canvas::store::CanvasStore;
 use omniget_canvas_core::term::agent::AgentState;
 use serde_json::{json, Value};
@@ -995,21 +996,16 @@ async fn api_node_create(
             "title": src["title"], "data": if src["data"].is_object() { src["data"].clone() } else { json!({}) },
         }))
         .map_err(|e| format!("CANVAS_INVALID: node: {e}"))?;
-        let res = s.apply(
-            &ws,
-            &floor,
-            vec![omniget_canvas_core::canvas::ops::Op::AddNode { node }],
-            &origin,
-            None,
-        )?;
+        let op = Op::AddNode { node };
+        validate_remote_op(&op)?;
+        let res = s.apply(&ws, &floor, vec![op], &origin, None)?;
         Ok(json!({ "nodeId": id, "workspaceId": ws, "floorId": floor, "mutationId": mid, "rev": res.rev, "seq": res.seq }))
     })
     .await;
     reply(r, &d)
 }
 
-fn starts_a_process(op: &omniget_canvas_core::canvas::ops::Op) -> bool {
-    use omniget_canvas_core::canvas::ops::Op;
+fn starts_a_process(op: &Op) -> bool {
     match op {
         Op::AddNode { node } => node.is_terminal(),
         Op::UpdateNode { patch, .. } => {
@@ -1027,6 +1023,25 @@ fn starts_a_process(op: &omniget_canvas_core::canvas::ops::Op) -> bool {
     }
 }
 
+fn validate_remote_op(op: &Op) -> Result<(), String> {
+    if starts_a_process(op) {
+        return Err("CANVAS_INVALID: terminals are started from the app or the Lead".into());
+    }
+    let data = match op {
+        Op::AddNode { node } => Some(&node.data),
+        Op::UpdateNode { patch, .. } => patch.get("data"),
+        _ => None,
+    };
+    if data.and_then(Value::as_object).is_some_and(|fields| {
+        ["path", "fileName", "isExternal"]
+            .iter()
+            .any(|key| fields.contains_key(*key))
+    }) {
+        return Err("CANVAS_INVALID: file locations are managed by the app".into());
+    }
+    Ok(())
+}
+
 async fn api_mutations(
     ConnectInfo(peer): ConnectInfo<Peer>,
     headers: HeaderMap,
@@ -1041,14 +1056,12 @@ async fn api_mutations(
         let ws = body["workspaceId"].as_str().ok_or("CANVAS_INVALID: workspaceId")?.to_string();
         let meta = s.workspace(&ws)?;
         let floor = body["floorId"].as_str().map(str::to_string).unwrap_or(meta.active_floor_id.clone());
-        let ops: Vec<omniget_canvas_core::canvas::ops::Op> =
+        let ops: Vec<Op> =
             serde_json::from_value(body["ops"].clone()).map_err(|e| format!("CANVAS_INVALID: ops: {e}"))?;
         if ops.is_empty() || ops.len() > 200 {
             return Err("CANVAS_INVALID: 1 to 200 ops".into());
         }
-        if ops.iter().any(starts_a_process) {
-            return Err("CANVAS_INVALID: terminals are started from the app or the Lead".into());
-        }
+        ops.iter().try_for_each(validate_remote_op)?;
         let (origin, mid) = mutation_origin(body["mutationId"].as_str());
         let res = s.apply(&ws, &floor, ops, &origin, body["baseRev"].as_u64())?;
         Ok(json!({ "workspaceId": ws, "floorId": floor, "mutationId": mid, "rev": res.rev, "seq": res.seq }))
@@ -1534,3 +1547,33 @@ if(token)start(); else show("pair");
 </body>
 </html>
 "###;
+
+#[cfg(test)]
+mod remote_mutation_tests {
+    use super::*;
+
+    #[test]
+    fn remote_notes_use_host_assigned_storage() {
+        let add = |data: Value| Op::AddNode {
+            node: serde_json::from_value(json!({
+                "id": "test", "kind": "note", "x": 0, "y": 0, "w": 100, "h": 50,
+                "data": data,
+            }))
+            .unwrap(),
+        };
+        assert!(validate_remote_op(&add(json!({}))).is_ok());
+        for field in ["path", "fileName", "isExternal"] {
+            let data = json!({(field): "reserved"});
+            assert!(validate_remote_op(&add(data.clone())).is_err());
+            let patch = Op::update_node("test", json!({ "data": data }));
+            assert!(validate_remote_op(&patch).is_err());
+        }
+        let edit = Op::update_node(
+            "test",
+            json!({"title":"Draft","data":{"customColor":"blue"}}),
+        );
+        assert!(validate_remote_op(&edit).is_ok());
+        let change_kind = Op::update_node("test", json!({"kind":"note"}));
+        assert!(validate_remote_op(&change_kind).is_err());
+    }
+}
