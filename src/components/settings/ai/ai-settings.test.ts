@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { agentChoices, endpointNeedsAttention, isBuiltinAgent, modelForKind, modelHint, modelNeedsAttention, visibleEnvKinds } from "./ai-settings";
 
 describe("modelForKind", () => {
+  it("defaults to Sonnet 5.5 without replacing a saved Anthropic choice", () => {
+    expect(modelForKind("anthropic", null)).toBe("claude-sonnet-5-5");
+    expect(modelForKind("anthropic", { kind: "anthropic", model: "claude-sonnet-4-6" })).toBe("claude-sonnet-4-6");
+  });
+
   it("prefills the provider's model hint when switching", () => {
     expect(modelForKind("anthropic", { kind: "openai", model: "gpt-4o" })).toBe(modelHint("anthropic"));
     expect(modelForKind("openai", null)).toBe("gpt-4o-mini");
@@ -34,7 +39,7 @@ describe("modelNeedsAttention", () => {
   });
 
   it("is false for a known provider with a model", () => {
-    expect(modelNeedsAttention("anthropic", "claude-sonnet-4-5")).toBe(false);
+    expect(modelNeedsAttention("anthropic", "claude-sonnet-5-5")).toBe(false);
   });
 });
 

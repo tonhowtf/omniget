@@ -42,6 +42,22 @@ pub struct AiConfigView {
 }
 
 impl AiConfig {
+    fn refresh_retired_model(&mut self) {
+        use crate::core::llm::providers::anthropic::DEFAULT_BASE_URL;
+        if self.provider == AiProvider::Anthropic
+            && matches!(
+                self.local_base_url.trim().trim_end_matches('/'),
+                "" | DEFAULT_BASE_URL
+            )
+            && matches!(
+                self.model.trim(),
+                "claude-sonnet-4-5" | "claude-sonnet-4-5-20250929"
+            )
+        {
+            self.model = "claude-sonnet-5-5".into();
+        }
+    }
+
     pub fn view(&self) -> AiConfigView {
         AiConfigView {
             provider: self.provider,
@@ -89,6 +105,7 @@ fn load_from_disk() -> AiConfig {
         Err(_) => AiConfig::default(),
     };
     crate::core::tools::ai_keys::migrate::migrate_config_file(&path, &mut cfg);
+    cfg.refresh_retired_model();
     hydrate_keys(&mut cfg);
     cfg
 }
@@ -220,6 +237,7 @@ pub fn set(
     next.provider = provider;
     next.model = model.trim().to_string();
     next.local_base_url = local_base_url.trim().trim_end_matches('/').to_string();
+    next.refresh_retired_model();
     if let Some(k) = openai_key {
         next.openai_key = k.trim().to_string();
     }
@@ -291,6 +309,7 @@ fn apply_kind(
         next.key_id.clear();
     }
     next.kind = kind.to_string();
+    next.refresh_retired_model();
     next
 }
 
@@ -546,4 +565,50 @@ pub async fn transcribe(audio_path: &std::path::Path) -> Result<String, String> 
         return Err("Empty transcription".to_string());
     }
     Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updates_only_retired_sonnet_defaults_on_the_direct_api() {
+        for old in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] {
+            let mut relay = AiConfig {
+                provider: AiProvider::Anthropic,
+                local_base_url: "https://relay.example.com".into(),
+                model: old.into(),
+                ..Default::default()
+            };
+            relay.refresh_retired_model();
+            assert_eq!(relay.model, old);
+            let cfg = apply_kind(
+                &AiConfig::default(),
+                "anthropic",
+                old.into(),
+                String::new(),
+                None,
+                None,
+            );
+            assert_eq!(cfg.model, "claude-sonnet-5-5");
+            let custom = apply_kind(
+                &AiConfig::default(),
+                "custom",
+                old.into(),
+                "https://relay.example.com".into(),
+                None,
+                None,
+            );
+            assert_eq!(custom.model, old);
+        }
+        let pinned = apply_kind(
+            &AiConfig::default(),
+            "anthropic",
+            "claude-sonnet-4-6".into(),
+            String::new(),
+            None,
+            None,
+        );
+        assert_eq!(pinned.model, "claude-sonnet-4-6");
+    }
 }
