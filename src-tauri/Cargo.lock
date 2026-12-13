@@ -6422,7 +6422,7 @@ dependencies = [
 
 [[package]]
 name = "omniget"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6601,7 +6601,7 @@ dependencies = [
 
 [[package]]
 name = "omniget-cli"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-stream",

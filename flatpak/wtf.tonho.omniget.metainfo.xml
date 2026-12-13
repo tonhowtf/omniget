@@ -82,6 +82,12 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.4" date="2026-12-12">
+      <description>
+        <p>Choose playlist items and audio tracks, keep those choices in the queue and follow each download from the command line. If a tool is missing, OmniGet identifies it and lets you select a local installation.</p>
+        <p>Use the keyboard to open menus, add attachments to Canvas and reorder notes. Persian layouts now read from right to left. Retry a stalled app list on Windows. This update also improves upgrades, verifies update signatures and checks access before processing local requests.</p>
+      </description>
+    </release>
     <release version="1.0.3" date="2026-12-02">
       <description>
         <p>OmniGet 1.0.3 is a downloads release. Every download has a details panel with its segments, a checksum check and a way to replace an expired link without losing what is already saved, the list can be searched, sorted and cleared in bulk, and a bell keeps finished downloads and errors in one place. You choose what happens when a file already exists, keep the server's modified date, limit the speed, save header presets and use them in rules, and stop seeding a torrent at a ratio or after a time. Links to GitHub releases, Hugging Face models and datasets, arXiv papers and FTP servers download directly, with optional mirrors for GitHub and Hugging Face, and a ZIP on a server can be opened to take only the files you pick.</p>

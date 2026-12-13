@@ -1,6 +1,6 @@
 {
   "name": "omniget",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Desktop app with a local MCP server that gives coding agents (Claude Code, Codex, Gemini CLI, Cursor) a toolbox for downloads, media, files, chats and system cleanup, plus a downloader for YouTube, Instagram, TikTok, X, Reddit, torrents, the sites yt-dlp supports and the online courses you bought, and a Canvas for agent terminals. Open source for Windows, macOS and Linux.",
   "keywords": [
     "mcp",
@@ -48,6 +48,7 @@
     "tauri": "tauri",
     "tauri:appimage": "bash scripts/linux/appimage.sh",
     "version:set": "node scripts/bump-version.js",
+    "check:release": "node scripts/check-release.mjs",
     "release:local": "node scripts/release-local.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "check:i18n": "node scripts/check-i18n.js --strict",

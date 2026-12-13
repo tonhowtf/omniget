@@ -2,6 +2,35 @@
 
 What changed in each OmniGet release, newest first. Downloads and checksums are on [getomniget.com/download](https://getomniget.com/download).
 
+## 1.0.4 (2026-12-12)
+
+Pick the items and audio tracks you want and keep those choices through the queue. If a download tool is missing, OmniGet shows which one you need and lets you select an existing installation.
+
+### New
+- Connect Hermes from Settings without putting your access token in the command. (#537)
+- Open message menus, add attachments to Canvas, reorder notes and control a focused simulator with the keyboard. (#446)
+- Follow a batch from the command line with a queue ID for each accepted item. Wait for every item and keep earlier receipts if one request fails. (#537)
+
+### Improved
+- Read the sidebar, queue and settings from right to left in Persian. Paths, URLs and progress keep their original direction. (#447)
+- Use an installed copy of FFmpeg or yt-dlp by entering its full path. OmniGet checks the selected executable and looks for ffprobe beside FFmpeg. (#537)
+- Check for supported AppImage updates with the embedded update information and matching delta index. (#533)
+
+### Fixed
+- Keep playlist exclusions and include all selected carousel items. Extract audio from a combined stream when Audio Only is selected. (#503)
+- Keep the original download if FFmpeg cannot add optional metadata. Use the selected account when syncing profiles. (#537)
+- Preserve MSI installations during updates and offer a manual download when the installation type is unclear. (#505)
+- Let you retry when the Windows app list stalls and stop waiting on system checks that do not respond. (#537)
+- Use a dedicated Windows thread for Recycle Bin operations. Recover from missing download tools during setup. (#537)
+- Restore focus after closing Canvas dialogs and open the backup list without interrupting the workspace. (#446)
+- Migrate retired Anthropic defaults while keeping custom model choices. (#529)
+
+### Security
+- Verify updater signatures against the app's public key before assembling a release. (#528)
+- Check local permissions before processing requests, limit batch sizes and restrict automatic file checks to public addresses. (#537)
+- Trojan proxy connections now require a valid server certificate. If a saved proxy stops connecting, check its server name and certificate. (#537)
+- KOReader asks for your password again if you change the sync server or username. Use HTTPS for public sync servers. (#537)
+
 ## 1.0.3 (2026-12-02)
 
 OmniGet 1.0.3 is a downloads release. Every download has a details panel with its segments, a checksum check and a way to replace an expired link without losing what is already saved, the list can be searched, sorted and cleared in bulk, and a bell keeps finished downloads and errors in one place. You choose what happens when a file already exists, keep the server's modified date, limit the speed, save header presets and use them in rules, and stop seeding a torrent at a ratio or after a time. Links to GitHub releases, Hugging Face models and datasets, arXiv papers and FTP servers download directly, with optional mirrors for GitHub and Hugging Face, and a ZIP on a server can be opened to take only the files you pick.
