@@ -183,10 +183,6 @@ fn from_clash_yaml(text: &str) -> (Vec<ParsedLink>, Vec<(String, usize)>) {
                 let mut r = Route::new(RouteKind::Trojan, host.clone(), port, RouteSource::Link);
                 r.password = get("password");
                 r.sni = get("sni").or(Some(host));
-                r.insecure = p
-                    .get("skip-cert-verify")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
                 r
             }
             "socks5" => {
@@ -225,13 +221,14 @@ mod tests {
         let y = r#"
 proxies:
   - {name: "香港 01", type: ss, server: hk.example.com, port: 443, cipher: aes-128-gcm, password: pw}
-  - {name: JP, type: trojan, server: jp.example.com, port: 443, password: pw, sni: jp.example.com}
+  - {name: JP, type: trojan, server: jp.example.com, port: 443, password: pw, sni: jp.example.com, skip-cert-verify: true}
   - {name: US, type: vmess, server: us.example.com, port: 443, uuid: x}
   - {name: SG, type: ss, server: sg.example.com, port: 443, cipher: aes-128-gcm, password: pw, plugin: obfs}
 "#;
         let i = parse(y, RouteSource::Manual);
         assert_eq!(i.routes.len(), 2);
         assert_eq!(i.routes[0].name, "香港 01");
+        assert!(!i.routes[1].insecure);
         assert_eq!(i.unsupported.len(), 2);
     }
 

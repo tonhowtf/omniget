@@ -71,11 +71,22 @@ pub struct Node {
     pub port: u16,
 }
 
+fn enforce_trojan_tls(proxy: &mut Map<String, Value>) {
+    if proxy
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("trojan"))
+    {
+        proxy.retain(|k, _| !k.eq_ignore_ascii_case("skip-cert-verify"));
+    }
+}
+
 impl Node {
     fn new(name: String, proxy: Map<String, Value>, source: RouteSource) -> Option<Self> {
         let mut proxy = proxy;
         proxy.remove("name");
         proxy.remove("dialer-proxy");
+        enforce_trojan_tls(&mut proxy);
         let kind = proxy.get("type")?.as_str()?.to_ascii_lowercase();
         proxy.get("server")?.as_str().filter(|s| !s.is_empty())?;
         let proxy = Value::Object(proxy);
@@ -904,9 +915,6 @@ fn trojan_transport(s: &str) -> Option<(String, Map<String, Value>)> {
     if let Some(sni) = nonempty(&p.q, &["sni", "peer"]) {
         m.insert("sni".into(), sni.as_str().into());
     }
-    if truthy(p.q.get("allowInsecure")) || truthy(p.q.get("insecure")) {
-        m.insert("skip-cert-verify".into(), true.into());
-    }
     if let Some(fp) = nonempty(&p.q, &["fp"]) {
         m.insert("client-fingerprint".into(), fp.as_str().into());
     }
@@ -1083,6 +1091,7 @@ pub fn build_config(
             Value::Object(m) => m.clone(),
             _ => continue,
         };
+        enforce_trojan_tls(&mut p);
         p.insert("name".into(), n.internal_name().into());
         proxies.push(Value::Object(p));
         listeners.push(json!({
@@ -1683,6 +1692,18 @@ mod tests {
     }
 
     #[test]
+    fn trojan_transports_validate_certificates_including_saved_nodes() {
+        let mut imported = node("trojan://pw@t.example.com:443?type=ws&allowInsecure=1");
+        assert!(imported.proxy.get("skip-cert-verify").is_none());
+        imported.port = 40003;
+        imported.proxy["skip-cert-verify"] = Value::Bool(true);
+        let text = build_config(&[imported], "pw", 40100, "sec").unwrap();
+        let doc: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        assert_eq!(doc["proxies"][0]["type"].as_str(), Some("trojan"));
+        assert!(doc["proxies"][0].get("skip-cert-verify").is_none());
+    }
+
+    #[test]
     fn ssr_link() {
         let inner = format!(
             "s.example.com:8388:auth_aes128_md5:aes-256-cfb:tls1.2_ticket_auth:{}/?remarks={}",
@@ -1707,7 +1728,7 @@ proxies:
   - {name: JP, type: trojan, server: jp.example.com, port: 443, password: pw}
   - {name: US, type: vless, server: us.example.com, port: 443, uuid: x, tls: true, dialer-proxy: other}
   - {name: SG, type: ss, server: sg.example.com, port: 443, cipher: aes-128-gcm, password: pw, plugin: obfs}
-  - {name: TW, type: trojan, server: tw.example.com, port: 443, password: pw, network: grpc}
+  - {name: TW, type: trojan, server: tw.example.com, port: 443, password: pw, network: grpc, skip-cert-verify: true}
 "#;
         let src = RouteSource::Subscription {
             url: "https://x".into(),
@@ -1718,6 +1739,7 @@ proxies:
         assert!(nodes[0].proxy.get("dialer-proxy").is_none());
         assert!(nodes[0].proxy.get("name").is_none());
         assert_eq!(nodes[0].source, src);
+        assert!(nodes[2].proxy.get("skip-cert-verify").is_none());
     }
 
     #[test]

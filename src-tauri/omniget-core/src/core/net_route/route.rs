@@ -196,9 +196,6 @@ impl Route {
                 if let Some(sni) = &self.sni {
                     q.push(format!("sni={}", encode(sni)));
                 }
-                if self.insecure {
-                    q.push("allowInsecure=1".into());
-                }
                 if !q.is_empty() {
                     s.push('?');
                     s.push_str(&q.join("&"));

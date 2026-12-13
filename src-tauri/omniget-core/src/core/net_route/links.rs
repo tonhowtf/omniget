@@ -228,10 +228,6 @@ fn parse_trojan(s: &str) -> Option<Route> {
         .filter(|v| !v.is_empty())
         .cloned()
         .or(Some(host));
-    r.insecure = matches!(
-        q.get("allowinsecure").map(String::as_str),
-        Some("1") | Some("true")
-    );
     if let Some(n) = fragment_name(s) {
         r.name = n;
     }
@@ -377,7 +373,10 @@ mod tests {
     fn trojan_and_unsupported() {
         let r = one("trojan://pw@t.example.com:443?sni=cdn.example.com&allowInsecure=1#JP");
         assert_eq!(r.sni.as_deref(), Some("cdn.example.com"));
-        assert!(r.insecure);
+        assert!(!r.insecure);
+        let mut legacy = r.clone();
+        legacy.insecure = true;
+        assert!(!legacy.share_link().unwrap().contains("allowInsecure"));
         assert!(matches!(
             parse_one("vmess://eyJhZGQiOiJ4In0=", RouteSource::Link),
             Some(ParsedLink::Unsupported { .. })
