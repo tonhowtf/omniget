@@ -32,7 +32,7 @@ tokio.workspace = true
 tracing.workspace = true
 sha2 = "0.10"
 hex = "0.4"
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.9"
 url = "2"
 # 6 位数配对：SPAKE2（RustCrypto，MIT OR Apache-2.0；依赖 curve25519-dalek，BSD-3-Clause），确认消息用 HMAC-SHA256（MIT OR Apache-2.0）

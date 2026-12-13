@@ -2424,7 +2424,7 @@ dependencies = [
  "aes 0.8.4",
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cbc",
  "clipboard-rs",
  "directories",
@@ -2460,7 +2460,7 @@ version = "1.0.4"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "hex",
  "hmac 0.12.1",
