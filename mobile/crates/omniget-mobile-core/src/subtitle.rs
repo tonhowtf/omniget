@@ -510,7 +510,7 @@ pub async fn translate(core: &Core, cues: &[Cue], to: &str) -> Result<Vec<Cue>> 
         bail!(tr!("还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）"));
     }
     let llm = crate::llm::Llm::from_settings(&s).expect("地址和模型都有");
-    translate_with(&core.http(), &llm, cues, to).await
+    translate_with(&crate::net::model_client(&s), &llm, cues, to).await
 }
 
 pub use crate::llm::Llm;

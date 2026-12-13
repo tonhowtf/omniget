@@ -419,7 +419,6 @@ pub fn effective_from(mode: &str, manual: &str) -> Effective {
     }
 }
 
-/// 共用的 HTTP 客户端（M3U8、直链 HEAD、自动更新、翻译接口）。
 pub fn build_client(s: &Settings) -> reqwest::Client {
     build_with(&effective(s))
 }
@@ -477,13 +476,30 @@ fn public_media_addresses(addresses: &[std::net::SocketAddr]) -> bool {
     !addresses.is_empty() && addresses.iter().all(|addr| public_ip(addr.ip()))
 }
 
-struct MediaResolver;
+#[derive(Clone, Copy)]
+enum HttpTarget {
+    Media,
+    ConfiguredModel,
+}
 
-impl reqwest::dns::Resolve for MediaResolver {
+impl HttpTarget {
+    fn allows(self, host: &str, addresses: &[std::net::SocketAddr]) -> bool {
+        match self {
+            Self::Media if public_name(host) => public_media_addresses(addresses),
+            _ => !addresses.is_empty(),
+        }
+    }
+}
+
+impl reqwest::dns::Resolve for HttpTarget {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let target = *self;
         Box::pin(async move {
             let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            if public_name(name.as_str()) && !public_media_addresses(&addresses) {
+            if !target.allows(name.as_str(), &addresses) {
+                if addresses.is_empty() {
+                    return Err("Host has no addresses".into());
+                }
                 return Err("Non-public media address".into());
             }
             Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
@@ -491,8 +507,12 @@ impl reqwest::dns::Resolve for MediaResolver {
     }
 }
 
-fn checked_client(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    builder.dns_resolver(std::sync::Arc::new(MediaResolver)).redirect(reqwest::redirect::Policy::custom(|attempt| {
+fn checked_client(builder: reqwest::ClientBuilder, target: HttpTarget) -> reqwest::ClientBuilder {
+    let builder = builder.dns_resolver(std::sync::Arc::new(target));
+    if matches!(target, HttpTarget::ConfiguredModel) {
+        return builder.redirect(reqwest::redirect::Policy::none());
+    }
+    builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("Too many redirects");
         }
@@ -504,6 +524,14 @@ fn checked_client(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
 }
 
 pub fn build_with(eff: &Effective) -> reqwest::Client {
+    build_for(eff, HttpTarget::Media)
+}
+
+pub(crate) fn model_client(settings: &Settings) -> reqwest::Client {
+    build_for(&effective(settings), HttpTarget::ConfiguredModel)
+}
+
+fn build_for(eff: &Effective, target: HttpTarget) -> reqwest::Client {
     let mut b = reqwest::Client::builder().user_agent(UA).connect_timeout(Duration::from_secs(15));
     if eff.unknown {
         // 读不到系统代理：交给 reqwest 自己读（macos-system-configuration / 环境变量）
@@ -522,7 +550,9 @@ pub fn build_with(eff: &Effective) -> reqwest::Client {
     if let Some(tls) = platform_tls() {
         b = b.use_preconfigured_tls(tls);
     }
-    checked_client(b).build().unwrap_or_else(|_| checked_client(reqwest::Client::builder().no_proxy()).build().expect("default HTTP client"))
+    checked_client(b, target).build().unwrap_or_else(|_| {
+        checked_client(reqwest::Client::builder().no_proxy(), target).build().expect("default HTTP client")
+    })
 }
 
 // ------------------------------------------------------------------ 手机上的证书校验
@@ -636,6 +666,15 @@ mod tests {
         for invalid in ["not-a-link", "ftp://media.example/test", "http://localhost/", "http://[::1]/", "https://media.example/\n", "http://192.168.1.1/"] {
             assert!(media_url(invalid, false).is_err());
         }
+    }
+
+    #[test]
+    fn configured_model_can_resolve_on_a_private_network_without_relaxing_media() {
+        let private = std::net::SocketAddr::from(([192, 168, 10, 42], 0));
+        let host = "ai.example.com";
+        assert!(!HttpTarget::Media.allows(host, &[private]));
+        assert!(HttpTarget::ConfiguredModel.allows(host, &[private]));
+        assert!(!HttpTarget::ConfiguredModel.allows(host, &[]));
     }
 
     #[test]
