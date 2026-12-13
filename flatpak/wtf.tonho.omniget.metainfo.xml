@@ -82,10 +82,10 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="1.0.4" date="2026-12-12">
+    <release version="1.0.4" date="2026-12-13">
       <description>
-        <p>Choose playlist items and audio tracks, keep those choices in the queue and follow each download from the command line. If a tool is missing, OmniGet identifies it and lets you select a local installation.</p>
-        <p>Use the keyboard to open menus, add attachments to Canvas and reorder notes. Persian layouts now read from right to left. Retry a stalled app list on Windows. This update also improves upgrades, verifies update signatures and checks access before processing local requests.</p>
+        <p>OmniGet 1.0.4 upgrades the download engine with faster multi-connection range segmentation, live pause and resume, and dynamic speed limits, alongside Browser Extension v2 with one-click pairing, live media and subtitle sniffing, and session cookie handoff. Five full-system themes (including Tonho), a redesigned shell with universal Quick Search, refreshed Loop mascot appearances, a 3-step onboarding flow, and a prominent Home Courses workflow with Udemy fixes and i9 Educação support round out the interface.</p>
+        <p>This release also completes keyboard navigation and Command Palette focus containment, adds Persian right-to-left layout support, installs a verified signed FFmpeg bundle on Windows with serialized concurrent setup, keeps playlist and Audio Only choices through the queue, verifies updater and AppImage metadata, and tightens local permission and proxy checks.</p>
       </description>
     </release>
     <release version="1.0.3" date="2026-12-02">

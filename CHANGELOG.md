@@ -2,22 +2,29 @@
 
 What changed in each OmniGet release, newest first. Downloads and checksums are on [getomniget.com/download](https://getomniget.com/download).
 
-## 1.0.4 (2026-12-12)
+## 1.0.4 (2026-12-13)
 
-Pick the items and audio tracks you want and keep those choices through the queue. If a download tool is missing, OmniGet shows which one you need and lets you select an existing installation.
+Faster multi-connection downloads, a redesigned browser extension, five full-system themes, and a smoother Courses workflow, paired with full keyboard access, Persian RTL support, and signed Windows FFmpeg recovery.
 
 ### New
+- Switch across five full-system themes (Dark, Light, Midnight, Solarized, and Tonho) on every screen and dialog. (#537)
+- Navigate faster with a redesigned shell, universal Quick Search, explicit Superpowers naming, a streamlined 3-step onboarding flow, and refreshed Loop mascot appearances. (#537)
+- Open Courses directly from Home with bundled helpers ready out of the box, Udemy fixes, and a new i9 Educação helper. (#504, #537)
+- Download direct files faster with multi-connection HTTP range segmentation, live pause and resume, dynamic bandwidth caps, and smart retry backoff. (#537)
+- Pair the Browser Extension v2 in one click with a 3-tab popup, live video/audio/HLS/DASH and subtitle sniffing, optional download takeover, and automatic session cookie handoff. (#537)
 - Connect Hermes from Settings without putting your access token in the command. (#537)
-- Open message menus, add attachments to Canvas, reorder notes and control a focused simulator with the keyboard. (#446)
+- Reach menus, media controls, attachments, note stacks, simulator controls, and Command Palette focus containment with the keyboard. (#446)
 - Follow a batch from the command line with a queue ID for each accepted item. Wait for every item and keep earlier receipts if one request fails. (#537)
 
 ### Improved
-- Read the sidebar, queue and settings from right to left in Persian. Paths, URLs and progress keep their original direction. (#447)
+- Read the sidebar, queue, and settings from right to left in Persian. Paths, URLs, and progress keep their original direction. (#447)
 - Use an installed copy of FFmpeg or yt-dlp by entering its full path. OmniGet checks the selected executable and looks for ffprobe beside FFmpeg. (#537)
 - Check for supported AppImage updates with the embedded update information and matching delta index. (#533)
+- Migrated font reading to `skrifa` and updated RustCrypto and workspace dependencies across desktop and mobile. (#451, #489, #527)
 
 ### Fixed
-- Keep playlist exclusions and include all selected carousel items. Extract audio from a combined stream when Audio Only is selected. (#503)
+- Install a verified signed Shutter Encoder FFmpeg bundle on Windows and serialize concurrent setup calls so simultaneous downloads reuse the completed install. (#468, #532)
+- Keep playlist exclusions and include all selected carousel items. Extract audio from a combined stream and honor the configured audio format whenever Audio Only is selected. (#503)
 - Keep the original download if FFmpeg cannot add optional metadata. Use the selected account when syncing profiles. (#537)
 - Preserve MSI installations during updates and offer a manual download when the installation type is unclear. (#505)
 - Let you retry when the Windows app list stalls and stop waiting on system checks that do not respond. (#537)
@@ -27,7 +34,7 @@ Pick the items and audio tracks you want and keep those choices through the queu
 
 ### Security
 - Verify updater signatures against the app's public key before assembling a release. (#528)
-- Check local permissions before processing requests, limit batch sizes and restrict automatic file checks to public addresses. (#537)
+- Check local permissions before processing requests, limit batch sizes, and restrict automatic file checks to public addresses while keeping configured private AI endpoints working. (#537)
 - Trojan proxy connections now require a valid server certificate. If a saved proxy stops connecting, check its server name and certificate. (#537)
 - KOReader asks for your password again if you change the sync server or username. Use HTTPS for public sync servers. (#537)
 
