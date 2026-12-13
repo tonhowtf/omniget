@@ -51,7 +51,7 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 # Bonjour 发现（Apache-2.0 OR MIT），只有手机端的 discover 特性用；电脑端的广播交给系统
 mdns-sd = { version = "0.22", optional = true }
 # 列出本机的局域网地址，写进二维码（MIT OR BSD-3-Clause）
-if-addrs = { version = "0.15", optional = true }
+if-addrs = { version = "0.16", optional = true }
 tokio-util = { version = "0.7", features = ["io"], optional = true }
 futures-util = { version = "0.3", optional = true }
 
