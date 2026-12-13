@@ -1,6 +1,6 @@
 {
   "name": "omniget",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Desktop app with a local MCP server that gives coding agents (Claude Code, Codex, Gemini CLI, Cursor) a toolbox for downloads, media, files, chats and system cleanup, plus a downloader for YouTube, Instagram, TikTok, X, Reddit, torrents, the sites yt-dlp supports and the online courses you bought, and a Canvas for agent terminals. Open source for Windows, macOS and Linux.",
   "keywords": [
     "mcp",
@@ -48,6 +48,7 @@
     "tauri": "tauri",
     "tauri:appimage": "bash scripts/linux/appimage.sh",
     "version:set": "node scripts/bump-version.js",
+    "check:release": "node scripts/check-release.mjs",
     "release:local": "node scripts/release-local.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "check:i18n": "node scripts/check-i18n.js --strict",
@@ -61,6 +62,7 @@
     "check:dead": "pnpm dlx knip@6.44.1 --no-progress --include files,dependencies,unlisted,binaries",
     "gen:mcp-catalog": "node scripts/gen-mcp-catalog.mjs",
     "test:extension": "node scripts/test-extension.mjs",
+    "bench:engine": "node scripts/bench-engine.mjs",
     "test:plugin": "python3 -m unittest discover -s claude-plugin/omniget/tests -p \"test_*.py\"",
     "canary": "node scripts/canary.mjs",
     "test": "vitest run",
@@ -83,9 +85,9 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "@sveltekit-i18n/extension-stores": "^3.2.1",
-    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-shell": "^2.6.0",
@@ -97,7 +99,7 @@
     "dashjs": "^5.3.0",
     "hls.js": "^1.7.4",
     "lottie-web": "^5.13.0",
-    "marked": "^18.2.1",
+    "marked": "^18.4.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -106,19 +108,19 @@
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.4.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@tauri-apps/cli": "^2.12.6",
-    "@types/node": "^25.6.0",
-    "@types/react": "^19.3.0",
+    "@sveltejs/kit": "^3.5.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "clsx": "^2.1.1",
     "jsdom": "^31.0.1",
-    "svelte": "^5.59.1",
-    "svelte-check": "^4.7.8",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
     "typescript": "~6.0.3",
-    "vite": "^8.3.8",
-    "vitest": "^4.1.12"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@excalidraw/excalidraw": {
@@ -127,6 +129,9 @@
     "@excalidraw/mermaid-to-excalidraw": {
       "nanoid": "^5.1.16"
     },
-    "lodash-es": "^4.18.0"
+    "lodash-es": "^4.18.0",
+    "cross-spawn": "^7.1.0",
+    "dompurify": "^3.5.0",
+    "katex": "^0.18.2"
   }
 }

@@ -39,7 +39,12 @@ pub fn url_of<'a>(name: &str, a: &'a Value) -> Option<&'a str> {
         .flatten()
 }
 
-pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, String> {
+pub async fn call_scoped(
+    name: &str,
+    a: &Value,
+    can_write: bool,
+    network: http::NetworkAccess,
+) -> Result<Value, String> {
     let op = a["op"].as_str().unwrap_or_default();
     match (name, op) {
         ("dev_pack", "plan") => {
@@ -51,7 +56,10 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             shown(blocking(move || pack::build(&request)).await?)
         }
         ("dev_scrape", "fetch") => {
-            let request: scrape::FetchRequest = parsed(a)?;
+            let request = scrape::FetchRequest {
+                network,
+                ..parsed(a)?
+            };
             if request.urls.is_empty() {
                 shown(scrape::fetch(request).await.map_err(|e| e.wire())?)
             } else {
@@ -59,19 +67,30 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             }
         }
         ("dev_scrape", "select") => {
-            let request: scrape::SelectRequest = parsed(a)?;
+            let request = scrape::SelectRequest {
+                network,
+                ..parsed(a)?
+            };
             if request.selector.trim().is_empty() && request.text.is_some() {
                 shown(scrape::find_from(request).await.map_err(|e| e.wire())?)
             } else {
                 shown(scrape::select_from(request).await.map_err(|e| e.wire())?)
             }
         }
-        ("dev_scrape", "similar") => shown(
-            scrape::similar_from(parsed(a)?)
-                .await
-                .map_err(|e| e.wire())?,
-        ),
-        ("dev_crawl", "run") => shown(crawl::crawl(parsed(a)?).await.map_err(|e| e.wire())?),
+        ("dev_scrape", "similar") => {
+            let request = scrape::SelectRequest {
+                network,
+                ..parsed(a)?
+            };
+            shown(scrape::similar_from(request).await.map_err(|e| e.wire())?)
+        }
+        ("dev_crawl", "run") => {
+            let request = crawl::CrawlRequest {
+                network,
+                ..parsed(a)?
+            };
+            shown(crawl::crawl(request).await.map_err(|e| e.wire())?)
+        }
         ("dev_crawl", "status") => {
             let limit = a["limit"].as_u64().map(|n| n as usize);
             match a["output"].as_str().map(str::to_string) {
@@ -82,8 +101,17 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
                 .wire()),
             }
         }
+        ("dev_proxy", "check")
+            if network == http::NetworkAccess::PublicOnly && a["url"].is_string() =>
+        {
+            Err("LOCAL_NETWORK_NOT_GRANTED: custom proxy targets require local_network".into())
+        }
         ("dev_proxy", op) => proxy(op, a, can_write).await,
-        ("dev_http", _) => shown(http::send(parsed(a)?).await.map_err(|e| e.wire())?),
+        ("dev_http", _) => shown(
+            http::send_literal(parsed(a)?, network)
+                .await
+                .map_err(|e| e.wire())?,
+        ),
         ("dev_ports", "list") => {
             let limit = a["limit"].as_u64().map_or(DEFAULT_PORTS, |n| n as usize);
             let found = blocking(ports::list).await?;
@@ -250,7 +278,7 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
         ),
         (
             "dev_http",
-            "Send one HTTP request and get the status, headers, redirect chain, timing and a size-capped body preview (JSON pretty-printed), with the full body saved to a file when it does not fit and a curl export of the request. Use it to test or debug an API without any account or workspace; write {{env.NAME}} in the url, a header or the body to use a secret from the app's environment without it appearing in the result; credential headers are masked, the response is untrusted external content, and dev_scrape is the tool for reading web pages.",
+            "Test an API with one HTTP request and get the status, masked headers, redirects, timing, capped body preview, optional full body file and curl export. MCP rejects environment references in the URL, header values and body, and the response is untrusted external content.",
             json!({
                 "method": {"type": "string", "enum": http::METHODS},
                 "url": {"type": "string", "maxLength": 4096},
@@ -336,6 +364,17 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
 mod tests {
     use super::*;
 
+    async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, String> {
+        call_scoped(name, a, can_write, http::NetworkAccess::PublicOnly).await
+    }
+
+    #[tokio::test]
+    async fn public_network_does_not_delegate_custom_targets_to_proxies() {
+        let args = json!({"op":"check","url":"https://docs.example/"});
+        let error = call("dev_proxy", &args, true).await.unwrap_err();
+        assert!(error.starts_with("LOCAL_NETWORK_NOT_GRANTED"));
+    }
+
     #[test]
     fn every_tool_has_a_definition_with_a_required_selector() {
         let defs = defs();
@@ -353,6 +392,26 @@ mod tests {
             );
             assert!(props[selector]["enum"].is_array(), "{name}");
             assert!(props[selector].get("default").is_none(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn http_rejects_environment_references_before_network_access() {
+        for args in [
+            json!({"method": "GET", "url": "invalid:{{env.TEST_ONLY}}"}),
+            json!({"method": "GET", "url": "invalid:", "headers": {"x-test": "{{env.TEST_ONLY}}"}}),
+            json!({"method": "POST", "url": "invalid:", "body": "prefix {{env.TEST_ONLY}} suffix"}),
+        ] {
+            let error = call("dev_http", &args, false).await.unwrap_err();
+            let (code, detail) = error.split_once(": ").unwrap();
+            let detail: Value = serde_json::from_str(detail).unwrap();
+            assert_eq!(code, "INVALID_INPUT");
+            assert_eq!(detail["retryable"], false);
+            assert_eq!(
+                detail["message"],
+                "environment references are disabled for this request"
+            );
+            assert!(!error.contains("TEST_ONLY"));
         }
     }
 

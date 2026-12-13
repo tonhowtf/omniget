@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { ensureServer, serverUrl } from "$lib/video/api";
 import type { Progress } from "$lib/video/types";
+import { markupText } from "$lib/text-markup";
 
 export async function ready(): Promise<void> {
   await ensureServer().catch(() => null);
@@ -55,15 +56,7 @@ export function hue(s: string): number {
 
 export function stripHtml(s: string | null | undefined): string {
   if (!s) return "";
-  return s
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .trim();
+  return markupText(s).trim();
 }
 
 export function lsGet<T>(key: string, fallback: T): T {

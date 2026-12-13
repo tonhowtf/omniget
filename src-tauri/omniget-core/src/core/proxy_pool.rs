@@ -569,6 +569,8 @@ async fn check_one(proxy: &str, target: Option<&url::Url>) -> Checked {
     let client = match reqwest::Client::builder()
         .use_rustls_tls()
         .timeout(CHECK_TIMEOUT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
         .proxy(route)
         .build()
     {
@@ -597,7 +599,7 @@ async fn check_one(proxy: &str, target: Option<&url::Url>) -> Checked {
     let mut body = Vec::new();
     while body.len() < 4096 {
         match response.chunk().await {
-            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk[..chunk.len().min(4096 - body.len())]),
             _ => break,
         }
     }
@@ -946,7 +948,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_really_goes_through_the_proxy_and_a_dead_proxy_fails() {
+    async fn proxy_checks_require_a_real_tls_tunnel_and_a_dead_proxy_fails() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -961,13 +963,15 @@ mod tests {
                 .unwrap();
             head
         });
-        let target = url::Url::parse("http://site.invalid/page").unwrap();
+        let target = url::Url::parse("https://site.invalid/page").unwrap();
         let proxy = parse(&format!("127.0.0.1:{port}:bob:pw")).unwrap();
-        let alive = check_one(&proxy, Some(&target)).await;
-        assert!(alive.ok, "{alive:?}");
-        assert_eq!(alive.status, Some(200));
-        let head = server.await.unwrap();
-        assert!(head.starts_with("GET http://site.invalid/page"), "{head}");
+        let plaintext = check_one(&proxy, Some(&target)).await;
+        assert!(!plaintext.ok, "{plaintext:?}");
+        let head = tokio::time::timeout(std::time::Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(head.starts_with("CONNECT site.invalid:443 "), "{head}");
         assert!(
             head.to_lowercase().contains("proxy-authorization: basic"),
             "{head}"

@@ -1,18 +1,11 @@
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
+use omniget_core::core::secrets::{decrypt_store as decrypt, encrypt_store as encrypt};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 pub const SESSIONS_FILE: &str = "sessions.bin";
 const KEY_FILE: &str = "session.key";
-pub const IV_LEN: usize = 16;
-const MAC_LEN: usize = 32;
-
-type Enc = cbc::Encryptor<aes::Aes256>;
-type Dec = cbc::Decryptor<aes::Aes256>;
-type HmacSha256 = Hmac<Sha256>;
+pub use omniget_core::core::secrets::IV_LEN;
 
 pub const SECRETS_DIR_ENV: &str = "OMNIGET_SECRETS_DIR";
 pub const KEYRING_ENV: &str = "OMNIGET_KEYRING";
@@ -425,6 +418,19 @@ pub fn file_store_accounts(ns: Namespace) -> Vec<String> {
     names
 }
 
+/// The Linux Secret Service backend (zbus with the tokio feature) calls block_on and panics
+/// inside a tokio worker ("Cannot start a runtime from within a runtime"): run it on a plain thread.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    #[cfg(target_os = "linux")]
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::spawn(f)
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    }
+    f()
+}
+
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn keyring_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(service, account).map_err(|e| e.to_string())
@@ -436,10 +442,13 @@ fn keyring_get_raw(service: &str, account: &str) -> Result<Option<String>, Strin
     if let Some(found) = test_keyring::intercept_read(service, account) {
         return Ok(found);
     }
-    keyring_entry(service, account).and_then(|e| match e.get_password() {
-        Ok(t) => Ok(Some(t)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(err.to_string()),
+    let (service, account) = (service.to_string(), account.to_string());
+    off_runtime(move || {
+        keyring_entry(&service, &account).and_then(|e| match e.get_password() {
+            Ok(t) => Ok(Some(t)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(err.to_string()),
+        })
     })
 }
 
@@ -449,9 +458,12 @@ fn keyring_delete_raw(service: &str, account: &str) -> Result<(), String> {
     if test_keyring::intercept_delete(service, account) {
         return Ok(());
     }
-    keyring_entry(service, account).and_then(|e| match e.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(err.to_string()),
+    let (service, account) = (service.to_string(), account.to_string());
+    off_runtime(move || {
+        keyring_entry(&service, &account).and_then(|e| match e.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        })
     })
 }
 
@@ -464,10 +476,11 @@ fn keyring_set(service: &str, account: &str, value: &str) -> Option<Result<(), S
     if test_keyring::intercept_write(service, account, value) {
         return Some(Ok(()));
     }
-    Some(
-        keyring_entry(service, account)
-            .and_then(|e| e.set_password(value).map_err(|e| e.to_string())),
-    )
+    let (service, account, value) = (service.to_string(), account.to_string(), value.to_string());
+    Some(off_runtime(move || {
+        keyring_entry(&service, &account)
+            .and_then(|e| e.set_password(&value).map_err(|e| e.to_string()))
+    }))
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -680,7 +693,7 @@ impl FileStore {
             .ok_or_else(|| "secrets: could not create the store key".to_string())?;
         let plain = serde_json::to_vec(map)
             .map_err(|e| format!("secrets: could not encode the secret store: {}", e))?;
-        let blob = encrypt(&key, &plain);
+        let blob = encrypt(&key, &plain)?;
         write_private_atomic(&self.dir.join(SESSIONS_FILE), &blob)
     }
 
@@ -767,59 +780,6 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result
 }
 
-fn derive(key: &[u8; 32], label: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(key);
-    hasher.update(label);
-    hasher.finalize().into()
-}
-
-pub(crate) fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
-    let enc_key = derive(key, b"enc");
-    let mac_key = derive(key, b"mac");
-    let mut iv = [0u8; IV_LEN];
-    rand::Rng::fill_bytes(&mut rand::rng(), &mut iv);
-    let mut buf = vec![0u8; plain.len() + 16];
-    buf[..plain.len()].copy_from_slice(plain);
-    let ct_len = Enc::new(&enc_key.into(), &iv.into())
-        .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
-        .map(|ct| ct.len())
-        .unwrap_or(0);
-    buf.truncate(ct_len);
-    let mut out = Vec::with_capacity(IV_LEN + buf.len() + MAC_LEN);
-    out.extend_from_slice(&iv);
-    out.extend_from_slice(&buf);
-    let mut mac = HmacSha256::new_from_slice(&mac_key).unwrap_or_else(|_| {
-        HmacSha256::new_from_slice(b"omnidisc").expect("hmac accepts any key length")
-    });
-    mac.update(&out);
-    out.extend_from_slice(&mac.finalize().into_bytes());
-    out
-}
-
-pub(crate) fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
-    if blob.len() < IV_LEN + MAC_LEN {
-        return Err("secrets: the secret store is truncated".to_string());
-    }
-    let (body, tag) = blob.split_at(blob.len() - MAC_LEN);
-    let mac_key = derive(key, b"mac");
-    let mut mac = HmacSha256::new_from_slice(&mac_key).unwrap_or_else(|_| {
-        HmacSha256::new_from_slice(b"omnidisc").expect("hmac accepts any key length")
-    });
-    mac.update(body);
-    mac.verify_slice(tag)
-        .map_err(|_| "secrets: the secret store failed its integrity check".to_string())?;
-    let (iv, ct) = body.split_at(IV_LEN);
-    let enc_key = derive(key, b"enc");
-    let mut iv_arr = [0u8; IV_LEN];
-    iv_arr.copy_from_slice(iv);
-    let mut buf = ct.to_vec();
-    Dec::new(&enc_key.into(), &iv_arr.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
-        .map(|pt| pt.to_vec())
-        .map_err(|_| "secrets: the secret store could not be decrypted".to_string())
-}
-
 #[cfg(test)]
 pub mod test_env {
     use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -870,6 +830,24 @@ pub mod test_env {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_store_accepts_a_full_block_of_pkcs7_padding() {
+        let key = std::array::from_fn(|i| i as u8);
+        let plain = br#"{"test":"value"}"#;
+        let legacy = hex::decode(concat!(
+            "101112131415161718191a1b1c1d1e1f",
+            "25f3cd50fe202f4614738ea55ea3e60701ea6f29e5ff1593e9635fdf5233ff46",
+            "aa42e1016a53998db240fcf3fcf6c579101594c2e8e49d3cc801e3da7f1c74b3",
+        ))
+        .unwrap();
+        assert_eq!(super::decrypt(&key, &legacy).unwrap(), plain);
+        let mut written = super::encrypt(&key, plain).unwrap();
+        assert_eq!(written.len(), legacy.len());
+        assert_eq!(super::decrypt(&key, &written).unwrap(), plain);
+        written[0] ^= 1;
+        assert!(super::decrypt(&key, &written).is_err());
+    }
+
     #[test]
     fn file_store_concurrent_sets_keep_every_entry() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,4 +1,4 @@
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -18,7 +18,7 @@ fn transcript_mac(
     msg_phone: &[u8],
     msg_desktop: &[u8],
 ) -> Option<Hmac<Sha256>> {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).ok()?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
     for part in [
         TRANSCRIPT_LABEL,
         role,
@@ -258,6 +258,27 @@ mod tests {
     use super::*;
 
     const FP: &str = "fingerprint-of-the-desktop-certificate";
+
+    #[test]
+    fn v1_confirmations_match_both_legacy_roles() {
+        let key: Vec<u8> = (0..32).collect();
+        for (role, tag) in [
+            (
+                ROLE_DESKTOP,
+                "1b6f6158bff97eacc349f5d7b9c2523bf867291532ce3f80f4d1821fcfb235e3",
+            ),
+            (
+                ROLE_PHONE,
+                "a426f08162830f960d3dd2507459886a96f87ee536990308d2da66a84d407d3b",
+            ),
+        ] {
+            let expected = hex::decode(tag).unwrap();
+            assert_eq!(confirm(&key, role, FP, b"hello", b"reply"), expected);
+            assert!(confirm_matches(
+                &key, role, FP, b"hello", b"reply", &expected
+            ));
+        }
+    }
 
     fn phone_start(digits: &str) -> (Spake2<Ed25519Group>, Vec<u8>) {
         Spake2::<Ed25519Group>::start_a(

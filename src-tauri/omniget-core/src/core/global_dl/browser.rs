@@ -1496,6 +1496,50 @@ impl Browser {
             .collect())
     }
 
+    pub async fn inject_cookies(&self, cookies: &[Value]) -> Result<usize, String> {
+        if cookies.is_empty() {
+            return Ok(0);
+        }
+        if self
+            .cdp
+            .call("Storage.setCookies", json!({ "cookies": cookies }), None)
+            .await
+            .is_ok()
+        {
+            return Ok(cookies.len());
+        }
+        let mut injected = 0usize;
+        for cookie in cookies {
+            if self
+                .cdp
+                .call("Storage.setCookies", json!({ "cookies": [cookie] }), None)
+                .await
+                .is_ok()
+            {
+                injected += 1;
+            }
+        }
+        Ok(injected)
+    }
+
+    pub async fn has_auth_cookies(&self, host: &str, names: &[&str]) -> bool {
+        let Ok(raw) = self.cookies_for(host).await else {
+            return false;
+        };
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let effective = select_effective_cookies(raw, now_secs);
+        if names.is_empty() {
+            !effective.is_empty()
+        } else {
+            effective
+                .iter()
+                .any(|(name, _)| names.contains(&name.as_str()))
+        }
+    }
+
     pub async fn user_agent(&self) -> Option<String> {
         let r = self
             .cdp
@@ -1576,6 +1620,45 @@ pub async fn warm_up(url: &str, reload: bool) {
     }
 }
 
+pub(crate) fn select_effective_cookies(
+    cookies: Vec<Value>,
+    now_secs: f64,
+) -> Vec<(String, String)> {
+    // WHY: Sort parent -> more-specific domain and shorter -> longer path so
+    // host-scoped cookies (e.g. www.udemy.com) override stale parent cookies.
+    let mut usable: Vec<(usize, usize, f64, String, String)> = cookies
+        .into_iter()
+        .filter_map(|c| {
+            let name = c["name"].as_str()?.trim().to_string();
+            let value = c["value"].as_str()?.to_string();
+            if name.is_empty() || value.is_empty() {
+                return None;
+            }
+            let expires = c["expires"].as_f64().unwrap_or(-1.0);
+            if expires > 0.0 && expires <= now_secs {
+                return None;
+            }
+            let domain_len = c["domain"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches('.')
+                .len();
+            let path_len = c["path"].as_str().unwrap_or("/").len();
+            Some((domain_len, path_len, expires, name, value))
+        })
+        .collect();
+    usable.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then_with(|| a.2.total_cmp(&b.2))
+    });
+    let mut map = std::collections::BTreeMap::new();
+    for (_, _, _, name, value) in usable {
+        map.insert(name, value);
+    }
+    map.into_iter().collect()
+}
+
 pub async fn fetch(
     url: &str,
     method: &str,
@@ -1611,15 +1694,16 @@ pub async fn fetch(
         if let Some(ua) = b.user_agent().await {
             builder = builder.user_agent(ua.replace("HeadlessChrome", "Chrome"));
         }
-        for c in b.cookies_for(&host).await.unwrap_or_default() {
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let raw = b.cookies_for(&host).await.unwrap_or_default();
+        for (name, value) in select_effective_cookies(raw, now_secs) {
             if !cookie.is_empty() {
                 cookie.push_str("; ");
             }
-            cookie.push_str(&format!(
-                "{}={}",
-                c["name"].as_str().unwrap_or_default(),
-                c["value"].as_str().unwrap_or_default()
-            ));
+            cookie.push_str(&format!("{name}={value}"));
         }
     }
     let client = builder.build().map_err(|e| e.to_string())?;
@@ -1775,12 +1859,32 @@ async fn inspect_playlist(item: sniffer::Sniffed) {
 
 #[cfg(test)]
 mod busy_tests {
-    use super::{busy_error, BROWSER_BUSY};
+    use super::{busy_error, select_effective_cookies, BROWSER_BUSY};
+    use serde_json::json;
 
     #[test]
     fn stopping_the_browser_asks_first_while_a_job_runs() {
         assert!(busy_error(1, false).unwrap_err().starts_with(BROWSER_BUSY));
         assert!(busy_error(1, true).is_ok());
         assert!(busy_error(0, false).is_ok());
+    }
+
+    #[test]
+    fn effective_cookies_drop_expired_and_prefer_specific_domain() {
+        let cookies = vec![
+            json!({ "name": "access_token", "value": "parent-stale", "domain": ".udemy.com", "path": "/", "expires": 2000.0 }),
+            json!({ "name": "access_token", "value": "www-fresh", "domain": "www.udemy.com", "path": "/", "expires": 2000.0 }),
+            json!({ "name": "access_token", "value": "expired-token", "domain": "www.udemy.com", "path": "/course", "expires": 900.0 }),
+            json!({ "name": "access_token", "value": "", "domain": "www.udemy.com", "path": "/course", "expires": 3000.0 }),
+            json!({ "name": "dj_session_id", "value": "sess-1", "domain": "www.udemy.com", "path": "/", "expires": -1.0 }),
+        ];
+        let got = select_effective_cookies(cookies, 1000.0);
+        assert_eq!(
+            got,
+            vec![
+                ("access_token".to_string(), "www-fresh".to_string()),
+                ("dj_session_id".to_string(), "sess-1".to_string()),
+            ]
+        );
     }
 }

@@ -1,0 +1,67 @@
+{
+  "id": "udemy",
+  "name": "Udemy",
+  "version": "0.4.0",
+  "author": "tonhowtf",
+  "license": "GPL-3.0",
+  "category": "courses",
+  "description": "Courses you are enrolled in: videos, captions, articles, files, attachments, quizzes and practice tests. DRM lectures are listed and skipped.",
+  "description_i18n": {
+    "ru": "Курсы, на которые вы записаны: видео, субтитры, статьи, файлы, вложения, тесты и практические задания. Лекции с DRM показываются и пропускаются."
+  },
+  "domains": [
+    "udemy.com",
+    "udemycdn.com"
+  ],
+  "match": [
+    "https://*.udemy.com/course/**",
+    "https://udemy.com/course/**",
+    "^https://([a-z0-9-]+\\.)?udemy\\.com/course-dashboard-redirect(/.*|\\?.*)?$",
+    "^https://([a-z0-9-]+\\.)?udemy\\.com/(home/)?my-courses(/.*|\\?.*)?$",
+    "^https://([a-z0-9-]+\\.)?udemy\\.com/organization/home(/.*|\\?.*)?$",
+    "^https://([a-z0-9-]+\\.)?udemy\\.com/?(\\?.*|#.*)?$"
+  ],
+  "login": {
+    "url": "https://www.udemy.com/join/passwordless-auth/"
+  },
+  "min_omniget": "1.0.0",
+  "permissions": ["cookies", "page_eval"],
+  "entry": "connector.js",
+  "options": [
+    {
+      "id": "captions",
+      "label": "Caption languages",
+      "type": "string",
+      "default": "auto",
+      "help": "auto (your language, else the course's, else English), all, none, or a list like en,pt"
+    },
+    {
+      "id": "caption_format",
+      "label": "Caption format",
+      "type": "select",
+      "default": "vtt",
+      "choices": [
+        "vtt",
+        "srt"
+      ]
+    },
+    {
+      "id": "quizzes",
+      "label": "Quizzes and coding exercises",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "id": "practice",
+      "label": "Practice tests and assignments",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "id": "slides",
+      "label": "Slide images of presentations",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

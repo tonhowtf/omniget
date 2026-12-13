@@ -39,7 +39,76 @@ detect_pm() {
 }
 detect_pm
 
-if $DO_UPDATE; then
+OMNIGET_DL="${OMNIGET_DL:-https://getomniget.com}"
+
+# Prebuilt omniget-cli asset triple for this machine, or empty if unsupported.
+cli_triple() {
+  case "$OS:$(og_arch)" in
+    mac:aarch64) echo "aarch64-apple-darwin:tar.gz" ;;
+    mac:x86_64) echo "x86_64-apple-darwin:tar.gz" ;;
+    windows:x86_64) echo "x86_64-pc-windows-msvc:zip" ;;
+    linux:x86_64) echo "x86_64-unknown-linux-gnu:tar.gz" ;;
+    *) echo "" ;;
+  esac
+}
+
+# Download the prebuilt omniget-cli for this OS/arch into the skill bin dir.
+# omniget-cli carries OmniGet's native Instagram/X/Bilibili/Threads extractors, which
+# are more reliable than plain yt-dlp for those sites.
+install_omniget_cli() {
+  local triple ext tag ver asset url dest bindir tmp expected actual published
+  triple="$(cli_triple)"
+  if [ -z "$triple" ]; then
+    echo "  omniget-cli: no prebuilt binary for $OS/$(og_arch) — the skill will use yt-dlp for every site."
+    return 1
+  fi
+  ext="${triple#*:}"; triple="${triple%%:*}"
+  ver="$(curl --proto '=https' -fsSL -m 30 "$OMNIGET_DL/update/latest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null)"
+  [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || { echo "  omniget-cli: couldn't resolve the latest release (offline?). Skipping."; return 1; }
+  tag="v$ver"
+  asset="omniget-cli-$ver-$triple.$ext"
+  url="$OMNIGET_DL/dl/$tag/$asset"
+  published="$(curl --proto '=https' -fsSL -m 30 "https://api.github.com/repos/tonhowtf/omniget/releases/tags/$tag" | python3 -c 'import json,sys
+release=json.load(sys.stdin)
+if not release.get("draft") and release.get("tag_name")==sys.argv[1]:
+    for a in release.get("assets", []):
+        if a["name"]==sys.argv[2]: print(a.get("digest") or ""); break' "$tag" "$asset" 2>/dev/null)"
+  [[ "$published" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "  omniget-cli: cannot verify the release digest from GitHub; skipping."; return 1; }
+  bindir="$(og_skill_bin_dir)" && mkdir -p "$bindir" || return 1
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/omniget-cli.XXXXXX")" || return 1
+  echo "  omniget-cli: downloading $asset ..."
+  if ! curl --proto '=https' -fSL --progress-bar -o "$tmp/pkg" "$url"; then
+    echo "  omniget-cli: download failed ($url)"; rm -rf "$tmp"; return 1
+  fi
+  expected="$(curl --proto '=https' -fsSL -m 30 "$OMNIGET_DL/dl/$tag/SHA256SUMS" 2>/dev/null \
+    | awk -v f="$asset" '{ n = $2; sub(/^\*/, "", n); if (n == f) { print $1; exit } }')"
+  if [ "sha256:$expected" != "$published" ]; then
+    echo "  omniget-cli: unconfirmed SHA-256 for $asset; refusing to install it"; rm -rf "$tmp"; return 1
+  fi
+  if command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$tmp/pkg" | cut -d' ' -f1)"
+  else
+    actual="$(sha256sum "$tmp/pkg" | cut -d' ' -f1)"
+  fi
+  if [ "$actual" != "$expected" ]; then
+    echo "  omniget-cli: SHA-256 mismatch for $asset (expected $expected, got ${actual:-none}); refusing to install it"
+    rm -rf "$tmp"; return 1
+  fi
+  ( cd "$tmp" && case "$ext" in tar.gz) tar xzf pkg ;; zip) unzip -oq pkg ;; esac ) || { rm -rf "$tmp"; return 1; }
+  local found; found="$(find "$tmp" -type f \( -name omniget-cli -o -name omniget-cli.exe \) | head -1)"
+  if [ -z "$found" ]; then echo "  omniget-cli: binary not found in archive"; rm -rf "$tmp"; return 1; fi
+  dest="$bindir/$(basename "$found")"
+  chmod +x "$found" && mv "$found" "$dest" || { rm -rf "$tmp"; return 1; }
+  [ "$OS" = mac ] && xattr -d com.apple.quarantine "$dest" 2>/dev/null
+  rm -rf "$tmp"
+  if "$dest" --version >/dev/null 2>&1; then
+    echo "  omniget-cli: installed ($tag) -> $dest"
+  else
+    echo "  omniget-cli: installed but did not run cleanly; the skill will fall back to yt-dlp"
+  fi
+}
+
+if $DO_UPDATE && ! $CHECK_ONLY; then
   echo "Updating tools on $OS${PM:+ (via $PM)}"
   echo
   case "$PM" in
@@ -51,8 +120,10 @@ if $DO_UPDATE; then
     *) echo "No package manager detected; update yt-dlp/ffmpeg yourself." ;;
   esac
   echo
-  echo "== omniget-cli =="
-  install_omniget_cli
+  if $WANT_CLI; then
+    echo "== omniget-cli =="
+    install_omniget_cli || exit 1
+  fi
   echo
   echo "== Transcription API keys =="
   bash "$here/keys.sh" check
@@ -114,7 +185,7 @@ else
   if [ -z "$PM" ]; then
     echo
     case "$OS" in
-      mac) echo "Homebrew isn't installed. Install it first (one line), then re-run setup:"; echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' ;;
+      mac) echo "Install Homebrew from https://brew.sh and re-run setup." ;;
       windows) echo "No winget/scoop/choco found. Install winget (App Installer from the Microsoft Store) or scoop, then re-run." ;;
       linux) echo "No supported package manager detected. Install yt-dlp and ffmpeg via your distro, then re-run." ;;
     esac
@@ -124,69 +195,6 @@ else
   fi
 fi
 echo
-
-OMNIGET_DL="${OMNIGET_DL:-https://getomniget.com}"
-
-# Prebuilt omniget-cli asset triple for this machine, or empty if unsupported.
-cli_triple() {
-  case "$OS:$(og_arch)" in
-    mac:aarch64) echo "aarch64-apple-darwin:tar.gz" ;;
-    mac:x86_64) echo "x86_64-apple-darwin:tar.gz" ;;
-    windows:x86_64) echo "x86_64-pc-windows-msvc:zip" ;;
-    linux:x86_64) echo "x86_64-unknown-linux-gnu:tar.gz" ;;
-    *) echo "" ;;
-  esac
-}
-
-# Download the prebuilt omniget-cli for this OS/arch into the skill bin dir.
-# omniget-cli carries OmniGet's native Instagram/X/Bilibili/Threads extractors, which
-# are more reliable than plain yt-dlp for those sites.
-install_omniget_cli() {
-  local triple ext tag ver asset url dest bindir tmp expected actual
-  triple="$(cli_triple)"
-  if [ -z "$triple" ]; then
-    echo "  omniget-cli: no prebuilt binary for $OS/$(og_arch) — the skill will use yt-dlp for every site."
-    return 1
-  fi
-  ext="${triple#*:}"; triple="${triple%%:*}"
-  ver="$(curl -fsSL -m 30 "$OMNIGET_DL/update/latest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null)"
-  [ -n "$ver" ] || { echo "  omniget-cli: couldn't resolve the latest release (offline?). Skipping."; return 1; }
-  tag="v$ver"
-  asset="omniget-cli-$ver-$triple.$ext"
-  url="$OMNIGET_DL/dl/$tag/$asset"
-  bindir="$(og_skill_bin_dir)"; mkdir -p "$bindir"
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/omniget-cli.XXXXXX")"
-  echo "  omniget-cli: downloading $asset ..."
-  if ! curl -fSL --progress-bar -o "$tmp/pkg" "$url"; then
-    echo "  omniget-cli: download failed ($url)"; rm -rf "$tmp"; return 1
-  fi
-  expected="$(curl -fsSL -m 30 "$OMNIGET_DL/dl/$tag/SHA256SUMS" 2>/dev/null \
-    | awk -v f="$asset" '{ n = $2; sub(/^\*/, "", n); if (n == f) { print $1; exit } }')"
-  if [ -z "$expected" ]; then
-    echo "  omniget-cli: no SHA-256 published for $asset; refusing to install it"; rm -rf "$tmp"; return 1
-  fi
-  if command -v shasum >/dev/null 2>&1; then
-    actual="$(shasum -a 256 "$tmp/pkg" | cut -d' ' -f1)"
-  else
-    actual="$(sha256sum "$tmp/pkg" | cut -d' ' -f1)"
-  fi
-  if [ "$actual" != "$expected" ]; then
-    echo "  omniget-cli: SHA-256 mismatch for $asset (expected $expected, got ${actual:-none}); refusing to install it"
-    rm -rf "$tmp"; return 1
-  fi
-  ( cd "$tmp" && case "$ext" in tar.gz) tar xzf pkg ;; zip) unzip -oq pkg ;; esac )
-  local found; found="$(find "$tmp" -type f \( -name omniget-cli -o -name omniget-cli.exe \) | head -1)"
-  if [ -z "$found" ]; then echo "  omniget-cli: binary not found in archive"; rm -rf "$tmp"; return 1; fi
-  dest="$bindir/$(basename "$found")"
-  mv "$found" "$dest"; chmod +x "$dest"
-  [ "$OS" = mac ] && xattr -d com.apple.quarantine "$dest" 2>/dev/null
-  rm -rf "$tmp"
-  if "$dest" --version >/dev/null 2>&1; then
-    echo "  omniget-cli: installed ($tag) -> $dest"
-  else
-    echo "  omniget-cli: installed but did not run cleanly; the skill will fall back to yt-dlp"
-  fi
-}
 
 run_installs() {
   [ ${#missing[@]} -eq 0 ] && return 0

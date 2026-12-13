@@ -10,18 +10,31 @@
   import { classifyError, type ErrorKind } from "$lib/home/friendly-error";
   import { translateBackendError } from "$lib/error-translate";
   import { showToast, type ToastAction } from "$lib/stores/toast-store.svelte";
-  import NavIcon from "#components/shell/NavIcon.svelte";
+  import CanvasHeader from "#components/shell/CanvasHeader.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import ConnectorMarket from "#components/global/ConnectorMarket.svelte";
   import ConnectorHint from "#components/home/ConnectorHint.svelte";
   import SpotlightCard from "#components/global/SpotlightCard.svelte";
   import CourseCard from "#components/global/CourseCard.svelte";
   import CourseCurriculum from "#components/global/CourseCurriculum.svelte";
   import PlatformLogo from "#components/global/PlatformLogo.svelte";
-  import { authProblem, type MarketEntry, type UrlLookup } from "$lib/global/connector-market";
+  import {
+    authProblem,
+    isCloudflareError,
+    type MarketEntry,
+    type ResolveFallbackReason,
+    type SessionStatus,
+    type UrlLookup,
+  } from "$lib/global/connector-market";
   import {
     collectDownloadable,
     detectPlatformIdFromUrl,
     isCourseLibrary,
+    isKnownCoursePlatform,
+    isLazyCourseCard,
+    libraryEntries,
+    platformLibraryUrl,
+    platformName,
     platformVisual,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
@@ -31,7 +44,17 @@
     id: number; tab_id: string; page_title: string; url: string;
     kind: string; mime: string; size: number | null;
   };
-  type Resolved = { connector: string | null; tree: GdTreeNode; logs: string[]; items: number; drm: number; ms: number };
+  type Resolved = {
+    connector: string | null;
+    tree: GdTreeNode;
+    logs: string[];
+    items: number;
+    drm: number;
+    ms: number;
+    fallback_reason?: ResolveFallbackReason | null;
+    suggested_connector?: string | null;
+    images_only?: boolean;
+  };
   type JobItem = { id: string; title: string; status: string; bytes: number; error?: string };
   type Job = {
     id: number; title: string; out_dir: string; status: string; total: number;
@@ -43,9 +66,11 @@
   type LoginSource = { id: string; name: string; profiles: LoginProfile[]; running: boolean };
   type Imported = { from: string; profile: string } | null;
   type JobOrigin = { tree: GdTreeNode; outDir: string; maxHeight: number | null };
+  type LibrarySnapshot = { resolved: Resolved; url: string };
 
-  const KINDS = new Set(["folder", "video", "audio", "file", "subtitle", "text", "link", "hls", "dash", "document", "image"]);
+  const KINDS = new Set(["folder", "video", "audio", "file", "subtitle", "text", "link", "hls", "dash", "document", "image", "quiz"]);
   const STATUSES = new Set(["queued", "running", "active", "done", "partial", "cancelled", "failed", "skipped", "drm", "handed_off"]);
+  const FEATURED_PLATFORMS = ["udemy", "hotmart", "courseflix"] as const;
 
   let browserOpen = $state(false);
   let browserMode = $state("embedded");
@@ -60,19 +85,25 @@
   let urlField = $state<HTMLInputElement | null>(null);
   let advancedUrl = $state("");
   let busy = $state("");
+  let setupPlatformName = $state("");
   let errorRaw = $state("");
   let retryLast = $state<(() => Promise<void>) | null>(null);
 
   let resolved = $state<Resolved | null>(null);
   let resolvedUrl = $state("");
+  let libraryReturn = $state<LibrarySnapshot | null>(null);
   let activeCourseId = $state<string | null>(null);
   let courseFilter = $state("");
   let selected = $state<Set<string>>(new Set());
   let collapsed = $state<Set<string>>(new Set());
   let maxHeight = $state<number | null>(null);
+  let captionFormat = $state<"vtt" | "srt" | null>(null);
+  let connectorOptValues = $state<Record<string, unknown>>({});
   let showLogs = $state(false);
+  let showRawImages = $state(false);
   let sniffTab = $state<string | null>(null);
   let loginOpen = $state(false);
+  let cloudflareOpen = $state(false);
   let importOpen = $state(false);
   let importSources = $state<LoginSource[]>([]);
   let importSource = $state("");
@@ -80,37 +111,78 @@
   let imported = $state<Imported>(null);
   let importResult = $state<Imported>(null);
   let loginNote = $state("");
+  let syncingSession = $state(false);
   let jobOrigins = $state<Record<number, JobOrigin>>({});
+  let jobSpeeds = $state<Record<number, number>>({});
   let handledParam = "";
+  let findSerial = 0;
+  let sessionSerial = 0;
+  let selectedPlatform = $state<string | null>(null);
+  let sessionStatus = $state<SessionStatus | null>(null);
   const notifiedJobs = new Map<number, string>();
+  const jobBytesSample = new Map<number, { bytes: number; ts: number }>();
 
   let marketKey = $state(0);
   let focusHelper = $derived(page.url.searchParams.get("helper") ?? "");
 
   let detectedUrlPlatform = $derived(detectPlatformIdFromUrl(urlInput));
+  let activePlatformId = $derived(
+    detectedUrlPlatform ||
+    (focusHelper && isKnownCoursePlatform(focusHelper) ? focusHelper : null) ||
+    selectedPlatform ||
+    "udemy",
+  );
+  let activePlatformLabel = $derived(connectorName(activePlatformId));
   let heroAccent = $derived(detectedUrlPlatform ? platformVisual(detectedUrlPlatform).color : "var(--accent)");
   let visibleSniffed = $derived(sniffTab ? sniffed.filter((s) => s.tab_id === sniffTab) : sniffed);
   let windowVisible = $derived(browserOpen && browserMode === "window");
   let errorKind = $derived<ErrorKind>(errorRaw ? classifyError(errorRaw) : "generic");
   let errorText = $derived(errorRaw ? translateBackendError(errorRaw, (k) => $t(k) as string) : "");
   let downloadable = $derived(resolved ? leafIds(resolved.tree) : []);
-  let onlyWholePage = $derived(
-    !!resolved && downloadable.length > 0 && allLeaves(resolved.tree).every((n) => n.source?.format === "ytdlp"),
+  let isImagesOnlyFallback = $derived(
+    !!resolved &&
+    !resolved.connector &&
+    (Boolean(resolved.images_only) || resolved.fallback_reason === "images_only"),
   );
-  let libraryMode = $derived(!!resolved && isCourseLibrary(resolved.tree));
+  let hasBlockingFallback = $derived(
+    !!resolved &&
+    (resolved.fallback_reason === "helper_not_installed" ||
+      resolved.fallback_reason === "url_not_matched_by_helper" ||
+      resolved.fallback_reason === "cloudflare_blocked"),
+  );
+  let onlyWholePage = $derived(
+    !!resolved &&
+    !hasBlockingFallback &&
+    !isImagesOnlyFallback &&
+    downloadable.length > 0 &&
+    allLeaves(resolved.tree).every((n) => n.source?.format === "ytdlp"),
+  );
+  let libraryMode = $derived(
+    !!resolved && !hasBlockingFallback && !isImagesOnlyFallback && isCourseLibrary(resolved.tree),
+  );
   let libraryCourses = $derived.by(() => {
     if (!resolved || !libraryMode) return [];
-    const list = (resolved.tree.children ?? []).filter((c) => !!c.children?.length);
+    const list = libraryEntries(resolved.tree);
     const q = courseFilter.trim().toLowerCase();
     return q ? list.filter((c) => c.title.toLowerCase().includes(q)) : list;
   });
+  let libraryHasLazy = $derived(libraryCourses.some(isLazyCourseCard));
   let focusedCourse = $derived.by<GdTreeNode | null>(() => {
-    if (!resolved) return null;
+    if (!resolved || hasBlockingFallback) return null;
+    if (isImagesOnlyFallback && !showRawImages) return null;
     if (!libraryMode) return resolved.tree;
     if (!activeCourseId) return null;
-    return (resolved.tree.children ?? []).find((c) => c.id === activeCourseId) ?? null;
+    return libraryEntries(resolved.tree).find((c) => c.id === activeCourseId) ?? null;
   });
   let currentSource = $derived(importSources.find((s) => s.id === importSource));
+  let sessionSourceLabel = $derived.by(() => {
+    if (!sessionStatus) return "";
+    if (sessionStatus.hint) return sessionStatus.hint;
+    if (sessionStatus.source === "extension") return $t("global_dl.session_source_extension") as string;
+    if (sessionStatus.source === "cookies") return $t("global_dl.session_source_cookies") as string;
+    if (sessionStatus.source === "browser") return $t("global_dl.session_source_browser") as string;
+    return "";
+  });
 
   async function refresh() {
     const st: any = await invoke("gd_status");
@@ -123,6 +195,25 @@
     if (!outDir) outDir = st.out_dir ?? "";
     sniffed = await invoke("gd_sniffed", { tabId: null });
   }
+
+  async function refreshSessionStatus(connectorId: string | null) {
+    const id = ++sessionSerial;
+    if (!connectorId) {
+      sessionStatus = null;
+      return;
+    }
+    try {
+      const status = await invoke<SessionStatus>("gd_session_status", { connectorId });
+      if (id === sessionSerial) sessionStatus = status;
+    } catch {
+      if (id === sessionSerial) sessionStatus = null;
+    }
+  }
+
+  $effect(() => {
+    const platformId = activePlatformId;
+    if (platformId) void refreshSessionStatus(platformId);
+  });
 
   async function run<T>(label: string, fn: () => Promise<T>, retry?: () => Promise<void>): Promise<T | undefined> {
     busy = label;
@@ -144,23 +235,73 @@
     return /^[a-z]+:\/\//i.test(v) || v.startsWith("about:") ? v : `https://${v}`;
   }
 
+  async function loadConnectorCaptionOption(connectorId: string | null) {
+    captionFormat = null;
+    connectorOptValues = {};
+    if (!connectorId) return;
+    try {
+      const res = await invoke<{ defs: { id: string; choices?: string[] }[]; values: Record<string, unknown> }>(
+        "gd_connector_options",
+        { id: connectorId },
+      );
+      const capDef = res.defs.find((d) => d.id === "caption_format");
+      if (capDef) {
+        connectorOptValues = { ...res.values };
+        const raw = String(res.values.caption_format ?? "vtt").toLowerCase();
+        captionFormat = raw === "srt" ? "srt" : "vtt";
+      }
+    } catch {}
+  }
+
+  async function updateCaptionFormat(format: "vtt" | "srt") {
+    captionFormat = format;
+    if (!resolved?.connector) return;
+    const nextValues = { ...connectorOptValues, caption_format: format };
+    connectorOptValues = nextValues;
+    try {
+      await invoke("gd_connector_options_set", { id: resolved.connector, values: nextValues });
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    }
+  }
+
   function applyResolved(r: Resolved, url: string) {
     resolved = r;
     resolvedUrl = url;
     activeCourseId = null;
     courseFilter = "";
+    showRawImages = false;
+    cloudflareOpen = r.fallback_reason === "cloudflare_blocked";
     selected = new Set(leafIds(r.tree));
-    const top = (r.tree.children ?? []).filter((c) => c.children?.length);
+    const top = libraryEntries(r.tree);
     collapsed = new Set(top.length > 1 && leafIds(r.tree).length > 40 ? top.map((c) => c.id) : []);
     showLogs = false;
+    void loadConnectorCaptionOption(r.connector);
   }
 
   function inspectCourse(course: GdTreeNode) {
+    if (isLazyCourseCard(course) && course.origin && resolved) {
+      libraryReturn = { resolved, url: resolvedUrl };
+      urlInput = course.origin;
+      void find(false, true);
+      return;
+    }
     activeCourseId = course.id;
     const ids = leafIds(course);
     selected = new Set(ids);
     const modules = (course.children ?? []).filter((c) => c.children?.length);
     collapsed = new Set(modules.length > 2 && ids.length > 30 ? modules.slice(1).map((c) => c.id) : []);
+  }
+
+  function backToLibrary() {
+    if (libraryReturn) {
+      const snap = libraryReturn;
+      libraryReturn = null;
+      urlInput = snap.url;
+      applyResolved(snap.resolved, snap.url);
+      return;
+    }
+    activeCourseId = null;
   }
 
   function collectAllFolderIds(node: GdTreeNode): string[] {
@@ -187,27 +328,142 @@
     }
   }
 
-  async function find(reload = false) {
+  async function ensureHelperReadyForUrl(url: string): Promise<UrlLookup | null> {
+    try {
+      const lookup = await invoke<UrlLookup>("gd_connector_for_url", { url });
+      if (!lookup.installed && lookup.catalog && lookup.catalog.compatible) {
+        setupPlatformName = lookup.catalog.name;
+        busy = "setup";
+        await invoke("gd_market_install", { id: lookup.catalog.id });
+        marketKey++;
+        await refresh().catch(() => {});
+        return await invoke<UrlLookup>("gd_connector_for_url", { url }).catch(() => lookup);
+      }
+      return lookup;
+    } catch {
+      return null;
+    } finally {
+      setupPlatformName = "";
+    }
+  }
+
+  async function syncCookiesSilently(domains: string[]) {
+    if (!domains.length) return;
+    try {
+      await invoke<number>("gd_sync_cookies", { domains });
+    } catch {}
+  }
+
+  async function find(reload = false, keepLibraryReturn = false) {
     const url = normalizeUrl(urlInput);
     if (!url) {
       urlField?.focus();
       return;
     }
+    const mine = ++findSerial;
+    if (!keepLibraryReturn) libraryReturn = null;
     resolved = null;
     activeCourseId = null;
-    const r = await run("find", () => invoke<Resolved>("gd_find", { url, reload }), () => find(reload));
-    if (r) applyResolved(r, url);
+    cloudflareOpen = false;
+    showRawImages = false;
+
+    const r = await run(
+      "find",
+      async () => {
+        const lookup = await ensureHelperReadyForUrl(url);
+        if (mine !== findSerial) return undefined;
+        const domains = lookup?.catalog?.domains ?? [];
+        if (domains.length) await syncCookiesSilently(domains);
+        if (mine !== findSerial) return undefined;
+        busy = "find";
+        return await invoke<Resolved>("gd_find", { url, reload, autoInstall: true });
+      },
+      () => find(reload, keepLibraryReturn),
+    );
+    if (mine !== findSerial) return;
+    if (r) {
+      applyResolved(r, url);
+      if (r.fallback_reason === "cloudflare_blocked") {
+        await showWindow(url);
+      }
+    }
     await refresh().catch(() => {});
-    if (!r && errorRaw && authProblem(errorRaw) && !loginOpen) {
-      const target = await helperLoginUrl(url);
-      if (target) await openLogin(target);
+    void refreshSessionStatus(detectPlatformIdFromUrl(url) ?? activePlatformId);
+    if (!r && errorRaw) {
+      if (isCloudflareError(errorRaw)) {
+        cloudflareOpen = true;
+        await showWindow(url);
+      } else if (authProblem(errorRaw) && !loginOpen) {
+        const target = await helperLoginUrl(url);
+        if (target) await openLogin(target);
+      }
+    }
+  }
+
+  async function installSuggestedAndRetry(connectorId: string) {
+    const name = connectorName(connectorId);
+    setupPlatformName = name;
+    await run("setup", async () => {
+      await invoke("gd_market_install", { id: connectorId });
+      marketKey++;
+      await refresh().catch(() => {});
+    });
+    setupPlatformName = "";
+    if (!errorRaw) await find(true);
+  }
+
+  async function openPlatformLibrary(id: string) {
+    selectedPlatform = id;
+    const target = platformLibraryUrl(id);
+    if (target) {
+      urlInput = target;
+      await find();
+      return;
+    }
+    urlField?.focus();
+  }
+
+  async function signInPlatform(id: string) {
+    selectedPlatform = id;
+    const lib = platformLibraryUrl(id);
+    const login = (lib ? await helperLoginUrl(lib) : null) ?? (id === "udemy" ? "https://www.udemy.com/join/passwordless-auth/" : lib);
+    if (login) {
+      await openLogin(login);
+    } else {
+      await showWindow(null);
+    }
+  }
+
+  async function useBrowserSession() {
+    if (syncingSession) return;
+    syncingSession = true;
+    const id = activePlatformId;
+    const domains = sessionStatus?.domain
+      ? [sessionStatus.domain]
+      : id === "udemy"
+        ? ["udemy.com"]
+        : id === "hotmart"
+          ? ["hotmart.com"]
+          : [];
+    try {
+      const count = domains.length ? await invoke<number>("gd_sync_cookies", { domains }).catch(() => 0) : 0;
+      await refreshSessionStatus(id);
+      if (count > 0 && sessionStatus?.signed_in) {
+        showToast("success", $t("global_dl.session_synced", { name: activePlatformLabel }) as string);
+        if (urlInput.trim()) await find(true);
+        else await openPlatformLibrary(id);
+        return;
+      }
+      await toggleImport();
+    } finally {
+      syncingSession = false;
     }
   }
 
   async function helperLoginUrl(url: string): Promise<string | null> {
     try {
       const hit = await invoke<UrlLookup>("gd_connector_for_url", { url });
-      return hit.installed?.login_url ?? null;
+      return hit.installed?.login_url ?? hit.catalog?.login?.url ?? null;
     } catch {
       return null;
     }
@@ -249,6 +505,7 @@
     await run("browser", async () => {
       if (!(await askWhileJobsRun((force) => invoke("gd_browser_stop", { force })))) return;
       loginOpen = false;
+      cloudflareOpen = false;
       await refresh();
     });
   }
@@ -264,6 +521,7 @@
     await run("window", async () => {
       if (!(await askWhileJobsRun((force) => invoke("gd_browser_hide", { force })))) return;
       loginOpen = false;
+      cloudflareOpen = false;
       await refresh();
     });
   }
@@ -271,13 +529,20 @@
   async function loginSite() {
     const url = normalizeUrl(urlInput);
     if (!url) {
-      urlField?.focus();
+      await signInPlatform(activePlatformId);
       return;
     }
     await openLogin((await helperLoginUrl(url)) ?? url);
   }
 
   async function openFromMarket(entry: MarketEntry) {
+    selectedPlatform = entry.id;
+    const lib = platformLibraryUrl(entry.id);
+    if (lib) {
+      urlInput = lib;
+      await find();
+      return;
+    }
     const login = entry.login?.url;
     if (login && (await listsFrom(entry.id, login))) {
       urlInput = login;
@@ -312,14 +577,21 @@
 
   async function loggedIn() {
     if (!urlInput.trim()) {
-      const url = await matchingTabUrl();
-      if (!url) {
-        loginNote = $t("global_dl.market.login_paste") as string;
-        return;
+      const matched = await matchingTabUrl();
+      if (matched) {
+        urlInput = matched;
+      } else {
+        const lib = platformLibraryUrl(activePlatformId);
+        if (lib) {
+          urlInput = lib;
+        } else {
+          loginNote = $t("global_dl.market.login_paste") as string;
+          return;
+        }
       }
-      urlInput = url;
     }
     loginOpen = false;
+    cloudflareOpen = false;
     loginNote = "";
     await find(true);
   }
@@ -357,6 +629,7 @@
     imported = r;
     showToast("success", $t("global_dl.import_done", { from: r.from, profile: r.profile }) as string);
     await refresh().catch(() => {});
+    void refreshSessionStatus(activePlatformId);
   }
 
   async function openAdvancedUrl() {
@@ -476,7 +749,7 @@
   }
 
   function connectorName(id: string) {
-    return connectors.find((c) => c.manifest.id === id)?.manifest.name ?? id;
+    return connectors.find((c) => c.manifest.id === id)?.manifest.name ?? platformName(id);
   }
 
   function kindLabel(k: string) {
@@ -489,6 +762,26 @@
 
   function itemError(raw: string | undefined) {
     return raw ? translateBackendError(raw, (k) => $t(k) as string) : "";
+  }
+
+  function sampleJobSpeed(job: Job) {
+    const now = Date.now();
+    if (job.status !== "running") {
+      jobBytesSample.delete(job.id);
+      if (jobSpeeds[job.id]) {
+        const { [job.id]: _gone, ...rest } = jobSpeeds;
+        jobSpeeds = rest;
+      }
+      return;
+    }
+    const prev = jobBytesSample.get(job.id);
+    if (prev && now - prev.ts >= 400 && job.bytes >= prev.bytes) {
+      const rate = Math.round(((job.bytes - prev.bytes) * 1000) / (now - prev.ts));
+      if (rate > 0) jobSpeeds = { ...jobSpeeds, [job.id]: rate };
+      jobBytesSample.set(job.id, { bytes: job.bytes, ts: now });
+    } else if (!prev) {
+      jobBytesSample.set(job.id, { bytes: job.bytes, ts: now });
+    }
   }
 
   function notifyJobTerminal(job: Job) {
@@ -557,6 +850,8 @@
     handledParam = param;
     untrack(() => {
       urlInput = param;
+      const detected = detectPlatformIdFromUrl(param);
+      if (detected) selectedPlatform = detected;
       marketKey++;
       void find();
     });
@@ -583,6 +878,7 @@
       } else if (ev.kind === "job") {
         const i = jobs.findIndex((j) => j.id === ev.job.id);
         jobs = i < 0 ? [...jobs, ev.job] : jobs.map((j) => (j.id === ev.job.id ? ev.job : j));
+        sampleJobSpeed(ev.job);
         notifyJobTerminal(ev.job);
       }
     });
@@ -610,13 +906,8 @@
 {/snippet}
 
 <section class="gd">
-  <header class="gd-head">
-    <NavIcon icon="global" size={44} />
-    <div class="gd-head-copy">
-      <h1>{$t("global_dl.title")}</h1>
-      <p>{$t("global_dl.subtitle")}</p>
-    </div>
-    <div class="gd-head-actions">
+  <CanvasHeader title={$t("global_dl.title") as string} subtitle={$t("global_dl.subtitle") as string}>
+    {#snippet actions()}
       {#if browserState === "downloading" && !browserOpen}
         <span class="pill" role="status">{$t("global_dl.browser_downloading")}</span>
       {:else if windowVisible}
@@ -626,8 +917,8 @@
         </span>
         <button type="button" class="btn btn-secondary btn-sm" onclick={hideWindow} disabled={busy === "window"}>{$t("global_dl.hide_window")}</button>
       {/if}
-    </div>
-  </header>
+    {/snippet}
+  </CanvasHeader>
 
   <SpotlightCard accent={heroAccent} class="hero-card">
     <form class="hero" onsubmit={(e) => { e.preventDefault(); find(); }}>
@@ -668,8 +959,8 @@
             </button>
           {/if}
         </div>
-        <button class="btn btn-primary btn-lg hero-btn" type="submit" disabled={!urlInput.trim() || busy === "find"}>
-          {#if busy === "find"}<span class="spinner" aria-hidden="true"></span>{/if}
+        <button class="btn btn-primary btn-lg hero-btn" type="submit" disabled={!urlInput.trim() || busy === "find" || busy === "setup"}>
+          {#if busy === "find" || busy === "setup"}<span class="spinner" aria-hidden="true"></span>{/if}
           {$t("global_dl.find")}
         </button>
       </div>
@@ -682,20 +973,62 @@
           </svg>
           {$t("global_dl.paste_link")}
         </button>
-        <button class="chip-btn" type="button" onclick={loginSite} disabled={!urlInput.trim() || busy === "window"}>
+        <button class="chip-btn" type="button" onclick={loginSite} disabled={busy === "window"}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="8" cy="5.5" r="2.5" />
             <path d="M3.5 13.5c.8-2.3 2.5-3.5 4.5-3.5s3.7 1.2 4.5 3.5" />
           </svg>
           {$t("global_dl.login_site")}
         </button>
-        <button class="chip-btn" class:chip-btn--ok={!!imported} type="button" onclick={toggleImport} aria-expanded={importOpen} disabled={busy === "import" && !importOpen}>
+        <button class="chip-btn" class:chip-btn--ok={!!imported || sessionStatus?.signed_in} type="button" onclick={useBrowserSession} aria-expanded={importOpen} disabled={syncingSession || (busy === "import" && !importOpen)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M8 2.5v7M5 6.5L8 9.5l3-3M3 12.5h10" />
           </svg>
-          {$t("global_dl.import_logins")}
+          {$t("global_dl.session_use_browser")}
         </button>
       </div>
+
+      {#if sessionStatus}
+        {#if sessionStatus.signed_in}
+          <div class="session-bar session-bar--ok" role="status">
+            <div class="session-copy">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>
+                {sessionSourceLabel
+                  ? $t("global_dl.session_signed_in_via", { name: activePlatformLabel, source: sessionSourceLabel })
+                  : $t("global_dl.session_signed_in", { name: activePlatformLabel })}
+              </span>
+            </div>
+            <div class="session-actions">
+              {#if urlInput.trim()}
+                <button type="button" class="btn btn-primary btn-sm" onclick={() => find()} disabled={busy === "find" || busy === "setup"}>
+                  {$t("global_dl.load_course")}
+                </button>
+              {/if}
+              {#if platformLibraryUrl(activePlatformId)}
+                <button type="button" class="btn btn-secondary btn-sm" onclick={() => openPlatformLibrary(activePlatformId)} disabled={busy === "find" || busy === "setup"}>
+                  {$t("global_dl.browse_my_courses")}
+                </button>
+              {/if}
+            </div>
+          </div>
+        {:else if detectedUrlPlatform || selectedPlatform}
+          <div class="session-bar" role="status">
+            <div class="session-copy">
+              <PlatformLogo id={activePlatformId} name={activePlatformLabel} size={22} rounded="sm" />
+              <span>{$t("global_dl.session_not_signed_in", { name: activePlatformLabel })}</span>
+            </div>
+            <div class="session-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick={() => signInPlatform(activePlatformId)} disabled={busy === "window"}>
+                {$t("global_dl.sign_in_platform", { name: activePlatformLabel })}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick={useBrowserSession} disabled={syncingSession}>
+                {$t("global_dl.session_use_browser")}
+              </button>
+            </div>
+          </div>
+        {/if}
+      {/if}
 
       {#if !browserOpen && installed.length === 0}
         <p class="hint">{$t("global_dl.no_browser_hint")}</p>
@@ -703,11 +1036,25 @@
     </form>
   </SpotlightCard>
 
-  {#if !resolved && busy !== "find"}
+  {#if !resolved && busy !== "find" && busy !== "setup"}
     <ConnectorHint url={urlInput} offerOnly />
   {/if}
 
-  {#if loginOpen}
+  {#if cloudflareOpen && resolved?.fallback_reason !== "cloudflare_blocked"}
+    <section class="card callout" role="alert">
+      <h2>{$t("global_dl.cloudflare_title")}</h2>
+      <p>{$t("global_dl.cloudflare_body")}</p>
+      <div class="row">
+        <button type="button" class="btn btn-primary btn-sm" onclick={() => find(true)} disabled={busy === "find"}>
+          {$t("global_dl.cloudflare_continue")}
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick={() => showWindow(resolvedUrl || normalizeUrl(urlInput))} disabled={busy === "window"}>
+          {$t("global_dl.show_window")}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (cloudflareOpen = false)}>{$t("global_dl.close")}</button>
+      </div>
+    </section>
+  {:else if loginOpen}
     <section class="card callout" aria-live="polite">
       <h2>{$t("global_dl.login_title")}</h2>
       <p>{$t("global_dl.login_hint")}</p>
@@ -766,7 +1113,7 @@
     </section>
   {/if}
 
-  {#if errorRaw}
+  {#if errorRaw && !cloudflareOpen}
     <section class="card error" role="alert">
       <h2>{$t(`omnibox.err.${errorKind}.title`)}</h2>
       <p>{errorKind === "generic" ? $t("global_dl.error_body") : errorKind === "login" ? $t("global_dl.error_login") : $t(`omnibox.err.${errorKind}.body`)}</p>
@@ -786,35 +1133,146 @@
     </section>
   {/if}
 
-  {#if busy === "find"}
-    <section class="card loading" role="status" aria-live="polite">
-      <span class="spinner" aria-hidden="true"></span>
-      <span>{$t("global_dl.finding")}</span>
+  {#if busy === "setup" || busy === "find"}
+    <section class="card loading-stage" role="status" aria-live="polite">
+      <LoopMascot variant="analyzing" size={76} />
+      <div class="loading-copy">
+        <strong>
+          {busy === "setup" && setupPlatformName
+            ? $t("global_dl.setting_up_platform", { name: setupPlatformName })
+            : $t("global_dl.finding")}
+        </strong>
+        <span class="note">{urlInput.trim()}</span>
+      </div>
     </section>
   {:else if resolved}
-    {#if downloadable.length === 0}
-      <section class="card">
-        <h2 class="sub">{$t("global_dl.empty_title")}</h2>
-        <p class="hint">{$t("global_dl.empty_try")}</p>
-        {@render emptyTips()}
+    {#if resolved.fallback_reason === "helper_not_installed" && resolved.suggested_connector}
+      {@const suggestedId = resolved.suggested_connector}
+      {@const suggestedName = connectorName(suggestedId)}
+      <section class="card recovery-card" role="status">
+        <PlatformLogo id={suggestedId} name={suggestedName} size={44} rounded="lg" />
+        <div class="recovery-copy">
+          <h2>{$t("global_dl.recovery_install_title", { name: suggestedName })}</h2>
+          <p>{$t("global_dl.recovery_install_body", { name: suggestedName })}</p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-primary btn-sm" onclick={() => installSuggestedAndRetry(suggestedId)} disabled={!!busy}>
+            {$t("global_dl.recovery_install_cta", { name: suggestedName })}
+          </button>
+        </div>
       </section>
+    {:else if resolved.fallback_reason === "url_not_matched_by_helper"}
+      {@const helperId = resolved.suggested_connector ?? detectedUrlPlatform ?? activePlatformId}
+      {@const helperName = connectorName(helperId)}
+      {@const libUrl = platformLibraryUrl(helperId)}
+      <section class="card recovery-card" role="status">
+        <PlatformLogo id={helperId} name={helperName} size={44} rounded="lg" />
+        <div class="recovery-copy">
+          <h2>{$t("global_dl.recovery_unmatched_title", { name: helperName })}</h2>
+          <p>{$t("global_dl.recovery_unmatched_body", { name: helperName })}</p>
+        </div>
+        <div class="row">
+          {#if libUrl}
+            <button type="button" class="btn btn-primary btn-sm" onclick={() => openPlatformLibrary(helperId)} disabled={!!busy}>
+              {$t("global_dl.recovery_open_my_courses", { name: helperName })}
+            </button>
+          {/if}
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => showWindow(resolvedUrl || normalizeUrl(urlInput))} disabled={!!busy}>
+            {$t("global_dl.show_window")}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (resolved = null)}>
+            {$t("global_dl.close")}
+          </button>
+        </div>
+      </section>
+    {:else if resolved.fallback_reason === "cloudflare_blocked"}
+      <section class="card recovery-card" role="alert">
+        <LoopMascot variant="error" size={64} />
+        <div class="recovery-copy">
+          <h2>{$t("global_dl.cloudflare_title")}</h2>
+          <p>{$t("global_dl.cloudflare_body")}</p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-primary btn-sm" onclick={() => find(true)} disabled={!!busy}>
+            {$t("global_dl.cloudflare_continue")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => showWindow(resolvedUrl || normalizeUrl(urlInput))} disabled={!!busy}>
+            {$t("global_dl.show_window")}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            onclick={() => {
+              cloudflareOpen = false;
+              resolved = null;
+            }}
+          >
+            {$t("global_dl.close")}
+          </button>
+        </div>
+      </section>
+    {:else if isImagesOnlyFallback}
+      <section class="card recovery-card" role="status">
+        <LoopMascot variant="unsupported" size={68} />
+        <div class="recovery-copy">
+          <h2>{$t("global_dl.images_only_title")}</h2>
+          <p>{$t("global_dl.images_only_body")}</p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-primary btn-sm" onclick={loginSite} disabled={!!busy}>
+            {$t("global_dl.images_only_signin")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => showWindow(resolvedUrl || normalizeUrl(urlInput))} disabled={!!busy}>
+            {$t("global_dl.show_window")}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showRawImages = !showRawImages)} aria-expanded={showRawImages}>
+            {showRawImages
+              ? $t("global_dl.images_only_hide")
+              : $t("global_dl.images_only_show", { count: downloadable.length })}
+          </button>
+        </div>
+      </section>
+      {#if showRawImages && focusedCourse}
+        <CourseCurriculum
+          course={focusedCourse}
+          connectorId={resolved.connector}
+          connectorLabel=""
+          {selected}
+          {collapsed}
+          {outDir}
+          bind:maxHeight
+          busy={busy === "download"}
+          showBack={false}
+          onToggleNode={toggle}
+          onToggleCollapse={toggleCollapse}
+          onSelectAll={() => (selected = new Set(leafIds(focusedCourse!)))}
+          onSelectNone={() => (selected = new Set())}
+          onSelectIds={(ids) => (selected = new Set(ids))}
+          onExpandAll={() => (collapsed = new Set())}
+          onCollapseAll={() => (collapsed = new Set(collectAllFolderIds(focusedCourse!)))}
+          onPickOutDir={pickOutDir}
+          onDownload={downloadFocused}
+        />
+      {/if}
     {:else if libraryMode && !focusedCourse}
       <section class="library">
         <header class="library-head">
           <div class="library-id">
             {#if resolved.connector}
               <PlatformLogo id={resolved.connector} name={connectorName(resolved.connector)} size={40} rounded="lg" />
+            {:else}
+              <LoopMascot variant="success" size={48} />
             {/if}
             <div class="library-copy">
               <h2>{resolved.tree.title}</h2>
               <span class="note">
                 {resolved.connector ? $t("global_dl.via_connector", { name: connectorName(resolved.connector) }) : $t("global_dl.via_page")}
-                · {$t("global_dl.courses_count", { count: (resolved.tree.children ?? []).filter((c) => !!c.children?.length).length })}
+                · {$t("global_dl.courses_count", { count: libraryEntries(resolved.tree).length })}
               </span>
             </div>
           </div>
           <div class="library-actions">
-            {#if (resolved.tree.children ?? []).length > 4}
+            {#if libraryEntries(resolved.tree).length > 4}
               <input
                 class="course-search"
                 type="search"
@@ -824,14 +1282,16 @@
                 spellcheck="false"
               />
             {/if}
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              onclick={() => startJob(resolved!.tree, downloadable, outDir, maxHeight)}
-              disabled={busy === "download"}
-            >
-              {$t("global_dl.download_all", { count: downloadable.length })}
-            </button>
+            {#if !libraryHasLazy && downloadable.length > 0}
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onclick={() => startJob(resolved!.tree, downloadable, outDir, maxHeight)}
+                disabled={busy === "download"}
+              >
+                {$t("global_dl.download_all", { count: downloadable.length })}
+              </button>
+            {/if}
           </div>
         </header>
 
@@ -840,12 +1300,18 @@
             <CourseCard
               {course}
               connectorId={resolved.connector}
-              busy={busy === "download"}
+              busy={busy === "download" || busy === "find"}
               onInspect={inspectCourse}
               onDownload={downloadCourse}
             />
           {/each}
         </div>
+      </section>
+    {:else if downloadable.length === 0}
+      <section class="card">
+        <h2 class="sub">{$t("global_dl.empty_title")}</h2>
+        <p class="hint">{$t("global_dl.empty_try")}</p>
+        {@render emptyTips()}
       </section>
     {:else if focusedCourse}
       {#if onlyWholePage}
@@ -854,6 +1320,10 @@
           {@render emptyTips()}
         </details>
       {/if}
+      <div class="loaded-banner">
+        <LoopMascot variant="success" size={56} />
+        <span class="note">{$t("global_dl.course_ready_hint")}</span>
+      </div>
       <CourseCurriculum
         course={focusedCourse}
         connectorId={resolved.connector}
@@ -862,13 +1332,16 @@
         {collapsed}
         {outDir}
         bind:maxHeight
+        {captionFormat}
         busy={busy === "download"}
-        showBack={libraryMode}
-        onBack={() => (activeCourseId = null)}
+        showBack={libraryMode || !!libraryReturn}
+        onBack={backToLibrary}
+        onCaptionFormatChange={updateCaptionFormat}
         onToggleNode={toggle}
         onToggleCollapse={toggleCollapse}
         onSelectAll={() => (selected = new Set(leafIds(focusedCourse!)))}
         onSelectNone={() => (selected = new Set())}
+        onSelectIds={(ids) => (selected = new Set(ids))}
         onExpandAll={() => (collapsed = new Set())}
         onCollapseAll={() => (collapsed = new Set(collectAllFolderIds(focusedCourse!)))}
         onPickOutDir={pickOutDir}
@@ -887,20 +1360,44 @@
       </div>
     {/if}
   {:else if !jobs.length}
-    <ol class="how-strip" aria-label={$t("global_dl.steps_title") as string}>
-      <li class="how-card">
-        <span class="how-step" aria-hidden="true">1</span>
-        <strong>{$t("global_dl.step_pick_platform")}</strong>
-      </li>
-      <li class="how-card">
-        <span class="how-step" aria-hidden="true">2</span>
-        <strong>{$t("global_dl.step_sign_in_short")}</strong>
-      </li>
-      <li class="how-card">
-        <span class="how-step" aria-hidden="true">3</span>
-        <strong>{$t("global_dl.step_download_short")}</strong>
-      </li>
-    </ol>
+    <section class="empty-stage">
+      <div class="empty-hero">
+        <LoopMascot variant="idle" size={88} />
+        <div class="empty-copy">
+          <h2>{$t("global_dl.quick_start_title")}</h2>
+          <p>{$t("global_dl.quick_start_desc")}</p>
+          <div class="quick-platforms">
+            {#each FEATURED_PLATFORMS as pid (pid)}
+              <button
+                type="button"
+                class="quick-platform-btn"
+                class:active={activePlatformId === pid}
+                onclick={() => openPlatformLibrary(pid)}
+                disabled={!!busy}
+              >
+                <PlatformLogo id={pid} name="" size={22} rounded="sm" />
+                <span>{platformName(pid)}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      </div>
+
+      <ol class="how-strip" aria-label={$t("global_dl.steps_title") as string}>
+        <li class="how-card">
+          <span class="how-step" aria-hidden="true">1</span>
+          <strong>{$t("global_dl.step_pick_platform")}</strong>
+        </li>
+        <li class="how-card">
+          <span class="how-step" aria-hidden="true">2</span>
+          <strong>{$t("global_dl.step_sign_in_short")}</strong>
+        </li>
+        <li class="how-card">
+          <span class="how-step" aria-hidden="true">3</span>
+          <strong>{$t("global_dl.step_download_short")}</strong>
+        </li>
+      </ol>
+    </section>
   {/if}
 
   {#if jobs.length}
@@ -916,10 +1413,13 @@
           {@const finished = j.done + j.skipped + j.drm + j.failed + j.handed_off}
           {@const pct = j.total ? Math.round((finished / j.total) * 100) : 0}
           {@const failedItems = j.items.filter((i) => i.status === "failed")}
+          {@const speed = jobSpeeds[j.id] ?? 0}
           <li class="job">
             <div class="job-row">
               <span class="tab-title" title={j.title}>{j.title}</span>
-              <span class="note">{$t("global_dl.job_progress", { finished, total: j.total })}{j.bytes ? ` · ${bytes(j.bytes)}` : ""}</span>
+              <span class="note tabular">
+                {$t("global_dl.job_progress", { finished, total: j.total })}{j.bytes ? ` · ${bytes(j.bytes)}` : ""}{speed > 0 && j.status === "running" ? ` · ${bytes(speed)}/s` : ""}
+              </span>
               <span class="pill" class:pill-on={j.status === "done"} class:pill-fail={j.status === "failed" || j.status === "partial"}>
                 {statusLabel(j.status)}
               </span>
@@ -932,11 +1432,11 @@
             <div class="job-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={j.title}>
               <div class="job-bar-fill" class:job-bar-active={j.status === "running"} style:width="{pct}%"></div>
             </div>
-            <div class="note">
+            <div class="note tabular">
               {$t("global_dl.job_summary", { done: j.done, skipped: j.skipped, handed: j.handed_off, drm: j.drm, failed: j.failed })}
             </div>
             {#each j.items.filter((i) => i.status === "active") as a (a.id)}
-              <div class="note">↓ {a.title} {bytes(a.bytes)}</div>
+              <div class="note tabular">{a.title}{a.bytes ? ` · ${bytes(a.bytes)}` : ""}</div>
             {/each}
             {#each failedItems as f (f.id)}
               <div class="fail">
@@ -956,7 +1456,7 @@
                 {#if j.handed_off > 0}
                   <a class="btn btn-secondary btn-sm" href="/downloads">{$t("global_dl.see_in_downloads")}</a>
                 {/if}
-                {#if failedItems.length > 1 && jobOrigins[j.id]}
+                {#if failedItems.length > 0 && jobOrigins[j.id]}
                   <button type="button" class="btn btn-ghost btn-sm" onclick={() => retryItems(j, failedItems.map((f) => f.id))}>
                     {$t("global_dl.retry_failed")}
                   </button>
@@ -1033,8 +1533,12 @@
                     <button type="button" class="btn btn-ghost btn-sm" onclick={() => (sniffTab = sniffTab === tab.id ? null : tab.id)} aria-pressed={sniffTab === tab.id}>
                       {$t("global_dl.media")} {sniffed.filter((s) => s.tab_id === tab.id).length}
                     </button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("focus", tab)} aria-label={$t("global_dl.focus") as string} title={$t("global_dl.focus") as string}>↗</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("close", tab)} aria-label={$t("global_dl.close_tab") as string} title={$t("global_dl.close_tab") as string}>✕</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("focus", tab)} aria-label={$t("global_dl.focus") as string} title={$t("global_dl.focus") as string}>
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5" /></svg>
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={() => tabAction("close", tab)} aria-label={$t("global_dl.close_tab") as string} title={$t("global_dl.close_tab") as string}>
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                    </button>
                   </div>
                 </li>
               {/each}
@@ -1060,7 +1564,7 @@
                 <li>
                   <span class="kind kind-{s.kind}">{kindLabel(s.kind)}</span>
                   <span class="sniff-url" title={s.url}>{shortUrl(s.url)}</span>
-                  <span class="size">{bytes(s.size)}</span>
+                  <span class="size tabular">{bytes(s.size)}</span>
                   <button type="button" class="btn btn-secondary btn-sm" onclick={() => downloadSniffed(s)}>{$t("global_dl.download")}</button>
                 </li>
               {/each}
@@ -1098,48 +1602,24 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    padding: var(--space-5) var(--space-6) var(--space-7);
+    padding-block: var(--space-3) var(--space-7);
+    padding-inline: var(--page-pad-x, var(--space-6));
     max-width: 1120px;
-    margin: 0 auto;
+    margin-inline: auto;
     width: 100%;
     box-sizing: border-box;
   }
 
-  .gd-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .gd-head-copy {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .gd-head h1 {
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-    letter-spacing: var(--track-tight);
-    margin: 0;
-  }
-
-  .gd-head p {
-    margin: 2px 0 0;
-    color: var(--text-dim);
-    font-size: var(--text-sm);
-  }
-
-  .gd-head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 
   .live-dot {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: var(--radius-full);
     background: var(--success);
+    flex-shrink: 0;
   }
 
   .hero {
@@ -1183,9 +1663,9 @@
     width: 100%;
     height: 40px;
     padding-inline: 38px 34px;
-    border-radius: var(--radius-md);
+    border-radius: var(--input-radius, var(--radius-md));
     border: var(--hairline, 1px) solid var(--input-border, var(--content-border));
-    background: var(--bg);
+    background: var(--surface-sunken, var(--bg));
     color: var(--text);
     font-size: var(--text-base);
     transition: border-color var(--duration-fast) var(--ease-out);
@@ -1217,6 +1697,7 @@
     }
   }
 
+  .input-clear:focus-visible,
   .input-wrap input:focus-visible,
   .urlbar input:focus-visible,
   .course-search:focus-visible {
@@ -1228,7 +1709,7 @@
   .hero-btn {
     flex-shrink: 0;
     height: 40px;
-    padding: 0 20px;
+    padding-inline: 20px;
   }
 
   .hero-actions {
@@ -1242,11 +1723,11 @@
     align-items: center;
     gap: 6px;
     height: 28px;
-    padding: 0 11px;
+    padding-inline: 11px;
     border-radius: var(--radius-full);
     border: var(--hairline, 1px) solid var(--content-border);
     background: color-mix(in srgb, var(--fill-2) 60%, transparent);
-    color: var(--text-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     font-weight: 500;
     cursor: pointer;
@@ -1254,7 +1735,7 @@
   }
 
   .chip-btn--ok {
-    border-color: color-mix(in srgb, var(--success) 38%, transparent);
+    border-color: color-mix(in srgb, var(--success) 42%, transparent);
     color: var(--text);
   }
 
@@ -1265,6 +1746,11 @@
     }
   }
 
+  .chip-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
   .chip-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -1273,6 +1759,189 @@
   .chip-btn svg {
     width: 13px;
     height: 13px;
+  }
+
+  .session-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken, var(--fill-1));
+    border: var(--hairline, 1px) solid var(--content-border);
+  }
+
+  .session-bar--ok {
+    background: color-mix(in srgb, var(--success) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--success) 32%, transparent);
+  }
+
+  .session-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .loading-stage {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .loading-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .loading-copy strong {
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .loading-copy .note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .recovery-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4);
+  }
+
+  .recovery-copy {
+    flex: 1 1 240px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .recovery-copy h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: var(--display-weight, 600);
+    color: var(--text);
+  }
+
+  .recovery-copy p {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  .loaded-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
+  }
+
+  .empty-stage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .empty-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
+  }
+
+  .empty-copy {
+    flex: 1 1 260px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .empty-copy h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: var(--display-weight, 600);
+    color: var(--text);
+  }
+
+  .empty-copy p {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    max-width: 58ch;
+  }
+
+  .quick-platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-block-start: var(--space-1);
+  }
+
+  .quick-platform-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 36px;
+    padding-inline: 10px 14px;
+    border-radius: var(--btn-radius, var(--radius-md));
+    border: var(--hairline, 1px) solid var(--content-border);
+    background: var(--pane-bg, var(--bg));
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .quick-platform-btn:hover:not(:disabled) {
+      background: var(--surface-hi, var(--fill-1));
+      border-color: var(--border-strong, var(--accent));
+    }
+  }
+
+  .quick-platform-btn:active:not(:disabled) {
+    transform: scale(var(--btn-press-scale, 0.98));
+  }
+
+  .quick-platform-btn.active {
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--content-border));
+  }
+
+  .quick-platform-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .how-strip {
@@ -1303,7 +1972,7 @@
   .how-card strong {
     font-size: var(--text-sm);
     font-weight: 500;
-    color: var(--text-dim);
+    color: var(--text-muted);
     line-height: 1.4;
   }
 
@@ -1318,7 +1987,7 @@
     font-size: var(--text-xs);
     font-weight: 700;
     background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    color: var(--accent-text);
+    color: var(--accent-text, var(--accent));
     border: var(--hairline, 1px) solid color-mix(in srgb, var(--accent) 32%, transparent);
   }
 
@@ -1347,7 +2016,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--text-lg);
-    font-weight: 600;
+    font-weight: var(--display-weight, 600);
   }
 
   .library-actions {
@@ -1360,7 +2029,7 @@
   .course-search {
     width: 210px;
     height: var(--control-h, 28px);
-    padding: 0 10px;
+    padding-inline: 10px;
     border-radius: var(--radius-md);
     border: var(--hairline, 1px) solid var(--content-border);
     background: var(--surface);
@@ -1414,7 +2083,7 @@
   .error p {
     margin: 0 0 var(--space-3);
     font-size: var(--text-sm);
-    color: var(--text-dim);
+    color: var(--text-muted);
   }
 
   .row {
@@ -1456,24 +2125,16 @@
   }
 
   .details {
-    margin-top: var(--space-2);
+    margin-block-start: var(--space-2);
     font-size: var(--text-xs);
     color: var(--text-dim);
   }
 
   .details code {
     display: block;
-    margin-top: var(--space-1);
+    margin-block-start: var(--space-1);
     white-space: pre-wrap;
     word-break: break-word;
-  }
-
-  .loading {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    font-size: var(--text-sm);
-    padding: var(--space-4);
   }
 
   .hint {
@@ -1491,7 +2152,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    margin: var(--space-2) 0 0;
+    margin-block: var(--space-2) 0;
   }
 
   .tips li {
@@ -1536,12 +2197,17 @@
   }
 
   .advanced summary::before {
-    content: "▸";
-    color: var(--text-dim);
+    content: "";
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    background: var(--text-dim);
+    clip-path: polygon(25% 10%, 80% 50%, 25% 90%);
+    transition: transform var(--duration-fast) var(--ease-out);
   }
 
   .advanced[open] summary::before {
-    content: "▾";
+    transform: rotate(90deg);
   }
 
   .advanced summary:focus-visible {
@@ -1558,7 +2224,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    margin-top: var(--space-3);
+    margin-block-start: var(--space-3);
   }
 
   .sr-only {
@@ -1589,7 +2255,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin-bottom: var(--space-2);
+    margin-block-end: var(--space-2);
   }
 
   .card-head h2 {
@@ -1626,13 +2292,13 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 6px 0;
-    border-top: var(--hairline, 1px) solid var(--content-border);
+    padding-block: 6px;
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
   }
 
   .tabs li:first-child,
   .connectors li:first-child {
-    border-top: none;
+    border-block-start: none;
   }
 
   .tab-copy {
@@ -1672,7 +2338,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 4px 0;
+    padding-block: 4px;
     font-size: var(--text-xs);
   }
 
@@ -1699,11 +2365,11 @@
   .kind-hls,
   .kind-dash,
   .kind-video {
-    background: color-mix(in srgb, var(--blue) 18%, transparent);
+    background: color-mix(in srgb, var(--blue, var(--info)) 18%, transparent);
   }
 
   .kind-subtitle {
-    background: color-mix(in srgb, var(--purple) 18%, transparent);
+    background: color-mix(in srgb, var(--purple, var(--accent)) 18%, transparent);
   }
 
   .kind-file,
@@ -1727,12 +2393,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: var(--space-3) 0;
-    border-top: var(--hairline, 1px) solid var(--content-border);
+    padding-block: var(--space-3);
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
   }
 
   .job:first-child {
-    border-top: none;
+    border-block-start: none;
   }
 
   .job-row {
@@ -1758,11 +2424,11 @@
     height: 100%;
     border-radius: var(--radius-full);
     background: var(--accent);
-    transition: width 220ms ease;
+    transition: width 220ms var(--ease-out, ease);
   }
 
   .job-bar-active {
-    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff), var(--accent));
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 62%, var(--pane-bg, white)), var(--accent));
     background-size: 200% 100%;
     animation: job-flow 1.4s linear infinite;
   }
@@ -1779,5 +2445,16 @@
     gap: var(--space-2);
     font-size: var(--text-xs);
     color: var(--error);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .job-bar-active {
+      animation: none;
+    }
+    .quick-platform-btn,
+    .chip-btn,
+    .advanced summary::before {
+      transition: none;
+    }
   }
 </style>

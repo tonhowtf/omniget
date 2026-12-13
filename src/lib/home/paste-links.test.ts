@@ -40,6 +40,21 @@ describe("linkKey", () => {
 });
 
 describe("linksFromPaste", () => {
+  it.each([
+    "/tmp/Meu arquivo.torrent",
+    String.raw`C:\Users\Public\My downloads\Film one.TORRENT`,
+    String.raw`\\server\http files\Film one.torrent`,
+  ])("keeps the entire local torrent path %s", (path) => {
+    expect(linksFromPaste(path)).toEqual([path]);
+    expect(singleLinkInShareText(path)).toBeNull();
+  });
+
+  it("keeps distinct torrent paths and links in a batch", () => {
+    const paths = ["/tmp/Film one.torrent", "/tmp/Film two.torrent", "https://example.org/file.torrent"];
+    expect(linksFromPaste(paths.join("\n"))).toEqual(paths);
+    expect(linksFromPaste("/tmp/a.torrent /tmp/b.torrent")).toEqual(["/tmp/a.torrent", "/tmp/b.torrent"]);
+  });
+
   it("finds links in prose, lists and commas, cleaned and once each", () => {
     const text = [
       "Watch this: https://youtu.be/aqz-KE-bpKQ?si=zz, and (https://video.blender.org/w/abc).",

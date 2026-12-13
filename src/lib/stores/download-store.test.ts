@@ -33,6 +33,14 @@ function item(id: number, statusType: string, error?: string) {
 }
 
 describe("download-store", () => {
+  it("keeps queued rows in the order reported after a keyboard move or drag", () => {
+    store.syncQueueState([item(1, "Queued"), item(2, "Active"), item(3, "Queued")]);
+    store.syncQueueState([item(3, "Queued"), item(2, "Active"), item(1, "Queued")]);
+    const rows = [...store.getDownloads().values()];
+    expect(rows.filter((row) => row.status === "queued").map((row) => row.id)).toEqual([3, 1]);
+    expect(store.getCounts().active).toBe(1);
+  });
+
   it("counts both completed and errored downloads in getFinishedCount", () => {
     store.syncQueueState([
       item(1, "Complete"),

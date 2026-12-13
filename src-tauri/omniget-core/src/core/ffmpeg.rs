@@ -1,23 +1,27 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 
-static FFMPEG_AVAILABLE_CACHE: std::sync::RwLock<Option<bool>> = std::sync::RwLock::new(None);
+static FFMPEG_AVAILABLE_CACHE: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+fn cached_ffmpeg_available(path: Option<&Path>) -> bool {
+    path.is_some_and(Path::is_file)
+}
 
 pub async fn is_ffmpeg_available() -> bool {
     if let Ok(cache) = FFMPEG_AVAILABLE_CACHE.read() {
-        if let Some(val) = *cache {
-            return val;
+        if cached_ffmpeg_available(cache.as_deref()) {
+            return true;
         }
     }
-    let available = crate::core::dependencies::find_tool("ffmpeg")
-        .await
-        .is_some();
+    let Some(path) = crate::core::dependencies::find_tool("ffmpeg").await else {
+        return false;
+    };
     if let Ok(mut cache) = FFMPEG_AVAILABLE_CACHE.write() {
-        *cache = Some(available);
+        *cache = Some(path);
     }
-    available
+    true
 }
 
 pub fn reset_ffmpeg_available_cache() {
@@ -483,4 +487,21 @@ async fn download_thumbnail(
     }
 
     Ok(thumb_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cached_ffmpeg_available;
+
+    #[test]
+    fn availability_rechecks_misses_and_removed_binaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ffmpeg");
+        assert!(!cached_ffmpeg_available(None));
+        assert!(!cached_ffmpeg_available(Some(&path)));
+        std::fs::write(&path, b"ffmpeg").unwrap();
+        assert!(cached_ffmpeg_available(Some(&path)));
+        std::fs::remove_file(&path).unwrap();
+        assert!(!cached_ffmpeg_available(Some(&path)));
+    }
 }

@@ -45,5 +45,72 @@
   "telegram": [
     ".telegram.org",
     ".t.me"
+  ],
+  "udemy": [
+    ".udemy.com",
+    ".udemycdn.com"
+  ],
+  "hotmart": [
+    ".hotmart.com",
+    ".hotmart.club"
+  ],
+  "courseflix": [
+    ".courseflix.net"
+  ],
+  "kiwify": [
+    ".kiwify.com.br",
+    ".kiwify.com"
+  ],
+  "eduzz": [
+    ".eduzz.com",
+    ".nutror.com"
+  ],
+  "memberkit": [
+    ".memberkit.com.br"
+  ],
+  "teachable": [
+    ".teachable.com"
+  ],
+  "thinkific": [
+    ".thinkific.com"
+  ],
+  "kajabi": [
+    ".kajabi.com",
+    ".mykajabi.com"
+  ],
+  "coursera": [
+    ".coursera.org"
+  ],
+  "pandavideo": [
+    ".pandavideo.com.br"
+  ],
+  "bunny": [
+    ".bunnycdn.com",
+    ".mediadelivery.net"
+  ],
+  "wistia": [
+    ".wistia.com",
+    ".wistia.net"
+  ],
+  "loom": [
+    ".loom.com"
+  ],
+  "cloudflarestream": [
+    ".cloudflarestream.com"
+  ],
+  "gumroad": [
+    ".gumroad.com"
+  ],
+  "patreon": [
+    ".patreon.com"
+  ],
+  "podia": [
+    ".podia.com"
+  ],
+  "skool": [
+    ".skool.com"
+  ],
+  "rocketseat": [
+    ".rocketseat.com.br"
   ]
 }

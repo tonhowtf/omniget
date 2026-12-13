@@ -382,7 +382,7 @@ async fn handle_jsonrpc(
                 )
                     .into_response();
             }
-            let mut results = Vec::with_capacity(calls.len().min(MAX_SUBCALLS));
+            let mut results = Vec::with_capacity(MAX_SUBCALLS);
             for call in calls.into_iter().take(MAX_SUBCALLS) {
                 results.push(dispatch_single(&state, call, &mut budget, &mut throttled).await);
             }

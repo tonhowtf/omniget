@@ -154,7 +154,7 @@ where
     let key = key.to_string();
     if cfg!(target_os = "macos") {
         if named_stores_available() {
-            return builder.data_store_identifier(store_id(&key));
+            return builder.profile_identifier(store_id(&key));
         }
         return if scope == Scope::Isolated {
             builder.incognito(true)

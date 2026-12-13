@@ -207,11 +207,11 @@ export function getAggregateSpeedHistory(): SpeedPoint[] {
 const FLUSH_MAX_WAIT_MS = 250;
 
 function scheduleFlush() {
-  updateAggregateBatch();
   if (flushScheduled) return;
   flushScheduled = true;
   onFrameOrAfter(() => {
     flushScheduled = false;
+    updateAggregateBatch();
     sampleAggregateSpeed(Date.now());
     downloads = new Map(downloads);
   }, FLUSH_MAX_WAIT_MS);
@@ -428,6 +428,8 @@ export function syncQueueState(items: QueueItemInfo[]) {
 
     const effectiveSpeed = (dlStatus === "downloading" || dlStatus === "seeding") ? speed : 0;
 
+    // WHY: Updating an existing Map key keeps its old position after a queue reorder.
+    if (dlStatus === "queued") downloads.delete(qi.id);
     downloads.set(qi.id, {
       kind: "generic",
       id: qi.id,

@@ -4,6 +4,7 @@
   import { downloadDir } from "@tauri-apps/api/path";
   import { t } from "$lib/i18n";
   import * as api from "$lib/transfer/api";
+  import { confirmationFocus } from "$lib/confirmation-focus";
   import {
     childPath,
     crumbs,
@@ -55,7 +56,7 @@
   let saveDir = $state("");
   let newFolder = $state<string | null>(null);
   let renaming = $state<{ name: string; to: string } | null>(null);
-  let pendingDelete = $state<RemoteEntry | null>(null);
+  let pendingDelete = $state.raw<{ entry: RemoteEntry; trigger: HTMLButtonElement } | null>(null);
   let deleting = $state(false);
   let jobs = $state<Job[]>([]);
 
@@ -245,21 +246,23 @@
     void manage(() => api.rename(target, path, to));
   }
 
-  async function askDelete(entry: RemoteEntry) {
+  async function askDelete(entry: RemoteEntry, trigger: HTMLButtonElement) {
     if (!selected || !listing) return;
+    const serial = loadSerial;
     error = null;
     try {
       await api.remove({ server: selected }, childPath(listing.path, entry.name), false);
-      pendingDelete = entry;
+      if (serial !== loadSerial || !trigger.isConnected || pendingDelete) return;
+      pendingDelete = { entry, trigger };
     } catch (e) {
-      error = api.parseError(e);
+      if (serial === loadSerial && trigger.isConnected) error = api.parseError(e);
     }
   }
 
   async function confirmDelete() {
     if (!selected || !listing || !pendingDelete || deleting) return;
     const target = { server: selected };
-    const path = childPath(listing.path, pendingDelete.name);
+    const path = childPath(listing.path, pendingDelete.entry.name);
     deleting = true;
     await manage(() => api.remove(target, path, true));
     deleting = false;
@@ -531,7 +534,7 @@
                             <button type="button" class="btn btn-secondary btn-sm" disabled={busy} onclick={() => download(entry)}>{$t("transfer.download")}</button>
                           {/if}
                           <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (renaming = { name: entry.name, to: entry.name })}>{$t("transfer.rename")}</button>
-                          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => askDelete(entry)}>{$t("transfer.delete")}</button>
+                          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={(event) => askDelete(entry, event.currentTarget)}>{$t("transfer.delete")}</button>
                         </td>
                       </tr>
                     {/each}
@@ -609,16 +612,19 @@
 </DevShell>
 
 {#if pendingDelete}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="dialog-backdrop" onclick={(e) => e.target === e.currentTarget && !deleting && (pendingDelete = null)}>
-    <div class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="tr-delete-title" aria-describedby="tr-delete-body">
-      <h2 class="dialog-title" id="tr-delete-title">{$t("transfer.delete_title", { name: pendingDelete.name })}</h2>
+  <div
+    class="dialog-backdrop"
+    role="presentation"
+    onclick={(e) => e.target === e.currentTarget && !deleting && (pendingDelete = null)}
+    onkeydown={(e) => e.key === "Escape" && !deleting && (pendingDelete = null)}
+  >
+    <div use:confirmationFocus={pendingDelete.trigger} class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="tr-delete-title" aria-describedby="tr-delete-body">
+      <h2 class="dialog-title" id="tr-delete-title">{$t("transfer.delete_title", { name: pendingDelete.entry.name })}</h2>
       <div class="dialog-body" id="tr-delete-body">
-        <p>{pendingDelete.kind === "dir" ? $t("transfer.delete_dir_body") : $t("transfer.delete_file_body")}</p>
+        <p>{pendingDelete.entry.kind === "dir" ? $t("transfer.delete_dir_body") : $t("transfer.delete_file_body")}</p>
       </div>
       <div class="dialog-actions">
-        <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" class="btn btn-secondary" disabled={deleting} onclick={() => (pendingDelete = null)} autofocus>{$t("common.cancel")}</button>
+        <button type="button" class="btn btn-secondary" disabled={deleting} onclick={() => (pendingDelete = null)}>{$t("common.cancel")}</button>
         <button type="button" class="btn btn-destructive" disabled={deleting} onclick={confirmDelete}>
           {#if deleting}<span class="spinner" aria-hidden="true"></span>{/if}
           {$t("transfer.delete")}

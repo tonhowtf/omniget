@@ -20,22 +20,37 @@
   function open(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    if (e.shiftKey && url) {
+      openLinkInPortal(engine, node.id);
+      return;
+    }
     if (/^https?:\/\//i.test(url)) void openUrl(url).catch(() => {});
   }
 
-  function dbl(e: MouseEvent) {
-    if (!e.shiftKey || !url) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openLinkInPortal(engine, node.id);
+  function onUrlKey(e: KeyboardEvent) {
+    if (e.shiftKey && e.key === "Enter" && url) {
+      e.preventDefault();
+      e.stopPropagation();
+      openLinkInPortal(engine, node.id);
+    }
+  }
+
+  function dblOpenPortal(el: HTMLElement) {
+    const handler = (e: MouseEvent) => {
+      if (!e.shiftKey || !url) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openLinkInPortal(engine, node.id);
+    };
+    el.addEventListener("dblclick", handler);
+    return { destroy: () => el.removeEventListener("dblclick", handler) };
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="link" ondblclick={dbl}>
+<div class="link" use:dblOpenPortal>
   <div class="title">{node.title || host || $t("canvas.engine.linkEmpty", { default: "Link" })}</div>
   {#if url}
-    <button type="button" class="url" onclick={open} title={url}>{host}</button>
+    <button type="button" class="url" onclick={open} onkeydown={onUrlKey} title={url}>{host}</button>
   {/if}
 </div>
 

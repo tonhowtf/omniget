@@ -4,14 +4,25 @@
   import { startNativeAgentBridge } from "$lib/native-agent/bridge";
   onMount(() => {
     const stopHidden = syncDocumentHiddenClass();
+    document.documentElement.setAttribute("data-shell", "mac");
+    document.documentElement.setAttribute("data-platform", isMac() ? "macos" : "other");
     let disposed = false;
     let stop: (() => void) | undefined;
-    startNativeAgentBridge().then(cleanup => {
-      if (disposed) cleanup(); else stop = cleanup;
-    }).catch(() => {});
-    return () => { disposed = true; stop?.(); stopHidden(); };
+    // WHY: Defer native agent bridge setup until after first paint so boot stays instant.
+    const timer = setTimeout(() => {
+      if (disposed) return;
+      startNativeAgentBridge().then((cleanup) => {
+        if (disposed) cleanup();
+        else stop = cleanup;
+      }).catch(() => {});
+    }, 0);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      stop?.();
+      stopHidden();
+    };
   });
-  import "$lib/style/workspace-design.css";
   onMount(() => {
     setSettingsLocaleApplier(async (language) => {
       await loadTranslations(language, page.url.pathname);
@@ -41,11 +52,8 @@
   import AppToolbar from "#components/shell/AppToolbar.svelte";
   import CommandPalette from "#components/shell/CommandPalette.svelte";
   import DownloadStatusBar from "#components/download/DownloadStatusBar.svelte";
-  import MusicHost from "#components/music/MusicHost.svelte";
-  import TubeHost from "#components/tube/TubeHost.svelte";
-  import ReadHost from "#components/read/ReadHost.svelte";
   import { shellLayout } from "$lib/stores/shell-layout.svelte";
-  import { setCommandPaletteItems } from "$lib/stores/command-palette-store.svelte";
+  import { isCommandPaletteOpen, setCommandPaletteItems } from "$lib/stores/command-palette-store.svelte";
   import { accountPaletteItems, activateAccount, getAccounts } from "$lib/stores/agent-accounts-store.svelte";
   import { refreshUpdateInfo } from "$lib/stores/update-store.svelte";
   import { startClipboardMonitor, stopClipboardMonitor, onClipboardUrl } from "$lib/stores/clipboard-monitor";
@@ -53,7 +61,8 @@
   import { getChangelogVisible, initChangelog } from "$lib/stores/changelog-store.svelte";
   import { createModalTriggers } from "$lib/shell/modal-triggers.svelte";
   import { needsOnboarding } from "$lib/stores/onboarding-store.svelte";
-  import { isYtdlpAvailable, isDepsChecked, refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
+  import { getMissingEngineTools, refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
+  import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { rawTranslations, t, locale, isRtlLocale, loadTranslations } from "$lib/i18n";
   import { trayStrings } from "$lib/tray-strings";
@@ -62,6 +71,7 @@
   import { llmNotifyStrings } from "$lib/llm-notify-strings";
   import { focusPayload } from "$lib/ui-focus.svelte";
   import { get } from "svelte/store";
+  import { splitLink } from "$lib/home/plural";
   import { visibleCoreNav } from "$lib/nav-config";
   import { paletteNavEntries } from "$lib/command-palette-nav";
   import { SUPERPOWERS } from "$lib/superpowers/catalog";
@@ -94,25 +104,33 @@
   let primaryNav = $derived(allNav.filter((item) => item.group === "primary"));
   let appNav = $derived(allNav.filter((item) => item.group === "app"));
 
-  let ytdlpDismissed = $state(false);
-  let ytdlpMissing = $derived(isDepsChecked() && !isYtdlpAvailable());
+  let engineDismissed = $state(false);
+  let missingTools = $derived(getMissingEngineTools());
   let engineInstalling = $state(false);
 
   async function installEngine() {
+    if (engineInstalling) return;
     engineInstalling = true;
-    let name = "yt-dlp";
     try {
-      const deps = await invoke<{ name: string; installed: boolean }[]>("check_dependencies");
-      for (const dep of deps) {
-        if (dep.installed || (dep.name !== "yt-dlp" && dep.name !== "ffmpeg")) continue;
-        name = dep.name;
-        await invoke("install_dependency", { name });
+      const deps = await refreshEngineStatus();
+      if (!deps) {
+        showToast("error", get(t)("settings.dependencies.load_failed"));
+        return;
       }
-    } catch (e) {
-      showToast("error", get(t)("settings.dependencies.install_failed_retry", { name, msg: String(e) }) as string);
+      for (const { name, installed } of deps) {
+        if (installed) continue;
+        try {
+          await invoke("install_dependency", { name });
+        } catch (e) {
+          showToast("error", installationError(name, e, get(t), false, isMac()));
+        }
+      }
+    } catch {
+      showToast("error", get(t)("settings.dependencies.load_failed"));
+    } finally {
+      await refreshEngineStatus();
+      engineInstalling = false;
     }
-    await refreshYtdlpStatus();
-    engineInstalling = false;
   }
   let showOnboarding = $derived(needsOnboarding());
 
@@ -120,26 +138,25 @@
   let badgeLabel = $derived(counts.badge > 99 ? "99+" : String(counts.badge));
   let settings = $derived(getSettings());
 
+  let lastSyncedLocaleKey = "";
   $effect(() => {
-    const payload = trayStrings($rawTranslations, $locale);
-    invoke("sync_tray_strings", { strings: payload }).catch(() => {
-    });
-  });
-
-  $effect(() => {
-    const strings = usageTrayStrings($rawTranslations, $locale);
-    invoke("usage_tray_sync_strings", { strings }).catch(() => {});
-  });
-
-  $effect(() => {
-    const payload = agentPrompts($rawTranslations, $locale);
-    invoke("sync_llm_prompts", { prompts: payload }).catch(() => {
-    });
-  });
-
-  $effect(() => {
-    const strings = llmNotifyStrings($rawTranslations, $locale);
-    invoke("sync_llm_notify_strings", { strings }).catch(() => {});
+    const lang = $locale || "en";
+    const dict = $rawTranslations;
+    const loaded = Boolean(dict && lang in dict);
+    const key = `${lang}:${loaded}`;
+    if (!loaded || key === lastSyncedLocaleKey) return;
+    lastSyncedLocaleKey = key;
+    const timer = setTimeout(() => {
+      const trayPayload = trayStrings(dict, lang);
+      invoke("sync_tray_strings", { strings: trayPayload }).catch(() => {});
+      const usagePayload = usageTrayStrings(dict, lang);
+      invoke("usage_tray_sync_strings", { strings: usagePayload }).catch(() => {});
+      const promptPayload = agentPrompts(dict, lang);
+      invoke("sync_llm_prompts", { prompts: promptPayload }).catch(() => {});
+      const notifyPayload = llmNotifyStrings(dict, lang);
+      invoke("sync_llm_notify_strings", { strings: notifyPayload }).catch(() => {});
+    }, 0);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -202,6 +219,9 @@
     page.url.pathname.startsWith("/settings"),
   );
 
+  let MusicHost = $state<any>(null);
+  let TubeHost = $state<any>(null);
+  let ReadHost = $state<any>(null);
   let DebugPanel = $state<any>(null);
   let OnboardingWizard = $state<any>(null);
   let ChangelogDialog = $state<any>(null);
@@ -262,6 +282,16 @@
     if (modalTriggers.state.recoveryRequested && !RecoveryDialog) {
       ensureModal("recovery", () => import("#components/dialog/RecoveryDialog.svelte"), (c) => { RecoveryDialog = c; });
     }
+    const path = page.url.pathname;
+    if (path.startsWith("/music") && (settings?.music?.enabled ?? true) && !MusicHost) {
+      ensureModal("musicHost", () => import("#components/music/MusicHost.svelte"), (c) => { MusicHost = c; });
+    }
+    if (path.startsWith("/youtube") && (settings?.tube?.enabled ?? true) && !TubeHost) {
+      ensureModal("tubeHost", () => import("#components/tube/TubeHost.svelte"), (c) => { TubeHost = c; });
+    }
+    if (path.startsWith("/read") && (settings?.read?.enabled ?? true) && !ReadHost) {
+      ensureModal("readHost", () => import("#components/read/ReadHost.svelte"), (c) => { ReadHost = c; });
+    }
   });
 
   function handleExternalUrlEvent(event: Omit<ExternalUrlEvent, "id">) {
@@ -309,7 +339,18 @@
       });
     }
 
-    refreshYtdlpStatus();
+    invoke<{ reconnectRequired: boolean }>("tool_mcp_access_get").then((info) => {
+      if (disposed || !info?.reconnectRequired) return;
+      showToast("warning", $t("connect.access.reconnect_notice"), {
+        persistent: true,
+        actions: [{
+          label: $t("settings.agents.connect_title"),
+          onClick: () => goto("/settings?tab=ai&section=connect"),
+        }],
+      });
+    }).catch(() => {});
+
+    void refreshEngineStatus();
     refreshUpdateInfo();
     initChangelog();
 
@@ -358,20 +399,30 @@
     const tt = get(t);
     const group = tt("command_palette.group_nav");
     const everyNav = visibleCoreNav({ worldEnabled: getSettings()?.world?.enabled ?? true });
+    const toolsGroup = tt("nav.superpowers");
     const entries = paletteNavEntries(everyNav, SUPERPOWERS, superpowerEnabled);
+    entries.splice(1, 0, {
+      id: "nav-mcp",
+      href: "/settings?tab=ai&section=connect",
+      icon: "settings",
+      label: splitLink(tt("home.mcp_hint")).link || tt("settings.agents.connect_title"),
+      keywords: "mcp model context protocol server servidor local claude code codex cursor gemini cli agent agente connect conectar",
+    });
     const musicAt = entries.findIndex((entry) => entry.id === "nav-music");
     const navItems = entries.map((entry) => ({
       id: entry.id,
+      icon: entry.icon,
       label: entry.label ?? tt(entry.labelKey ?? ""),
-      group,
+      group: entry.power ? toolsGroup : group,
       keywords: entry.keywords,
       action: () => goto(entry.href),
     }));
     if (musicAt >= 0) {
       navItems.splice(musicAt + 1, 0, {
         id: "nav-music-stems",
+        icon: "music",
         label: tt("music.tools.stems"),
-        group,
+        group: toolsGroup,
         keywords: "karaoke karaokê separar voz vocal instrumental acapella a capella playback stems faixas remover voz tirar voz cantar letra sincronizada vocal remover voice remover instrumental split stems sing along lyrics",
         action: () => goto("/music?tool=stems"),
       });
@@ -381,7 +432,7 @@
       ...accountPaletteItems(
         getAccounts().accounts,
         {
-          group,
+          group: tt("settings.rebrand.category.ai"),
           switchTo: (label) => `${tt("agents.accounts.palette_switch")} ${label}`,
           openTab: tt("agents.accounts.title"),
         },
@@ -428,10 +479,15 @@
   });
 
   $effect(() => {
-    document.documentElement.setAttribute("data-shell", "mac");
-    document.documentElement.setAttribute("data-platform", isMac() ? "macos" : "other");
     document.documentElement.setAttribute("dir", isRtlLocale($locale) ? "rtl" : "ltr");
     document.documentElement.setAttribute("lang", $locale || "en");
+  });
+
+  $effect(() => {
+    if (!isCommandPaletteOpen()) return;
+    void $locale;
+    void superpowerEnabled;
+    void getAccounts().accounts;
     buildCommandPaletteItems();
   });
 
@@ -446,19 +502,9 @@
     });
   }
 
-  function onSidebarShortcut(e: KeyboardEvent) {
-    if (bareWindow || e.key.toLowerCase() !== "s" || e.altKey) return;
-    const combo = isMac() ? e.ctrlKey && e.metaKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey;
-    if (!combo) return;
-    e.preventDefault();
-    toggleSidebar();
-  }
-
   let { children }: { children: Snippet } = $props();
 
 </script>
-
-<svelte:window onkeydown={onSidebarShortcut} />
 
 {#if bareWindow}
   {@render children()}
@@ -469,10 +515,14 @@
   <div class="shell-body" style:--shell-bottom-inset={`${shellLayout.bottomInset}px`}>
     <AppToolbar />
 
-    {#if ytdlpMissing && !ytdlpDismissed}
+    {#if missingTools.length > 0 && !engineDismissed}
       <div class="ytdlp-banner" role="alert">
         <span class="ytdlp-banner-text">
-          {$t("ytdlp_missing_banner.text")}
+          {#if missingTools.length === 1}
+            <bdi dir="ltr">{missingTools[0]}</bdi> · {$t("settings.dependencies.status_missing")}
+          {:else}
+            {$t("ytdlp_missing_banner.text")}
+          {/if}
         </span>
         <div class="ytdlp-banner-actions">
           <button type="button" class="ytdlp-banner-link" onclick={installEngine} disabled={engineInstalling}>
@@ -485,7 +535,7 @@
           <button
             type="button"
             class="ytdlp-banner-close"
-            onclick={() => (ytdlpDismissed = true)}
+            onclick={() => (engineDismissed = true)}
             aria-label={$t("ytdlp_missing_banner.dismiss") as string}
           >
             ✕
@@ -515,9 +565,9 @@
 
 {#if !bareWindow}
 <Toast />
-{#if settings?.music?.enabled ?? true}<MusicHost />{/if}
-{#if settings?.tube?.enabled ?? true}<TubeHost />{/if}
-{#if settings?.read?.enabled ?? true}<ReadHost />{/if}
+{#if MusicHost && (settings?.music?.enabled ?? true)}<MusicHost />{/if}
+{#if TubeHost && (settings?.tube?.enabled ?? true)}<TubeHost />{/if}
+{#if ReadHost && (settings?.read?.enabled ?? true)}<ReadHost />{/if}
 <div class="approval-corner">
   <McpAuthPrompt />
   <ToolAskPrompt />

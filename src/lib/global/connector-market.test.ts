@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authProblem, descriptionFor, errorKey, filterEntries, looksLikeUrl, type MarketEntry } from "./connector-market";
+import { authProblem, descriptionFor, errorKey, filterEntries, isCloudflareError, looksLikeUrl, type MarketEntry } from "./connector-market";
 
 describe("errorKey", () => {
   it("names the failed check", () => {
@@ -22,6 +22,15 @@ describe("authProblem", () => {
   it("recognises connector messages that ask to sign in", () => {
     expect(authProblem("resolve: Error: Not signed in to Hotmart. Sign in at consumer.hotmart.com")).toBe(true);
     expect(authProblem("HTTP 403 for https://www.udemy.com/api-2.0/x")).toBe(true);
+    expect(authProblem("Udemy session expired (missing access_token)")).toBe(true);
+    expect(authProblem("Not enrolled in this course")).toBe(true);
+  });
+
+  it("recognises Cloudflare security challenge messages", () => {
+    expect(isCloudflareError("CLOUDFLARE_CHALLENGE: Complete the security check in the browser window.")).toBe(true);
+    expect(isCloudflareError("Cloudflare check required on Udemy. Just a moment...")).toBe(true);
+    expect(authProblem("CLOUDFLARE_CHALLENGE: Complete the security check in the browser window.")).toBe(true);
+    expect(isCloudflareError("HTTP 500")).toBe(false);
   });
 
   it("leaves other failures alone", () => {

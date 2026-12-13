@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { detectSupportedMediaUrl } from "../src/detect.js";
+import { detectCoursePage, detectSupportedMediaUrl } from "../src/detect.js";
 
 function assertSupported(url, platform, contentType) {
   const detected = detectSupportedMediaUrl(url);
@@ -299,4 +299,23 @@ test("Bilibili: b23.tv short link", () => {
 
 test("Bilibili: homepage is unknown", () => {
   assertUnsupported("https://www.bilibili.com/", "bilibili", "unknown");
+});
+
+test("detectCoursePage identifies course platforms including apex and enterprise domains", () => {
+  assert.equal(detectCoursePage("https://udemy.com/course/rust/")?.id, "udemy");
+  assert.equal(detectCoursePage("https://www.udemy.com/home/my-courses/learning/")?.id, "udemy");
+  assert.equal(detectCoursePage("https://acme.udemy.com/course/rust/learn/lecture/1")?.id, "udemy");
+  assert.equal(detectCoursePage("https://consumer.hotmart.com/purchase")?.id, "hotmart");
+  assert.equal(detectCoursePage("https://club.hotmart.club/lesson/1")?.id, "hotmart");
+  assert.equal(detectCoursePage("https://www.courseflix.net/course/python")?.id, "courseflix");
+  assert.equal(detectCoursePage("https://dashboard.kiwify.com.br/course/1")?.id, "kiwify");
+  assert.equal(detectCoursePage("https://school.teachable.com/courses/1")?.id, "teachable");
+  assert.equal(detectCoursePage("https://portal.kajabi.com/products/1")?.id, "kajabi");
+  assert.equal(detectCoursePage("https://www.coursera.org/learn/ml")?.id, "coursera");
+  assert.equal(detectCoursePage("https://branas.io/cursos")?.id, "branas");
+  assert.equal(detectCoursePage("https://100tasks.com/course/1")?.id, "100tasks");
+
+  assert.equal(detectCoursePage("https://udemy.com.evil.test/course/rust/"), null);
+  assert.equal(detectCoursePage("https://example.com/course/rust/"), null);
+  assert.equal(detectCoursePage("chrome://extensions"), null);
 });

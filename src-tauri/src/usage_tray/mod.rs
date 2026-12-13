@@ -195,10 +195,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         colored: state().prefs.colored,
     });
     let menu = build_menu(app)?;
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::new_owned(px, icon::SIZE, icon::SIZE))
-        .icon_as_template(template)
-        .tooltip(s("tooltip"))
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    let image = Image::new_owned(px, icon::SIZE, icon::SIZE);
+    let tray = if template {
+        tray.icon_templated(image)
+    } else {
+        tray.icon(image)
+    };
+    tray.tooltip(s("tooltip"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -463,8 +467,12 @@ fn paint(app: &AppHandle, v: &view::View, p: &TrayPrefs) {
             level,
             colored: p.colored,
         });
-        let _ = tray.set_icon(Some(Image::new_owned(px, icon::SIZE, icon::SIZE)));
-        let _ = tray.set_icon_as_template(template);
+        let image = Some(Image::new_owned(px, icon::SIZE, icon::SIZE));
+        let _ = if template {
+            tray.set_icon_templated(image)
+        } else {
+            tray.set_icon(image)
+        };
     }
     if before.as_ref().is_none_or(|b| b.title != next.title) {
         let _ = tray.set_title(next.title.clone());

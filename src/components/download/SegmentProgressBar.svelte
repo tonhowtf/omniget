@@ -28,6 +28,7 @@
 
 <div
   class="seg-bar"
+  dir="ltr"
   class:paused
   role="img"
   aria-label={$t("downloads.detail.segments_label", { count: segments.length }) as string}

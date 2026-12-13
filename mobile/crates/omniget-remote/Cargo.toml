@@ -36,7 +36,7 @@ base64 = "0.22"
 rand = "0.9"
 url = "2"
 # 6 位数配对：SPAKE2（RustCrypto，MIT OR Apache-2.0；依赖 curve25519-dalek，BSD-3-Clause），确认消息用 HMAC-SHA256（MIT OR Apache-2.0）
-spake2 = "0.4"
+spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
 hmac = "0.12"
 
 # ---- server ----

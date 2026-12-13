@@ -19,7 +19,7 @@ use crate::models::progress::ProgressUpdate;
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_RETRIES: u32 = 3;
 const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
-const CHUNK_THRESHOLD: u64 = 10 * 1024 * 1024;
+const CHUNK_THRESHOLD: u64 = 256 * 1024;
 const MAX_PARALLEL: usize = 12;
 const WORKER_CHUNK_THRESHOLD: u64 = 20 * 1024 * 1024;
 const WORKER_MAX_SEGMENTS: usize = 4;
@@ -396,6 +396,7 @@ async fn probe_url(
                 content_type: None,
                 filename: None,
                 last_modified: None,
+                etag: None,
                 final_url: None,
                 method: "fallback",
             })
@@ -448,6 +449,62 @@ async fn download_attempt_with_options(
         std::fs::create_dir_all(parent)?;
     }
 
+    if !worker {
+        match run_http_fetcher(
+            client,
+            url,
+            output,
+            progress_tx,
+            headers.clone(),
+            cancel,
+            pause_flag.clone(),
+            None,
+            preserve_last_modified,
+            None,
+            policy.backoff,
+        )
+        .await
+        {
+            Ok(size) => {
+                if let Err(e) = reject_html_masquerading_as_media(output) {
+                    let _ = std::fs::remove_file(output);
+                    return Err(e);
+                }
+                return Ok(size);
+            }
+            Err(fetch_err) => {
+                if is_paused_error(&fetch_err)
+                    || pause_flag
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    return Err(DownloadPaused.into());
+                }
+                if is_fatal_error(&fetch_err) {
+                    return Err(fetch_err);
+                }
+                if let Some(busy) = fetch_err.downcast_ref::<ServerBusy>() {
+                    if busy.status == 429 {
+                        if let Some(h) = host_of(url) {
+                            concurrency_tuner().lock().await.record_rate_limit(&h);
+                        }
+                    }
+                    let status = reqwest::StatusCode::from_u16(busy.status)
+                        .unwrap_or(reqwest::StatusCode::SERVICE_UNAVAILABLE);
+                    return Err(anyhow!("HTTP {} downloading {}", status, url));
+                }
+                if fetch_err.to_string().contains("HTTP 429") {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    return Err(fetch_err);
+                }
+                tracing::warn!(
+                    "[direct] zero-rtt fetcher failed, falling back to single stream: {}",
+                    fetch_err
+                );
+            }
+        }
+    }
+
     let probe = probe_url(client, url, headers.as_ref(), worker).await?;
 
     let threshold = if worker {
@@ -458,7 +515,6 @@ async fn download_attempt_with_options(
     let use_chunked = probe.accept_ranges && probe.content_length.is_some_and(|s| s > threshold);
 
     if use_chunked {
-        let _ = std::fs::remove_file(etag_path_for(&part_path));
         let max_segments = worker.then_some(WORKER_MAX_SEGMENTS);
         match run_http_fetcher(
             client,
@@ -587,7 +643,7 @@ async fn run_http_fetcher(
     max_segments: Option<usize>,
     retry_backoff: Duration,
 ) -> anyhow::Result<u64> {
-    let teto = get_global_max_concurrent_segments()
+    let ceiling = get_global_max_concurrent_segments()
         .unwrap_or(MAX_PARALLEL)
         .clamp(1, 32)
         .min(max_segments.unwrap_or(usize::MAX));
@@ -596,21 +652,28 @@ async fn run_http_fetcher(
         Some(h) => concurrency_tuner()
             .lock()
             .await
-            .suggest(h, teto as u32, teto as u32) as usize,
-        None => teto,
+            .suggest(h, ceiling as u32, ceiling as u32) as usize,
+        None => ceiling,
     };
     let seg_hint = pre_probe
         .as_ref()
         .and_then(|p| p.content_length)
         .map(|total| (total / concurrent.max(1) as u64).clamp(512 * 1024, CHUNK_SIZE))
         .unwrap_or(CHUNK_SIZE);
-    let inicio = std::time::Instant::now();
+    let started = std::time::Instant::now();
     let _active = super::adaptive_concurrency::ActiveDownloadGuard::new();
+    let is_worker = max_segments.is_some();
     let cfg = HttpFetcherConfig {
-        min_size_for_chunked: 0,
+        min_size_for_chunked: if is_worker { 0 } else { CHUNK_THRESHOLD },
         concurrent_segments: concurrent,
         segment_size_hint: seg_hint,
-        use_sidecar_resume: max_segments.is_none(),
+        use_sidecar_resume: !is_worker,
+        zero_rtt_probe: !is_worker && pre_probe.is_none(),
+        host_limits: if is_worker {
+            None
+        } else {
+            Some(super::adaptive_concurrency::host_limits())
+        },
         retry_backoff,
         ..Default::default()
     };
@@ -648,7 +711,7 @@ async fn run_http_fetcher(
     };
 
     if let Some(h) = host {
-        let secs = inicio.elapsed().as_secs_f64();
+        let secs = started.elapsed().as_secs_f64();
         if secs >= 1.0 && result.bytes_written > 0 {
             let bps = result.bytes_written as f64 / secs;
             concurrency_tuner()
@@ -1201,7 +1264,7 @@ mod tests {
         assert_eq!((CHUNK_SIZE + 1).div_ceil(CHUNK_SIZE), 2);
     }
 
-    const _: () = assert!(CHUNK_THRESHOLD >= CHUNK_SIZE);
+    const _: () = assert!(CHUNK_THRESHOLD >= 256 * 1024 && CHUNK_SIZE >= CHUNK_THRESHOLD);
 
     #[test]
     fn host_e_a_chave_do_historico_de_vazao() {

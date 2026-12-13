@@ -423,15 +423,14 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAny {
     }
 }
 
-fn tls_config() -> Result<Arc<rustls::ClientConfig>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
+fn tls_config() -> Arc<rustls::ClientConfig> {
+    let builder = rustls::ClientConfig::builder();
+    let provider = Arc::clone(builder.crypto_provider());
+    let cfg = builder
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
         .with_no_client_auth();
-    Ok(Arc::new(cfg))
+    Arc::new(cfg)
 }
 
 enum Incoming {
@@ -462,7 +461,7 @@ impl Channel {
         .map_err(|_| "The TV did not answer".to_string())?
         .map_err(|_| "Can't reach the TV".to_string())?;
         let _ = tcp.set_nodelay(true);
-        let connector = tokio_rustls::TlsConnector::from(tls_config()?);
+        let connector = tokio_rustls::TlsConnector::from(tls_config());
         let tls = tokio::time::timeout(
             Duration::from_secs(6),
             connector.connect(rustls::pki_types::ServerName::IpAddress(host.into()), tcp),
@@ -632,7 +631,7 @@ fn connect_payload() -> Value {
 #[derive(Clone)]
 struct LanCtx {
     token: Arc<String>,
-    upstream: Arc<String>,
+    upstream: reqwest::Url,
     public: Arc<String>,
     alive: Arc<AtomicBool>,
     client: reqwest::Client,
@@ -705,7 +704,8 @@ fn local_ip_for(device: IpAddr) -> Result<IpAddr, String> {
     Ok(ip)
 }
 
-async fn start_lan(local: IpAddr, upstream: String) -> Result<Lan, String> {
+async fn start_lan(local: IpAddr, info: &server::ServerInfo) -> Result<Lan, String> {
+    let upstream = server::base(info);
     let listener = tokio::net::TcpListener::bind((local, 0))
         .await
         .map_err(|e| format!("Can't open the cast server: {e}"))?;
@@ -717,12 +717,13 @@ async fn start_lan(local: IpAddr, upstream: String) -> Result<Lan, String> {
     let ctx = LanCtx {
         subs: subs.clone(),
         token: Arc::new(token),
-        upstream: Arc::new(upstream.clone()),
+        upstream: reqwest::Url::parse(&upstream).map_err(|e| e.to_string())?,
         public: Arc::new(public.clone()),
         alive: alive.clone(),
         client: reqwest::Client::builder()
             .use_rustls_tls()
             .connect_timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .build()
             .map_err(|e| e.to_string())?,
@@ -773,6 +774,31 @@ async fn lan_subtitle(
     }
 }
 
+fn cast_target(base: &reqwest::Url, path: &str, query: Option<&str>) -> Option<reqwest::Url> {
+    let parts: Vec<_> = path.split('/').take(4).collect();
+    if !matches!(
+        parts.as_slice(),
+        ["f" | "x" | "thumb" | "frame" | "img" | "r", _]
+            | ["m" | "a" | "t", _, "index.m3u8"]
+            | ["hs" | "s", _, _]
+    ) || !parts.iter().all(|part| server::safe_file_name(part))
+    {
+        return None;
+    }
+    let mut target = base.clone();
+    target.path_segments_mut().ok()?.clear().extend(parts);
+    target.set_query(query);
+    Some(target)
+}
+
+fn cast_playlist(text: &str, local: &str, public: &str) -> String {
+    let prefix = format!("{public}/");
+    text.replace(local, &prefix)
+        .replace(&local.replace("127.0.0.1", "localhost"), &prefix)
+        .replace("\n/hs/", &format!("\n{prefix}hs/"))
+        .replace("URI=\"/hs/", &format!("URI=\"{prefix}hs/"))
+}
+
 async fn lan_proxy(
     State(ctx): State<LanCtx>,
     Path((token, rest)): Path<(String, String)>,
@@ -784,11 +810,10 @@ async fn lan_proxy(
     {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let url = match query {
-        Some(q) => format!("{}/{}?{}", ctx.upstream, rest, q),
-        None => format!("{}/{}", ctx.upstream, rest),
+    let Some(target) = cast_target(&ctx.upstream, &rest, query.as_deref()) else {
+        return StatusCode::BAD_REQUEST.into_response();
     };
-    let mut req = ctx.client.get(&url);
+    let mut req = ctx.client.get(target);
     if let Some(r) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, r.clone());
     }
@@ -817,11 +842,7 @@ async fn lan_proxy(
     }
     if is_playlist {
         let text = resp.text().await.unwrap_or_default();
-        let local = format!("{}/", ctx.upstream);
-        let body = text.replace(&local, &format!("{}/", ctx.public)).replace(
-            &local.replace("127.0.0.1", "localhost"),
-            &format!("{}/", ctx.public),
-        );
+        let body = cast_playlist(&text, ctx.upstream.as_str(), &ctx.public);
         return out
             .body(Body::from(body))
             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
@@ -1428,14 +1449,14 @@ pub async fn video_cast_start(
         Err(e) => return Err(fail(&app, e)),
     };
     let local = match server::ensure(&app).await {
-        Ok(s) => server::base(&s),
+        Ok(s) => s,
         Err(e) => return Err(fail(&app, e)),
     };
     let lan_ip = match local_ip_for(host) {
         Ok(ip) => ip,
         Err(e) => return Err(fail(&app, e)),
     };
-    let lan = match start_lan(lan_ip, local).await {
+    let lan = match start_lan(lan_ip, &local).await {
         Ok(l) => l,
         Err(e) => return Err(fail(&app, e)),
     };
@@ -1628,4 +1649,29 @@ pub async fn video_cast_status() -> Result<CastStatus, String> {
         .lock()
         .map(|l| l.snapshot())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cast_routes_and_playlist_segments_keep_their_server() {
+        let base = reqwest::Url::parse("http://127.0.0.1:4567/").unwrap();
+        let query = "k=sample&u=part%2Fone";
+        let target = cast_target(&base, "r/item", Some(query)).unwrap();
+        assert_eq!(target.origin(), base.origin());
+        assert_eq!(target.path(), "/r/item");
+        assert_eq!(target.query(), Some(query));
+        assert!(cast_target(&base, "m/42/index.m3u8", None).is_some());
+        assert!(cast_target(&base, "hs/42-v-0/init.mp4", None).is_some());
+        assert!(cast_target(&base, "unknown/item", None).is_none());
+        assert!(cast_target(&base, "f/one/two", None).is_none());
+
+        let public = "http://example.invalid/c/sample/p";
+        let text = "#EXTM3U\n#EXT-X-MAP:URI=\"/hs/job/init.mp4?k=test\"\n/hs/job/part.m4s?k=test\n";
+        let playlist = cast_playlist(text, base.as_str(), public);
+        assert!(playlist.contains(&format!("URI=\"{public}/hs/job/init.mp4?k=test\"")));
+        assert!(playlist.contains(&format!("\n{public}/hs/job/part.m4s?k=test\n")));
+    }
 }

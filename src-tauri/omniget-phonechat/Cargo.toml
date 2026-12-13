@@ -22,7 +22,7 @@ anyhow = "1"
 rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 chrono = { version = "0.4", features = ["serde"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 
 [dev-dependencies]
 tempfile = "=3.27.0"

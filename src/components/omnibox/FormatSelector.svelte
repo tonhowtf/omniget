@@ -24,6 +24,10 @@
     platform,
     isPlaylist = false,
     formats = $bindable([]),
+    downloadMode,
+    selectedQuality,
+    customFormatsOpen = $bindable(false),
+    mergeAudio = false,
     selectedFormatId = $bindable<string | null>(null),
     selectedAudioLanguage = $bindable<string | null>(null),
     loadingFormats = false,
@@ -64,7 +68,13 @@
   }
 
   type Preset = "best" | "music" | "custom" | null;
-  let activePreset = $state<Preset>(null);
+  let activePreset = $derived<Preset>(
+    customFormatsOpen ? "custom" :
+    downloadMode === "audio" ? "music" :
+    downloadMode === "auto" && selectedQuality === "best" ? "best" : null
+  );
+  let expanded = $state(true);
+  let panelOpen = $derived(expanded && formats.length > 0);
 
   let bestVA = $derived([...formats].reverse().find(f => f.has_video && f.has_audio) ?? null);
   let bestAudio = $derived([...formats].reverse().find(f => f.has_audio && !f.has_video) ?? null);
@@ -92,28 +102,20 @@
     return !["telegram", "unknown"].includes(p);
   }
 
-  function applyBest() {
-    activePreset = "best";
-    if (selectedFormatId) onClearFormat();
-    onPresetBest?.();
-  }
-
-  function applyMusic() {
-    activePreset = "music";
-    if (selectedFormatId) onClearFormat();
-    onPresetMusic?.();
-  }
-
   function toggleCustom() {
-    activePreset = activePreset === "custom" ? null : "custom";
+    customFormatsOpen = !customFormatsOpen;
     if (selectedFormatId) onClearFormat();
   }
 
-  $effect(() => {
-    if (!formats.length) {
-      activePreset = null;
+  function toggleFormats() {
+    if (formats.length) {
+      expanded = !expanded;
+    } else {
+      expanded = true;
+      onLoadFormats();
     }
-  });
+  }
+
 </script>
 
 {#if isYtdlpPlatform(platform) && isPlaylist}
@@ -123,7 +125,8 @@
 {:else if isYtdlpPlatform(platform)}
   <button
     class="button formats-toggle-btn"
-    onclick={onLoadFormats}
+    onclick={toggleFormats}
+    aria-expanded={panelOpen}
     disabled={loadingFormats}
   >
     {#if loadingFormats}
@@ -135,10 +138,13 @@
     {/if}
     {#if loadingFormats}
       {$t('omnibox.view_formats')}...
-    {:else if formats.length > 0}
+    {:else if panelOpen}
       {$t('omnibox.hide_formats')}
     {:else}
       {$t('omnibox.view_formats')}
+      {#if selectedFormatLabel || selectedAudioLanguage}
+        <span>· {selectedFormatLabel ?? formatAudioLanguage(selectedAudioLanguage)}</span>
+      {/if}
     {/if}
   </button>
 
@@ -151,7 +157,7 @@
     </div>
   {/if}
 
-  {#if formats.length > 0}
+  {#if panelOpen}
     <div class="formats-panel">
       <div class="formats-presets" role="radiogroup" aria-label={$t('omnibox.formats_presets_label')}>
         {#if bestVA || bestVideo}
@@ -159,7 +165,7 @@
             type="button"
             class="preset-pill"
             class:active={activePreset === "best"}
-            onclick={applyBest}
+            onclick={onPresetBest}
             role="radio"
             aria-checked={activePreset === "best"}
           >
@@ -174,7 +180,7 @@
             type="button"
             class="preset-pill"
             class:active={activePreset === "music"}
-            onclick={applyMusic}
+            onclick={onPresetMusic}
             role="radio"
             aria-checked={activePreset === "music"}
           >
@@ -208,7 +214,7 @@
           <select
             class="audio-language-select"
             value={selectedAudioLanguage ?? originalLanguage}
-            disabled={!!selectedFormatId}
+            disabled={!!selectedFormatId && !mergeAudio}
             onchange={(e) => { selectedAudioLanguage = pickedAudioLanguage(languages, e.currentTarget.value); }}
           >
             {#if !originalLanguage}
@@ -224,7 +230,7 @@
       {#if selectedFormatId}
         <div class="format-selected">
           <span class="format-selected-label">{selectedFormatLabel}</span>
-          <button class="format-clear-btn" onclick={() => { onClearFormat(); activePreset = null; }} aria-label={$t('common.close')}>
+          <button class="format-clear-btn" onclick={onClearFormat} aria-label={$t('common.close')}>
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
@@ -254,6 +260,7 @@
             <button
               class="format-row"
               class:format-row-selected={selectedFormatId === fmt.format_id}
+              aria-pressed={selectedFormatId === fmt.format_id}
               onclick={() => onSelectFormat(fmt.format_id)}
             >
               <span class="format-id">{fmt.format_id}</span>
@@ -292,6 +299,9 @@
   .formats-toggle-btn {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    white-space: normal;
+    max-inline-size: 100%;
     gap: 6px;
     font-size: var(--text-base);
   }

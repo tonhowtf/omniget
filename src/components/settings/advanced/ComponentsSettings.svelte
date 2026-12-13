@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import { isMac } from "$lib/platform";
+  import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
-  import { refreshYtdlpStatus } from "$lib/stores/dependency-store.svelte";
+  import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
   import type { DependencyStatus } from "../settings-helpers";
   import DependencyRow from "../DependencyRow.svelte";
   import SettingsEmptyState from "../rebrand/SettingsEmptyState.svelte";
@@ -22,14 +24,21 @@
     if (loading) return;
     loading = true;
     failed = false;
-    try { deps = await invoke<DependencyStatus[]>("check_dependencies"); loaded = true; }
-    catch { failed = true; }
-    finally { loading = false; }
+    const engine = await refreshEngineStatus();
+    deps = engine ?? [];
+    loaded = !!engine;
+    failed = !engine;
+    loading = false;
   }
 
   async function loadPortable() {
     try { portable = await invoke<PortableInfo>("get_portable_info"); }
     catch { portable = null; }
+  }
+
+  async function afterCustomFile(name: string) {
+    delete rowErrors[name];
+    await loadDeps();
   }
 
   async function install(name: string) {
@@ -44,13 +53,9 @@
     try {
       const version = await invoke<string>("install_dependency", { name, force: wasInstalled });
       await loadDeps();
-      await refreshYtdlpStatus();
       showToast("success", $t(wasInstalled ? "settings.dependencies.update_success" : "settings.dependencies.install_success", { name, version }) as string);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      const brew = name === "FFmpeg" ? "ffmpeg" : name === "yt-dlp" ? "yt-dlp" : null;
-      const key = wasInstalled ? "settings.dependencies.update_failed" : brew ? "settings.dependencies.install_failed" : "settings.dependencies.install_failed_retry";
-      const formatted = $t(key, { name, msg, brew: brew ?? "" }) as string;
+      const formatted = installationError(name, e, $t, wasInstalled, isMac());
       rowErrors = { ...rowErrors, [name]: formatted };
       showToast("error", formatted);
       await loadDeps();
@@ -103,7 +108,7 @@
             busy={installing === dep.name}
             error={rowErrors[dep.name] ?? null}
             onInstall={() => install(dep.name)}
-            onAfterCustomFile={loadDeps}
+            onAfterCustomFile={() => afterCustomFile(dep.name)}
           />
         {/each}
       </tbody>

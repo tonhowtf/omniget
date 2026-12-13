@@ -1,0 +1,25 @@
+{
+  "id": "courseflix",
+  "name": "CourseFlix",
+  "version": "0.1.2",
+  "author": "tonho",
+  "license": "MIT",
+  "category": "courses",
+  "homepage": "https://courseflix.net",
+  "description": "Downloads a CourseFlix course: every lesson video, optional subtitles, and the course Material and Archive attachments. Needs an active CourseFlix plan signed in to the browser.",
+  "domains": [
+    "courseflix.net"
+  ],
+  "match": [
+    "https://courseflix.net/course/**",
+    "https://www.courseflix.net/course/**"
+  ],
+  "login": { "url": "https://courseflix.net/login" },
+  "entry": "connector.js",
+  "min_omniget": "1.0.0",
+  "options": [
+    { "id": "subtitles", "label": "Download subtitles when available", "type": "boolean", "default": true },
+    { "id": "material", "label": "Download the course Material attachment", "type": "boolean", "default": true },
+    { "id": "archive", "label": "Download the course Archive (needs the 6-month plan)", "type": "boolean", "default": true }
+  ]
+}

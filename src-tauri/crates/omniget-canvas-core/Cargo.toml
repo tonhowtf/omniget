@@ -13,7 +13,7 @@ ignored = ["omniget-workspace-hack"]
 [dependencies]
 alacritty_terminal = "0.26.0"
 async-trait = "0.1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 hex = "0.4"
@@ -25,7 +25,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "coo
 rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 shell-words = "1"
 tempfile = "=3.27.0"
 tokio = { version = "1", features = ["full"] }

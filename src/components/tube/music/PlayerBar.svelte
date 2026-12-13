@@ -67,12 +67,15 @@
     drag = null;
     seek(f * dur);
   }
-  function pkey(e: KeyboardEvent) {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      e.stopPropagation();
-      seek(mplayer.position + (e.key === "ArrowLeft" ? -5 : 5));
-    }
+  function sliderKey(e: KeyboardEvent, current: number, max: number, step: number, set: (value: number) => void) {
+    if (e.ctrlKey || e.metaKey || e.altKey || max <= 0) return;
+    const target = e.key === "Home" ? 0 : e.key === "End" ? max
+      : e.key === "ArrowLeft" || e.key === "ArrowDown" ? current - step
+      : e.key === "ArrowRight" || e.key === "ArrowUp" ? current + step : null;
+    if (target == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    set(Math.min(max, Math.max(0, target)));
   }
 
   function volAt(x: number) {
@@ -91,9 +94,18 @@
     ui.nowPlaying = !ui.nowPlaying;
   }
 
-  function clickBar(e: MouseEvent) {
-    if ((e.target as HTMLElement).closest("button, a, [role=slider]")) return;
-    openNowPlaying();
+  function barClick(node: HTMLElement) {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest("button, a, [role=slider]")) return;
+      openNowPlaying();
+    };
+    node.addEventListener("click", onClick);
+    return { destroy: () => node.removeEventListener("click", onClick) };
+  }
+
+  function openMenu(e: MouseEvent) {
+    const anchor = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = e.detail === 0 ? { x: anchor.left, y: anchor.bottom } : { x: e.clientX, y: e.clientY };
   }
 
   async function like(v: boolean) {
@@ -119,6 +131,7 @@
   <div class="pbar" class:floating class:open={ui.nowPlaying && !floating} role="region" aria-label={$t("tube.mplayer.player") as string}>
     <div
       class="prog"
+      dir="ltr"
       bind:this={bar}
       bind:clientWidth={barW}
       class:dragging={drag != null}
@@ -133,7 +146,7 @@
       onpointermove={pmove}
       onpointerup={pup}
       onpointerleave={() => drag == null && (hover = null)}
-      onkeydown={pkey}
+      onkeydown={(e) => sliderKey(e, mplayer.position, dur, 5, seek)}
     >
       <span class="track"><i class="fill" style:width="{pct}%"></i></span>
       <span class="knob" style:left="{pct}%"></span>
@@ -142,9 +155,8 @@
       {/if}
     </div>
 
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="grid" role="presentation" onclick={clickBar}>
-      <div class="start">
+    <div class="grid" use:barClick>
+      <div class="start" dir="ltr">
         <button class="ib" onclick={prev} aria-label={$t("tube.player.prev") as string}><TIcon name="prev" size={22} /></button>
         <button class="ib play" onclick={toggle} aria-label={$t(mplayer.playing ? "tube.player.pause" : "tube.player.play") as string}>
           {#if mplayer.buffering && !mplayer.playing}
@@ -179,7 +191,7 @@
           <button class="ib sm" class:on={song.liked === true} onclick={() => like(true)} aria-pressed={song.liked === true} aria-label={$t("tube.mplayer.like") as string}>
             <span class="pop" class:liked={song.liked === true}><TIcon name={song.liked === true ? "thumbs-up-fill" : "thumbs-up"} size={20} /></span>
           </button>
-          <button class="ib sm" onclick={(e) => (menu = { x: e.clientX, y: e.clientY })} aria-label={$t("tube.mplayer.more") as string}>
+          <button class="ib sm" onclick={openMenu} aria-haspopup="menu" aria-expanded={!!menu} aria-label={$t("tube.mplayer.more") as string}>
             <TIcon name="more-vert" size={20} />
           </button>
         {/if}
@@ -189,6 +201,7 @@
         <div class="vol" class:open={volOpen || volDrag} role="group" onpointerenter={() => (volOpen = true)} onpointerleave={() => (volOpen = false)}>
           <div
             class="vtrack"
+            dir="ltr"
             bind:this={volEl}
             role="slider"
             tabindex="0"
@@ -205,13 +218,7 @@
             onpointerup={() => (volDrag = false)}
             onfocus={() => (volOpen = true)}
             onblur={() => (volOpen = false)}
-            onkeydown={(e) => {
-              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                e.preventDefault();
-                e.stopPropagation();
-                setVolume(mplayer.volume + (e.key === "ArrowLeft" ? -0.05 : 0.05));
-              }
-            }}
+            onkeydown={(e) => sliderKey(e, mplayer.muted ? 0 : mplayer.volume, 1, 0.05, setVolume)}
           >
             <span class="vfill" style:width="{(mplayer.muted ? 0 : mplayer.volume) * 100}%"></span>
             <span class="vknob" style:left="{(mplayer.muted ? 0 : mplayer.volume) * 100}%"></span>
@@ -489,7 +496,8 @@
     margin-top: -1px;
     background: rgba(255, 255, 255, 0.3);
   }
-  .vol.open .vtrack {
+  .vol.open .vtrack,
+  .vtrack:focus-visible {
     width: 100px;
     margin-right: 6px;
     overflow: visible;

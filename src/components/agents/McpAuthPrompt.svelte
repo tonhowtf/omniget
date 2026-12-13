@@ -1,6 +1,7 @@
 <script lang="ts">
   import { agentActions } from "$lib/native-agent/actions";
   import ApprovalCard from "#components/shell/ApprovalCard.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { goto } from "$app/navigation";
@@ -13,6 +14,7 @@
     youtube: "YouTube", youtube_music: "YouTube Music", soundcloud: "SoundCloud", spotify: "Spotify",
     twitch: "Twitch", instagram: "Instagram", x_twitter: "X / Twitter", vimeo: "Vimeo", tiktok: "TikTok",
     bilibili: "Bilibili", douyin: "Douyin", reddit: "Reddit", pinterest: "Pinterest", bluesky: "Bluesky",
+    udemy: "Udemy", hotmart: "Hotmart",
   };
   let requests = $state<AuthRequest[]>([]);
   let busy = $state<string | null>(null);
@@ -51,6 +53,9 @@
   <aside class="mcp-auth" aria-live="polite" aria-label={$t("mcp_auth.title")}>
     {#each requests as r (r.id)}
       <ApprovalCard titleId={`mcp-auth-${r.id}`} title={$t("mcp_auth.title") as string}>
+        {#snippet leading()}
+          <LoopMascot variant="mark" size={28} />
+        {/snippet}
         <p>{$t("mcp_auth.body", { client: r.client, target: target(r) })}</p>
         {#if r.reason}
           <p class="reason"><span>{$t("mcp_auth.reason_label")}</span> {r.reason}</p>
@@ -59,7 +64,7 @@
         <p class="note">{$t("mcp_auth.expires", { time: time(r.expires_at) })}</p>
         <div class="actions">
           <button class="btn btn-secondary btn-sm" type="button" onclick={openSettings}>{$t("mcp_auth.open_settings")}</button>
-          <button use:agentActions={[]} class="btn btn-secondary btn-sm" type="button" disabled={busy === r.id} onclick={() => answer(r.id, "resolved")}>{$t("mcp_auth.done")}</button>
+          <button use:agentActions={[]} class="btn btn-primary btn-sm" type="button" disabled={busy === r.id} onclick={() => answer(r.id, "resolved")}>{$t("mcp_auth.done")}</button>
           <button use:agentActions={[]} class="btn btn-ghost btn-sm" type="button" disabled={busy === r.id} onclick={() => answer(r.id, "denied")}>{$t("mcp_auth.deny")}</button>
         </div>
       </ApprovalCard>
@@ -74,8 +79,7 @@
     gap: var(--space-2);
     width: min(400px, calc(100vw - 32px));
   }
-  p { margin: 0; }
-  p { font-size: var(--text-sm); overflow-wrap: anywhere; }
+  p { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .reason span, .note { color: var(--text-muted); }
   .note { font-size: var(--text-xs); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

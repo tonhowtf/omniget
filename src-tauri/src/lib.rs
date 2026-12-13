@@ -398,12 +398,17 @@ pub fn run() {
             }
         }))
     };
-    builder
+    let builder = builder
         .manage(state)
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init());
+    let builder = if omniget_core::core::dependencies::is_flatpak() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    };
+    builder
         .plugin(tauri_plugin_process::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -429,6 +434,8 @@ pub fn run() {
                 let s = storage::config::load_settings(window.app_handle());
                 if s.exit_on_close && !s.run_in_background {
                     tray::request_quit(window.app_handle());
+                } else if cfg!(windows) && window.app_handle().tray_by_id("main-tray").is_none() {
+                    let _ = window.minimize();
                 } else {
                     let _ = window.hide();
                 }
@@ -534,7 +541,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let settings = storage::settings_repository::global().settings();
     core::http_client::init_proxy(settings.proxy.clone());
-    core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
     omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
     core::http_fetcher::set_global_max_concurrent_segments(
         settings.advanced.max_concurrent_segments as usize,
@@ -939,12 +945,22 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         crate::commands::settings::autostart_wanted(&storage::config::load_settings(app.handle())),
     );
 
-    let hidden = launched_hidden(app.handle());
+    use omniget_core::core::app_launch::{startup_visibility, StartupVisibility};
+    let args: Vec<String> = std::env::args().collect();
+    let tray_available = !cfg!(windows) || app.tray_by_id("main-tray").is_some();
+    let visibility = startup_visibility(&args, settings.start_minimized, tray_available);
+    let hidden = visibility == StartupVisibility::Hidden;
+    if visibility == StartupVisibility::Minimized {
+        if let Some(window) = app.get_webview_window("main") {
+            if let Err(error) = window.show().and_then(|_| window.minimize()) {
+                tracing::warn!("[startup] could not minimize to the taskbar: {error}");
+            }
+        }
+    }
     if hidden {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.hide();
         }
-        let args: Vec<String> = std::env::args().collect();
         let has = |flag: &str| args.iter().any(|a| a == flag);
         crate::llm_audit::app_started_hidden(
             if has(omniget_core::core::app_launch::BACKGROUND_FLAG) {
@@ -967,6 +983,38 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+async fn stop_torrents_on_exit(
+    session_mutex: &tokio::sync::Mutex<Option<Arc<librqbit::Session>>>,
+    budget: std::time::Duration,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(budget, async {
+        let session = session_mutex.lock().await.clone();
+        if let Some(session) = session {
+            session.stop().await;
+            tracing::info!("torrent session stopped cleanly");
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn torrent_shutdown_budget_includes_waiting_for_the_session() {
+    use std::time::Duration;
+
+    let session = tokio::sync::Mutex::new(None);
+    let guard = session.lock().await;
+    let result = tokio::time::timeout(
+        Duration::from_secs(1),
+        stop_torrents_on_exit(&session, Duration::from_millis(5)),
+    )
+    .await;
+    assert!(matches!(result, Ok(Err(_))));
+    drop(guard);
+    assert!(stop_torrents_on_exit(&session, Duration::from_secs(1))
+        .await
+        .is_ok());
+}
+
 #[inline(never)]
 fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
     if let tauri::RunEvent::ExitRequested { .. } = &event {
@@ -985,21 +1033,14 @@ fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
             .await;
         });
         let state = app_handle.state::<AppState>();
-        let session_mutex = state.torrent_session.clone();
-        tauri::async_runtime::block_on(async move {
-            let session_guard = session_mutex.lock().await;
-            let session = session_guard.as_ref().cloned();
-            drop(session_guard);
-            if let Some(session) = session {
-                match tokio::time::timeout(std::time::Duration::from_secs(5), session.stop()).await
-                {
-                    Ok(()) => tracing::info!("torrent session stopped cleanly"),
-                    Err(_) => {
-                        tracing::warn!("torrent session stop timed out after 5s; exiting anyway")
-                    }
-                }
-            }
-        });
+        if tauri::async_runtime::block_on(stop_torrents_on_exit(
+            &state.torrent_session,
+            std::time::Duration::from_secs(5),
+        ))
+        .is_err()
+        {
+            tracing::warn!("torrent session stop timed out after 5s; exiting anyway");
+        }
         crate::core::queue::flush_on_exit(std::time::Duration::from_secs(2));
         crate::core::download_journal::flush_on_exit(std::time::Duration::from_secs(2));
     }

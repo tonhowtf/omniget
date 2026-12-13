@@ -2,9 +2,11 @@
   import { t } from "$lib/i18n";
   import {
     collectDownloadable,
-    countDrm,
     findThumbnail,
+    nodeCategory,
     platformVisual,
+    summarizeCurriculum,
+    type CurriculumCategory,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
   import PlatformLogo from "./PlatformLogo.svelte";
@@ -17,13 +19,16 @@
     collapsed,
     outDir,
     maxHeight = $bindable<number | null>(null),
+    captionFormat = null,
     busy = false,
     showBack = false,
     onBack,
+    onCaptionFormatChange,
     onToggleNode,
     onToggleCollapse,
     onSelectAll,
     onSelectNone,
+    onSelectIds,
     onExpandAll,
     onCollapseAll,
     onPickOutDir,
@@ -36,13 +41,16 @@
     collapsed: Set<string>;
     outDir: string;
     maxHeight: number | null;
+    captionFormat?: "vtt" | "srt" | null;
     busy?: boolean;
     showBack?: boolean;
     onBack?: () => void;
+    onCaptionFormatChange?: (format: "vtt" | "srt") => void;
     onToggleNode: (node: GdTreeNode) => void;
     onToggleCollapse: (node: GdTreeNode) => void;
     onSelectAll: () => void;
     onSelectNone: () => void;
+    onSelectIds?: (ids: string[]) => void;
     onExpandAll?: () => void;
     onCollapseAll?: () => void;
     onPickOutDir: () => void;
@@ -61,12 +69,14 @@
     "dash",
     "document",
     "image",
+    "quiz",
   ]);
 
   let visual = $derived(platformVisual(connectorId || course.title));
   let cover = $derived(findThumbnail(course));
   let imgFailed = $state(false);
   let lessonQuery = $state("");
+  let activeCategory = $state<CurriculumCategory>("all");
 
   $effect(() => {
     void cover;
@@ -76,13 +86,26 @@
   $effect(() => {
     void course.id;
     lessonQuery = "";
+    activeCategory = "all";
   });
 
   let downloadable = $derived(collectDownloadable(course));
-  let drmTotal = $derived(countDrm(course));
+  let summary = $derived(summarizeCurriculum(course));
   let selectedCount = $derived(downloadable.filter((n) => selected.has(n.id)).length);
   let folderIds = $derived(collectFolderIds(course));
   let anyCollapsed = $derived(folderIds.some((id) => collapsed.has(id)));
+
+  let categoryChips = $derived.by(() => {
+    const all: { id: CurriculumCategory; labelKey: string; count: number }[] = [
+      { id: "video", labelKey: "global_dl.cat_videos", count: summary.videos },
+      { id: "subtitle", labelKey: "global_dl.cat_subtitles", count: summary.subtitles },
+      { id: "attachment", labelKey: "global_dl.cat_attachments", count: summary.attachments },
+      { id: "quiz", labelKey: "global_dl.cat_quizzes", count: summary.quizzes },
+    ];
+    const chips = all.filter((c) => c.count > 0);
+    if (chips.length < 2) return [];
+    return [{ id: "all" as CurriculumCategory, labelKey: "global_dl.cat_all", count: summary.total }, ...chips];
+  });
 
   function collectFolderIds(n: GdTreeNode): string[] {
     const out: string[] = [];
@@ -94,28 +117,32 @@
     return out;
   }
 
-  function filterTree(nodes: GdTreeNode[], q: string): GdTreeNode[] {
-    if (!q) return nodes;
+  function filterTree(nodes: GdTreeNode[], q: string, cat: CurriculumCategory): GdTreeNode[] {
+    if (!q && cat === "all") return nodes;
     const out: GdTreeNode[] = [];
     for (const n of nodes) {
-      const titleHit = n.title.toLowerCase().includes(q);
       if (n.children?.length) {
-        if (titleHit) {
-          out.push(n);
-        } else {
-          const kids = filterTree(n.children, q);
-          if (kids.length) out.push({ ...n, children: kids });
-        }
-      } else if (titleHit || n.kind.toLowerCase().includes(q)) {
-        out.push(n);
+        const titleHit = !!q && n.title.toLowerCase().includes(q);
+        const kids = filterTree(n.children, titleHit ? "" : q, cat);
+        if (kids.length) out.push({ ...n, children: kids });
+      } else {
+        const catOk = cat === "all" || (!n.drm && nodeCategory(n) === cat);
+        const queryOk = !q || n.title.toLowerCase().includes(q) || n.kind.toLowerCase().includes(q);
+        if (catOk && queryOk) out.push(n);
       }
     }
     return out;
   }
 
   let visibleChildren = $derived(
-    filterTree(course.children ?? [], lessonQuery.trim().toLowerCase()),
+    filterTree(course.children ?? [], lessonQuery.trim().toLowerCase(), activeCategory),
   );
+
+  let visibleDownloadableIds = $derived(
+    visibleChildren.flatMap((n) => collectDownloadable(n)).map((n) => n.id),
+  );
+
+  let isFiltered = $derived(Boolean(lessonQuery.trim()) || activeCategory !== "all");
 
   function leafIds(n: GdTreeNode): string[] {
     return collectDownloadable(n).map((x) => x.id);
@@ -162,7 +189,7 @@
       <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
       <path d="M4.5 9.5h3M9.5 9.5h2M4.5 7h5" />
     </svg>
-  {:else if kind === "document" || kind === "text"}
+  {:else if kind === "document" || kind === "text" || kind === "quiz"}
     <svg class="k-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M4 2.5h5.5L13 6v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z" />
       <path d="M5.5 9h5M5.5 11.5h3.5" />
@@ -177,7 +204,7 @@
 {#snippet lessonItem(n: GdTreeNode, depth: number)}
   {@const isFolder = !!n.children?.length}
   {@const st = checkState(n)}
-  {@const isOpen = !!lessonQuery.trim() || !collapsed.has(n.id)}
+  {@const isOpen = isFiltered || !collapsed.has(n.id)}
   {#if isFolder}
     {@const total = leafIds(n).length}
     {@const picked = selectedIn(n)}
@@ -244,7 +271,10 @@
   <div class="banner" style:background={visual.gradient}>
     {#if showBack && onBack}
       <button type="button" class="back-btn" onclick={onBack}>
-        ← {$t("global_dl.back_to_courses")}
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3.5 5.5 8 10 12.5" />
+        </svg>
+        {$t("global_dl.back_to_courses")}
       </button>
     {/if}
 
@@ -267,16 +297,48 @@
               <span>{connectorLabel}</span>
             </span>
           {/if}
-          <span class="pill-meta">{$t("global_dl.items_count", { count: downloadable.length })}</span>
-          {#if drmTotal > 0}
+          {#if summary.videos > 0}
+            <span class="pill-meta">{$t("global_dl.summary_videos", { count: summary.videos })}</span>
+          {/if}
+          {#if summary.subtitles > 0}
+            <span class="pill-meta">{$t("global_dl.summary_subtitles", { count: summary.subtitles })}</span>
+          {/if}
+          {#if summary.attachments > 0}
+            <span class="pill-meta">{$t("global_dl.summary_attachments", { count: summary.attachments })}</span>
+          {/if}
+          {#if summary.quizzes > 0}
+            <span class="pill-meta">{$t("global_dl.summary_quizzes", { count: summary.quizzes })}</span>
+          {/if}
+          {#if summary.videos === 0 && summary.subtitles === 0 && summary.attachments === 0 && summary.quizzes === 0}
+            <span class="pill-meta">{$t("global_dl.items_count", { count: downloadable.length })}</span>
+          {/if}
+          {#if summary.drm > 0}
             <span class="pill-drm" title={$t("global_dl.drm_tooltip") as string}>
-              {$t("global_dl.drm_count", { count: drmTotal })}
+              {$t("global_dl.summary_drm_skipped", { count: summary.drm })}
             </span>
           {/if}
         </div>
         <h2 title={course.title}>{course.title}</h2>
       </div>
     </div>
+
+    {#if categoryChips.length > 0}
+      <div class="category-bar" role="tablist" aria-label={$t("global_dl.filter_category") as string}>
+        {#each categoryChips as chip (chip.id)}
+          <button
+            type="button"
+            role="tab"
+            class="cat-chip"
+            class:active={activeCategory === chip.id}
+            aria-selected={activeCategory === chip.id}
+            onclick={() => (activeCategory = chip.id)}
+          >
+            <span>{$t(chip.labelKey)}</span>
+            <span class="cat-count">{chip.count}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     {#if downloadable.length > 1 || folderIds.length > 1}
       <div class="curriculum-tools">
@@ -297,9 +359,14 @@
           </div>
         {/if}
         <div class="banner-select">
-          {#if folderIds.length > 1 && onExpandAll && onCollapseAll}
+          {#if folderIds.length > 1 && onExpandAll && onCollapseAll && !isFiltered}
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => (anyCollapsed ? onExpandAll() : onCollapseAll())}>
               {$t(anyCollapsed ? "global_dl.expand_all" : "global_dl.collapse_all")}
+            </button>
+          {/if}
+          {#if isFiltered && onSelectIds && visibleDownloadableIds.length > 0}
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => onSelectIds(visibleDownloadableIds)}>
+              {$t("global_dl.select_visible", { count: visibleDownloadableIds.length })}
             </button>
           {/if}
           {#if downloadable.length > 1}
@@ -311,8 +378,24 @@
     {/if}
   </div>
 
-  {#if visibleChildren.length === 0 && lessonQuery.trim()}
-    <p class="no-matches">{$t("global_dl.no_matching_lessons", { query: lessonQuery.trim() })}</p>
+  {#if visibleChildren.length === 0 && isFiltered}
+    <div class="no-matches" role="status">
+      <p>
+        {lessonQuery.trim()
+          ? $t("global_dl.no_matching_lessons", { query: lessonQuery.trim() })
+          : $t("global_dl.no_category_items")}
+      </p>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm"
+        onclick={() => {
+          lessonQuery = "";
+          activeCategory = "all";
+        }}
+      >
+        {$t("global_dl.reset_filters")}
+      </button>
+    </div>
   {:else}
     <ul class="modules">
       {#each visibleChildren as child (child.id)}
@@ -348,6 +431,19 @@
       </select>
     </label>
 
+    {#if captionFormat && onCaptionFormatChange}
+      <label class="bar-field">
+        <span class="note">{$t("global_dl.captions_format")}</span>
+        <select
+          value={captionFormat}
+          onchange={(e) => onCaptionFormatChange((e.currentTarget as HTMLSelectElement).value as "vtt" | "srt")}
+        >
+          <option value="vtt">VTT</option>
+          <option value="srt">SRT</option>
+        </select>
+      </label>
+    {/if}
+
     <button
       type="button"
       class="btn btn-primary bar-cta"
@@ -372,7 +468,7 @@
 
   .banner {
     padding: var(--space-4);
-    border-bottom: var(--hairline, 1px) solid var(--content-border);
+    border-block-end: var(--hairline, 1px) solid var(--content-border);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -380,7 +476,10 @@
 
   .back-btn {
     align-self: flex-start;
-    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
     color: var(--text);
     border: var(--hairline, 1px) solid var(--content-border);
     border-radius: var(--radius-full);
@@ -388,10 +487,18 @@
     font-size: var(--text-xs);
     font-weight: 500;
     cursor: pointer;
+    transition: background var(--duration-fast, 120ms) var(--ease-out, ease-out);
   }
 
-  .back-btn:hover {
-    background: var(--surface-hi, var(--surface));
+  @media (hover: hover) {
+    .back-btn:hover {
+      background: var(--surface-hi, var(--surface));
+    }
+  }
+
+  .back-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .banner-main {
@@ -438,7 +545,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--text-lg);
-    font-weight: 600;
+    font-weight: var(--display-weight, 600);
     line-height: 1.3;
   }
 
@@ -457,6 +564,7 @@
     gap: 5px;
     font-size: var(--text-xs);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     padding: 2px 9px;
     border-radius: var(--radius-full);
   }
@@ -470,12 +578,60 @@
 
   .pill-meta {
     background: var(--fill-2, var(--surface-hi));
-    color: var(--text-dim);
+    color: var(--text-muted);
   }
 
   .pill-drm {
     background: color-mix(in srgb, var(--error) 18%, transparent);
     color: var(--text);
+  }
+
+  .category-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding-inline: 10px;
+    border-radius: var(--radius-full);
+    border: var(--hairline, 1px) solid var(--content-border);
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background var(--duration-fast, 120ms) var(--ease-out, ease-out), color var(--duration-fast, 120ms) var(--ease-out, ease-out), border-color var(--duration-fast, 120ms) var(--ease-out, ease-out);
+  }
+
+  @media (hover: hover) {
+    .cat-chip:hover {
+      background: var(--surface-hi, var(--fill-2));
+      color: var(--text);
+    }
+  }
+
+  .cat-chip.active {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .cat-chip:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .cat-count {
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.78;
   }
 
   .curriculum-tools {
@@ -528,11 +684,18 @@
   }
 
   .no-matches {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
     padding: var(--space-6) var(--space-4);
     text-align: center;
     font-size: var(--text-sm);
     color: var(--text-dim);
+  }
+
+  .no-matches p {
+    margin: 0;
   }
 
   .modules {
@@ -555,7 +718,8 @@
   }
 
   .module-nested {
-    margin: 4px 0 4px 18px;
+    margin-block: 4px;
+    margin-inline: 18px 0;
   }
 
   .module-head {
@@ -579,15 +743,22 @@
     border-radius: var(--radius-sm);
   }
 
-  .twisty:hover {
-    background: var(--fill-2);
-    color: var(--text);
+  @media (hover: hover) {
+    .twisty:hover {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+
+  .twisty:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .chev {
     width: 14px;
     height: 14px;
-    transition: transform 140ms ease;
+    transition: transform var(--duration-fast, 140ms) var(--ease-out, ease-out);
   }
 
   .chev-open {
@@ -625,7 +796,8 @@
   .lesson-list {
     list-style: none;
     margin: 0;
-    padding: 4px 8px 8px 28px;
+    padding-block: 4px 8px;
+    padding-inline: 28px 8px;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -639,12 +811,14 @@
     border-radius: var(--radius-sm);
   }
 
-  .lesson:hover {
-    background: color-mix(in srgb, var(--fill-2) 60%, transparent);
+  @media (hover: hover) {
+    .lesson:hover {
+      background: color-mix(in srgb, var(--fill-2) 60%, transparent);
+    }
   }
 
   .lesson-drm {
-    opacity: 0.55;
+    opacity: 0.58;
   }
 
   .lesson-row {
@@ -688,12 +862,12 @@
   .kind-hls,
   .kind-dash,
   .kind-video {
-    background: color-mix(in srgb, var(--blue) 16%, transparent);
+    background: color-mix(in srgb, var(--blue, var(--info)) 16%, transparent);
     color: var(--text);
   }
 
   .kind-subtitle {
-    background: color-mix(in srgb, var(--purple) 16%, transparent);
+    background: color-mix(in srgb, var(--purple, var(--accent)) 16%, transparent);
     color: var(--text);
   }
 
@@ -704,7 +878,7 @@
   }
 
   .kind-audio {
-    background: color-mix(in srgb, var(--teal) 16%, transparent);
+    background: color-mix(in srgb, var(--teal, var(--success)) 16%, transparent);
     color: var(--text);
   }
 
@@ -728,7 +902,7 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-top: var(--hairline, 1px) solid var(--content-border);
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
     background: color-mix(in srgb, var(--surface-hi, var(--surface)) 50%, var(--surface));
   }
 
@@ -745,6 +919,11 @@
     border-radius: var(--radius-md);
     padding: 4px 8px;
     font-size: var(--text-sm);
+  }
+
+  .bar-field select:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .path {
@@ -764,5 +943,13 @@
 
   .bar-cta {
     margin-inline-start: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .back-btn,
+    .cat-chip,
+    .chev {
+      transition: none;
+    }
   }
 </style>

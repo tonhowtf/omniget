@@ -197,7 +197,7 @@ Write one short sentence in {} saying what the item is about: the subject, what 
 Reply with JSON only: {{\"items\":[{{\"id\":0,\"caption\":\"\"}}]}}",
         lang()
     );
-    let http = core.http();
+    let http = crate::net::model_client(&core.settings());
     let mut done = 0;
     for chunk in todo.chunks(CAPTION_BATCH) {
         on(done, todo.len());
@@ -284,7 +284,8 @@ Rules:\n\
     }
     system.push_str("Reply with JSON only: {\"categories\":[{\"key\":\"\",\"name\":\"\",\"desc\":\"\"}]}");
     let lines: String = sample(items).iter().map(|a| brief(a, caption_of(core, a.id).as_deref(), &speech_of(core, a)).to_string() + "\n").collect();
-    let (v, u) = llm::chat_json(&core.http(), llm, &Chat::new(system, vec![Part::Text(lines)]).json().think(true)).await?;
+    let http = crate::net::model_client(&core.settings());
+    let (v, u) = llm::chat_json(&http, llm, &Chat::new(system, vec![Part::Text(lines)]).json().think(true)).await?;
     usage.add(&u);
     // 回的 JSON 里没有 categories 数组（答非所问）：算失败。不然重新整理时只剩下面加回去的不动的分类，确认后原来 AI 建的会全删掉
     if !v["categories"].is_array() {
@@ -353,7 +354,7 @@ And a confidence from 0 to 1.\n",
     }
     system.push_str("Reply with JSON only: {\"items\":[{\"id\":0,\"cat\":\"\",\"tags\":[],\"conf\":0.0}]}");
     let keys: HashMap<&str, &str> = cats.iter().map(|(k, n, _)| (k.as_str(), n.as_str())).collect();
-    let http = core.http();
+    let http = crate::net::model_client(&core.settings());
     let mut out = HashMap::new();
     let mut done = 0;
     for chunk in items.chunks(ASSIGN_BATCH) {

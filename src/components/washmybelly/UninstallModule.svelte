@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import * as api from "$lib/washmybelly/api";
   import type { Progress } from "$lib/washmybelly/api";
   import { errorText } from "$lib/washmybelly/format";
-  import { filterApps, removedAppId, sortApps, sourceInfo, sourcesPresent, type App, type AppSort, type AppsList } from "$lib/washmybelly/apps";
+  import { filterApps, inventoryRead, INVENTORY_TIMEOUT_MS, removedAppId, sortApps, sourceInfo, sourcesPresent, type App, type AppSort, type AppsList } from "$lib/washmybelly/apps";
   import { moduleById, type Caps } from "./registry";
   import ModuleHeader from "./ui/ModuleHeader.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
@@ -14,7 +14,7 @@
   import UninstallFilters from "./UninstallFilters.svelte";
   import UninstallDetail from "./UninstallDetail.svelte";
 
-  let _props: { caps: Caps } = $props();
+  let { caps }: { caps: Caps } = $props();
 
   const mod = moduleById("uninstall");
 
@@ -34,7 +34,7 @@
   let visible = $derived(sortApps(filterApps(apps, { query, sources }), sort));
   let narrow = $derived(width < 700);
 
-  let unlisten: (() => void) | null = null;
+  const lifetime = new AbortController();
   let filling = $state(false);
   let loadSeq = 0;
 
@@ -68,12 +68,18 @@
     filling = false;
     progress = null;
     try {
-      const quick = await api.call<AppsList>("wmb_apps_list", { quick: true });
+      const timeout = $t("washmybelly.uninstall.timeout") as string;
+      const quick = await inventoryRead(
+        api.call<AppsList>("wmb_apps_list", { quick: true }),
+        caps.os === "windows" ? 20_000 : INVENTORY_TIMEOUT_MS,
+        timeout,
+        lifetime.signal,
+      );
       if (seq !== loadSeq) return;
       show(quick);
       if (quick.partial) {
         filling = true;
-        const full = await api.call<AppsList>("wmb_apps_list");
+        const full = await inventoryRead(api.call<AppsList>("wmb_apps_list"), INVENTORY_TIMEOUT_MS, timeout, lifetime.signal);
         if (seq !== loadSeq) return;
         show(full);
       }
@@ -88,11 +94,19 @@
     }
   }
 
-  onMount(async () => {
-    unlisten = await onProgress("apps_list", (p) => (progress = p));
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
     void load();
+    void onProgress("apps_list", (p) => (progress = p)).then((off) => {
+      if (lifetime.signal.aborted) off();
+      else unlisten = off;
+    }).catch(() => {});
+    return () => {
+      loadSeq++;
+      lifetime.abort();
+      unlisten?.();
+    };
   });
-  onDestroy(() => unlisten?.());
 
   function sourceLabel(source: string): string {
     const info = sourceInfo(source);
@@ -147,6 +161,7 @@
         {#if apps.length}
           <UninstallFilters bind:query bind:sources bind:sort {present} {sourceLabel} shown={visible.length} total={apps.length} />
           {#if filling}<p class="dim" aria-live="polite">{progress?.message || $t("washmybelly.uninstall.loading")}</p>{/if}
+          {#if error}<p class="dim" role="status">{error}</p>{/if}
           {#if visible.length}
             <div class="group app-list" role="list">
               {#each visible as a (a.id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { t } from "$lib/i18n";
   import * as api from "$lib/washmybelly/api";
   import type { ReceiptSummary } from "$lib/washmybelly/api";
@@ -7,6 +8,8 @@
     byConfidence,
     classify,
     defaultLeftovers,
+    inventoryRead,
+    INVENTORY_TIMEOUT_MS,
     isInstalled,
     modesFor,
     planBytes,
@@ -44,6 +47,12 @@
   let chosen = $state(new Set<string>());
   let reviewOpen = $state(false);
   let ticket = 0;
+  const lifetime = new AbortController();
+
+  onDestroy(() => {
+    ticket++;
+    lifetime.abort();
+  });
 
   let classified = $derived<Classified>(resp ? classify(resp) : { app: [], zap: [], leftovers: [] });
   let shown = $derived(resp?.app ?? app);
@@ -71,7 +80,12 @@
     resp = null;
     reviewOpen = false;
     try {
-      const r = await api.call<LeftoversResponse>("wmb_app_leftovers", { app_id: id });
+      const r = await inventoryRead(
+        api.call<LeftoversResponse>("wmb_app_leftovers", { app_id: id }),
+        INVENTORY_TIMEOUT_MS,
+        $t("washmybelly.uninstall.timeout") as string,
+        lifetime.signal,
+      );
       if (my !== ticket) return;
       resp = r;
       const c = classify(r);

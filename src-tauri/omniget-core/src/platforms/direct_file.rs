@@ -52,18 +52,98 @@ fn filename_from_url(url: &str) -> String {
         .unwrap_or_else(|| "download".to_string())
 }
 
-async fn probe_client() -> Option<reqwest::Client> {
-    http_client::apply_global_proxy(reqwest::Client::builder())
+fn can_probe(url: &url::Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.');
+            host.contains('.') && !host.ends_with(".localhost") && !host.ends_with(".local")
+        }
+        Some(url::Host::Ipv4(ip)) => crate::core::egress::is_public(ip.into()),
+        Some(url::Host::Ipv6(ip)) => crate::core::egress::is_public(ip.into()),
+        None => false,
+    }
+}
+
+fn shared_probe_client() -> Option<reqwest::Client> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(u64, reqwest::Client)>>> =
+        std::sync::OnceLock::new();
+    let epoch = http_client::client_epoch();
+    let mut slot = CACHE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_epoch, ref client)) = *slot {
+        if cached_epoch == epoch {
+            return Some(client.clone());
+        }
+    }
+    let client = http_client::apply_global_proxy(reqwest::Client::builder())
+        .dns_resolver(std::sync::Arc::new(http_client::PublicResolver))
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(std::time::Duration::from_secs(60))
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 || !can_probe(attempt.url()) {
+                attempt.error("disallowed probe redirect")
+            } else {
+                attempt.follow()
+            }
+        }))
         .timeout(std::time::Duration::from_secs(10))
         .build()
-        .ok()
+        .ok()?;
+    *slot = Some((epoch, client.clone()));
+    Some(client)
+}
+
+type DirectClientEntry = (u64, Option<String>, reqwest::Client);
+
+fn shared_direct_client(user_agent: Option<&str>) -> anyhow::Result<reqwest::Client> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<DirectClientEntry>>> =
+        std::sync::OnceLock::new();
+    let epoch = http_client::client_epoch();
+    let ua_key = user_agent.map(str::to_string);
+    let mut slot = CACHE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_epoch, ref cached_ua, ref client)) = *slot {
+        if cached_epoch == epoch && cached_ua == &ua_key {
+            return Ok(client.clone());
+        }
+    }
+    let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .tcp_keepalive(std::time::Duration::from_secs(30));
+    if let Some(ua) = user_agent {
+        builder = builder.user_agent(ua);
+    }
+    let client = builder
+        .build()
+        .map_err(|e| anyhow!("Failed to build HTTP client: {}", e))?;
+    *slot = Some((epoch, ua_key, client.clone()));
+    Ok(client)
 }
 
 pub async fn probe_file(url: &str) -> Option<crate::core::http_fetcher::RemoteProbe> {
-    let client = probe_client().await?;
-    crate::core::http_fetcher::probe_remote(&client, url, None, std::time::Duration::from_secs(8))
-        .await
-        .ok()
+    let target = url::Url::parse(url).ok().filter(can_probe)?;
+    let client = shared_probe_client()?;
+    crate::core::http_fetcher::probe_remote(
+        &client,
+        target.as_str(),
+        None,
+        std::time::Duration::from_secs(8),
+    )
+    .await
+    .ok()
 }
 
 const PAGE_EXTENSIONS: &[&str] = &[
@@ -152,7 +232,7 @@ pub async fn looks_like_direct_file(url: &str) -> bool {
         ),
         _ => false,
     };
-    tracing::debug!("[direct_file] probe {} → direct_file={}", url, hit);
+    tracing::debug!("[direct_file] probe direct_file={}", hit);
     if let Ok(mut cache) = direct_probe_cache().lock() {
         cache.retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(600));
         cache.insert(url.to_string(), (std::time::Instant::now(), hit));
@@ -171,14 +251,20 @@ impl PlatformDownloader for DirectFileDownloader {
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
-        let probe = probe_file(url).await;
-        let title = probe
-            .as_ref()
-            .and_then(|p| p.filename.clone())
-            .map(|n| sanitize_filename::sanitize(&n))
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| filename_from_url(url));
-        let file_size_bytes = probe.as_ref().and_then(|p| p.content_length);
+        let inferred = filename_from_url(url);
+        let (title, file_size_bytes) = if inferred != "download" {
+            // Skip redundant HEAD RTT when the URL already yields a concrete filename; Connection 0 probes live.
+            (inferred, None)
+        } else {
+            let probe = probe_file(url).await;
+            let title = probe
+                .as_ref()
+                .and_then(|p| p.filename.clone())
+                .map(|n| sanitize_filename::sanitize(&n))
+                .filter(|n| !n.is_empty())
+                .unwrap_or(inferred);
+            (title, probe.as_ref().and_then(|p| p.content_length))
+        };
 
         Ok(MediaInfo {
             title,
@@ -240,26 +326,29 @@ impl PlatformDownloader for DirectFileDownloader {
             crate::core::conflict::ConflictResolution::UsePath(p) => p,
         };
 
-        let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
-            .connect_timeout(std::time::Duration::from_secs(30));
-
-        if let Some(ua) = opts.user_agent.as_deref() {
-            builder = builder.user_agent(ua);
-        }
-
         let jar =
             crate::core::cookie_parser::load_extension_cookies_for_url(file_url).or_else(|| {
                 opts.referer
                     .as_deref()
                     .and_then(crate::core::cookie_parser::load_extension_cookies_for_url)
             });
-        if let Some(jar) = jar {
-            builder = builder.cookie_provider(jar);
-        }
 
-        let client = builder
-            .build()
-            .map_err(|e| anyhow!("Failed to build HTTP client: {}", e))?;
+        let client = if let Some(jar) = jar {
+            let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
+                .connect_timeout(std::time::Duration::from_secs(30))
+                .pool_max_idle_per_host(32)
+                .pool_idle_timeout(std::time::Duration::from_secs(90))
+                .tcp_keepalive(std::time::Duration::from_secs(30))
+                .cookie_provider(jar);
+            if let Some(ua) = opts.user_agent.as_deref() {
+                builder = builder.user_agent(ua);
+            }
+            builder
+                .build()
+                .map_err(|e| anyhow!("Failed to build HTTP client: {}", e))?
+        } else {
+            shared_direct_client(opts.user_agent.as_deref())?
+        };
 
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(ref r) = opts.referer {
@@ -305,6 +394,24 @@ impl PlatformDownloader for DirectFileDownloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_probes_and_redirects_require_public_http_targets() {
+        assert!(can_probe(
+            &"https://example.org/file?part=3".parse().unwrap()
+        ));
+        for url in [
+            "file:///report.pdf",
+            "http://localhost/",
+            "http://server.local/",
+            "http://127.0.0.1/",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "https://user@example.org/",
+        ] {
+            assert!(!can_probe(&url.parse().unwrap()), "{url}");
+        }
+    }
 
     #[test]
     fn a_finished_file_with_the_same_name_is_never_overwritten() {

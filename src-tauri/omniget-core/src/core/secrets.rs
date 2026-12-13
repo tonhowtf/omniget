@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 pub const AI_KEYS: &str = "ai_keys";
@@ -12,7 +12,7 @@ pub const SECRETS_DIR_ENV: &str = "OMNIGET_SECRETS_DIR";
 
 const STORE_FILE: &str = "secrets.bin";
 const KEY_FILE: &str = "secrets.key";
-const IV_LEN: usize = 16;
+pub const IV_LEN: usize = 16;
 const MAC_LEN: usize = 32;
 
 type Enc = cbc::Encryptor<aes::Aes256>;
@@ -109,7 +109,7 @@ impl FileSecretStore {
         let Some(key) = read_key(&dir, false)? else {
             return Ok(HashMap::new());
         };
-        let plain = decrypt(&key, &blob)?;
+        let plain = decrypt_store(&key, &blob)?;
         serde_json::from_slice(&plain)
             .map_err(|e| format!("secrets: the secret store is corrupt: {}", e))
     }
@@ -122,7 +122,7 @@ impl FileSecretStore {
             .ok_or_else(|| "secrets: could not create the store key".to_string())?;
         let plain = serde_json::to_vec(map)
             .map_err(|e| format!("secrets: could not encode the secret store: {}", e))?;
-        write_private(&dir.join(STORE_FILE), &encrypt(&key, &plain))
+        write_private(&dir.join(STORE_FILE), &encrypt_store(&key, &plain)?)
     }
 }
 
@@ -172,8 +172,7 @@ fn read_key(dir: &Path, create: bool) -> Result<Option<[u8; 32]>, String> {
             if !create {
                 return Ok(None);
             }
-            let mut key = [0u8; 32];
-            rand::Rng::fill_bytes(&mut rand::rng(), &mut key);
+            let key: [u8; 32] = rand::random();
             write_private(&path, &key)?;
             Ok(Some(key))
         }
@@ -221,48 +220,47 @@ fn derive(key: &[u8; 32], label: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-fn mac_of(key: &[u8; 32]) -> HmacSha256 {
-    HmacSha256::new_from_slice(&derive(key, b"mac")).unwrap_or_else(|_| {
-        HmacSha256::new_from_slice(b"omniget").expect("hmac accepts any key length")
-    })
+fn mac_of(key: &[u8; 32]) -> Result<HmacSha256, String> {
+    HmacSha256::new_from_slice(&derive(key, b"mac"))
+        .map_err(|_| "secrets: invalid authentication key".to_string())
 }
 
-fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
+pub fn encrypt_store(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
     let enc_key = derive(key, b"enc");
-    let mut iv = [0u8; IV_LEN];
-    rand::Rng::fill_bytes(&mut rand::rng(), &mut iv);
+    let iv: [u8; IV_LEN] = rand::random();
     let mut buf = vec![0u8; plain.len() + 16];
     buf[..plain.len()].copy_from_slice(plain);
     let ct_len = Enc::new(&enc_key.into(), &iv.into())
-        .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+        .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
         .map(|ct| ct.len())
-        .unwrap_or(0);
+        .map_err(|_| "secrets: encryption failed".to_string())?;
     buf.truncate(ct_len);
     let mut out = Vec::with_capacity(IV_LEN + buf.len() + MAC_LEN);
     out.extend_from_slice(&iv);
     out.extend_from_slice(&buf);
-    let mut mac = mac_of(key);
+    let mut mac = mac_of(key)?;
     mac.update(&out);
     out.extend_from_slice(&mac.finalize().into_bytes());
-    out
+    Ok(out)
 }
 
-fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
+pub fn decrypt_store(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
     if blob.len() < IV_LEN + MAC_LEN {
         return Err("secrets: the secret store is truncated".to_string());
     }
     let (body, tag) = blob.split_at(blob.len() - MAC_LEN);
-    let mut mac = mac_of(key);
+    let mut mac = mac_of(key)?;
     mac.update(body);
     mac.verify_slice(tag)
         .map_err(|_| "secrets: the secret store failed its integrity check".to_string())?;
     let (iv, ct) = body.split_at(IV_LEN);
     let enc_key = derive(key, b"enc");
-    let mut iv_arr = [0u8; IV_LEN];
-    iv_arr.copy_from_slice(iv);
+    let iv_arr: [u8; IV_LEN] = iv
+        .try_into()
+        .map_err(|_| "secrets: invalid IV".to_string())?;
     let mut buf = ct.to_vec();
     Dec::new(&enc_key.into(), &iv_arr.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map(|pt| pt.to_vec())
         .map_err(|_| "secrets: the secret store could not be decrypted".to_string())
 }
@@ -270,6 +268,24 @@ fn decrypt(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_store_accepts_a_full_block_of_pkcs7_padding() {
+        let key = std::array::from_fn(|i| i as u8);
+        let plain = br#"{"test":"value"}"#;
+        let legacy = hex::decode(concat!(
+            "101112131415161718191a1b1c1d1e1f",
+            "25f3cd50fe202f4614738ea55ea3e60701ea6f29e5ff1593e9635fdf5233ff46",
+            "aa42e1016a53998db240fcf3fcf6c579101594c2e8e49d3cc801e3da7f1c74b3",
+        ))
+        .unwrap();
+        assert_eq!(decrypt_store(&key, &legacy).unwrap(), plain);
+        let mut written = encrypt_store(&key, plain).unwrap();
+        assert_eq!(written.len(), legacy.len());
+        assert_eq!(decrypt_store(&key, &written).unwrap(), plain);
+        written[0] ^= 1;
+        assert!(decrypt_store(&key, &written).is_err());
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -317,11 +333,11 @@ mod tests {
 
     #[test]
     fn a_tampered_store_fails_its_integrity_check() {
-        let key = [7u8; 32];
-        let mut blob = encrypt(&key, b"{\"a\":\"b\"}");
+        let key = rand::random();
+        let mut blob = encrypt_store(&key, b"{\"a\":\"b\"}").unwrap();
         let n = blob.len();
         blob[n - 1] ^= 0xff;
-        assert!(decrypt(&key, &blob).is_err());
+        assert!(decrypt_store(&key, &blob).is_err());
     }
 
     #[cfg(unix)]

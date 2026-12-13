@@ -87,8 +87,9 @@ fn ext_for_type(ct: &str) -> Option<&'static str> {
 }
 
 pub async fn head(http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, jar: &crate::login::Jar) -> Result<Head> {
+    let target = crate::net::media_url(url, true)?;
     let mk = |m: reqwest::Method| {
-        let mut r = http.request(m, url);
+        let mut r = http.request(m, target.clone());
         for (k, v) in headers {
             r = r.header(k, v);
         }

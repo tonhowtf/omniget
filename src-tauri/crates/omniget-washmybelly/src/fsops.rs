@@ -193,7 +193,8 @@ fn remove_link(path: &Path, _m: &Metadata) -> Result<(), String> {
 }
 
 pub fn to_trash(path: &Path) -> Result<(), String> {
-    trash::delete(path).map_err(|e| format!("{}: {e}", path.display()))
+    omniget_core::core::recycle_bin::move_to_trash(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub fn expand_vars(pattern: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {

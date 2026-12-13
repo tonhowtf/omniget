@@ -86,18 +86,10 @@ impl YouTubeDownloader {
                 return true;
             }
 
-            let mut has_list = false;
-            let mut has_video = false;
-            for (key, value) in parsed.query_pairs() {
-                if key == "list" && !value.is_empty() {
-                    has_list = true;
-                }
-                if key == "v" && !value.is_empty() {
-                    has_video = true;
-                }
-            }
-
-            return has_list && !has_video;
+            let has_list = parsed
+                .query_pairs()
+                .any(|(key, value)| key == "list" && !value.is_empty());
+            return has_list && Self::extract_video_id(url).is_none_or(|id| id.is_empty());
         }
         false
     }
@@ -516,6 +508,12 @@ mod tests {
     fn watch_url_with_playlist_param_is_single_video() {
         assert!(!YouTubeDownloader::is_playlist_url(
             "https://www.youtube.com/watch?v=abc123&list=PLxyz&index=2",
+        ));
+        assert!(!YouTubeDownloader::is_playlist_url(
+            "https://youtu.be/abc123?list=PLxyz&index=2",
+        ));
+        assert!(!YouTubeDownloader::is_playlist_url(
+            "https://www.youtube.com/shorts/abc123?list=PLxyz",
         ));
     }
 

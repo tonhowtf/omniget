@@ -10,7 +10,9 @@ use super::{
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
 
-pub const DEFAULT_PRESET: &str = "omniget-desktop";
+pub const DEFAULT_PRESET: &str = "omniget";
+
+pub const CURATED_DESIGNS: [&str; 5] = ["omniget", "tonho", "editorial", "precision", "paper-ink"];
 
 pub const SUPPORTED_LANGUAGES: [&str; 12] = [
     "en", "pt", "es", "fr", "it", "ru", "el", "fa", "lo", "ja", "zh", "zh-TW",
@@ -47,25 +49,56 @@ pub const WORKSPACE_APPEARANCE_MAX_BYTES: usize = 65_536;
 
 const PROXY_TYPES: [&str; 3] = ["http", "https", "socks5"];
 
+pub fn is_curated_design(id: &str) -> bool {
+    CURATED_DESIGNS.contains(&id)
+}
+
 pub fn is_named_theme(id: &str) -> bool {
     NAMED_THEMES.contains(&id)
 }
 
+pub fn migrate_legacy_preset(raw: &str) -> (&'static str, Option<&'static str>) {
+    match raw {
+        "omniget" => ("omniget", None),
+        "tonho" => ("tonho", None),
+        "editorial" => ("editorial", None),
+        "precision" => ("precision", None),
+        "paper-ink" => ("paper-ink", None),
+        "" | "omniget-desktop" | "amber-minimal" | "orange-soft" | "amber-hearth"
+        | "amber-slate" | "orange-vivid" => ("omniget", None),
+        "nyxvamp-veil" | "nyxvamp-obsidian" | "dracula" => ("tonho", Some("dark")),
+        "nyxvamp-radiance" => ("tonho", Some("light")),
+        "claude-amber" => ("editorial", None),
+        "catppuccin-mocha" | "catppuccin-macchiato" | "catppuccin-frappe" | "one-dark-pro" => {
+            ("precision", Some("dark"))
+        }
+        "catppuccin-latte" => ("precision", Some("light")),
+        "eink-day" | "eink-sepia" => ("paper-ink", Some("light")),
+        "eink-night" => ("paper-ink", Some("dark")),
+        _ => (DEFAULT_PRESET, None),
+    }
+}
+
 fn is_known_preset(id: &str) -> bool {
-    id == DEFAULT_PRESET || WORKSPACE_PRESETS.contains(&id) || is_named_theme(id)
+    is_curated_design(id)
+        || id == "omniget-desktop"
+        || WORKSPACE_PRESETS.contains(&id)
+        || is_named_theme(id)
 }
 
 fn derive_mode(theme: &str) -> String {
     if MODES.contains(&theme) {
         theme.to_string()
+    } else if let Some(forced) = migrate_legacy_preset(theme).1 {
+        forced.to_string()
     } else {
         "system".to_string()
     }
 }
 
 fn derive_preset(theme: &str) -> String {
-    if is_named_theme(theme) {
-        theme.to_string()
+    if is_known_preset(theme) {
+        migrate_legacy_preset(theme).0.to_string()
     } else {
         DEFAULT_PRESET.to_string()
     }
@@ -232,6 +265,21 @@ impl AppSettings {
     pub fn to_public(&self) -> SettingsPublicV3 {
         let a = &self.appearance;
         let adv = &self.advanced;
+        let raw_preset = a.preset.as_deref();
+        let (migrated_preset, forced_mode) = match raw_preset {
+            Some(p) => {
+                let (design, forced) = migrate_legacy_preset(p);
+                (design.to_string(), forced)
+            }
+            None => (derive_preset(&a.theme), migrate_legacy_preset(&a.theme).1),
+        };
+        let resolved_mode = match a.mode.as_deref() {
+            Some("system") => forced_mode.unwrap_or("system").to_string(),
+            Some(m) => m.to_string(),
+            None => forced_mode
+                .map(str::to_string)
+                .unwrap_or_else(|| derive_mode(&a.theme)),
+        };
         SettingsPublicV3 {
             schema_version: self.schema_version,
             appearance: AppearancePublic {
@@ -239,8 +287,8 @@ impl AppSettings {
                 language: a.language.clone(),
                 sidebar_collapsed: a.sidebar_collapsed,
                 downloads_only: a.downloads_only,
-                mode: a.mode.clone().unwrap_or_else(|| derive_mode(&a.theme)),
-                preset: a.preset.clone().unwrap_or_else(|| derive_preset(&a.theme)),
+                mode: resolved_mode,
+                preset: migrated_preset,
                 legacy_theme: a.legacy_theme.clone(),
                 migration_version: a.migration_version,
             },
@@ -311,12 +359,17 @@ impl AppSettings {
 
 pub fn normalize_appearance(s: &mut AppSettings) {
     let a = &mut s.appearance;
-    if let (Some(mode), Some(preset)) = (a.mode.as_ref(), a.preset.as_ref()) {
-        a.theme = if is_named_theme(preset) {
-            preset.clone()
-        } else {
-            mode.clone()
-        };
+    if let Some(raw_preset) = a.preset.clone() {
+        let (design, forced_mode) = migrate_legacy_preset(&raw_preset);
+        a.preset = Some(design.to_string());
+        if let Some(forced) = forced_mode {
+            if raw_preset != design && (a.mode.is_none() || a.mode.as_deref() == Some("system")) {
+                a.mode = Some(forced.to_string());
+            }
+        }
+    }
+    if let (Some(mode), Some(_preset)) = (a.mode.as_ref(), a.preset.as_ref()) {
+        a.theme = mode.clone();
     }
 }
 
@@ -574,7 +627,7 @@ pub fn apply_patch(current: &AppSettings, patch: &Value) -> Result<AppSettings, 
     }
     if touched("appearance.theme") {
         let t = next.appearance.theme.as_str();
-        if !(MODES.contains(&t) || is_named_theme(t)) {
+        if !(MODES.contains(&t) || is_known_preset(t)) {
             errors.push(FieldError::new(
                 "appearance.theme",
                 FieldErrorCode::InvalidEnum,
@@ -590,12 +643,15 @@ pub fn apply_patch(current: &AppSettings, patch: &Value) -> Result<AppSettings, 
         let a = &mut next.appearance;
         if MODES.contains(&theme.as_str()) {
             a.mode = Some(theme);
-            if a.preset.as_deref().is_none_or(is_named_theme) {
+            if a.preset.as_deref().is_none_or(|p| !is_curated_design(p)) {
                 a.preset = Some(DEFAULT_PRESET.into());
             }
         } else {
-            a.preset = Some(theme);
-            if a.mode.is_none() {
+            let (design, forced_mode) = migrate_legacy_preset(&theme);
+            a.preset = Some(design.to_string());
+            if let Some(forced) = forced_mode {
+                a.mode = Some(forced.to_string());
+            } else if a.mode.is_none() {
                 a.mode = Some("system".into());
             }
         }
@@ -977,7 +1033,7 @@ pub fn parse_workspace_appearance(raw: Option<&str>) -> (Option<String>, Option<
     let preset = value
         .get("preset")
         .and_then(Value::as_str)
-        .filter(|p| WORKSPACE_PRESETS.contains(p))
+        .filter(|p| is_known_preset(p))
         .map(str::to_string);
     (mode, preset)
 }
@@ -987,16 +1043,23 @@ pub fn import_appearance(current: &AppSettings, raw_workspace: Option<&str>) -> 
     let mut next = current.clone();
     let legacy = current.appearance.theme.clone();
     let a = &mut next.appearance;
-    a.mode = Some(
-        ws_mode
-            .or_else(|| a.mode.clone())
-            .unwrap_or_else(|| derive_mode(&legacy)),
-    );
-    a.preset = Some(
-        ws_preset
-            .or_else(|| a.preset.clone())
-            .unwrap_or_else(|| derive_preset(&legacy)),
-    );
+    let chosen_raw_preset = ws_preset.or_else(|| a.preset.clone()).unwrap_or_else(|| {
+        if is_known_preset(&legacy) {
+            legacy.clone()
+        } else {
+            DEFAULT_PRESET.to_string()
+        }
+    });
+    let (migrated_design, forced_mode) = migrate_legacy_preset(&chosen_raw_preset);
+    let chosen_mode = ws_mode
+        .or_else(|| a.mode.clone())
+        .unwrap_or_else(|| derive_mode(&legacy));
+    a.mode = Some(if chosen_mode == "system" {
+        forced_mode.unwrap_or("system").to_string()
+    } else {
+        chosen_mode
+    });
+    a.preset = Some(migrated_design.to_string());
     a.legacy_theme = Some(legacy);
     a.migration_version = 1;
     normalize_appearance(&mut next);
@@ -1112,8 +1175,8 @@ mod tests {
         assert_eq!(old.appearance.theme, "dracula");
         assert_eq!(old.appearance.migration_version, 0);
         let public = old.to_public();
-        assert_eq!(public.appearance.preset, "dracula");
-        assert_eq!(public.appearance.mode, "system");
+        assert_eq!(public.appearance.preset, "tonho");
+        assert_eq!(public.appearance.mode, "dark");
         assert!(!old.migrate());
     }
 
@@ -1276,17 +1339,63 @@ mod tests {
     fn the_legacy_theme_stays_coherent_with_mode_and_preset() {
         let s = imported();
         let next = apply_patch(&s, &json!({ "appearance": { "preset": "dracula" } })).unwrap();
-        assert_eq!(next.appearance.theme, "dracula");
+        assert_eq!(next.appearance.preset.as_deref(), Some("tonho"));
+        assert_eq!(next.appearance.mode.as_deref(), Some("dark"));
+        assert_eq!(next.appearance.theme, "dark");
         let next = apply_patch(&next, &json!({ "appearance": { "theme": "light" } })).unwrap();
         assert_eq!(next.appearance.mode.as_deref(), Some("light"));
-        assert_eq!(next.appearance.preset.as_deref(), Some(DEFAULT_PRESET));
+        assert_eq!(next.appearance.preset.as_deref(), Some("tonho"));
         assert_eq!(next.appearance.theme, "light");
         let next = apply_patch(
             &next,
             &json!({ "appearance": { "preset": "amber-slate", "mode": "dark" } }),
         )
         .unwrap();
+        assert_eq!(next.appearance.preset.as_deref(), Some("omniget"));
         assert_eq!(next.appearance.theme, "dark");
+    }
+
+    #[test]
+    fn all_five_curated_designs_and_nineteen_legacy_presets_migrate_losslessly() {
+        let s = imported();
+        for design in CURATED_DESIGNS {
+            let next = apply_patch(
+                &s,
+                &json!({ "appearance": { "preset": design, "mode": "dark" } }),
+            )
+            .unwrap();
+            assert_eq!(next.appearance.preset.as_deref(), Some(design));
+            assert_eq!(next.appearance.mode.as_deref(), Some("dark"));
+        }
+        let cases = [
+            ("omniget-desktop", "omniget", None),
+            ("amber-minimal", "omniget", None),
+            ("orange-soft", "omniget", None),
+            ("amber-hearth", "omniget", None),
+            ("amber-slate", "omniget", None),
+            ("orange-vivid", "omniget", None),
+            ("", "omniget", None),
+            ("nyxvamp-veil", "tonho", Some("dark")),
+            ("nyxvamp-obsidian", "tonho", Some("dark")),
+            ("dracula", "tonho", Some("dark")),
+            ("nyxvamp-radiance", "tonho", Some("light")),
+            ("claude-amber", "editorial", None),
+            ("catppuccin-mocha", "precision", Some("dark")),
+            ("catppuccin-macchiato", "precision", Some("dark")),
+            ("catppuccin-frappe", "precision", Some("dark")),
+            ("one-dark-pro", "precision", Some("dark")),
+            ("catppuccin-latte", "precision", Some("light")),
+            ("eink-day", "paper-ink", Some("light")),
+            ("eink-sepia", "paper-ink", Some("light")),
+            ("eink-night", "paper-ink", Some("dark")),
+        ];
+        for (legacy, expected_design, expected_mode) in cases {
+            assert_eq!(
+                migrate_legacy_preset(legacy),
+                (expected_design, expected_mode),
+                "legacy={legacy}"
+            );
+        }
     }
 
     #[test]
@@ -1391,7 +1500,7 @@ mod tests {
             Some(r#"{"preset":"amber-slate","mode":"light","extra":"ignored"}"#),
         );
         assert_eq!(next.appearance.mode.as_deref(), Some("light"));
-        assert_eq!(next.appearance.preset.as_deref(), Some("amber-slate"));
+        assert_eq!(next.appearance.preset.as_deref(), Some("omniget"));
         assert_eq!(next.appearance.legacy_theme.as_deref(), Some("dark"));
         assert_eq!(next.appearance.migration_version, 1);
         assert_eq!(next.appearance.theme, "light");
@@ -1404,7 +1513,8 @@ mod tests {
         let mut named = AppSettings::default();
         named.appearance.theme = "catppuccin-mocha".into();
         let next = import_appearance(&named, None);
-        assert_eq!(next.appearance.preset.as_deref(), Some("catppuccin-mocha"));
-        assert_eq!(next.appearance.theme, "catppuccin-mocha");
+        assert_eq!(next.appearance.preset.as_deref(), Some("precision"));
+        assert_eq!(next.appearance.mode.as_deref(), Some("dark"));
+        assert_eq!(next.appearance.theme, "dark");
     }
 }

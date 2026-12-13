@@ -1,8 +1,10 @@
+import type { ExternalUrlEvent } from "../stores/external-url-store.svelte";
+
 export type OmniState =
   | { kind: "idle" }
   | { kind: "detecting" }
   | { kind: "detected"; info: PlatformInfo }
-  | { kind: "unsupported" }
+  | { kind: "unsupported"; instagramStory?: boolean }
   | { kind: "preparing"; platform: string }
   | { kind: "batch"; urls: string[] }
   | { kind: "searching" }
@@ -33,12 +35,25 @@ export type MoreAction = "batch" | "torrent" | "p2p" | "advanced";
 
 export type HomeArt = "idle" | "analyzing" | "success" | "error" | "unsupported" | "drop";
 
+export function inputFromPrefill(event: Omit<ExternalUrlEvent, "id">) {
+  if (event.action !== "prefill") return null;
+  return { url: event.url, pasted: event.source === "clipboard" };
+}
+
+export function selectionBlocked(loading: boolean, total: number, selected: number, requireEntries = false): boolean {
+  return loading || (total > 0 ? selected === 0 : requireEntries);
+}
+
+export function failedBatchUrls(urls: string[], results: PromiseSettledResult<unknown>[]): string[] {
+  return urls.filter((_, i) => results[i].status === "rejected");
+}
+
 export function isUrl(value: string): boolean {
   return (
     value.startsWith("http://") ||
     value.startsWith("https://") ||
     value.startsWith("magnet:") ||
     value.startsWith("p2p:") ||
-    value.endsWith(".torrent")
+    /\.torrent$/i.test(value)
   );
 }

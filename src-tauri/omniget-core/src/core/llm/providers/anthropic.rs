@@ -195,11 +195,12 @@ pub fn build_body(req: &TurnRequest) -> Value {
     if !p.stop.is_empty() {
         body.insert("stop_sequences".into(), json!(p.stop));
     }
-    if let Some(effort) = &p.reasoning_effort {
+    let adaptive = req.model.model == "claude-sonnet-5-5";
+    if let Some(effort) = p.reasoning_effort.as_deref().filter(|_| !adaptive) {
         let max = p.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-        let budget = match effort.as_str() {
+        let budget = match effort {
             "low" => max / 4,
-            "high" => max * 3 / 4,
+            "high" => (u64::from(max) * 3 / 4) as u32,
             _ => max / 2,
         };
         if budget >= 1024 {
@@ -219,6 +220,29 @@ pub fn build_body(req: &TurnRequest) -> Value {
             body.remove(k);
         } else {
             body.insert(k.clone(), v.clone());
+        }
+    }
+    if adaptive {
+        for key in ["temperature", "top_p", "top_k"] {
+            body.remove(key);
+        }
+        if body
+            .get("thinking")
+            .is_some_and(|v| v["type"] != "adaptive")
+        {
+            body.remove("thinking");
+        }
+        let effort = p
+            .reasoning_effort
+            .as_deref()
+            .filter(|level| matches!(*level, "low" | "medium" | "high" | "xhigh" | "max"))
+            .unwrap_or("medium");
+        if let Some(config) = body
+            .entry("output_config")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        {
+            config.entry("effort").or_insert_with(|| json!(effort));
         }
     }
     Value::Object(body)
@@ -797,6 +821,51 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn sonnet_55_uses_effort_instead_of_sampling_and_thinking_budgets() {
+        let mut r = req(
+            vec![Message::text(Role::User, "hi")],
+            GenParams::default(),
+            vec![],
+        );
+        r.model.model = "claude-sonnet-5-5".into();
+        let body = build_body(&r);
+        assert_eq!(body["output_config"]["effort"], "medium");
+        r.params.reasoning_effort = Some("unrecognized".into());
+        assert_eq!(build_body(&r)["output_config"]["effort"], "medium");
+        r.params.temperature = Some(0.4);
+        r.params.top_p = Some(0.8);
+        r.params.reasoning_effort = Some("high".into());
+        r.params.extra.insert("top_k".into(), json!(4));
+        r.params.extra.insert(
+            "output_config".into(),
+            json!({"format": {"type": "json_schema"}}),
+        );
+        let body = build_body(&r);
+        assert_eq!(body["output_config"]["effort"], "high");
+        assert_eq!(body["output_config"]["format"]["type"], "json_schema");
+        for key in ["temperature", "top_p", "top_k", "thinking"] {
+            assert!(body.get(key).is_none(), "{key}");
+        }
+    }
+
+    #[test]
+    fn text_after_a_thinking_block_is_the_visible_answer() {
+        let mut state = AnthropicStreamState::default();
+        let mut out = Vec::new();
+        for event in [
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"fixture"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}),
+            json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ok"}}),
+            json!({"type":"content_block_stop","index":1}),
+        ] {
+            parse_event(&mut state, &event, &mut out);
+        }
+        assert_eq!(text_of(&out), "ok");
     }
 
     #[test]

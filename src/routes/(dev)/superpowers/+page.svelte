@@ -7,6 +7,8 @@
   import { searchPowers } from "$lib/superpowers/search";
   import { powerPatch } from "#components/settings/integrations/superpowers.ts";
   import NavIcon from "#components/shell/NavIcon.svelte";
+  import CanvasHeader from "#components/shell/CanvasHeader.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
 
   type Power = Superpower & {
     title: string;
@@ -91,7 +93,7 @@
   <article class="power-card" class:off={!power.enabled} class:plain={power.enabled && power.tagLabels.length === 0}>
     <NavIcon icon={power.icon} size={48} />
     <div class="power-copy">
-      <h3><a class="power-link" href={target(power)}>{power.title}</a></h3>
+      <h3><a class="power-link" href={target(power)} data-sveltekit-preload-data="hover">{power.title}</a></h3>
       <p class="power-desc">{power.description}</p>
       {#if !power.enabled}
         <p class="power-meta">
@@ -123,21 +125,25 @@
 {/snippet}
 
 <section class="powers">
-  <header class="powers-head">
-    <NavIcon icon="superpowers" size={44} />
-    <div class="powers-title">
-      <h1>{$t("nav.superpowers")}</h1>
-      <p class="powers-subtitle">{$t("superpowers.subtitle")}</p>
-    </div>
-    <input
-      class="input input-search powers-search"
-      type="search"
-      placeholder={$t("superpowers.search") as string}
-      aria-label={$t("superpowers.search") as string}
-      bind:value={query}
-      onkeydown={onSearchKey}
-    />
-  </header>
+  <CanvasHeader
+    title={$t("nav.superpowers") as string}
+    subtitle={$t("superpowers.subtitle") as string}
+    count={visible.length}
+  >
+    {#snippet leading()}
+      <LoopMascot variant="mark" size={32} />
+    {/snippet}
+    {#snippet actions()}
+      <input
+        class="input input-search powers-search"
+        type="search"
+        placeholder={$t("superpowers.search") as string}
+        aria-label={$t("superpowers.search") as string}
+        bind:value={query}
+        onkeydown={onSearchKey}
+      />
+    {/snippet}
+  </CanvasHeader>
 
   <div class="powers-chips" role="group" aria-label={$t("superpowers.filter_label") as string}>
     {#each chips as chip (chip.id)}
@@ -190,6 +196,7 @@
     </div>
   {:else}
     <div class="powers-empty" role="status">
+      <LoopMascot variant="amazed" size={88} />
       <p>{$t("superpowers.no_results", { query: query.trim() })}</p>
       <button type="button" class="btn btn-secondary" onclick={reset}>{$t("superpowers.clear")}</button>
     </div>
@@ -207,37 +214,8 @@
     padding: var(--space-4) var(--space-5) var(--space-9);
   }
 
-  .powers-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3) var(--space-4);
-  }
-
-  .powers-title {
-    flex: 1 1 240px;
-    min-width: 0;
-  }
-
-  .powers-head h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-    font-weight: 700;
-    line-height: var(--leading-xl);
-    letter-spacing: var(--track-tight);
-    color: var(--text);
-  }
-
-  .powers-subtitle {
-    margin: 0;
-    color: var(--text-dim);
-    font-size: var(--text-base);
-  }
-
   .powers-search {
-    flex: 1 1 220px;
-    max-width: 320px;
+    width: min(320px, 100%);
   }
 
   .powers-chips {
@@ -335,6 +313,8 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 92px;
     transition: box-shadow var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
   }
 

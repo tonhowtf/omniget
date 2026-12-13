@@ -398,6 +398,8 @@
       }
       return;
     }
+    if ((e.key === " " || e.key === "Enter") && e.target instanceof Element
+      && e.target.closest('button, a[href], summary, [role="button"]')) return;
     if (e.key === " " && !e.repeat) {
       e.preventDefault();
       spaceDownAt = performance.now();
@@ -422,10 +424,10 @@
       badgeTimer = null;
       engine.showBadges = false;
     }
-    if (e.key === " ") {
+    if (e.key === " " && spaceDownAt) {
       engine.tools.spaceHeld = false;
       engine.tools.setCursor("");
-      if (spaceDownAt && performance.now() - spaceDownAt < 350 && engine.tools.panStarts === spacePans && !isEditableTarget(e.target)) {
+      if (performance.now() - spaceDownAt < 350 && engine.tools.panStarts === spacePans && !isEditableTarget(e.target)) {
         const id = engine.selection.list().find((x) => engine.store.node(x));
         if (id && engine.selection.size === 1) engine.panels.toggleLift(id);
       }
@@ -779,8 +781,12 @@
     <ScreenLayer />
   </div>
   {#if engine.floorsView}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="stage-catch" data-canvas-chrome onclick={() => (engine.floorsView = false)}></div>
+    <div
+      class="stage-catch"
+      role="presentation"
+      data-canvas-chrome
+      onclick={() => (engine.floorsView = false)}
+    ></div>
   {/if}
   <RemotePresence />
   <AiActivityLayer />
@@ -871,8 +877,13 @@
     </div>
   {/if}
   {#if engine.panel && engine.panel.kind !== "import" && engine.panel.kind !== "companion" && engine.panel.kind !== "visit"}
-    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-    <div class="modal" data-canvas-chrome onclick={(e) => e.target === e.currentTarget && (engine.panel = null)}>
+    <div
+      class="modal"
+      role="presentation"
+      data-canvas-chrome
+      onclick={(e) => e.target === e.currentTarget && (engine.panel = null)}
+      onkeydown={(e) => e.key === "Escape" && (engine.panel = null)}
+    >
       {#if engine.panel.kind === "partituras"}
         <PartituraLibrary
           workspaceId={engine.store.workspaceId}

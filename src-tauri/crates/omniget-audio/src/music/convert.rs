@@ -150,5 +150,33 @@ pub fn parse_progress_line(line: &str) -> Option<f64> {
     let v = line
         .strip_prefix("out_time_us=")
         .or_else(|| line.strip_prefix("out_time_ms="))?;
-    v.trim().parse::<f64>().ok().map(|us| us / 1_000_000.0)
+    v.trim()
+        .parse::<i64>()
+        .ok()
+        .map(|us| us as f64 / 1_000_000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_progress_line;
+
+    #[test]
+    fn ffmpeg_reports_microseconds_under_both_progress_keys() {
+        for line in ["out_time_us=200000", "out_time_ms=200000\r"] {
+            assert_eq!(parse_progress_line(line), Some(0.2));
+        }
+    }
+
+    #[test]
+    fn ignores_unknown_and_nonfinite_times() {
+        for line in [
+            "out_time=00:00:00.200000",
+            "out_time_ms=N/A",
+            "out_time_us=NaN",
+            "out_time_ms=inf",
+            "progress=end",
+        ] {
+            assert_eq!(parse_progress_line(line), None, "{line}");
+        }
+    }
 }

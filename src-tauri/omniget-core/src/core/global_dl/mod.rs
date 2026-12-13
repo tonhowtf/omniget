@@ -2,6 +2,7 @@ pub mod blocklist;
 pub mod browser;
 pub mod cdp;
 pub mod connector;
+pub mod course_domains;
 pub mod harness;
 pub mod jobs;
 pub mod market;

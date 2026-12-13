@@ -2,6 +2,9 @@
   import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
+  import DialogContainer from "#components/dialog/DialogContainer.svelte";
+  import { localToolPath } from "$lib/engine-dependencies";
+  import { currentOs } from "$lib/platform";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { t } from "$lib/i18n";
 
@@ -23,6 +26,41 @@
 
   let installDir = $state<string | null>(null);
   let menuOpen = $state(false);
+  let menuButton: HTMLButtonElement;
+  let pathOpen = $state(false);
+  let pathDraft = $state("");
+  let pathError = $state("");
+  let checking = $state(false);
+  const windows = currentOs() === "windows";
+  let typedPath = $derived(localToolPath(pathDraft, windows));
+
+  function openPathEntry() {
+    menuOpen = false;
+    menuButton.focus();
+    pathDraft = customPath ?? "";
+    pathError = "";
+    pathOpen = true;
+  }
+
+  async function useCustomPath(sourcePath: string) {
+    if (checking || busy) return;
+    checking = true;
+    pathError = "";
+    try {
+      const result = await invoke<string>("set_dependency_path", { name, sourcePath });
+      pathOpen = false;
+      showToast("success", `${name}: ${result}`);
+      void loadCustomPath();
+      void onAfterCustomFile?.();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const detail = $t("settings.dependencies.set_file_failed", { msg }) as string;
+      if (pathOpen) pathError = detail;
+      else showToast("error", detail);
+    } finally {
+      checking = false;
+    }
+  }
 
   async function loadInstallDir() {
     try {
@@ -52,13 +90,7 @@
         directory: false,
       });
       if (!selected || typeof selected !== "string") return;
-      const result = await invoke<string>("set_dependency_path", {
-        name,
-        sourcePath: selected,
-      });
-      showToast("success", `${name}: ${result}`);
-      void loadCustomPath();
-      void onAfterCustomFile?.();
+      await useCustomPath(selected);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       showToast("error", $t("settings.dependencies.set_file_failed", { msg }) as string);
@@ -90,20 +122,60 @@
     if (menuOpen) menuOpen = false;
   }
 
-  $effect(() => {
-    if (menuOpen) {
-      window.addEventListener("click", onWindowClick);
-      return () => window.removeEventListener("click", onWindowClick);
+  // The table scrolls independently and would clip a menu inside the last row.
+  function placeMenu(node: HTMLDivElement) {
+    const position = () => {
+      const anchor = menuButton.getBoundingClientRect();
+      const x = getComputedStyle(menuButton).direction === "rtl" ? anchor.left : anchor.right - node.offsetWidth;
+      const above = anchor.top - 12;
+      const below = window.innerHeight - anchor.bottom - 12;
+      const up = below < node.scrollHeight && above > below;
+      node.style.maxHeight = `${Math.max(0, up ? above : below)}px`;
+      node.style.top = `${up ? anchor.top - node.offsetHeight - 4 : anchor.bottom + 4}px`;
+      node.style.left = `${Math.max(8, Math.min(x, window.innerWidth - node.offsetWidth - 8))}px`;
+    };
+    const items = () => Array.from(node.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+    function navigate(event: KeyboardEvent) {
+      if (event.key === "Escape" || event.key === "Tab") {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        menuOpen = false;
+        menuButton.focus({ preventScroll: true });
+        return;
+      }
+      if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const choices = items();
+      const index = choices.findIndex((item) => item === document.activeElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
+        : (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+      choices[next]?.focus();
     }
-  });
+    node.showPopover?.();
+    position();
+    items()[0]?.focus({ preventScroll: true });
+    node.addEventListener("keydown", navigate);
+    window.addEventListener("click", onWindowClick);
+    window.addEventListener("resize", position);
+    document.addEventListener("scroll", position, true);
+    return { destroy() {
+      node.removeEventListener("keydown", navigate);
+      window.removeEventListener("click", onWindowClick);
+      window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+    } };
+  }
 
   let supportsCustomFile = $derived(["yt-dlp", "FFmpeg"].includes(name));
 
   let customPath = $state<string | null>(null);
   let lastCustomPath = $state<string | null>(null);
 
+  let usingCustomFile = $derived(source === "custom" || !!customPath);
   let sourceLabel = $derived(
-    customPath ? ($t("settings.dependencies.custom_in_use") as string) : source === "system" ? "PATH" : source === "managed" ? ($t("settings.dependencies.source_managed") as string) : source === "flatpak" ? "Flatpak" : "",
+    usingCustomFile ? ($t("settings.dependencies.custom_in_use") as string) : source === "system" ? "PATH" : source === "managed" ? ($t("settings.dependencies.source_managed") as string) : source === "flatpak" ? "Flatpak" : "",
   );
 
   async function loadCustomPath() {
@@ -116,18 +188,9 @@
     }
   }
 
-  async function handleUseLastCustom() {
+  function handleUseLastCustom() {
     menuOpen = false;
-    if (!lastCustomPath) return;
-    try {
-      const result = await invoke<string>("set_dependency_path", { name, sourcePath: lastCustomPath });
-      showToast("success", `${name}: ${result}`);
-      void loadCustomPath();
-      void onAfterCustomFile?.();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast("error", $t("settings.dependencies.set_file_failed", { msg }) as string);
-    }
+    if (lastCustomPath) void useCustomPath(lastCustomPath);
   }
 
   async function handleClearCustom() {
@@ -181,6 +244,11 @@
     </span>
     {#if error}
       <p class="deps-error" role="alert">{error}</p>
+      {#if supportsCustomFile && !usingCustomFile}
+        <button type="button" class="btn btn-ghost btn-sm" disabled={busy || checking} onclick={handlePickCustom} aria-describedby={`dep-${name}-name`}>
+          {$t("settings.dependencies.pick_custom_file")}
+        </button>
+      {/if}
     {/if}
   </td>
   <td class="deps-cell-status">
@@ -196,10 +264,14 @@
   </td>
   <td class="deps-cell-action">
     <div class="deps-actions">
-      {#if busy}
+      {#if busy || checking}
         <span class="dep-spinner" aria-hidden="true"></span>
         <span class="dep-busy-text" role="status">{$t("settings.rebrand.state.loading")}</span>
-      {:else}
+      {:else if usingCustomFile}
+        <button type="button" class="button dep-btn" aria-describedby={`dep-${name}-name`} onclick={handlePickCustom}>
+          {$t("settings.dependencies.pick_custom_file")}
+        </button>
+      {:else if source !== "flatpak"}
         <button class="button dep-btn" aria-describedby={`dep-${name}-name`} onclick={onInstall}>
           {#if installed}
             {source === "system" ? $t("settings.dependencies.download_managed") : $t("settings.dependencies.update")}
@@ -211,10 +283,11 @@
 
       <div class="menu-wrap">
         <button
+          bind:this={menuButton}
           type="button"
           class="menu-btn"
           onclick={toggleMenu}
-          disabled={busy}
+          disabled={busy || checking}
           aria-label={$t("settings.dependencies.more_options") as string}
           aria-describedby={`dep-${name}-name`}
           aria-haspopup="menu"
@@ -223,10 +296,13 @@
           ⋯
         </button>
         {#if menuOpen}
-          <div class="menu" role="menu">
+          <div class="menu" role="menu" aria-labelledby={`dep-${name}-name`} popover="manual" use:placeMenu>
             {#if supportsCustomFile}
               <button type="button" class="menu-item" onclick={handlePickCustom} role="menuitem">
                 {$t("settings.dependencies.pick_custom_file")}
+              </button>
+              <button type="button" class="menu-item" onclick={openPathEntry} role="menuitem">
+                {$t("settings.dependencies.enter_path")}
               </button>
             {/if}
             <button
@@ -277,10 +353,47 @@
         {/if}
       </div>
     </div>
+    {#if supportsCustomFile}
+      <DialogContainer bind:isOpen={pathOpen} titleId={`dep-${name}-title`}>
+        <form class="tool-path" onsubmit={(event) => { event.preventDefault(); if (typedPath) void useCustomPath(typedPath); }}>
+          <h2 id={`dep-${name}-title`}>{$t("settings.dependencies.pick_dialog_title", { name })}</h2>
+          <p id={`dep-${name}-hint`}>{$t("settings.dependencies.path_hint", { name })}</p>
+          <input
+            type="text" dir="ltr" autocomplete="off" spellcheck="false" required
+            aria-labelledby={`dep-${name}-title`} aria-describedby={`dep-${name}-hint`}
+            placeholder={windows ? `C:\\Tools\\${name.toLowerCase()}.exe` : `/usr/local/bin/${name.toLowerCase()}`}
+            bind:value={pathDraft} disabled={checking} oninput={() => { pathError = ""; }}
+          />
+          {#if pathError}<p class="deps-error" role="alert">{pathError}</p>{/if}
+          <div class="tool-actions">
+            <button class="btn btn-secondary" type="button" disabled={checking} onclick={() => { pathOpen = false; }}>{$t("common.cancel")}</button>
+            <button class="btn btn-primary" type="submit" disabled={!typedPath || busy || checking} aria-busy={checking}>
+              {checking ? $t("settings.rebrand.state.loading") : $t("settings.dependencies.check_and_use")}
+            </button>
+          </div>
+        </form>
+      </DialogContainer>
+    {/if}
   </td>
 </tr>
 
 <style>
+  .tool-path { display: grid; gap: var(--space-3); padding: var(--space-5); text-align: start; white-space: normal; }
+  .tool-path h2 { margin: 0; font-size: 16px; color: var(--text); }
+  .tool-path p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .tool-path input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 10px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--separator);
+    border-radius: var(--radius-md);
+    font: 13px/1.5 var(--font-mono, monospace);
+  }
+  .tool-path input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tool-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
   .dep-busy-text {
     position: absolute;
     inline-size: 1px;
@@ -332,7 +445,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .button.dep-btn {
     padding: 5px 12px;
@@ -385,11 +498,13 @@
     cursor: not-allowed;
   }
   .menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
+    position: fixed;
+    inset: auto;
+    margin: 0;
     z-index: 50;
-    min-width: 240px;
+    box-sizing: border-box;
+    width: min(280px, calc(100vw - 16px));
+    overflow-y: auto;
     background: var(--surface);
     border: none;
     border-radius: var(--radius-md, 8px);
@@ -398,6 +513,7 @@
     display: flex;
     flex-direction: column;
   }
+  .menu > * { flex-shrink: 0; }
   .menu-item {
     padding: 8px 12px;
     border: 0;
@@ -405,7 +521,7 @@
     color: var(--text);
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     border-radius: 4px;
     cursor: pointer;
   }

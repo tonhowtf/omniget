@@ -758,9 +758,9 @@ mod tests {
         let long = "A".repeat(200);
         for label in ["../../etc/passwd", "Ação Ünicode!", "", long.as_str()] {
             let id = account_id(CliKind::Claude, label, &[]);
-            assert!(store::valid_id(&id), "{label:?} -> {id:?}");
-            assert!(!id.contains('/'), "{id}");
-            assert!(!id.contains(".."), "{id}");
+            assert!(store::valid_id(&id));
+            assert!(!id.contains('/'));
+            assert!(!id.contains(".."));
         }
     }
 

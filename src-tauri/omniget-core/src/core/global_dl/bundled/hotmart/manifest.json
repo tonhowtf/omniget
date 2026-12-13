@@ -1,0 +1,51 @@
+{
+  "id": "hotmart",
+  "name": "Hotmart",
+  "version": "0.1.6",
+  "author": "tonhowtf",
+  "license": "GPL-3.0",
+  "category": "courses",
+  "description": "Hotmart Club courses you bought: videos, audio, attachments, lesson texts and the Google Docs and Drive files the lessons link to, by module. Locked lessons are marked. DRM protected items are listed and skipped.",
+  "description_i18n": {
+    "ru": "Курсы Hotmart Club, которые вы купили: видео, аудио, вложения, тексты уроков и файлы Google Docs и Drive, на которые ссылаются уроки, — по модулям. Закрытые уроки помечаются. Материалы с DRM показываются и пропускаются."
+  },
+  "domains": [
+    "hotmart.com",
+    "pandavideo.com.br",
+    "docs.google.com",
+    "drive.usercontent.google.com"
+  ],
+  "match": [
+    "https://*.club.hotmart.com/**",
+    "^https://(www\\.)?hotmart\\.com/([A-Za-z-]+/)?club/[^/?#]+",
+    "https://consumer.hotmart.com/**"
+  ],
+  "login": {
+    "url": "https://consumer.hotmart.com/"
+  },
+  "entry": "connector.js",
+  "min_omniget": "1.0.0",
+  "permissions": [
+    "page_eval"
+  ],
+  "options": [
+    {
+      "id": "attachments",
+      "label": "Attachments",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "id": "descriptions",
+      "label": "Lesson texts and further reading",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "id": "links",
+      "label": "Google Docs and Drive files linked in the lessons",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

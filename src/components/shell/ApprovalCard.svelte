@@ -6,15 +6,19 @@
     title: string;
     describedBy?: string;
     error?: string | null;
+    leading?: Snippet;
     aside?: Snippet;
     children: Snippet;
   }
 
-  let { titleId, title, describedBy, error = null, aside, children }: Props = $props();
+  let { titleId, title, describedBy, error = null, leading, aside, children }: Props = $props();
 </script>
 
 <div class="approval-card" role="group" aria-labelledby={titleId} aria-describedby={describedBy}>
   <div class="head">
+    {#if leading}
+      <span class="head-leading">{@render leading()}</span>
+    {/if}
     <h2 id={titleId}>{title}</h2>
     {@render aside?.()}
   </div>
@@ -36,8 +40,12 @@
   }
   .head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
+  }
+  .head-leading {
+    display: inline-flex;
+    flex-shrink: 0;
   }
   h2 {
     flex: 1;

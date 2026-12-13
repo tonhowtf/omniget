@@ -423,6 +423,11 @@
     if (p < 0) return "";
     return `width: ${Math.max(0, Math.min(100, p))}%`;
   }
+  function stopCanvasPointer(el: HTMLElement) {
+    const handler = (e: PointerEvent) => e.stopPropagation();
+    el.addEventListener("pointerdown", handler);
+    return { destroy: () => el.removeEventListener("pointerdown", handler) };
+  }
 </script>
 
 <div
@@ -532,7 +537,6 @@
       {/if}
     </div>
   {:else}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="body" bind:this={body}>
       <textarea
         bind:this={ta}
@@ -545,8 +549,7 @@
         style="left: {caret.x}px; top: {caret.y}px; height: {caret.h}px; font-size: {caret.font}px; line-height: {caret.h}px;"
       ></textarea>
       {#if findOpen && !card}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="find" onpointerdown={(e) => e.stopPropagation()}>
+        <div class="find" role="search" use:stopCanvasPointer>
           <input
             bind:this={findInput}
             bind:value={findQuery}

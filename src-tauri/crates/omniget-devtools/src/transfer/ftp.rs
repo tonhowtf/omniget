@@ -182,14 +182,12 @@ impl Session {
                 .await
                 .map_err(|e| failed(e, what, connection))?;
         if connection.protocol == Protocol::Ftps {
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let builder = ClientConfig::builder();
             let pinning = Arc::new(Pinning {
                 seen: Mutex::new(None),
-                provider: provider.clone(),
+                provider: Arc::clone(builder.crypto_provider()),
             });
-            let config = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .map_err(|e| TransferError::Tls(e.to_string()))?
+            let config = builder
                 .dangerous()
                 .with_custom_certificate_verifier(pinning.clone())
                 .with_no_client_auth();
@@ -506,7 +504,7 @@ mod tests {
     fn the_data_connection_must_present_the_certificate_of_the_control_connection() {
         let pinning = Pinning {
             seen: Mutex::new(None),
-            provider: Arc::new(rustls::crypto::ring::default_provider()),
+            provider: Arc::clone(ClientConfig::builder().crypto_provider()),
         };
         let name = ServerName::try_from("console.local").unwrap();
         let check = |der: &'static [u8]| {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ttf_parser::Face;
+use skrifa::{FontRef, MetadataProvider};
 
 const MAX_FONT_BYTES: u64 = 96 * 1024 * 1024;
 
@@ -15,12 +15,10 @@ pub fn needed_chars(text: &str) -> Vec<char> {
 }
 
 pub fn coverage(data: &[u8], chars: &[char]) -> usize {
-    Face::parse(data, 0)
+    FontRef::from_index(data, 0)
         .map(|face| {
-            chars
-                .iter()
-                .filter(|c| face.glyph_index(**c).is_some())
-                .count()
+            let charmap = face.charmap();
+            chars.iter().filter(|c| charmap.map(**c).is_some()).count()
         })
         .unwrap_or(0)
 }

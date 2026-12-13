@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use omniget_core::core::egress::is_public;
 
 use super::{cap_chars, output_file, write_new, DevError};
 
@@ -15,6 +18,7 @@ pub const MAX_TIMEOUT_MS: u64 = 60_000;
 pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
 pub(super) const USER_AGENT: &str = concat!("OmniGet-DevTools/", env!("CARGO_PKG_VERSION"));
 const MAX_REDIRECTS: usize = 10;
+const ENV_PREFIX: &str = "{{env.";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -189,11 +193,10 @@ pub fn expand_env(
     lookup: &dyn Fn(&str) -> Option<String>,
     used: &mut Vec<String>,
 ) -> Result<String, DevError> {
-    const OPEN: &str = "{{env.";
     let mut out = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find(OPEN) {
-        let after = &rest[start + OPEN.len()..];
+    while let Some(start) = rest.find(ENV_PREFIX) {
+        let after = &rest[start + ENV_PREFIX.len()..];
         let Some(end) = after.find("}}") else { break };
         let name = &after[..end];
         let value = lookup(name).filter(|v| !v.is_empty()).ok_or_else(|| {
@@ -245,12 +248,65 @@ pub(super) fn network_error(error: reqwest::Error) -> DevError {
     let mut message = error.to_string();
     let mut source = std::error::Error::source(&error);
     while let Some(inner) = source {
+        if let Some(denied @ DevError::Refused(_)) = inner.downcast_ref::<DevError>() {
+            return denied.clone();
+        }
         message = format!("{message}: {inner}");
         source = inner.source();
     }
     DevError::Network {
         message,
         timeout: error.is_timeout(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NetworkAccess {
+    PublicOnly,
+    #[default]
+    LocalAllowed,
+}
+
+impl NetworkAccess {
+    fn permits(self, url: &url::Url) -> bool {
+        if !matches!(url.scheme(), "http" | "https") {
+            return false;
+        }
+        if self == Self::LocalAllowed {
+            return url.host().is_some();
+        }
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) => is_public(ip.into()),
+            Some(url::Host::Ipv6(ip)) => is_public(ip.into()),
+            Some(url::Host::Domain(host)) => {
+                let host = host.trim_end_matches('.');
+                !host.is_empty() && host != "localhost" && !host.ends_with(".localhost")
+            }
+            None => false,
+        }
+    }
+}
+
+fn public_addresses(addresses: &[SocketAddr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|address| is_public(address.ip()))
+}
+
+struct PublicResolver;
+
+impl reqwest::dns::Resolve for PublicResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addresses: Vec<_> = tokio::time::timeout(
+                Duration::from_secs(3),
+                tokio::net::lookup_host((name.as_str(), 0)),
+            )
+            .await??
+            .collect();
+            if !public_addresses(&addresses) {
+                return Err(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()).into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
     }
 }
 
@@ -278,6 +334,47 @@ pub(super) struct Route {
 }
 
 impl Route {
+    pub(super) fn client_builder(
+        &self,
+        target: &url::Url,
+        access: NetworkAccess,
+        hops: Option<Arc<Mutex<Vec<Redirect>>>>,
+    ) -> Result<reqwest::ClientBuilder, DevError> {
+        if !access.permits(target) {
+            return Err(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()));
+        }
+        let builder = reqwest::Client::builder();
+        let builder = match access {
+            NetworkAccess::LocalAllowed => self.apply(builder)?,
+            NetworkAccess::PublicOnly => {
+                // WHY: A proxy may resolve the target independently of the checked resolver.
+                if self.proxy.is_some() {
+                    return Err(DevError::Refused(
+                        "LOCAL_NETWORK_NOT_GRANTED: proxy resolution is unavailable".into(),
+                    ));
+                }
+                builder.no_proxy().dns_resolver(Arc::new(PublicResolver))
+            }
+        };
+        Ok(
+            builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    return attempt.error("too many redirects");
+                }
+                if !access.permits(attempt.url()) {
+                    return attempt.error(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()));
+                }
+                if let Some(mut hops) = hops.as_ref().and_then(|seen| seen.lock().ok()) {
+                    hops.push(Redirect {
+                        status: attempt.status().as_u16(),
+                        url: attempt.url().to_string(),
+                    });
+                }
+                attempt.follow()
+            })),
+        )
+    }
+
     pub(super) fn label(&self) -> Option<String> {
         self.proxy.as_deref().map(|proxy| {
             if self.pooled {
@@ -350,31 +447,46 @@ pub async fn send(original: HttpRequest) -> Result<HttpResponse, DevError> {
     if let Some(body) = &original.body {
         request.body = Some(expand_env(body, &env, &mut secrets)?);
     }
-    let (method, url) = checked(&request)?;
+    execute(&original, &request, &secrets, NetworkAccess::LocalAllowed).await
+}
+
+pub async fn send_literal(
+    request: HttpRequest,
+    access: NetworkAccess,
+) -> Result<HttpResponse, DevError> {
+    let has_reference = |s: &str| {
+        s.split_once(ENV_PREFIX)
+            .is_some_and(|(_, tail)| tail.contains("}}"))
+    };
+    if has_reference(&request.url)
+        || request.headers.values().any(|value| has_reference(value))
+        || request.body.as_deref().is_some_and(has_reference)
+    {
+        return Err(DevError::InvalidInput(
+            "environment references are disabled for this request".into(),
+        ));
+    }
+    execute(&request, &request, &[], access).await
+}
+
+async fn execute(
+    original: &HttpRequest,
+    request: &HttpRequest,
+    secrets: &[String],
+    access: NetworkAccess,
+) -> Result<HttpResponse, DevError> {
+    let (method, url) = checked(request)?;
     let shown_url =
         checked_url(&original.url).map_or_else(|_| original.url.clone(), |u| u.to_string());
     let timeout = request
         .timeout_ms
         .map_or(DEFAULT_TIMEOUT_MS, |ms| ms.min(MAX_TIMEOUT_MS));
     let hops: Arc<Mutex<Vec<Redirect>>> = Arc::default();
-    let seen = hops.clone();
     let route = route(request.proxy.as_deref(), &url)?;
     let client = route
-        .apply(reqwest::Client::builder())?
+        .client_builder(&url, access, Some(hops.clone()))?
         .timeout(Duration::from_millis(timeout))
         .user_agent(USER_AGENT)
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
-                return attempt.error("too many redirects");
-            }
-            if let Ok(mut hops) = seen.lock() {
-                hops.push(Redirect {
-                    status: attempt.status().as_u16(),
-                    url: attempt.url().to_string(),
-                });
-            }
-            attempt.follow()
-        }))
         .build()
         .map_err(network_error)?;
     let mut builder = client.request(method.clone(), url.clone());
@@ -406,7 +518,7 @@ pub async fn send(original: HttpRequest) -> Result<HttpResponse, DevError> {
         request.max_body_chars.unwrap_or(DEFAULT_BODY_CHARS),
         request.parse_as,
     );
-    body.preview = scrub(&body.preview, &secrets);
+    body.preview = scrub(&body.preview, secrets);
     let body_path = match &request.save_body_to {
         Some(path) => Some(PathBuf::from(path)),
         None if body.truncated => Some(output_file("http-body", "bin")),
@@ -422,14 +534,14 @@ pub async fn send(original: HttpRequest) -> Result<HttpResponse, DevError> {
         .into_iter()
         .map(|hop| Redirect {
             status: hop.status,
-            url: scrub(&hop.url, &secrets),
+            url: scrub(&hop.url, secrets),
         })
         .collect();
     Ok(HttpResponse {
         status,
         headers: masked(&headers),
         redirects,
-        final_url: scrub(&final_url, &secrets),
+        final_url: scrub(&final_url, secrets),
         timing: Timing {
             total_ms,
             first_byte_ms,
@@ -458,6 +570,43 @@ pub async fn send(original: HttpRequest) -> Result<HttpResponse, DevError> {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn public_requests_check_initial_and_redirect_targets_with_the_same_policy() {
+        let allowed = NetworkAccess::PublicOnly;
+        let external = checked_url("https://docs.example/").unwrap();
+        let local = checked_url("http://localhost/").unwrap();
+        let literal = checked_url("http://[::1]/").unwrap();
+        assert!(allowed.permits(&external));
+        assert!(!allowed.permits(&local));
+        assert!(!allowed.permits(&literal));
+        assert!(NetworkAccess::LocalAllowed.permits(&local));
+        assert!(NetworkAccess::LocalAllowed.permits(&literal));
+        assert!(!allowed.permits(&url::Url::parse("file:///example").unwrap()));
+    }
+
+    #[test]
+    fn public_resolution_rejects_empty_private_and_mixed_results() {
+        let public = std::net::SocketAddr::from(([8, 8, 8, 8], 0));
+        let private = std::net::SocketAddr::from(([192, 168, 1, 1], 0));
+        assert!(!public_addresses(&[]));
+        assert!(!public_addresses(&[private]));
+        assert!(!public_addresses(&[public, private]));
+        assert!(public_addresses(&[public]));
+    }
+
+    #[test]
+    fn public_requests_do_not_delegate_resolution_to_a_proxy() {
+        let route = Route {
+            proxy: Some("proxy".into()),
+            ..Route::default()
+        };
+        let url = checked_url("https://docs.example/").unwrap();
+        assert!(matches!(
+            route.client_builder(&url, NetworkAccess::PublicOnly, None),
+            Err(DevError::Refused(_))
+        ));
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

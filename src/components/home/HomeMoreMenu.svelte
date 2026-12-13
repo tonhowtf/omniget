@@ -146,9 +146,11 @@
   .more-menu {
     position: absolute;
     top: calc(100% + 10px);
-    left: -8px;
+    inset-inline-start: -8px;
     z-index: 30;
+    width: max-content;
     min-width: 232px;
+    max-width: 320px;
     display: flex;
     flex-direction: column;
     padding: 5px;
@@ -158,6 +160,8 @@
     transform-origin: 26px 0;
     animation: menu-in 160ms var(--ease-out);
   }
+
+  :global([dir="rtl"]) .more-menu { transform-origin: calc(100% - 26px) 0; }
 
   .more-item {
     display: flex;
@@ -171,7 +175,7 @@
     color: var(--text);
     font: inherit;
     font-size: var(--text-sm);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
 

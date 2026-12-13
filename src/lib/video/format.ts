@@ -1,4 +1,5 @@
 import type { Cue } from "./types";
+import { markupText } from "$lib/text-markup";
 
 export function fmtTime(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) ms = 0;
@@ -46,15 +47,7 @@ export function parseVtt(text: string): Cue[] {
     const start = tsToMs(a);
     const end = tsToMs(b);
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    const body = lines
-      .slice(at + 1)
-      .join("\n")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&nbsp;/g, " ")
-      .trim();
+    const body = markupText(lines.slice(at + 1).join("\n")).trim();
     if (body) out.push({ start_ms: start, end_ms: end, text: body });
   }
   out.sort((x, y) => x.start_ms - y.start_ms);

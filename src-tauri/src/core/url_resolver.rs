@@ -1,7 +1,16 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
+use omniget_core::core::http_fetcher::RemoteProbe;
 use omniget_core::core::registry::PlatformRegistry;
 use omniget_core::platforms::{direct_file, Platform, PlatformDownloader};
+
+const PROBE_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type ProbeCacheMap = HashMap<String, (Instant, Option<RemoteProbe>)>;
+
+static PROBE_CACHE: LazyLock<Mutex<ProbeCacheMap>> = LazyLock::new(Default::default);
 
 pub struct Resolved {
     pub downloader: Arc<dyn PlatformDownloader>,
@@ -33,7 +42,36 @@ pub fn classify_mime_platform(content_type: Option<&str>) -> Option<&'static str
     None
 }
 
+async fn cached_probe_file(url: &str) -> Option<RemoteProbe> {
+    {
+        let cache = PROBE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, probe)) = cache.get(url) {
+            if at.elapsed() < PROBE_CACHE_TTL {
+                return probe.clone();
+            }
+        }
+    }
+    let probed = tokio::time::timeout(Duration::from_secs(5), direct_file::probe_file(url))
+        .await
+        .ok()
+        .flatten();
+    let mut cache = PROBE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|_, (at, _)| at.elapsed() < PROBE_CACHE_TTL);
+    cache.insert(url.to_string(), (Instant::now(), probed.clone()));
+    probed
+}
+
 pub async fn resolve_downloader(registry: &PlatformRegistry, url: &str) -> Option<Resolved> {
+    resolve_downloader_with_hint(registry, url, None, None, None).await
+}
+
+pub async fn resolve_downloader_with_hint(
+    registry: &PlatformRegistry,
+    url: &str,
+    expected_mime: Option<&str>,
+    expected_size: Option<u64>,
+    filename: Option<&str>,
+) -> Option<Resolved> {
     let normalized = normalize_input_url(url);
     let url = normalized.as_str();
     if omniget_core::core::platform_optout::is_opted_out(url) {
@@ -53,12 +91,24 @@ pub async fn resolve_downloader(registry: &PlatformRegistry, url: &str) -> Optio
             .map(|u| matches!(u.scheme(), "http" | "https"))
             .unwrap_or(false);
         if is_http {
-            if let Ok(Some(probe)) = tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                direct_file::probe_file(url),
-            )
-            .await
-            {
+            if expected_mime.is_some() || expected_size.is_some() || filename.is_some() {
+                if let Some(mime_platform) = classify_mime_platform(expected_mime) {
+                    if let Some(downloader) = registry.find_by_name(mime_platform) {
+                        return Some(Resolved {
+                            downloader,
+                            platform_name: mime_platform.to_string(),
+                        });
+                    }
+                }
+                if direct_file::probe_says_direct_file(expected_mime, expected_size, filename) {
+                    if let Some(downloader) = registry.find_by_name("direct_file") {
+                        return Some(Resolved {
+                            downloader,
+                            platform_name: "direct_file".to_string(),
+                        });
+                    }
+                }
+            } else if let Some(probe) = cached_probe_file(url).await {
                 if let Some(mime_platform) = classify_mime_platform(probe.content_type.as_deref()) {
                     if let Some(downloader) = registry.find_by_name(mime_platform) {
                         return Some(Resolved {

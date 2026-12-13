@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appImageUpdateInfo, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
 
 const USAGE = `usage: node scripts/release-local.mjs [options]
 
@@ -45,6 +46,7 @@ const has = (name) => args.includes(name);
 
 const target = flag("--target") ?? "aarch64-apple-darwin";
 const dryRun = has("--dry-run");
+const offlineSigning = process.env.OMNIGET_UPDATER_SIGNING === "offline";
 const base = flag("--base") ?? "https://getomniget.com/dl";
 
 function fail(message) {
@@ -143,6 +145,13 @@ if (dryRun) {
 }
 
 const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
+const appImageArch = { "x86_64-unknown-linux-gnu": "amd64", "aarch64-unknown-linux-gnu": "aarch64" }[target];
+const formats = flag("--bundles")?.toLowerCase().split(",") ?? ["all"];
+const includeAppImage = appImageArch && (formats.includes("all") || formats.includes("appimage"));
+if (includeAppImage) {
+  const info = appImageUpdateInfo(appImageArch);
+  Object.assign(env, { VERSION: version, LDAI_UPDATE_INFORMATION: info, UPDATE_INFORMATION: info });
+}
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
 const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAND : "";
 const releaseDir = join(cargoTarget, target, "release");
@@ -264,8 +273,8 @@ function installSignedInstallers() {
   for (const f of readdirSync(unsigned)) {
     const dest = join(bundleDir, f.endsWith(".msi") ? "msi" : "nsis", f);
     copyFileSync(signedFile(signed, f, join(unsigned, f)), dest);
-    if (existsSync(`${dest}.sig`)) {
-      rmSync(`${dest}.sig`);
+    rmSync(`${dest}.sig`, { force: true });
+    if (!offlineSigning) {
       run("pnpm", ["tauri", "signer", "sign", dest], { env });
       if (!existsSync(`${dest}.sig`)) fail(`no updater signature written for ${f}`);
     }
@@ -287,6 +296,20 @@ if (stage === "all" && !has("--skip-build")) {
   const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
   const buildArgs = ["tauri", "build", "--target", target];
+  if (includeAppImage) {
+    const desktopTemplate = join(cargoTarget, target, "omniget.desktop.template");
+    mkdirSync(join(cargoTarget, target), { recursive: true });
+    writeFileSync(desktopTemplate, [
+      read("src-tauri/desktop.template").trimEnd(),
+      "X-AppImage-Homepage=https://getomniget.com",
+      "X-AppImage-Name=OmniGet",
+      `X-AppImage-Version=${version}`,
+      `X-AppImage-Arch=${target.split("-")[0]}`,
+      "X-AppImage-UpdateURL=https://github.com/tonhowtf/omniget",
+      "",
+    ].join("\n"));
+    buildArgs.push("--config", JSON.stringify({ bundle: { linux: { deb: { desktopTemplate } } } }));
+  }
   const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
   const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
   runMasked("pnpm", [...buildArgs, ...signConfig, ...buildTail], [...buildArgs, ...shownSign, ...buildTail], { env });
@@ -297,7 +320,7 @@ const copied = [];
 function collect(dir, match, rename) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir)) {
-    if (!match(f)) continue;
+    if (!match(f) || (offlineSigning && f.endsWith(".sig"))) continue;
     const name = rename(f);
     copyFileSync(join(dir, f), join(outDir, name));
     copied.push(name);
@@ -312,11 +335,27 @@ if (isMac) {
     (f) => f.replace(/^.*\.app\.tar\.gz/, `omniget_${version}_${arch}.app.tar.gz`),
   );
 } else {
-  collect(join(bundleDir, "appimage"), (f) => /\.AppImage(\.sig)?$/.test(f), (f) => f);
+  if (includeAppImage) {
+    const image = `omniget_${version}_${appImageArch}.AppImage`;
+    const imageDir = join(bundleDir, "appimage");
+    if (process.platform === "linux") {
+      const source = join(imageDir, image);
+      if (!existsSync(source)) fail(`missing AppImage: ${source}`);
+      verifyAppImageUpdateInfo(source, appImageUpdateInfo(appImageArch));
+    }
+    collect(imageDir, (f) => f === image || f === image + ".sig", (f) => f);
+    if (copied.includes(image)) {
+      const delta = image + ".zsync";
+      run("zsyncmake", ["-o", delta, "-u", image, image], { cwd: outDir });
+      copied.push(delta);
+    }
+  }
   collect(join(bundleDir, "deb"), (f) => f.endsWith(".deb"), (f) => f);
   collect(join(bundleDir, "rpm"), (f) => f.endsWith(".rpm"), (f) => f);
   collect(join(bundleDir, "nsis"), (f) => /-setup\.exe(\.sig)?$/.test(f), (f) => f);
-  collect(join(bundleDir, "msi"), (f) => f.endsWith(".msi"), (f) => f);
+  if (installerKinds.includes("msi")) {
+    collect(join(bundleDir, "msi"), (f) => f.includes(`_${version}_`) && /\.msi(\.sig)?$/.test(f), (f) => f);
+  }
   if (target.includes("windows")) {
     const exe = join(cargoTarget, target, "release", "omniget.exe");
     const portable = `omniget_${version}_x64-portable.zip`;
@@ -326,7 +365,7 @@ if (isMac) {
     }
   }
 }
-if (!copied.some((f) => f.endsWith(".sig"))) fail(`no signed updater bundle in ${bundleDir}`);
+if (!offlineSigning && !copied.some((f) => f.endsWith(".sig"))) fail(`no signed updater bundle in ${bundleDir}`);
 
 if (has("--cli")) {
   if (stage === "all") buildCli();
@@ -350,6 +389,14 @@ const sums = readdirSync(outDir)
   .sort()
   .map((f) => `${createHash("sha256").update(readFileSync(join(outDir, f))).digest("hex")}  ${f}`);
 writeFileSync(join(outDir, "SHA256SUMS"), sums.join("\n") + "\n");
+
+if (offlineSigning) {
+  if (readdirSync(outDir).some((file) => file.endsWith(".sig") || file === "latest.json")) {
+    fail("Offline signing requires a clean staging directory");
+  }
+  console.log("Staged for offline updater signing. No manifest was generated.");
+  process.exit(0);
+}
 
 const latestArgs = [join(root, "scripts", "make-latest-json.mjs"), outDir, "--base", base];
 if (notes) latestArgs.push("--notes", notes);

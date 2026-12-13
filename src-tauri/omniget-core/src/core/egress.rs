@@ -213,15 +213,16 @@ pub fn is_public(ip: IpAddr) -> bool {
 #[cfg(unix)]
 fn host_addresses() -> io::Result<BTreeSet<IpAddr>> {
     let mut head = std::ptr::null_mut();
+    // SAFETY: getifaddrs owns the list until freeifaddrs. Only read the address type indicated by the family.
     unsafe {
         if libc::getifaddrs(&mut head) != 0 {
             return Err(io::Error::last_os_error());
         }
         let mut result = BTreeSet::new();
         let mut node = head;
-        while !node.is_null() {
-            let address = (*node).ifa_addr;
-            if !address.is_null() {
+        while let Some(interface) = node.as_ref() {
+            if let Some(address) = std::ptr::NonNull::new(interface.ifa_addr) {
+                let address = address.as_ptr();
                 match (*address).sa_family as i32 {
                     libc::AF_INET => {
                         let a = &*(address as *const libc::sockaddr_in);
@@ -234,9 +235,11 @@ fn host_addresses() -> io::Result<BTreeSet<IpAddr>> {
                     _ => {}
                 }
             }
-            node = (*node).ifa_next;
+            node = interface.ifa_next;
         }
-        libc::freeifaddrs(head);
+        if !head.is_null() {
+            libc::freeifaddrs(head);
+        }
         Ok(result)
     }
 }

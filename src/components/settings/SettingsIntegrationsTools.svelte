@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { open as openExternal } from "@tauri-apps/plugin-shell";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { getSettings, saveSettings } from "./settings-helpers";
@@ -29,6 +30,7 @@
 
   let cliStatus = $state<CliInstallStatus | null>(null);
   let cliBusy = $state(false);
+  const separateCli = $derived(cliStatus && !cliStatus.installed && !cliStatus.binaryPath);
 
   async function refreshRpc() {
     try {
@@ -87,6 +89,10 @@
     if (cliBusy || !cliStatus) return;
     cliBusy = true;
     try {
+      if (separateCli) {
+        await openExternal("https://getomniget.com/docs/cli");
+        return;
+      }
       cliStatus = await invoke<CliInstallStatus>(
         cliStatus.installed ? "uninstall_cli_from_path" : "install_cli_to_path",
       );
@@ -157,11 +163,11 @@
   {/if}
 </SettingGroup>
 
-<SettingGroup id="cli-install" icon="blocks" title={$t("settings.cli_install.title")} description={$t("settings.cli_install.desc")}>
+<SettingGroup id="cli-install" icon="blocks" title={$t("settings.cli_install.title")} description={separateCli ? undefined : $t("settings.cli_install.desc")}>
   <SettingRow
     id="setting-cli-install-btn"
-    label={cliStatus?.installed ? $t("settings.cli_install.status_installed") : $t("settings.cli_install.status_not_installed")}
-    help={cliStatus?.targetPath ?? ($t("settings.cli_install.desc") as string)}
+    label={separateCli ? $t("settings.cli_install.separate") : cliStatus?.installed ? $t("settings.cli_install.status_installed") : $t("settings.cli_install.status_not_installed")}
+    help={separateCli ? undefined : cliStatus?.targetPath ?? $t("settings.cli_install.desc")}
     settingKey="settings.cli_install.title"
   >
     {#snippet control({ id })}
@@ -174,7 +180,7 @@
         disabled={cliBusy || !cliStatus}
         onclick={toggleCliInstall}
       >
-        {cliStatus?.installed ? $t("settings.cli_install.uninstall") : $t("settings.cli_install.install")}
+        {separateCli ? $t("settings.cli_install.guide") : cliStatus?.installed ? $t("settings.cli_install.uninstall") : $t("settings.cli_install.install")}
       </button>
     {/snippet}
   </SettingRow>

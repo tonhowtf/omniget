@@ -9,9 +9,19 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: docker
-    directories:
-      - /scripts/release
-      - /scripts/omniworld-server
+    directory: /scripts/release
+    schedule:
+      interval: weekly
+    ignore:
+      # Keep Linux release builds on Ubuntu 22.04 for glibc 2.35 ABI compatibility (#491).
+      - dependency-name: ubuntu
+        versions: [">=24.04"]
+    groups:
+      docker:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directory: /scripts/omniworld-server
     schedule:
       interval: weekly
     groups:
@@ -28,7 +38,9 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directories:
+      - /src-tauri
+      - /mobile
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

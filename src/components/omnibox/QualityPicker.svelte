@@ -2,10 +2,19 @@
   import { t } from "$lib/i18n";
 
   let {
-    selectedQuality = $bindable("best"),
+    selectedQuality,
     selectedFormatId,
-    availableHeights = null as number[] | null,
+    audioOnly,
+    onSelect,
+    availableHeights = null,
     hasAudioOnly = false,
+  }: {
+    selectedQuality: string;
+    selectedFormatId: string | null;
+    audioOnly: boolean;
+    onSelect: (quality: string) => void;
+    availableHeights?: number[] | null;
+    hasAudioOnly?: boolean;
   } = $props();
 
   const RESOLUTION_OPTIONS = [
@@ -40,8 +49,9 @@
       {#each visibleOptions as q (q.value)}
         <button
           class="quality-pill"
-          class:active={selectedQuality === q.value}
-          onclick={() => { selectedQuality = q.value; }}
+          class:active={!audioOnly && selectedQuality === q.value}
+          aria-pressed={!audioOnly && selectedQuality === q.value}
+          onclick={() => onSelect(q.value)}
         >
           {qualityLabel(q.value, q.key)}
         </button>
@@ -49,8 +59,9 @@
       {#if hasAudioOnly}
         <button
           class="quality-pill quality-pill--audio"
-          class:active={selectedQuality === "audio"}
-          onclick={() => { selectedQuality = "audio"; }}
+          class:active={audioOnly}
+          aria-pressed={audioOnly}
+          onclick={() => onSelect("audio")}
         >
           {$t('omnibox.quality_audio')}
         </button>

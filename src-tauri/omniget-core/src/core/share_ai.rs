@@ -107,7 +107,7 @@ pub fn select_frame_timestamps(
         return vec![0.0];
     }
     let min_gap = (duration_secs / (limit as f64 * 1.5)).max(1.5);
-    let mut picked: Vec<f64> = Vec::with_capacity(limit);
+    let mut picked: Vec<f64> = Vec::with_capacity(MAX_ALLOWED_FRAMES);
 
     for &t in scene_times {
         if t < 0.0 || t > duration_secs {
@@ -206,7 +206,11 @@ pub async fn build_share_bundle(
     max_frames: Option<usize>,
     copy_to_clipboard: bool,
 ) -> Result<ShareBundle, ShareAiError> {
-    if !media_path.is_file() {
+    let resolved = tokio::fs::canonicalize(media_path)
+        .await
+        .map_err(|_| ShareAiError::FileNotFound("unavailable input".into()))?;
+    let media_path = resolved.as_path();
+    if !media_path.is_absolute() || !tokio::fs::metadata(media_path).await?.is_file() {
         return Err(ShareAiError::FileNotFound(
             media_path.to_string_lossy().to_string(),
         ));
@@ -231,20 +235,19 @@ pub async fn build_share_bundle(
     std::fs::create_dir_all(&frames_dir)?;
 
     let mut scene_cmd = crate::core::process::command(&ffmpeg);
-    scene_cmd.args(["-nostdin", "-i"]).arg(media_path).args([
-        "-vf",
-        "select='gt(scene,0.32)',showinfo",
-        "-f",
-        "null",
-        "-",
-    ]);
-    let scene_times = match scene_cmd.output().await {
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            crate::core::ffmpeg_ops::parse_scene_times(&stderr)
-        }
-        Err(_) => Vec::new(),
-    };
+    scene_cmd
+        .kill_on_drop(true)
+        .args(["-nostdin", "-protocol_whitelist", "file", "-i"])
+        .arg(media_path)
+        .args(["-vf", "select='gt(scene,0.32)',showinfo", "-f", "null", "-"]);
+    let scene_times =
+        match tokio::time::timeout(std::time::Duration::from_secs(180), scene_cmd.output()).await {
+            Ok(Ok(out)) => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                crate::core::ffmpeg_ops::parse_scene_times(&stderr)
+            }
+            _ => Vec::new(),
+        };
 
     let target_count = max_frames.unwrap_or(DEFAULT_MAX_FRAMES);
     let timestamps = select_frame_timestamps(duration_secs, &scene_times, target_count);
@@ -254,7 +257,16 @@ pub async fn build_share_bundle(
     for (idx, &ts) in timestamps.iter().enumerate() {
         let out_file = frames_dir.join(format!("frame_{:02}.jpg", idx + 1));
         let mut cmd = crate::core::process::command(&ffmpeg);
-        cmd.args(["-nostdin", "-y", "-ss", &format!("{ts:.2}"), "-i"])
+        cmd.kill_on_drop(true)
+            .args([
+                "-nostdin",
+                "-protocol_whitelist",
+                "file",
+                "-y",
+                "-ss",
+                &format!("{ts:.2}"),
+                "-i",
+            ])
             .arg(media_path)
             .args([
                 "-frames:v",
@@ -265,7 +277,9 @@ pub async fn build_share_bundle(
                 "4",
             ])
             .arg(&out_file);
-        if let Ok(status) = cmd.status().await {
+        if let Ok(Ok(status)) =
+            tokio::time::timeout(std::time::Duration::from_secs(30), cmd.status()).await
+        {
             if status.success() && out_file.is_file() {
                 frame_paths.push(out_file.to_string_lossy().to_string());
                 extracted_timestamps.push(ts);

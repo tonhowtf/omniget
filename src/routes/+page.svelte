@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
   import { open as openExternal } from "@tauri-apps/plugin-shell";
+  import { readText } from "@tauri-apps/plugin-clipboard-manager";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
@@ -22,6 +23,16 @@
   import HomeInspector from "#components/home/HomeInspector.svelte";
   import HomeDropOverlay from "#components/home/HomeDropOverlay.svelte";
   import ConnectorHint from "#components/home/ConnectorHint.svelte";
+  import PlatformLogo from "#components/global/PlatformLogo.svelte";
+  import {
+    detectPlatformIdFromUrl,
+    isKnownCoursePlatform,
+    platformLibraryUrl,
+    platformName,
+    platformVisual,
+  } from "$lib/global/platform-visuals";
+  import type { SessionStatus, UrlLookup } from "$lib/global/connector-market";
+  import { shortcut } from "$lib/platform";
   import FileTreePicker, { type FileTreeEntry } from "#components/download/FileTreePicker.svelte";
   import {
     type OmniState,
@@ -30,6 +41,9 @@
     type HomeInputMode,
     type MoreAction,
     type HomeArt,
+    failedBatchUrls,
+    inputFromPrefill,
+    selectionBlocked,
     isUrl,
   } from "$lib/home/omnibox-controller";
   import { formatBytes } from "$lib/stores/download-store.svelte";
@@ -48,7 +62,7 @@
   import { platformDisplayName } from "$lib/platform-display-names";
   import { browserMayHelp, classifyError, type ErrorKind } from "$lib/home/friendly-error";
   import { pluralKey, splitLink } from "$lib/home/plural";
-  import { applyRuleToDownloadOptions, type RuleThen } from "$lib/download-rule-options";
+  import { applyRuleToDownloadOptions, selectDownloadQuality, shouldMergeAudio, type RuleThen } from "$lib/download-rule-options";
   import { focusWhenReady, parseHomeTarget } from "$lib/settings-navigation";
 
   type DownloadStarted = {
@@ -106,6 +120,7 @@
   let remoteClipStart = $state("0");
   let remoteClipEnd = $state("30");
   let selectedFormatId = $state<string | null>(null);
+  let customFormatsOpen = $state(false);
   let selectedAudioLanguage = $state<string | null>(null);
   let formats = $state<FormatInfo[]>([]);
   let loadingFormats = $state(false);
@@ -126,6 +141,7 @@
   let hasAudioOnly = $derived(
     formats.some(f => f.has_audio && !f.has_video)
   );
+  let mergeAudio = $derived(shouldMergeAudio(formats, selectedFormatId, downloadMode));
 
   type CookieAccount = {
     slug: string;
@@ -140,10 +156,40 @@
   let advancedMode = $state(false);
 
   const FIRST_RUN_KEY = "omniget.home.terms_seen_v1";
+  const FIRST_WIN_KEY = "omniget.home.first_win_celebrated_v1";
+  const SETUP_PILL_DISMISSED_KEY = "omniget.home.setup_pill_dismissed_v1";
+  const SPEED_TEST_URL = "https://speed.cloudflare.com/__down?bytes=5242880";
   const SITES_URL = "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md";
+  const LOOP_TIP_KEYS = [
+    "home.loop_tip_search",
+    "home.loop_tip_courses",
+    "home.loop_tip_batch",
+    "home.loop_tip_drop",
+  ] as const;
+
   let firstRun = $state(readFirstRun());
+  let loopTipIndex = $state(-1);
+  let clipboardUrl = $state<string | null>(null);
+  let setupPillVisible = $state(false);
+  let courseLookup = $state<UrlLookup | null>(null);
+  let courseSession = $state<SessionStatus | null>(null);
+  let courseOpening = $state(false);
+
   function readFirstRun(): boolean {
     try { return localStorage.getItem(FIRST_RUN_KEY) !== "1"; } catch { return false; }
+  }
+  function hasCelebratedFirstWin(): boolean {
+    try { return localStorage.getItem(FIRST_WIN_KEY) === "1"; } catch { return false; }
+  }
+  function markFirstWinCelebrated() {
+    try { localStorage.setItem(FIRST_WIN_KEY, "1"); } catch {}
+  }
+  function isSetupPillDismissed(): boolean {
+    try { return localStorage.getItem(SETUP_PILL_DISMISSED_KEY) === "1"; } catch { return true; }
+  }
+  function dismissSetupPill() {
+    setupPillVisible = false;
+    try { localStorage.setItem(SETUP_PILL_DISMISSED_KEY, "1"); } catch {}
   }
   function markStarted() {
     firstRun = false;
@@ -152,13 +198,44 @@
   function openSupportedSites() {
     void openExternal(SITES_URL).catch(() => {});
   }
+  function cycleLoopTip() {
+    if (omniState.kind !== "idle") return;
+    loopTipIndex = (loopTipIndex + 1) % LOOP_TIP_KEYS.length;
+  }
 
-  let success = $state<{ first: boolean; folder: string } | null>(null);
+  let loopTipText = $derived.by(() => {
+    if (loopTipIndex < 0 || omniState.kind !== "idle") return "";
+    const key = LOOP_TIP_KEYS[loopTipIndex];
+    if (key === "home.loop_tip_search") {
+      return $t(key, { key: shortcut("K") }) as string;
+    }
+    return $t(key) as string;
+  });
+
+  function resolveCourseId(info: PlatformInfo, rawUrl: string): string | null {
+    if (info.content_type === "course") {
+      const fromId = info.content_id?.trim().toLowerCase();
+      if (fromId) return fromId;
+      if (info.platform.startsWith("course:")) return info.platform.slice("course:".length);
+      return detectPlatformIdFromUrl(rawUrl) ?? "course";
+    }
+    const byUrl = detectPlatformIdFromUrl(rawUrl);
+    return byUrl && isKnownCoursePlatform(byUrl) ? byUrl : null;
+  }
+
+  let detectedCourseId = $derived(
+    omniState.kind === "detected" ? resolveCourseId(omniState.info, url.trim()) : null,
+  );
+  let detectedCourseName = $derived(detectedCourseId ? platformName(detectedCourseId) : "");
+  let detectedCourseLibraryUrl = $derived(detectedCourseId ? platformLibraryUrl(detectedCourseId) : null);
+  let detectedCourseVisual = $derived(detectedCourseId ? platformVisual(detectedCourseId) : null);
+
+  let success = $state<{ first: boolean; folder: string; milestone?: boolean } | null>(null);
   let successTimer: ReturnType<typeof setTimeout> | null = null;
-  function flashSuccess(first: boolean, folder: string) {
-    success = { first, folder };
+  function flashSuccess(first: boolean, folder: string, milestone = false) {
+    success = { first, folder, milestone };
     if (successTimer) clearTimeout(successTimer);
-    successTimer = setTimeout(() => { success = null; }, first ? 6000 : 4000);
+    successTimer = setTimeout(() => { success = null; }, first || milestone ? 6500 : 4000);
   }
 
   let urlInput = $state<HTMLInputElement | null>(null);
@@ -166,6 +243,7 @@
   let errorCopied = $state(false);
   let mediaPreview = $derived(getMediaPreview());
   let dlStats = $derived(getDownloadStats());
+  const initialTotalDownloads = getDownloadStats().totalDownloads;
   let pendingExternalPrefill = $derived(getPendingExternalPrefill());
   let previewImageLoading = $state(true);
   let showP2pSendDialog = $state(false);
@@ -174,21 +252,72 @@
   let externalNotice = $state<ExternalUrlEvent | null>(null);
   let lastExternalPrefillId = $state<number | null>(null);
   let pendingAutoDownload = $state(false);
+  let submission = $state.raw<OmniState | null>(null);
+  let submitting = $derived(submission === omniState);
+  let errorCopyTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => {
+    let disposed = false;
     const offClipboardUrl = onClipboardUrl((detectedUrl) => {
       if (omniState.kind === "preparing") return;
+      clipboardUrl = null;
       url = detectedUrl;
       const settings = getSettings();
       const autoDownload = !!(settings?.download.auto_download_on_paste && settings?.download.clipboard_detection);
-      pendingAutoDownload = autoDownload;
-      handleInput(true);
-      showToast("info", $t(autoDownload ? "toast.auto_download_started" : "toast.clipboard_url_detected"));
+      handleInput(true, autoDownload);
     });
+
     if (url.trim()) {
-      queueMicrotask(() => handleInput(true));
+      queueMicrotask(() => {
+        if (lastExternalPrefillId === null) handleInput(true);
+      });
+    } else {
+      // Single-shot clipboard probe on arrival so first-time users can paste in 1 click without polling.
+      void (async () => {
+        let clip = "";
+        try { clip = (await readText()) ?? ""; }
+        catch {
+          try { clip = await navigator.clipboard.readText(); } catch {}
+        }
+        if (disposed || url.trim()) return;
+        const trimmed = clip.trim();
+        const found = linksFromPaste(trimmed);
+        if (found.length > 0 && /^https?:\/\//i.test(found[0])) {
+          clipboardUrl = found[0];
+        }
+      })();
     }
-    return offClipboardUrl;
+
+    if (!isSetupPillDismissed()) {
+      void invoke<{ enabled?: boolean; paired?: boolean }>("get_bridge_info")
+        .then((info) => {
+          if (!disposed && info && !info.paired && !isSetupPillDismissed()) {
+            setupPillVisible = true;
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (page.url.searchParams.get("autofocus") === "1") {
+      queueMicrotask(() => urlInput?.focus());
+    }
+
+    return () => {
+      disposed = true;
+      offClipboardUrl();
+      submission = null;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      clearTimeout(errorCopyTimer);
+    };
+  });
+
+  $effect(() => {
+    if (dlStats.totalDownloads > initialTotalDownloads && !hasCelebratedFirstWin()) {
+      markFirstWinCelebrated();
+      markStarted();
+      const folder = getSettings()?.download.default_output_dir ?? "";
+      flashSuccess(true, folder, true);
+    }
   });
 
   $effect(() => {
@@ -198,30 +327,17 @@
   const AUTO_DOWNLOAD_DELAY_MS = 2000;
 
   $effect(() => {
-    if (!pendingAutoDownload) return;
-    if (omniState.kind === "detected") {
-      const info = omniState.info;
-      if (info.platform === "p2p") {
-        pendingAutoDownload = false;
-        return;
-      }
+    if (!pendingAutoDownload || omniState.kind === "detecting") return;
+    if (omniState.kind !== "detected" || omniState.info.platform === "p2p" || detectedCourseId) {
       pendingAutoDownload = false;
-      const snapshotUrl = url;
-      setTimeout(() => {
-        if (url === snapshotUrl && omniState.kind === "detected") {
-          handleAction();
-        }
-      }, AUTO_DOWNLOAD_DELAY_MS);
-    } else if (
-      omniState.kind === "unsupported" ||
-      omniState.kind === "error" ||
-      omniState.kind === "batch" ||
-      omniState.kind === "search-results" ||
-      omniState.kind === "search-empty" ||
-      omniState.kind === "idle"
-    ) {
-      pendingAutoDownload = false;
+      return;
     }
+    if (downloadBlocked || submitting) return;
+    const timer = setTimeout(() => {
+      showToast("info", $t("toast.auto_download_started"));
+      void submitDownloads();
+    }, AUTO_DOWNLOAD_DELAY_MS);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -240,15 +356,10 @@
     clearPendingExternalPrefill(incoming.id);
     externalNotice = incoming;
 
-    if (incoming.action !== "prefill") {
-      return;
-    }
-
-    url = incoming.url;
-    if (getSettings()?.download.auto_download_on_paste) {
-      pendingAutoDownload = true;
-    }
-    handleInput(true);
+    const input = inputFromPrefill(incoming);
+    if (!input) return;
+    url = input.url;
+    handleInput(true, input.pasted);
   });
 
 
@@ -304,12 +415,9 @@
     scheduleAt = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function handleAnalyze() {
-    handleInput(true);
+  function handleInput(immediate = false, pasted = false) {
     pendingAutoDownload = false;
-  }
-
-  function handleInput(immediate = false) {
+    if (externalNotice?.url !== url) externalNotice = null;
     if (debounceTimer) clearTimeout(debounceTimer);
     success = null;
     clearMediaPreview();
@@ -334,6 +442,9 @@
     remoteClipLoading = false;
     cookieAccounts = [];
     selectedCookieSlug = null;
+    courseLookup = null;
+    courseSession = null;
+    courseOpening = false;
     const currentSettings = getSettings();
     const saved = currentSettings?.last_download_options;
     const savedMode = saved?.mode;
@@ -343,7 +454,7 @@
       : "best";
     downloadMode = savedMode === "audio" || savedMode === "mute" ? savedMode : "auto";
     downloadModeExplicit = false;
-    selectedFormatId = null;
+    clearFormatSelection();
     selectedAudioLanguage = null;
     formats = [];
     loadingFormats = false;
@@ -379,9 +490,7 @@
 
     if (isUrl(trimmed)) {
       omniState = { kind: "detecting" };
-      if (getSettings()?.download.auto_download_on_paste) {
-        pendingAutoDownload = true;
-      }
+      pendingAutoDownload = pasted && !!getSettings()?.download.auto_download_on_paste;
       if (immediate) {
         detectPlatform(trimmed);
       } else {
@@ -402,10 +511,36 @@
     }
   }
 
+  function currentInput(value: string) {
+    const request = omniState;
+    return () => omniState === request && url.trim() === value;
+  }
+
   async function detectPlatform(value: string) {
+    const isCurrent = currentInput(value);
     try {
       const result = await invoke<PlatformInfo>("detect_platform", { url: value });
-      if (url.trim() !== value) return;
+      if (!isCurrent()) return;
+      const courseId = resolveCourseId(result, value);
+      if (courseId) {
+        omniState = {
+          kind: "detected",
+          info: {
+            ...result,
+            supported: true,
+            content_type: "course",
+            content_id: result.content_id ?? courseId,
+          },
+        };
+        const [lookup, session] = await Promise.all([
+          invoke<UrlLookup>("gd_connector_for_url", { url: value }).catch(() => null),
+          invoke<SessionStatus>("gd_session_status", { connectorId: courseId }).catch(() => null),
+        ]);
+        if (!isCurrent()) return;
+        courseLookup = lookup;
+        courseSession = session;
+        return;
+      }
       if (result.supported) {
         omniState = { kind: "detected", info: result };
         invoke("prefetch_media_info", { url: value }).catch(() => {});
@@ -417,16 +552,41 @@
           loadTorrentContents(value);
         }
       } else {
-        omniState = { kind: "unsupported" };
+        omniState = {
+          kind: "unsupported",
+          instagramStory: result.platform === "instagram" && result.content_type === "story",
+        };
       }
     } catch {
-      if (url.trim() === value) {
+      if (isCurrent()) {
         omniState = { kind: "unsupported" };
       }
     }
   }
 
+  async function openCourseFromHome() {
+    const value = url.trim();
+    if (!value || courseOpening) return;
+    courseOpening = true;
+    try {
+      if (courseLookup && !courseLookup.installed && courseLookup.catalog?.compatible) {
+        await invoke("gd_market_install", { id: courseLookup.catalog.id }).catch(() => {});
+      }
+      await goto(`/global?url=${encodeURIComponent(value)}&auto=1`);
+    } finally {
+      courseOpening = false;
+    }
+  }
+
+  function applyStarterUrl(target: string) {
+    clipboardUrl = null;
+    url = target;
+    handleInput(true);
+    urlInput?.focus();
+  }
+
   async function loadPlaylistEntries(targetUrl: string) {
+    const isCurrent = currentInput(targetUrl);
     playlistEntries = [];
     selectedPlaylistItems = new Set();
     playlistLoading = true;
@@ -435,16 +595,14 @@
         "playlist_entries",
         { url: targetUrl }
       );
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       playlistEntries = entries;
       selectedPlaylistItems = new Set(entries.map((e) => e.index));
     } catch {
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       playlistEntries = [];
     } finally {
-      if (url.trim() === targetUrl) {
-        playlistLoading = false;
-      }
+      if (isCurrent()) playlistLoading = false;
     }
   }
 
@@ -457,6 +615,10 @@
 
   function chooseVideoOrList(next: "video" | "list") {
     listChoice = next;
+    if (next === "list") {
+      clearFormatSelection();
+      selectedAudioLanguage = null;
+    }
     if (next === "list" && playlistEntries.length === 0 && !playlistLoading) {
       loadPlaylistEntries(url.trim());
     }
@@ -483,6 +645,7 @@
   }
 
   async function loadTorrentContents(targetUrl: string) {
+    const isCurrent = currentInput(targetUrl);
     torrentEntries = [];
     selectedTorrentFiles = new Set();
     torrentLoading = true;
@@ -491,26 +654,25 @@
         "torrent_contents",
         { url: targetUrl }
       );
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       torrentEntries = entries;
       selectedTorrentFiles = new Set(entries.map((e) => e.index));
     } catch {
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       torrentEntries = [];
     } finally {
-      if (url.trim() === targetUrl) {
-        torrentLoading = false;
-      }
+      if (isCurrent()) torrentLoading = false;
     }
   }
 
   async function expandPatternInput(pattern: string) {
+    const isCurrent = currentInput(pattern);
     try {
       const res = await invoke<{ urls: string[]; total_count: number; has_tokens: boolean }>(
         "expand_url_pattern",
         { pattern, maxUrls: 500 },
       );
-      if (url.trim() !== pattern) return;
+      if (!isCurrent()) return;
       if (res.has_tokens && res.urls.length > 1) {
         patternPreview = {
           count: res.total_count,
@@ -521,7 +683,7 @@
         return;
       }
     } catch {}
-    if (url.trim() === pattern) {
+    if (isCurrent()) {
       void detectPlatform(pattern);
     }
   }
@@ -723,14 +885,7 @@
 
 
   async function loadFormats() {
-    if (loadingFormats) return;
-    if (formats.length > 0) {
-      formats = [];
-      selectedFormatId = null;
-      selectedAudioLanguage = null;
-      formatError = null;
-      return;
-    }
+    if (loadingFormats || formats.length > 0) return;
     const targetUrl = url.trim();
     if (!targetUrl) {
       formatError = $t("omnibox.formats_error");
@@ -752,29 +907,39 @@
       const msg = typeof e === "string" ? e : e.message ?? "";
       formatError = msg ? translateBackendError(msg, $t) : $t("omnibox.formats_error");
     } finally {
-      loadingFormats = false;
+      if (gen === formatFetchGeneration) loadingFormats = false;
     }
   }
 
   function selectFormat(formatId: string) {
+    const format = formats.find(f => f.format_id === formatId);
+    if (!format) return;
+    if (format.has_audio && !format.has_video) downloadMode = "audio";
+    else if (format.has_video && downloadMode === "audio") downloadMode = "auto";
+    downloadModeExplicit = true;
     selectedFormatId = formatId;
   }
 
   function clearFormatSelection() {
+    customFormatsOpen = false;
     selectedFormatId = null;
+  }
+
+  function onModeChange() {
+    clearFormatSelection();
+    downloadModeExplicit = true;
+  }
+
+  function selectQuality(choice: string) {
+    const next = selectDownloadQuality(downloadMode, selectedQuality, choice);
+    downloadMode = next.mode;
+    selectedQuality = next.quality;
+    onModeChange();
   }
 
   function presetBest() {
-    selectedFormatId = null;
     downloadMode = "auto";
-    downloadModeExplicit = true;
-    selectedQuality = "best";
-  }
-
-  function presetMusic() {
-    selectedFormatId = null;
-    downloadMode = "audio";
-    downloadModeExplicit = true;
+    selectQuality("best");
   }
 
   function persistLastDownloadOptions() {
@@ -793,30 +958,37 @@
     return info.content_type === "playlist" && (!videoOrList || listChoice === "list");
   }
 
-  async function handleAction() {
-    if (omniState.kind !== "detected") return;
-    const info = omniState.info;
+  let downloadBlocked = $derived(
+    omniState.kind === "detected" && (
+      (wantsList(omniState.info) && selectionBlocked(playlistLoading, playlistEntries.length, selectedPlaylistItems.size, true)) ||
+      selectionBlocked(torrentLoading, torrentEntries.length, selectedTorrentFiles.size)
+    )
+  );
 
+  async function submitDownloads() {
+    if (detectedCourseId) {
+      await openCourseFromHome();
+      return;
+    }
+    if (submitting || downloadBlocked || (omniState.kind !== "detected" && omniState.kind !== "batch")) return;
+    pendingAutoDownload = false;
+    const request = omniState;
+    submission = request;
+    const isCurrent = () => submission === request && omniState === request;
+    try {
+      if (request.kind === "batch") await handleBatchDownload(request.urls, isCurrent);
+      else await handleAction(request.info, isCurrent);
+    } finally {
+      if (submission === request) submission = null;
+    }
+  }
+
+  async function handleAction(info: PlatformInfo, isCurrent: () => boolean) {
     if (info.platform === "p2p") {
       const trimmed = url.trim();
       const code = trimmed.replace(/^p2p:/, "");
       p2pReceiveUrl = trimmed;
       p2pReceiveCode = code;
-      return;
-    }
-
-    const isPlaylist =
-      wantsList(info) && playlistEntries.length > 0;
-
-    if (isPlaylist && selectedPlaylistItems.size === 0) {
-      showToast("error", $t("omnibox.playlist_none_selected") as string);
-      return;
-    }
-
-    const isTorrent = torrentEntries.length > 0;
-
-    if (isTorrent && selectedTorrentFiles.size === 0) {
-      showToast("error", $t("omnibox.torrent_none_selected") as string);
       return;
     }
 
@@ -837,7 +1009,7 @@
         title: $t("settings.download.default_output_dir"),
       });
 
-      if (!selected) return;
+      if (!selected || !isCurrent()) return;
 
       outputDir = selected;
     }
@@ -845,8 +1017,18 @@
     const currentUrl = url.trim();
     const platform = info.platform;
 
-    let ruleQuality = selectedQuality;
-    let ruleDownloadMode: "audio" | "mute" | null = downloadMode === "auto" ? null : downloadMode;
+    const manualHeight = mergeAudio ? formats.find(f => f.format_id === selectedFormatId)?.height : null;
+    const choice = {
+      outputDir,
+      outputDirExplicit: hasExplicitOutputDir,
+      mode: downloadMode,
+      modeExplicit: downloadModeExplicit,
+      quality: manualHeight ? `${manualHeight}p` : selectedQuality,
+      formatId: selectedFormatId,
+    };
+    const includeAudio = mergeAudio;
+    const audioLanguage = selectedFormatId && !includeAudio ? null : selectedAudioLanguage;
+    let options = applyRuleToDownloadOptions(choice, null);
 
     try {
       const hit = await invoke<{
@@ -857,21 +1039,9 @@
         platform,
       });
 
+      if (!isCurrent()) return;
       if (hit) {
-        const options = applyRuleToDownloadOptions(
-          {
-            outputDir,
-            outputDirExplicit: hasExplicitOutputDir,
-            mode: downloadMode,
-            modeExplicit: downloadModeExplicit,
-            quality: selectedQuality,
-            formatId: selectedFormatId,
-          },
-          hit.then,
-        );
-        outputDir = options.outputDir;
-        ruleQuality = options.quality;
-        ruleDownloadMode = options.downloadMode;
+        options = applyRuleToDownloadOptions(choice, hit.then);
 
         showToast(
           "info",
@@ -881,6 +1051,7 @@
     } catch {
     }
 
+    if (!isCurrent()) return;
     const snapshot = {
       duration_secs: mediaPreview?.duration_seconds ?? null,
       chapters: [],
@@ -894,6 +1065,7 @@
         current: snapshot,
       });
 
+      if (!isCurrent()) return;
       if (mudou) {
         showToast(
           "info",
@@ -903,22 +1075,28 @@
     } catch {
     }
 
+    if (!isCurrent() || downloadBlocked) return;
+    const isPlaylist = wantsList(info) && playlistEntries.length > 0;
+    const isTorrent = torrentEntries.length > 0;
     void invoke("record_media_snapshot", {
       url: currentUrl,
       snapshot,
     }).catch(() => {});
 
     omniState = { kind: "preparing", platform };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     try {
       await invoke<DownloadStarted>("download_from_url", {
         url: currentUrl,
-        outputDir,
-        downloadMode: ruleDownloadMode,
-        quality: ruleQuality,
-        formatId: selectedFormatId,
-        audioLanguage: selectedFormatId ? null : selectedAudioLanguage,
+        outputDir: options.outputDir,
+        downloadMode: options.downloadMode,
+        quality: options.quality,
+        formatId: choice.formatId,
+        mergeAudio: includeAudio,
+        audioLanguage,
         referer: referer.trim() || null,
         cookieSlug: selectedCookieSlug,
         timeRange: buildTimeRange(),
@@ -928,17 +1106,22 @@
         stopAt: toEpochMs(scheduleStop),
       });
 
+      if (omniState !== preparing) return;
       persistLastDownloadOptions();
       omniState = { kind: "idle" };
       const first = firstRun;
       markStarted();
-      flashSuccess(first, outputDir);
+      flashSuccess(first, options.outputDir);
     } catch (e: any) {
       const msg =
         typeof e === "string" ? e : e.message ?? $t("omnibox.error");
 
-    url = currentUrl;
-    omniState = {
+      if (omniState !== preparing) {
+        showToast("error", translateBackendError(msg, $t));
+        return;
+      }
+      url = currentUrl;
+      omniState = {
         kind: "error",
         message: msg,
         originalUrl: currentUrl,
@@ -954,10 +1137,7 @@
     problems: { url: string; problem: string | null }[];
   };
 
-  async function handleBatchDownload() {
-    if (omniState.kind !== "batch") return;
-    const batchUrls = omniState.urls;
-
+  async function handleBatchDownload(batchUrls: string[], isCurrent: () => boolean) {
     const settings = getSettings();
     let outputDir = selectedOutputDir || settings?.download.default_output_dir || "";
 
@@ -966,7 +1146,7 @@
         directory: true,
         title: $t("settings.download.default_output_dir"),
       });
-      if (!selected) return;
+      if (!selected || !isCurrent()) return;
       outputDir = selected;
     }
 
@@ -976,6 +1156,7 @@
         urls: batchUrls,
         outputDir,
       });
+      if (!isCurrent()) return;
       if (report.verdict === "stop") {
         showToast("error", $t("omnibox.preflight_stop", { total: report.total }) as string);
         return;
@@ -991,7 +1172,10 @@
     } catch {
     }
 
-    omniState = { kind: "idle" };
+    if (!isCurrent()) return;
+    omniState = { kind: "preparing", platform: "batch" };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     const results = await Promise.allSettled(
@@ -1013,13 +1197,23 @@
           }))
     );
 
-    const queued = results.filter(r => r.status === "fulfilled").length;
-    if (queued > 0) {
-      showToast("info", $t(pluralKey("omnibox.batch_queued", queued), { count: queued }));
+    const failed = failedBatchUrls(paraBaixar, results);
+    const queued = results.length - failed.length;
+    if (queued) showToast("info", $t(pluralKey("omnibox.batch_queued", queued), { count: queued }));
+    if (failed.length) showToast("error", $t("omnibox.batch_failed", { count: failed.length }));
+    if (omniState !== preparing) return;
+    const first = firstRun;
+    if (queued) {
       persistLastDownloadOptions();
-      const first = firstRun;
       markStarted();
-      flashSuccess(first, outputDir);
+    }
+    if (failed.length) {
+      patternPreview = null;
+      url = failed.join(" ");
+      omniState = { kind: "batch", urls: failed };
+    } else {
+      omniState = { kind: "idle" };
+      if (queued) flashSuccess(first, outputDir);
     }
   }
 
@@ -1032,6 +1226,7 @@
 
   async function handleP2pAccept() {
     const currentUrl = p2pReceiveUrl;
+    const request = omniState;
     p2pReceiveCode = null;
     p2pReceiveUrl = "";
 
@@ -1047,7 +1242,10 @@
       outputDir = selected;
     }
 
+    if (omniState !== request) return;
     omniState = { kind: "preparing", platform: "p2p" };
+    const preparing = omniState;
+    externalNotice = null;
     url = "";
 
     try {
@@ -1060,11 +1258,14 @@
         referer: null,
         cookieSlug: null,
       });
+      if (omniState !== preparing) return;
       omniState = { kind: "idle" };
       markStarted();
       flashSuccess(false, outputDir);
     } catch (e: any) {
       const msg = typeof e === "string" ? e : e.message ?? $t("omnibox.error");
+      if (omniState !== preparing) return;
+      url = currentUrl;
       omniState = { kind: "error", message: msg, originalUrl: currentUrl, platform: "p2p" };
     }
   }
@@ -1076,7 +1277,7 @@
 
   async function openTorrentFile() {
     const selected = await open({
-      title: "Select .torrent file",
+      title: $t("home.action_torrent"),
       filters: [{ name: "Torrent", extensions: ["torrent"] }],
       multiple: false,
     });
@@ -1156,12 +1357,8 @@
   }
 
   function handleSubmit() {
-    if (omniState.kind === "detected") {
-      void handleAction();
-      return;
-    }
-    if (omniState.kind === "batch") {
-      void handleBatchDownload();
+    if (omniState.kind === "detected" || omniState.kind === "batch") {
+      void submitDownloads();
       return;
     }
     const trimmed = url.trim();
@@ -1173,7 +1370,7 @@
       void detectPlatform(trimmed);
       return;
     }
-    handleAnalyze();
+    handleInput(true);
   }
 
   async function handleDroppedPaths(paths: string[]) {
@@ -1290,7 +1487,7 @@
       default: return "idle";
     }
   });
-  let heroSize = $derived(omniState.kind === "idle" && !success ? 136 : 104);
+  let heroSize = $derived(omniState.kind === "idle" && !success ? 120 : 84);
   let busy = $derived(omniState.kind === "detecting" || omniState.kind === "searching" || omniState.kind === "preparing");
   let busyLabel = $derived(
     omniState.kind === "detecting" ? ($t("omnibox.checking") as string)
@@ -1316,7 +1513,8 @@
     try {
       await navigator.clipboard.writeText(message);
       errorCopied = true;
-      setTimeout(() => { errorCopied = false; }, 1600);
+      clearTimeout(errorCopyTimer);
+      errorCopyTimer = setTimeout(() => { errorCopied = false; }, 1600);
     } catch {}
   }
 
@@ -1337,7 +1535,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="home" class:home--advanced={advancedMode} role="region" aria-label={$t("home.inspector_title") as string} tabindex="0" onkeydown={scrollHomeByPage}>
+<div class="home" class:home--advanced={advancedMode} class:home--playlist={omniState.kind === "detected" && omniState.info.content_type === "playlist"} role="region" aria-label={$t("home.inspector_title") as string} tabindex="0" onkeydown={scrollHomeByPage}>
   <div class="home-backdrop" aria-hidden="true"></div>
   <h1 class="sr-only">{$t("home.sr_title")}</h1>
 
@@ -1356,14 +1554,21 @@
     <div class="home-column">
       {#if homeArt}
         <div class="home-art">
-          <HomeHero art={homeArt} size={heroSize} celebrate={!!success?.first} />
+          <HomeHero
+            art={homeArt}
+            size={heroSize}
+            celebrate={!!success?.first}
+            interactive={omniState.kind === "idle" && !success}
+            label={$t("home.loop_tip_label") as string}
+            onclick={cycleLoopTip}
+          />
         </div>
       {/if}
 
       {#if externalNotice}
         <div class="external-card">
           <span class="external-title">{$t('omnibox.external_url_ready')}</span>
-          <span class="external-url">{externalNotice.url}</span>
+          <span class="external-url" dir="ltr">{externalNotice.url}</span>
           <button class="dismiss-btn" onclick={() => { externalNotice = null; }} aria-label={$t('common.close')}>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
           </button>
@@ -1376,14 +1581,16 @@
         {busy}
         {busyLabel}
         showSubmit={omniState.kind === "idle"}
-        onInput={() => handleInput()}
+        onInput={(pasted) => handleInput(false, pasted)}
         onSubmit={handleSubmit}
         onMore={handleMore}
       />
 
-      <ConnectorHint {url} />
+      {#if !detectedCourseId}
+        <ConnectorHint {url} />
+      {/if}
 
-      {#if omniState.kind === "detected"}
+      {#if omniState.kind === "detected" && !detectedCourseId}
         <p class="detected-chip">
           {platformDisplayName(omniState.info.platform)}
           {#if omniState.info.content_type && getContentTypeLabel(omniState.info.content_type) !== $t("omnibox.content_type.unknown")}
@@ -1397,7 +1604,13 @@
         {@const folder = success.folder}
         <div class="state-line state-line--success" role="status">
           <strong title={folder}>
-            {success.first ? $t("home.success_first") : folder ? $t("home.success_folder", { folder: folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? folder }) : $t("home.success_title")}
+            {success.milestone
+              ? $t("home.first_milestone_title")
+              : success.first
+                ? $t("home.success_first")
+                : folder
+                  ? $t("home.success_folder", { folder: folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? folder })
+                  : $t("home.success_title")}
           </strong>
           <a href="/downloads" class="quiet-link">{$t("home.success_open")}</a>
           {#if folder}
@@ -1405,6 +1618,51 @@
           {/if}
         </div>
       {:else if omniState.kind === "idle"}
+        {#if loopTipText}
+          <p class="loop-tip" role="status">{loopTipText}</p>
+        {/if}
+
+        <a href="/global" class="courses-entry">
+          <span class="courses-entry-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 7 10 3.5 17.5 7 10 10.5 2.5 7z" />
+              <path d="M5.5 8.5v5c0 1.4 2 2.5 4.5 2.5s4.5-1.1 4.5-2.5v-5" />
+            </svg>
+          </span>
+          <span class="courses-entry-copy">
+            <span class="courses-entry-title">{$t("home.courses_btn_title")}</span>
+            <span class="courses-entry-sub">{$t("home.courses_btn_sub")}</span>
+          </span>
+          <span class="courses-entry-cta" aria-hidden="true">
+            <span>{$t("home.courses_btn_action")}</span>
+            <svg class="courses-entry-arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" />
+            </svg>
+          </span>
+        </a>
+
+        {#if clipboardUrl || firstRun || dlStats.totalDownloads === 0}
+          <div class="starter-chips" aria-label={$t("home.starter_label") as string}>
+            {#if clipboardUrl}
+              <button type="button" class="starter-chip starter-chip--accent" onclick={() => clipboardUrl && applyStarterUrl(clipboardUrl)}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="2.5" width="6" height="2.5" rx="1" />
+                  <path d="M5 4H3.8A1.3 1.3 0 0 0 2.5 5.3v7.9a1.3 1.3 0 0 0 1.3 1.3h8.4a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 12.2 4H11" />
+                </svg>
+                <span>{$t("home.chip_clipboard")}</span>
+              </button>
+            {/if}
+            {#if firstRun || dlStats.totalDownloads === 0}
+              <button type="button" class="starter-chip" onclick={() => applyStarterUrl(SPEED_TEST_URL)}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 2.5v7.5M5 7l3 3 3-3M3 13h10" />
+                </svg>
+                <span>{$t("home.chip_try_speed")}</span>
+              </button>
+            {/if}
+          </div>
+        {/if}
+
         {#if firstRun}
           {@const sites = splitLink($t("home.first_sites", { count: (1000).toLocaleString() + "+" }) as string)}
           {@const terms = splitLink($t("home.first_terms") as string)}
@@ -1420,9 +1678,20 @@
             })}
           </a>
         {/if}
-        {#if !firstRun}
-          {@const mcpHint = splitLink($t("home.mcp_hint") as string)}
-          <p class="first-terms">{mcpHint.before}<a href="/settings?tab=ai&section=connect" class="inline-link">{mcpHint.link}</a>{mcpHint.after}</p>
+        {@const mcpHint = splitLink($t("home.mcp_hint") as string)}
+        <p class="mcp-hint">{mcpHint.before}<a href="/settings?tab=ai&section=connect" class="inline-link">{mcpHint.link}</a>{mcpHint.after}</p>
+
+        {#if setupPillVisible}
+          <div class="setup-pill" role="status">
+            <a href="/settings?tab=integrations&section=extension" class="setup-pill-link">
+              <span class="setup-pill-progress">{$t("home.setup_pill_step")}</span>
+              <span class="setup-pill-text">{$t("home.setup_pill_extension")}</span>
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+            </a>
+            <button type="button" class="dismiss-btn" onclick={dismissSetupPill} aria-label={$t("common.close") as string}>
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
+          </div>
         {/if}
       {:else if omniState.kind === "batch"}
         <div class="batch-panel">
@@ -1441,7 +1710,9 @@
             <input type="checkbox" bind:checked={thumbnailsOnly} />
             <span>{$t("omnibox.batch_thumbnails_only")}</span>
           </label>
-          <button class="download-primary-btn" onclick={handleBatchDownload}>{$t("omnibox.batch_download_all", { count: omniState.urls.length })}</button>
+          <button class="download-primary-btn" disabled={submitting} onclick={submitDownloads}>
+            {omniState.urls.length === 1 ? $t("omnibox.retry") : $t("omnibox.batch_download_all", { count: omniState.urls.length })}
+          </button>
         </div>
       {:else if omniState.kind === "search-results"}
         <p class="state-line">{$t("omnibox.search_results", { query: url.trim() })}</p>
@@ -1453,9 +1724,11 @@
         </div>
       {:else if omniState.kind === "unsupported"}
         <div class="state-block" role="status">
-          <p class="state-title">{$t("omnibox.unsupported")}</p>
+          <p class="state-title">{omniState.instagramStory ? $t("omnibox.instagram_story_unsupported") : $t("omnibox.unsupported")}</p>
           <div class="error-actions">
-            <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
+            {#if !omniState.instagramStory}
+              <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
+            {/if}
             <button type="button" class="secondary-btn" onclick={openSupportedSites}>{$t("omnibox.see_all")}</button>
           </div>
         </div>
@@ -1482,7 +1755,7 @@
           <details class="error-details">
             <summary>{$t("omnibox.error_details")}</summary>
             <div class="error-raw">
-              <code>{omniState.message}</code>
+              <code dir="ltr">{omniState.message}</code>
               <button type="button" class="quiet-link" onclick={() => omniState.kind === "error" && copyErrorDetails(omniState.message)}>
                 {errorCopied ? $t("omnibox.error_copied") : $t("omnibox.error_copy")}
               </button>
@@ -1493,6 +1766,47 @@
 
       <HomeInspector open={omniState.kind === "detected"} title={$t('home.inspector_title')}>
         {#if omniState.kind === "detected"}
+        {#if detectedCourseId}
+          <div class="course-handoff" style:--course-brand={detectedCourseVisual?.color ?? "var(--accent)"}>
+            <div class="course-handoff-head">
+              <PlatformLogo id={detectedCourseId} name={detectedCourseName} size={44} rounded="lg" />
+              <div class="course-handoff-copy">
+                <div class="course-handoff-badges">
+                  <span class="course-platform-name">{detectedCourseName}</span>
+                  <span class="course-pill">{$t("home.course_badge")}</span>
+                </div>
+                <p class="course-handoff-status">
+                  {#if courseSession?.signed_in}
+                    {$t("home.course_status_signed_in", { name: detectedCourseName })}
+                  {:else if courseLookup && !courseLookup.installed && courseLookup.catalog}
+                    {$t("home.course_status_install", { name: detectedCourseName })}
+                  {:else}
+                    {$t("home.course_status_ready")}
+                  {/if}
+                </p>
+              </div>
+            </div>
+            <div class="course-handoff-actions">
+              <button
+                type="button"
+                class="download-primary-btn"
+                disabled={courseOpening}
+                onclick={openCourseFromHome}
+              >
+                {#if courseOpening}<span class="feedback-spinner" aria-hidden="true"></span>{/if}
+                {courseOpening ? $t("home.course_opening") : $t("home.course_open_cta")}
+              </button>
+              {#if detectedCourseLibraryUrl}
+                <a
+                  href={`/global?url=${encodeURIComponent(detectedCourseLibraryUrl)}&auto=1`}
+                  class="secondary-btn course-secondary-link"
+                >
+                  {$t("home.course_browse_library", { name: detectedCourseName })}
+                </a>
+              {/if}
+            </div>
+          </div>
+        {:else}
         <MediaPreview bind:mediaPreview bind:imageLoading={previewImageLoading} />
         {#if omniState.info.content_type === "playlist" && videoOrList}
           <VideoOrListChoice choice={listChoice} isMix={videoOrList.isMix} onChoose={chooseVideoOrList} />
@@ -1513,15 +1827,18 @@
             {#if playlistLoading}
               <div class="playlist-status"><span class="feedback-spinner"></span> {$t('omnibox.playlist_loading')}</div>
             {:else if playlistEntries.length === 0}
-              <span class="playlist-status">{$t('omnibox.playlist_empty')}</span>
+              <div class="playlist-status" role="status">
+                <span>{$t('omnibox.playlist_empty')}</span>
+                <button type="button" class="playlist-link" onclick={() => loadPlaylistEntries(url.trim())}>{$t('omnibox.retry')}</button>
+              </div>
             {:else}
               <ul class="playlist-list">
                 {#each playlistEntries as entry (entry.index)}
                   <li>
                     <label class="playlist-item">
                       <input type="checkbox" checked={selectedPlaylistItems.has(entry.index)} onchange={() => togglePlaylistItem(entry.index)} />
-                      <span class="playlist-idx">{entry.index}.</span>
-                      <span class="playlist-title">{entry.title}</span>
+                      <span class="playlist-idx" dir="ltr">{entry.index}.</span>
+                      <span class="playlist-title" dir="auto">{entry.title}</span>
                     </label>
                   </li>
                 {/each}
@@ -1570,10 +1887,10 @@
               </button>
             {:else}
               <div class="remote-clip-row">
-                <span class="playlist-count">
+                <span class="playlist-count" dir="ltr">
                   {remoteClipProbe.format.toUpperCase()} · {Math.round(remoteClipProbe.duration_seconds)}s · {formatBytes(remoteClipProbe.total_bytes)}
                 </span>
-                <div class="timerange-inputs">
+                <div class="timerange-inputs" dir="ltr">
                   <input class="timerange-input" type="number" min="0" step="1" bind:value={remoteClipStart} aria-label={$t("omnibox.timerange_start") as string} />
                   <span class="timerange-sep" aria-hidden="true">—</span>
                   <input class="timerange-input" type="number" min="1" step="1" bind:value={remoteClipEnd} aria-label={$t("omnibox.timerange_end") as string} />
@@ -1591,18 +1908,23 @@
             <button type="button" class="cookie-hint-link" onclick={() => goto("/settings?tab=cookies")}>{$t("omnibox.cookie_hint_action")}</button>
           </p>
         {/if}
-          {@const playlistBlocked = wantsList(omniState.info) && (playlistEntries.length > 0 ? selectedPlaylistItems.size === 0 : !!videoOrList)}
-          {@const torrentBlocked = torrentEntries.length > 0 && selectedTorrentFiles.size === 0}
           {#if omniState.info.platform === "bilibili"}
             <BilibiliPreviewExtras {url} accountSlug={selectedCookieSlug && selectedCookieSlug !== "_anonymous" ? selectedCookieSlug : null} />
           {/if}
-          <button class="download-primary-btn" disabled={playlistBlocked || torrentBlocked} onclick={handleAction}>{downloadLabel(omniState.info)}</button>
+          <button class="download-primary-btn" disabled={submitting || downloadBlocked} onclick={submitDownloads}>{downloadLabel(omniState.info)}</button>
           {#if omniState.info.platform !== "direct_file" && omniState.info.platform !== "p2p"}
             <details class="options-panel">
               <summary class="options-toggle">{$t('omnibox.options')}</summary>
               <div class="options-content">
-                <DownloadModeSelector bind:downloadMode onChange={() => { selectedFormatId = null; downloadModeExplicit = true; }} />
-                <QualityPicker bind:selectedQuality selectedFormatId {availableHeights} {hasAudioOnly} />
+                <DownloadModeSelector bind:downloadMode onChange={onModeChange} />
+                <QualityPicker
+                  {selectedQuality}
+                  {selectedFormatId}
+                  audioOnly={downloadMode === "audio"}
+                  {availableHeights}
+                  {hasAudioOnly}
+                  onSelect={selectQuality}
+                />
                 <OutputLocationPicker bind:selectedOutputDir />
                 {#if cookieAccounts.length > 1}
                   <CookieAccountPicker accounts={cookieAccounts} bind:selectedSlug={selectedCookieSlug} />
@@ -1613,13 +1935,13 @@
                     {#if omniState.info.platform === "vimeo" || omniState.info.platform === "generic"}
                       <div class="referer-input-wrapper">
                         <label class="referer-label" for="referer-input">{$t('omnibox.referer_label')}</label>
-                        <input id="referer-input" class="referer-input" type="text" placeholder={$t('omnibox.referer_placeholder')} bind:value={referer} spellcheck="false" />
+                        <input id="referer-input" dir="ltr" class="referer-input" type="text" placeholder={$t('omnibox.referer_placeholder')} bind:value={referer} spellcheck="false" />
                       </div>
                     {/if}
                     {#if omniState.info.content_type !== "playlist"}
                       <div class="timerange-wrapper">
                         <span class="timerange-label">{$t('omnibox.timerange_label')}</span>
-                        <div class="timerange-inputs">
+                        <div class="timerange-inputs" dir="ltr">
                           <input class="timerange-input" type="text" placeholder={$t('omnibox.timerange_start')} bind:value={clipStart} spellcheck="false" inputmode="numeric" aria-label={$t('omnibox.timerange_start') as string} />
                           <span class="timerange-sep" aria-hidden="true">—</span>
                           <input class="timerange-input" type="text" placeholder={$t('omnibox.timerange_end')} bind:value={clipEnd} spellcheck="false" inputmode="numeric" aria-label={$t('omnibox.timerange_end') as string} />
@@ -1637,7 +1959,7 @@
                           <button type="button" class="schedule-preset" onclick={() => { scheduleAt = ""; scheduleStop = ""; }}>{$t('omnibox.schedule_clear')}</button>
                         {/if}
                       </div>
-                      <div class="timerange-inputs schedule-row">
+                      <div class="timerange-inputs schedule-row" dir="ltr">
                         <input class="timerange-input schedule-date" type="date" value={schedulePart(scheduleAt, "date")} oninput={(e) => { scheduleAt = withSchedulePart(scheduleAt, "date", e.currentTarget.value); }} aria-label={$t('omnibox.schedule_start') as string} />
                         <input class="timerange-input schedule-time" type="time" step="60" value={schedulePart(scheduleAt, "time")} oninput={(e) => { scheduleAt = withSchedulePart(scheduleAt, "time", e.currentTarget.value); }} aria-label={$t('omnibox.schedule_start') as string} />
                         <span class="timerange-sep" aria-hidden="true">—</span>
@@ -1648,7 +1970,11 @@
                     </div>
                     <FormatSelector
                       platform={omniState.info.platform}
-                      isPlaylist={omniState.info.content_type === "playlist"}
+                      isPlaylist={wantsList(omniState.info)}
+                      {downloadMode}
+                      {selectedQuality}
+                      bind:customFormatsOpen
+                      {mergeAudio}
                       bind:formats
                       bind:selectedFormatId
                       bind:selectedAudioLanguage
@@ -1658,13 +1984,14 @@
                       onSelectFormat={selectFormat}
                       onClearFormat={clearFormatSelection}
                       onPresetBest={presetBest}
-                      onPresetMusic={presetMusic}
+                      onPresetMusic={() => selectQuality("audio")}
                     />
                   </div>
                 </details>
               </div>
             </details>
           {/if}
+        {/if}
         {/if}
       </HomeInspector>
     </div>
@@ -2057,6 +2384,20 @@
     padding-top: clamp(24px, 6vh, 64px);
   }
 
+  .home--playlist {
+    padding-top: clamp(12px, 4vh, 40px);
+  }
+
+  @media (max-height: 800px) {
+    .home--playlist .home-art {
+      display: none;
+    }
+
+    .home--playlist .playlist-list {
+      max-height: clamp(84px, 100vh - 450px, 220px);
+    }
+  }
+
   .home-backdrop {
     position: absolute;
     inset: 0;
@@ -2083,8 +2424,12 @@
     inset: 0;
     background-image: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1.2px);
     background-size: 22px 22px;
-    -webkit-mask-image: radial-gradient(ellipse 55% 42% at 50% 30%, #000 20%, transparent 75%);
-    mask-image: radial-gradient(ellipse 55% 42% at 50% 30%, #000 20%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 55% 42% at 50% 30%, black 20%, transparent 75%);
+    mask-image: radial-gradient(ellipse 55% 42% at 50% 30%, black 20%, transparent 75%);
+  }
+
+  :global([data-design="paper-ink"]) .home-backdrop {
+    display: none;
   }
 
   .home-column {
@@ -2105,8 +2450,292 @@
     display: flex;
     justify-content: center;
     align-items: flex-end;
-    height: 136px;
-    margin-bottom: 4px;
+    height: 120px;
+    margin-block-end: 4px;
+  }
+
+  .loop-tip {
+    margin: 0;
+    text-align: center;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .courses-entry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 54px;
+    padding-block: 10px;
+    padding-inline: 12px 14px;
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--accent) 30%, var(--content-border));
+    color: var(--text);
+    text-decoration: none;
+    box-sizing: border-box;
+    transition:
+      background var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .courses-entry:hover {
+      background: color-mix(in srgb, var(--accent-soft) 80%, var(--surface));
+      border-color: color-mix(in srgb, var(--accent) 52%, var(--content-border));
+    }
+
+    .courses-entry:hover .courses-entry-cta {
+      background: var(--cta);
+      color: var(--on-cta);
+      border-color: var(--cta);
+    }
+
+    .courses-entry:hover .courses-entry-arrow {
+      transform: translateX(2px);
+    }
+
+    :global([dir="rtl"]) .courses-entry:hover .courses-entry-arrow {
+      transform: scaleX(-1) translateX(2px);
+    }
+  }
+
+  .courses-entry:active {
+    transform: scale(var(--btn-press-scale, 0.99));
+  }
+
+  .courses-entry:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .courses-entry-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--accent) 26%, transparent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .courses-entry-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: start;
+  }
+
+  .courses-entry-title {
+    font-family: var(--font-display);
+    font-size: var(--text-base);
+    font-weight: var(--display-weight, 600);
+    line-height: 1.25;
+    color: var(--text);
+  }
+
+  .courses-entry-sub {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .courses-entry-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding-inline: 11px 9px;
+    border-radius: var(--btn-radius, var(--radius-md));
+    background: var(--pane-bg, var(--bg));
+    color: var(--text);
+    border: var(--hairline, 1px) solid var(--content-border);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    flex-shrink: 0;
+    transition:
+      background var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .courses-entry-arrow {
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  :global([dir="rtl"]) .courses-entry-arrow {
+    transform: scaleX(-1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .courses-entry,
+    .courses-entry-cta,
+    .courses-entry-arrow {
+      transition: none;
+    }
+
+    .courses-entry:active,
+    .courses-entry:hover .courses-entry-arrow {
+      transform: none;
+    }
+
+    :global([dir="rtl"]) .courses-entry:hover .courses-entry-arrow {
+      transform: scaleX(-1);
+    }
+  }
+
+  .starter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+  }
+
+  .starter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding-inline: 12px;
+    border-radius: var(--radius-full);
+    border: var(--hairline, 1px) solid var(--content-border);
+    background: var(--surface);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .starter-chip:hover {
+      background: var(--surface-hi, var(--fill-1));
+      color: var(--text);
+      border-color: var(--border-strong, var(--content-border));
+    }
+  }
+
+  .starter-chip:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .starter-chip--accent {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .setup-pill {
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: 5px;
+    padding-inline: 12px 6px;
+    margin-block-start: var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
+    font-size: var(--text-xs);
+  }
+
+  .setup-pill-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .setup-pill-link:hover {
+    color: var(--text);
+  }
+
+  .setup-pill-link:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  .setup-pill-progress {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--accent-text, var(--accent));
+    font-variant-numeric: tabular-nums;
+  }
+
+  .course-handoff {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .course-handoff-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .course-handoff-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .course-handoff-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .course-platform-name {
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: var(--display-weight, 600);
+    color: var(--text);
+  }
+
+  .course-pill {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--course-brand) 16%, var(--surface));
+    color: var(--text);
+    border: var(--hairline, 1px) solid color-mix(in srgb, var(--course-brand) 34%, transparent);
+  }
+
+  .course-handoff-status {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+
+  .course-handoff-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .course-secondary-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
   }
 
   .sr-only {
@@ -2136,6 +2765,18 @@
   .first-terms {
     font-size: 12px;
     color: var(--text-dim);
+  }
+
+  .mcp-hint {
+    text-align: center;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    margin: 0;
+  }
+
+  .mcp-hint .inline-link {
+    color: var(--accent-text);
+    font-weight: 600;
   }
 
   .inline-link {
@@ -2282,7 +2923,7 @@
     gap: 10px;
     margin-top: 8px;
     padding: 10px 12px;
-    text-align: left;
+    text-align: start;
     border-radius: var(--radius-md);
     background: var(--fill-1);
   }
@@ -2384,6 +3025,7 @@
     cursor: pointer;
   }
 
+  :global([dir="rtl"]) .back-link svg { transform: scaleX(-1); }
   .back-link:hover { color: var(--text); background: var(--fill-1); }
 
   .adv-title {

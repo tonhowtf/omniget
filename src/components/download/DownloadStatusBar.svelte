@@ -98,6 +98,7 @@
     {#if busy || showComplete}
       <div
         class="progress dl-track"
+        dir="ltr"
         class:indeterminate={indeterminate}
         role="progressbar"
         aria-label={$t("downloads.status_bar.region_label") as string}
@@ -158,9 +159,11 @@
   .dl-status-bar  {
     flex: 0 0 auto;
     min-width: 0;
-    background: var(--surface-mut);
-    border-top: var(--hairline) solid var(--border);
-    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    margin: 0 var(--pane-inset, 10px) var(--pane-inset, 10px) 0;
+    border-radius: calc(var(--pane-radius, 16px) * 0.72);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--border-w, 1px) var(--content-border);
+    padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
     container-type: inline-size;
   }
 

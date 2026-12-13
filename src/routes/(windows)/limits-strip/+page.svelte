@@ -4,6 +4,7 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { t } from "$lib/i18n";
+  import { acquireLimitsMonitor, getLimitsMonitor, saveLimitsPrefs } from "$lib/stores/limits-monitor.svelte";
 
   import LimitRing from "#components/limits-strip/LimitRing.svelte";
   import { bot } from "#components/limits-strip/bot.ts";
@@ -13,6 +14,7 @@
     bodyOf,
     DEFAULT_LOOK,
     groups,
+    moveStrip,
     paceTick,
     tone,
     toolOf,
@@ -44,6 +46,8 @@
   let asleep = $state(false);
 
   let vertical = $derived(snap.edge === "left" || snap.edge === "right");
+  let monitor = $derived(getLimitsMonitor());
+  let position = $derived(Math.round((monitor.prefs?.along[snap.edge] ?? 0.5) * 100));
   let look = $derived(snap.look ?? DEFAULT_LOOK);
   let scale = $derived(Number.isFinite(look.scale) && look.scale > 0 ? look.scale : 1);
   let emptyTipVisible = $state(false);
@@ -197,6 +201,17 @@
     void getCurrentWindow().startDragging().catch(() => {});
   }
 
+  function moveGrip(event: KeyboardEvent) {
+    const prefs = monitor.prefs;
+    if (openId || !prefs?.enabled || event.ctrlKey || event.altKey || event.metaKey) return;
+    const moved = moveStrip(prefs, event.key, event.shiftKey);
+    if (!moved) return;
+    event.preventDefault();
+    if (!monitor.busy) void saveLimitsPrefs({ ...prefs, ...moved });
+  }
+
+  onMount(acquireLimitsMonitor);
+
   $effect(() => {
     if (!openId) return;
     const timer = setInterval(() => (now = Date.now()), 30000);
@@ -294,8 +309,21 @@
     aria-label={$t("agents.limits.strip.aria") as string}
     style={vertical ? `margin-top:${offset / scale}px` : `margin-left:${offset / scale}px`}
   >
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <span class="grip" onmousedown={grab} aria-hidden="true"><i></i><i></i><i></i></span>
+    <span
+      class="grip"
+      role="slider"
+      tabindex={openId ? -1 : 0}
+      aria-label={$t("agents.limits.edge") as string}
+      aria-orientation={vertical ? "vertical" : "horizontal"}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={position}
+      aria-valuetext={`${$t(`agents.limits.edge_${snap.edge}`)} · ${position}%`}
+      aria-disabled={!!openId || !monitor.prefs?.enabled}
+      aria-keyshortcuts="Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft"
+      onmousedown={grab}
+      onkeydown={moveGrip}
+    ><i></i><i></i><i></i></span>
     {#each stacks as stack (stack.rings[0].id)}
       <div class="stack" class:many={stack.rings.length > 1}>
         {#each stack.rings as ring (ring.id)}
@@ -642,6 +670,7 @@
   .ring:active {
     transform: scale(0.94);
   }
+  .grip:focus-visible,
   .ring:focus-visible {
     outline: 2px solid var(--calm);
     outline-offset: -2px;

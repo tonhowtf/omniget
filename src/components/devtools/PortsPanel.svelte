@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import * as api from "$lib/devtools/api";
+  import { confirmationFocus } from "$lib/confirmation-focus";
   import { filterPorts } from "$lib/devtools/helpers";
   import type { DevtoolsError, PortListener, PortTarget } from "$lib/devtools/types";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -10,7 +11,7 @@
   let query = $state("");
   let busy = $state(false);
   let error = $state<DevtoolsError | null>(null);
-  let pending = $state<{ port: number; targets: PortTarget[] } | null>(null);
+  let pending = $state.raw<{ port: number; targets: PortTarget[]; trigger: HTMLButtonElement } | null>(null);
   let stopping = $state(false);
   let notice = $state<string | null>(null);
 
@@ -28,12 +29,13 @@
     }
   }
 
-  async function ask(listener: PortListener) {
+  async function ask(listener: PortListener, trigger: HTMLButtonElement) {
     error = null;
     notice = null;
     try {
       const plan = await api.portsKill({ port: listener.port }, false);
-      pending = { port: listener.port, targets: plan.targets };
+      if (!trigger.isConnected || pending) return;
+      pending = { port: listener.port, targets: plan.targets, trigger };
     } catch (e) {
       error = api.parseError(e);
     }
@@ -109,7 +111,7 @@
               <td class="num dim dv-mono">{listener.pid}</td>
               <td class="dim dv-mono pp-command" title={listener.command ?? ""}>{listener.command ?? ""}</td>
               <td class="num">
-                <button type="button" class="btn btn-secondary btn-sm" onclick={() => ask(listener)}>{$t("devtools.ports.stop")}</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick={(event) => ask(listener, event.currentTarget)}>{$t("devtools.ports.stop")}</button>
               </td>
             </tr>
           {/each}
@@ -124,9 +126,13 @@
 {/if}
 
 {#if pending}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="dialog-backdrop" onclick={(e) => e.target === e.currentTarget && !stopping && (pending = null)}>
-    <div class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="pp-title" aria-describedby="pp-body">
+  <div
+    class="dialog-backdrop"
+    role="presentation"
+    onclick={(e) => e.target === e.currentTarget && !stopping && (pending = null)}
+    onkeydown={(e) => e.key === "Escape" && !stopping && (pending = null)}
+  >
+    <div use:confirmationFocus={pending.trigger} class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="pp-title" aria-describedby="pp-body">
       <h2 class="dialog-title" id="pp-title">{$t("devtools.ports.confirm_title", { port: pending.port })}</h2>
       <div class="dialog-body" id="pp-body">
         <p>{$t("devtools.ports.confirm_body")}</p>
@@ -140,8 +146,7 @@
         </ul>
       </div>
       <div class="dialog-actions">
-        <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" class="btn btn-secondary" disabled={stopping} onclick={() => (pending = null)} autofocus>{$t("common.cancel")}</button>
+        <button type="button" class="btn btn-secondary" disabled={stopping} onclick={() => (pending = null)}>{$t("common.cancel")}</button>
         <button type="button" class="btn btn-destructive" disabled={stopping} onclick={stop}>
           {#if stopping}<span class="spinner" aria-hidden="true"></span>{/if}
           {$t("devtools.ports.confirm_action")}

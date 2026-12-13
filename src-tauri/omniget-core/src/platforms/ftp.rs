@@ -121,10 +121,7 @@ async fn connect_ftp(target: &ParsedFtpUrl) -> Result<AsyncRustlsFtpStream> {
     if target.secure {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| anyhow!("TLS configuration error: {e}"))?
+        let config = ClientConfig::builder()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let connector =

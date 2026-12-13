@@ -1,4 +1,5 @@
 use serde::Serialize;
+use tauri::utils::config::BundleType;
 use tauri::AppHandle;
 
 #[tauri::command(root = "omniget_ipc")]
@@ -54,13 +55,14 @@ pub struct InstallInfo {
 fn detect_install_info(
     os: &str,
     portable: bool,
-    windows_bundled: bool,
+    bundle: Option<BundleType>,
     flatpak: bool,
     appimage: bool,
     has_deb_marker: bool,
     has_rpm_marker: bool,
 ) -> InstallInfo {
-    if portable || (os == "windows" && !windows_bundled) {
+    if portable || (os == "windows" && !matches!(bundle, Some(BundleType::Nsis | BundleType::Msi)))
+    {
         let download_url = match os {
             "windows" => "https://getomniget.com/download/windows",
             "macos" => "https://getomniget.com/download/macos",
@@ -114,7 +116,12 @@ fn detect_install_info(
             download_url: "https://getomniget.com/download/macos".into(),
         },
         "windows" => InstallInfo {
-            kind: "installer".into(),
+            kind: if bundle == Some(BundleType::Msi) {
+                "msi"
+            } else {
+                "installer"
+            }
+            .into(),
             self_update: true,
             download_url: "https://getomniget.com/download/windows".into(),
         },
@@ -172,14 +179,10 @@ pub fn get_install_info() -> InstallInfo {
     } else {
         (false, false)
     };
-    let windows_bundled = matches!(
-        tauri::utils::platform::bundle_type(),
-        Some(tauri::utils::config::BundleType::Nsis | tauri::utils::config::BundleType::Msi)
-    );
     detect_install_info(
         std::env::consts::OS,
         portable,
-        windows_bundled,
+        tauri::utils::platform::bundle_type(),
         flatpak,
         appimage,
         has_deb,
@@ -189,42 +192,70 @@ pub fn get_install_info() -> InstallInfo {
 
 #[cfg(test)]
 mod tests {
-    use super::detect_install_info;
+    use super::{detect_install_info, BundleType};
 
     #[test]
     fn linux_deb_and_rpm_do_not_claim_self_update() {
-        let deb = detect_install_info("linux", false, true, false, false, true, false);
+        let deb = detect_install_info("linux", false, None, false, false, true, false);
         assert_eq!(deb.kind, "deb");
         assert!(!deb.self_update);
         assert_eq!(deb.download_url, "https://getomniget.com/download/linux");
 
-        let rpm = detect_install_info("linux", false, true, false, false, false, true);
+        let rpm = detect_install_info("linux", false, None, false, false, false, true);
         assert_eq!(rpm.kind, "rpm");
         assert!(!rpm.self_update);
 
-        let appimage = detect_install_info("linux", false, true, false, true, true, false);
+        let appimage = detect_install_info("linux", false, None, false, true, true, false);
         assert_eq!(appimage.kind, "appimage");
         assert!(appimage.self_update);
 
-        let flatpak = detect_install_info("linux", false, true, true, false, false, false);
+        let flatpak = detect_install_info("linux", false, None, true, false, false, false);
         assert_eq!(flatpak.kind, "flatpak");
         assert!(!flatpak.self_update);
     }
 
     #[test]
     fn windows_portable_does_not_self_update_while_installer_does() {
-        let portable = detect_install_info("windows", true, true, false, false, false, false);
+        let portable = detect_install_info(
+            "windows",
+            true,
+            Some(BundleType::Nsis),
+            false,
+            false,
+            false,
+            false,
+        );
         assert_eq!(portable.kind, "portable");
         assert!(!portable.self_update);
 
-        let installer = detect_install_info("windows", false, true, false, false, false, false);
+        let installer = detect_install_info(
+            "windows",
+            false,
+            Some(BundleType::Nsis),
+            false,
+            false,
+            false,
+            false,
+        );
         assert_eq!(installer.kind, "installer");
         assert!(installer.self_update);
+
+        let msi = detect_install_info(
+            "windows",
+            false,
+            Some(BundleType::Msi),
+            false,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(msi.kind, "msi");
+        assert!(msi.self_update);
     }
 
     #[test]
     fn windows_standalone_exe_without_portable_marker_does_not_self_update() {
-        let standalone = detect_install_info("windows", false, false, false, false, false, false);
+        let standalone = detect_install_info("windows", false, None, false, false, false, false);
         assert_eq!(standalone.kind, "portable");
         assert!(!standalone.self_update);
         assert_eq!(

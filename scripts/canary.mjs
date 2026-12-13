@@ -163,12 +163,13 @@ if (asJson) {
 }
 
 if (process.env.GITHUB_STEP_SUMMARY) {
+  const cell = (value) => String(value).replace(/\s+/g, " ").replace(/[\\|&<>[\]`*_~!]/g, (ch) => `&#${ch.charCodeAt(0)};`);
   const md = [
     "### Platform canary",
     "",
     "| platform | status | extractor | time | detail |",
     "|---|---|---|---|---|",
-    ...results.map((r) => `| ${r.platform} | ${r.status === "PASS" ? "✅" : "❌"} ${r.status} | ${r.extractor ?? "-"} | ${(r.ms / 1000).toFixed(1)}s | ${clip(r.detail ?? "", 120).replace(/\|/g, "\\|")} |`),
+    ...results.map((r) => `| ${cell(r.platform)} | ${r.status === "PASS" ? "✅" : "❌"} ${cell(r.status)} | ${cell(r.extractor ?? "-")} | ${(r.ms / 1000).toFixed(1)}s | ${cell(clip(r.detail ?? "", 120))} |`),
     "",
   ].join("\n");
   try {

@@ -201,8 +201,28 @@
   let dragging = $state(false);
   let composing = $state(false);
   let commentText = $state("");
+  let cursor = $state("");
+  const gutterTab = $derived.by(() => {
+    let first = "";
+    let fallback = "";
+    for (const { row, top } of visible.items) {
+      if (row.t !== "line" && row.t !== "pair") continue;
+      const sides: Side[] = row.t === "line" ? ["unified"] : ["left", "right"];
+      for (const side of sides) {
+        if (!lineOfRow(row, side)) continue;
+        const key = `${top}:${side}`;
+        if (key === cursor) return key;
+        fallback ||= key;
+        if (!first && top >= scrollTop + H.file) first = key;
+      }
+    }
+    return first || fallback;
+  });
 
   function clearSelection() {
+    if (scroller?.querySelector(".sel-pop:focus-within")) {
+      (scroller.querySelector<HTMLElement>(".gut[tabindex='0']") ?? scroller).focus();
+    }
     sel = null;
     dragging = false;
     composing = false;
@@ -213,6 +233,7 @@
   $effect.pre(() => {
     if (files !== lastFiles) {
       lastFiles = files;
+      cursor = "";
       collapsed = new Set(collapsedByDefault ? files.map((_, i) => i) : []);
       folds = new Map();
       clearSelection();
@@ -228,17 +249,60 @@
     return null;
   }
 
-  function startSel(e: MouseEvent, r: Row, side: Side) {
-    if (e.button !== 0 || (r.t !== "line" && r.t !== "pair")) return;
+  function selectLine(r: Row, side: Side, extend: boolean) {
+    if (r.t !== "line" && r.t !== "pair") return;
     if (!lineOfRow(r, side)) return;
-    e.preventDefault();
-    if (e.shiftKey && sel && sel.file === r.fileIndex && sel.side === side) {
+    if (extend && sel && sel.file === r.fileIndex && sel.side === side) {
       sel = { ...sel, b: r.id };
     } else {
       sel = { file: r.fileIndex, side, a: r.id, b: r.id };
       composing = false;
     }
+  }
+
+  function startSel(e: MouseEvent, r: Row, side: Side) {
+    if (e.button !== 0 || !lineOfRow(r, side)) return;
+    e.preventDefault();
+    selectLine(r, side, e.shiftKey);
     dragging = true;
+  }
+
+  async function keyboardSelect(e: MouseEvent, r: Row, side: Side) {
+    if (e.detail !== 0) return;
+    if (!oncomment && isSelected(r, side)) return clearSelection();
+    if (!isSelected(r, side)) selectLine(r, side, e.shiftKey);
+    dragging = false;
+    if (!oncomment) return;
+    await tick();
+    scroller?.querySelector<HTMLElement>(".sel-pop textarea, .sel-pop button")?.focus();
+  }
+
+  async function moveGutter(e: KeyboardEvent, p: Placed, side: Side) {
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) || !scroller) return;
+    const vertical = e.key === "ArrowDown" || e.key === "ArrowUp";
+    if (!vertical && side === "unified") return;
+    e.preventDefault();
+    e.stopPropagation();
+    let i = firstIndexAt(p.top);
+    if (vertical) {
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      do i += step;
+      while (layout.placed[i] && !lineOfRow(layout.placed[i].row, side));
+    } else {
+      side = e.key === "ArrowLeft" ? "left" : "right";
+    }
+    const next = layout.placed[i];
+    if (!next || !lineOfRow(next.row, side)) return;
+    if (vertical && e.shiftKey && p.row.fileIndex === next.row.fileIndex) {
+      if (!isSelected(p.row, side)) selectLine(p.row, side, false);
+      selectLine(next.row, side, true);
+    }
+    cursor = `${next.top}:${side}`;
+    if (next.top < scrollTop + H.file) scroller.scrollTop = next.top - H.file;
+    else if (next.top + next.h > scrollTop + viewH) scroller.scrollTop = next.top + next.h - viewH;
+    scrollTop = scroller.scrollTop;
+    await tick();
+    scroller?.querySelector<HTMLElement>(".gut[tabindex='0']")?.focus();
   }
 
   function moveSel(r: Row, side: Side) {
@@ -300,6 +364,7 @@
       if (commentText.trim()) emit(commentText);
     } else if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       clearSelection();
     }
   }
@@ -314,6 +379,33 @@
 </script>
 
 <svelte:window onmouseup={() => (dragging = false)} />
+
+{#snippet gutter(p: Placed, side: Side, l: DiffLine | null)}
+  {@const key = `${p.top}:${side}`}
+  {@const number = side === "left" ? l?.old : l?.new ?? l?.old}
+  {@const sign = l?.kind === "add" ? "+" : l?.kind === "del" ? "−" : ""}
+  <button
+    type="button"
+    class="gut"
+    class:one={side !== "unified"}
+    disabled={!l}
+    aria-hidden={!l}
+    aria-label={l ? `${oncomment ? $t("agents.central.vcs.diff.comment") : $t("agents.central.vcs.diff.title")} · ${files[p.row.fileIndex].path}:${num(number)} ${sign} ${l.text}` : undefined}
+    aria-pressed={isSelected(p.row, side)}
+    tabindex={key === gutterTab ? 0 : -1}
+    onfocus={() => (cursor = key)}
+    onkeydown={(e) => moveGutter(e, p, side)}
+    onclick={(e) => keyboardSelect(e, p.row, side)}
+    onmousedown={(e) => startSel(e, p.row, side)}
+    onmouseenter={() => moveSel(p.row, side)}
+  >
+    {#if side === "unified"}
+      <span class="ln">{num(l?.old)}</span><span class="ln">{num(l?.new)}</span>
+    {:else}
+      <span class="ln">{num(number)}</span>
+    {/if}
+  </button>
+{/snippet}
 
 <div class="dv" style:height>
   {#if toolbar}
@@ -407,12 +499,7 @@
           {:else if r.t === "line"}
             {@const l = r.line}
             <div class="row line k-{l.kind}" class:sel={isSelected(r, "unified")}>
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <span
-                class="gut"
-                onmousedown={(e) => startSel(e, r, "unified")}
-                onmouseenter={() => moveSel(r, "unified")}
-              ><span class="ln">{num(l.old)}</span><span class="ln">{num(l.new)}</span></span>
+              {@render gutter(p, "unified", l)}
               <span class="mk">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
               <span class="code">{@html html(l)}{#if l.noEol}<span class="noeol" title={$t("agents.central.vcs.diff.no_eol")}>⏎̸</span>{/if}</span>
             </div>
@@ -421,10 +508,7 @@
               {#each halves(r) as [side, l] (side)}
                 {@const kind = !l ? "empty" : l.kind}
                 <div class="half k-{kind}" class:sel={isSelected(r, side)}>
-                  <!-- svelte-ignore a11y_no_static_element_interactions -->
-                  <span class="gut one" onmousedown={(e) => startSel(e, r, side)} onmouseenter={() => moveSel(r, side)}>
-                    <span class="ln">{l ? num(side === "left" ? l.old : l.new) : ""}</span>
-                  </span>
+                  {@render gutter(p, side, l)}
                   <span class="mk">{kind === "add" ? "+" : kind === "del" ? "−" : " "}</span>
                   <span class="code">{@html html(l)}</span>
                 </div>
@@ -735,7 +819,11 @@
     flex: none;
     display: inline-flex;
     user-select: none;
-    cursor: pointer;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    scroll-margin-top: 36px;
     color: var(--text-faint, var(--text-muted));
   }
   .gut .ln {
@@ -747,8 +835,15 @@
   .gut.one .ln {
     width: 50px;
   }
-  .gut:hover {
+  .gut:enabled {
+    cursor: pointer;
+  }
+  .gut:enabled:hover, .gut:focus-visible {
     color: var(--accent);
+  }
+  .gut:focus-visible, .dv-scroll:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .mk {
     flex: none;

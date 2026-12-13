@@ -53,6 +53,15 @@ pub(crate) fn is_terminal_ytdlp_error(stderr_lower: &str) -> bool {
     PATTERNS.iter().any(|p| stderr_lower.contains(p))
 }
 
+pub(super) fn skipped_audio_merge(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        let warning = line.trim_start();
+        (warning.starts_with("WARNING:") || warning.starts_with("ERROR:"))
+            && warning.contains("ffmpeg is not installed")
+            && warning.contains("merging of multiple formats")
+    })
+}
+
 pub(super) fn stated_http_error(lower: &str) -> Option<u16> {
     let at = lower.find("http error ")? + "http error ".len();
     let digits: String = lower[at..]

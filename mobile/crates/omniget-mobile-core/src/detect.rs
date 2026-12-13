@@ -189,23 +189,24 @@ pub fn xhs_target(landed: &str) -> Option<String> {
 
 /// 要联网才拆得开的包装（lnkd.in、小红书分享短链 xhslink.com）：拆开了返回目标链接（再过一遍 `canonical`）。
 pub async fn unwrap_remote(http: &reqwest::Client, url: &str) -> Option<String> {
-    let host = Url::parse(url.trim()).ok()?.host_str()?.to_ascii_lowercase();
-    if host == "xhslink.com" || host.ends_with(".xhslink.com") {
-        // 不带 cookies 跟着跳一遍就知道是哪条笔记；yt-dlp 自己跟着跳会落到 rednote.com，走通用提取器下不了
-        let r = http.get(url).timeout(std::time::Duration::from_secs(15)).send().await.ok()?;
-        return xhs_target(r.url().as_str());
-    }
-    if host != "lnkd.in" {
+    let target = crate::net::media_url(url, false).ok()?;
+    let host = target.host_str()?;
+    let xhs = host == "xhslink.com" || host.ends_with(".xhslink.com");
+    if (!xhs && host != "lnkd.in") || target.port().is_some() {
         return None;
     }
-    let r = http.get(url).timeout(std::time::Duration::from_secs(15)).send().await.ok()?;
+    let r = http.get(target).timeout(std::time::Duration::from_secs(15)).send().await.ok()?;
+    let checked = |link: &str| crate::net::media_url(&canonical(link), false).ok().map(|url| url.to_string());
+    if xhs {
+        return checked(&xhs_target(r.url().as_str())?);
+    }
     // 有时 lnkd.in 直接 HTTP 跳转到目标
     let fin = r.url().clone();
     if fin.host_str().is_some_and(|h| h != "lnkd.in" && !h.ends_with("linkedin.com")) {
-        return Some(canonical(fin.as_str()));
+        return checked(fin.as_str());
     }
     let html = r.text().await.ok()?;
-    lnkd_target(&html).map(|t| canonical(&t))
+    checked(&lnkd_target(&html)?)
 }
 
 pub fn media_kind_of_ext(ext: &str) -> &'static str {

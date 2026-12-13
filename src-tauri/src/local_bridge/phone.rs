@@ -592,10 +592,7 @@ impl PhoneHub {
 }
 
 fn acceptor_for(identity: &TlsIdentity) -> Result<tokio_rustls::TlsAcceptor, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("PHONE_TLS: {e}"))?
+    let mut cfg = rustls::ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(
             vec![rustls::pki_types::CertificateDer::from(
@@ -857,6 +854,9 @@ fn fail(e: PhoneError) -> Response {
 }
 
 fn parse<T: DeserializeOwned>(body: &Bytes) -> Result<T, PhoneError> {
+    if body.is_empty() || body.len() > MAX_BODY_BYTES {
+        return Err(PhoneError::BadRequest("invalid request size".into()));
+    }
     serde_json::from_slice(body).map_err(|_| PhoneError::BadRequest("malformed request".into()))
 }
 
@@ -1947,10 +1947,9 @@ mod tests {
     }
 
     fn client_tls(fingerprint: &str) -> rustls::ClientConfig {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .unwrap()
+        let builder = rustls::ClientConfig::builder();
+        let provider = Arc::clone(builder.crypto_provider());
+        let mut cfg = builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(PinnedFingerprint {
                 want: fingerprint.to_string(),

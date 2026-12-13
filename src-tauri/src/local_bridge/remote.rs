@@ -1778,6 +1778,44 @@ async fn api_dispatch(
         Ok(d) => d,
         Err(r) => return r,
     };
+    if d.scope != Scope::Drive
+        || !matches!(
+            body["type"].as_str(),
+            Some(
+                "thread.turn.start"
+                    | "thread.turn.interrupt"
+                    | "thread.approval.respond"
+                    | "thread.user-input.respond"
+                    | "thread.visit"
+            )
+        )
+    {
+        return tagged(
+            fail(
+                StatusCode::FORBIDDEN,
+                "insufficient_scope",
+                "command not available remotely",
+            ),
+            &d,
+        );
+    }
+    if body["threadId"]
+        .as_str()
+        .is_none_or(|id| id.trim().is_empty() || id.len() > 1024)
+        || body["attachments"]
+            .as_array()
+            .is_some_and(|items| items.len() > 128)
+        || body["commandId"].as_str().is_some_and(|id| id.len() > 1024)
+    {
+        return tagged(
+            fail(
+                StatusCode::BAD_REQUEST,
+                "ERR_THREADS_INVALID",
+                "invalid thread command",
+            ),
+            &d,
+        );
+    }
     let env: CommandEnvelope = match serde_json::from_value(body) {
         Ok(e) => e,
         Err(e) => {

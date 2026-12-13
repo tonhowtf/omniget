@@ -138,7 +138,7 @@ async fn read_stream_bounded<R: AsyncRead + Unpin>(
     inline_cap: usize,
     spill_prefix: &str,
 ) -> Result<BoundedCapture, PeerError> {
-    let mut buf = Vec::with_capacity(inline_cap.min(16 * 1024));
+    let mut buf = Vec::with_capacity(8192);
     let mut chunk = [0u8; 8192];
     let mut total = 0usize;
     let mut truncated = false;
@@ -476,17 +476,21 @@ pub async fn read_file(
         }
         let mut reader = StdBufReader::with_capacity(64 * 1024, file);
         let mut line = Vec::with_capacity(256);
-        let mut out = String::with_capacity(cap.min(meta.len() as usize));
+        let mut out = String::new();
         let mut line_no = 0usize;
         let mut returned_lines = 0usize;
         let mut truncated = false;
 
         loop {
             line.clear();
-            let n = reader
+            let n = std::io::Read::take(&mut reader, MAX_READ_BYTES as u64 + 1)
                 .read_until(b'\n', &mut line)
                 .map_err(|e| PeerError::Io(e.to_string()))?;
             if n == 0 {
+                break;
+            }
+            if n > MAX_READ_BYTES {
+                truncated = true;
                 break;
             }
             if line.contains(&0) {

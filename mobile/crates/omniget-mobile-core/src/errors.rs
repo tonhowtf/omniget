@@ -1454,7 +1454,7 @@ mod tests {
         let age = "ERROR: [youtube] 6kLq3WMV1nU: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies. Also see  https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies  for tips on effectively exporting YouTube cookies";
         let f = classify(age, YT);
         assert_eq!(f.code, ErrorCode::NeedLogin);
-        assert!(f.message.contains("年龄限制") && f.message.contains("YouTube"), "{}", f.message);
+        assert!(f.message.contains("年龄限制") && f.message.contains("YouTube"));
         assert_eq!(f.code.action(), "login");
         let private = "ERROR: [youtube] abcdefghijk: Private video. Sign in if you've been granted access to this video. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies";
         assert_eq!(classify(private, YT).message, "这是私密视频，要登录有权限的账号才能看");
@@ -1742,7 +1742,7 @@ mod tests {
         lag("ERROR: list index out of range".into(), "https://www.nbcnews.com/watch");
         // yahoo-3325aa：专门提取器的接口 404（以前说成已删除）
         let f = lag("ERROR: [yahoo] 150114985: Unable to download JSON metadata: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)".into(), "https://tw.tv.yahoo.com/newsforfanpage/x-150114985.html");
-        assert!(f.message.contains("也可能视频已经删除"), "{}", f.message);
+        assert!(f.message.contains("也可能视频已经删除"));
         // pluto-208e3f、telemundo-cdf7c8、ndtv-d14cc4：yt-dlp 标成失效的提取器，后面的 404 / 403 不可信
         let broken = "WARNING: The program functionality for this site has been marked as broken, and will probably not work.";
         lag(format!("{broken}\nERROR: [PlutoTV] 617d575eb25019001ab2caa1: Unable to download JSON metadata: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)"), "https://pluto.tv/us/on-demand/series/617d575eb25019001ab2caa1");
@@ -1758,7 +1758,7 @@ mod tests {
             ("ERROR: [foxnews] 1234567890123: Unable to download Akamai AMP feed: HTTP Error 400: Bad Request (caused by <HTTPError 400: Bad Request>)", "https://www.foxnews.com/video/1234567890123"),
         ] {
             let f = lag(raw.into(), u);
-            assert!(f.message.contains("HTTP 400") && f.message.contains("要登录"), "{}", f.message);
+            assert!(f.message.contains("HTTP 400") && f.message.contains("要登录"));
             assert_ne!(f.code, ErrorCode::Network);
         }
         // YouTube 的 400 照旧是网络问题
@@ -1783,7 +1783,7 @@ mod tests {
         // sina-4ccaf0：418 是网站拒绝了这个出口，不是网络不稳
         let f = c("ERROR: [Sina] detail-inizrape8930495.d: Unable to download webpage: HTTP Error 418: I'm a teapot (caused by <HTTPError 418: I'm a teapot>)", "https://video.sina.com.cn/p/tech/2026-11-22/detail-inizrape8930495.d.html");
         assert_eq!((f.code, f.code.action()), (ErrorCode::Blocked, "retry"));
-        assert!(f.message.contains("HTTP 418"), "{}", f.message);
+        assert!(f.message.contains("HTTP 418"));
         // tiktok-e3470b：构造的不存在的视频，yt-dlp 说 IP 被封
         let f = c("ERROR: [TikTok] 7000000000000000001: Your IP address is blocked from accessing this post", "https://www.tiktok.com/@tiktok/video/7000000000000000001");
         assert_eq!((f.code, f.message.as_str()), (ErrorCode::Geo, "这个视频可能已被删除，或者 TikTok 在你现在的网络下不给看"));
@@ -1865,7 +1865,7 @@ mod tests {
         // 下载时才 403（ZDF 这种按地区拦媒体地址的）：别说成人机验证
         let f = classify("ERROR: unable to download video data: HTTP Error 403: Forbidden", "https://www.zdf.de/video/serien/das-traumschiff-104/vietnam-phu-quoc-102");
         assert_eq!(f.code, ErrorCode::Geo);
-        assert!(!f.message.contains("人机验证"), "{}", f.message);
+        assert!(!f.message.contains("人机验证"));
     }
 
     /// ffmpeg 退出码 8 是读网址时的 HTTP 错误（britishpathe-972a0d 第一轮：样片 code 8，真实下载 429）
@@ -1873,7 +1873,7 @@ mod tests {
     fn ffmpeg_http_error() {
         let f = classify("WARNING: The video format is unknown and cannot be downloaded by ffmpeg. Explicitly set the extension in the filename to attempt download in that format\nERROR: ffmpeg exited with code 8", "https://www.britishpathe.com/asset/187203/");
         assert_eq!((f.code, f.code.action()), (ErrorCode::Network, "retry"));
-        assert!(f.message.contains("HTTP 错误"), "{}", f.message);
+        assert!(f.message.contains("HTTP 错误"));
         // 183（数据无效）照旧算不是媒体
         assert_eq!(code("WARNING: The video format is unknown and cannot be downloaded by ffmpeg.\nERROR: ffmpeg exited with code 183", "https://www.rfc-editor.org/rfc/rfc9110.pdf"), ErrorCode::NoMedia);
     }
@@ -1935,7 +1935,7 @@ mod tests {
         // 链接认不出、跳到了认得的网站的登录页：说法和名字都按跳转后的网站
         let f = classify("ERROR: Unsupported URL: https://www.rednote.com/login?redirectPath=%2Fexplore%2F6655", "https://xhs.example/abc");
         assert_eq!((f.code, f.site.as_deref()), (ErrorCode::NeedLogin, Some("小红书")));
-        assert!(f.message.contains("小红书"), "{}", f.message);
+        assert!(f.message.contains("小红书"));
         // 存进 queue.json 再读回来，名字还在
         let back: Failure = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
         assert_eq!(back.site.as_deref(), Some("小红书"));

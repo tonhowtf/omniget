@@ -24,9 +24,10 @@ tracing.workspace = true
 # iOS、Android 上换成系统的证书校验（rustls-platform-verifier，见下面和 net.rs 的 build_with）
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "socks"] }
 # 验证 yt-dlp 官方发布的 SHA2-256SUMS.sig（OpenPGP 签名），MIT OR Apache-2.0
-pgp = { version = "0.21", default-features = false }
+# WHY: The crates.io release still requires rsa 0.9. Return to a registry version when it supports rsa 0.10.
+pgp = { git = "https://github.com/rpgp/rpgp", rev = "a7455381b482479075062794969032d2480b917e", default-features = false }
 sha2 = "0.10"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 axum = { version = "0.8", optional = true }
 url = "2"
 regex = "1"
@@ -45,7 +46,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "
 clipboard-rs = { version = "0.3", optional = true }
 
 # 解压 yt-dlp 官方目录版（Windows、Linux 的自动更新；macOS 照旧用 ditto）。只开 deflate（纯 Rust 的 miniz_oxide），MIT
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 # macos-system-configuration：读不到 scutil 时退回 reqwest 自己读系统代理。只在 macOS 上开（iOS、Android 用不上）
 [target.'cfg(target_os = "macos")'.dependencies]

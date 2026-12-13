@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   MAX_PENDING_REQUESTS,
   getResponseTotalSize,
+  inferSubtitleMeta,
+  isSubtitleResource,
   mergeStoredMedia,
   parseContentRangeTotal,
   responseSupportsRange,
@@ -100,4 +102,22 @@ test("parseContentRangeTotal and getResponseTotalSize extract full file size fro
   );
   assert.equal(responseSupportsRange([{ name: "Accept-Ranges", value: "bytes" }]), true);
   assert.equal(responseSupportsRange([{ name: "Accept-Ranges", value: "none" }]), false);
+});
+
+test("isSubtitleResource and inferSubtitleMeta detect external subtitle tracks", () => {
+  assert.equal(isSubtitleResource("https://cdn.udemy.com/captions/en.vtt", ""), true);
+  assert.equal(isSubtitleResource("https://cdn.example.com/tracks/lecture.srt?sig=1", ""), true);
+  assert.equal(isSubtitleResource("https://cdn.example.com/captions/sub.ttml", ""), true);
+  assert.equal(isSubtitleResource("https://cdn.example.com/sub?id=42", "text/vtt; charset=utf-8"), true);
+  assert.equal(isSubtitleResource("https://cdn.example.com/sub?id=42", "application/ttml+xml"), true);
+  assert.equal(isSubtitleResource("https://cdn.example.com/video.mp4", "video/mp4"), false);
+  assert.equal(isSubtitleResource("https://cdn.example.com/master.m3u8", "application/x-mpegurl"), false);
+
+  const vttMeta = inferSubtitleMeta("https://cdn.example.com/subs/captions_pt-BR.vtt?lang=pt-BR", "text/vtt");
+  assert.equal(vttMeta.format, "vtt");
+  assert.equal(vttMeta.lang, "pt-BR");
+
+  const srtMeta = inferSubtitleMeta("https://cdn.example.com/subs/lecture.en.srt", "application/x-subrip");
+  assert.equal(srtMeta.format, "srt");
+  assert.equal(srtMeta.lang, "en");
 });

@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use skrifa::raw::TableProvider;
 use tokio_util::sync::CancellationToken;
 
 use super::catalog::{self, FontDetails, LicenseClass};
@@ -319,10 +320,15 @@ async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("This file is larger than 40 MB, which no single font should be.".to_string());
     }
-    if ttf_parser::Face::parse(&bytes, 0).is_err() {
+    if !is_valid_font(&bytes) {
         return Err("The downloaded file is not a valid TrueType font.".to_string());
     }
     Ok(bytes.to_vec())
+}
+
+fn is_valid_font(bytes: &[u8]) -> bool {
+    skrifa::FontRef::from_index(bytes, 0)
+        .is_ok_and(|face| face.head().is_ok() && face.hhea().is_ok() && face.maxp().is_ok())
 }
 
 #[cfg(target_os = "windows")]
@@ -685,5 +691,13 @@ mod tests {
         .await;
         assert!(result.is_err());
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn validates_downloaded_font_bytes() {
+        assert!(is_valid_font(crate::studio::FONT_BOLD));
+        assert!(!is_valid_font(b"not a font"));
+        assert!(!is_valid_font(&crate::studio::FONT_BOLD[..16]));
+        assert!(!is_valid_font(&[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
     }
 }

@@ -18,4 +18,9 @@ describe("i18n build check", () => {
   it("leaves scripts, code samples and one-word brand names alone", () => {
     expect(hardcodedStrings('<script>const a = "<b>Not this one</b>"</script><span>Telegram</span><code>Sample code here</code>')).toEqual([]);
   });
+
+  it("checks visible text around mixed-case script and style blocks", () => {
+    const input = '<div>First label</div><SCRIPT type="module">const sample = "<p>Fake label</p>"</sCript ><STYLE>p{content:"<p>Another label</p>"}</STYLE><span>Last label</span>';
+    expect(hardcodedStrings(input)).toEqual(["First label", "Last label"]);
+  });
 });

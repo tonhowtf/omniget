@@ -20,22 +20,7 @@ pub async fn find_ytdlp() -> Option<PathBuf> {
         }
     }
 
-    let onedir = managed_ytdlp_onedir_exe();
-    if onedir.is_none() {
-        spawn_onedir_install_if_missing();
-    }
-    let zipapp = zipapp_with_python().await;
-    if zipapp.is_none() && !cfg!(target_os = "macos") {
-        spawn_zipapp_download_if_missing().await;
-    }
-    let onefile = managed_ytdlp_path().filter(|p| p.exists());
-    let zipapp_imp = match (&onedir, &zipapp, &onefile) {
-        (None, Some(zip), Some(_)) => zipapp_impersonates(zip).await,
-        _ => false,
-    };
-    if let Some(picked) =
-        crate::core::impersonation::pick_ytdlp(onedir, zipapp, onefile, zipapp_imp)
-    {
+    if let Some(picked) = select_managed_ytdlp(true).await {
         tracing::debug!("[perf] find_ytdlp took {:?}", _timer_start.elapsed());
         return Some(picked);
     }
@@ -62,6 +47,23 @@ pub async fn find_ytdlp() -> Option<PathBuf> {
 
     tracing::debug!("[perf] find_ytdlp took {:?}", _timer_start.elapsed());
     None
+}
+
+async fn select_managed_ytdlp(fetch_missing: bool) -> Option<PathBuf> {
+    let onedir = managed_ytdlp_onedir_exe();
+    if fetch_missing && onedir.is_none() {
+        spawn_onedir_install_if_missing();
+    }
+    let zipapp = zipapp_with_python().await;
+    if fetch_missing && zipapp.is_none() && !cfg!(target_os = "macos") {
+        spawn_zipapp_download_if_missing().await;
+    }
+    let onefile = managed_ytdlp_path().filter(|p| p.exists());
+    let zipapp_imp = match (&onedir, &zipapp, &onefile) {
+        (None, Some(zip), Some(_)) => zipapp_impersonates(zip).await,
+        _ => false,
+    };
+    crate::core::impersonation::pick_ytdlp(onedir, zipapp, onefile, zipapp_imp)
 }
 
 pub(super) fn resolve_absolute_path(bin_name: &str) -> PathBuf {
@@ -113,13 +115,13 @@ pub fn managed_ytdlp_path() -> Option<PathBuf> {
     if let Some(custom) = crate::core::binary_overrides::get("yt-dlp") {
         return Some(custom);
     }
-    let data = crate::core::paths::app_data_dir()?;
-    let bin_name = if cfg!(target_os = "windows") {
-        "yt-dlp.exe"
-    } else {
-        "yt-dlp"
-    };
-    Some(data.join("bin").join(bin_name))
+    Some(managed_onefile_in(
+        &crate::core::dependencies::managed_bin_dir()?,
+    ))
+}
+
+fn managed_onefile_in(bin: &Path) -> PathBuf {
+    bin.join(crate::core::dependencies::bin_name("yt-dlp"))
 }
 
 pub fn managed_ytdlp_zipapp_path() -> Option<PathBuf> {
@@ -564,7 +566,57 @@ pub async fn ensure_ytdlp() -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ManagedFormat {
+    OneFile,
+    ZipApp,
+    OneDir,
+}
+
+fn repair_target(bin: &Path, path: &Path, version_ok: bool) -> Option<ManagedFormat> {
+    use crate::core::dependencies::ytdlp_onedir;
+    if version_ok {
+        return None;
+    }
+    if path == managed_onefile_in(bin) {
+        Some(ManagedFormat::OneFile)
+    } else if path == bin.join("yt-dlp.pyz") {
+        Some(ManagedFormat::ZipApp)
+    } else if path == ytdlp_onedir::exe_in(&bin.join(ytdlp_onedir::DIR_NAME)) {
+        Some(ManagedFormat::OneDir)
+    } else {
+        None
+    }
+}
+
+pub async fn install_ytdlp() -> anyhow::Result<PathBuf> {
+    use crate::core::dependencies;
+    if dependencies::worker_mode() || dependencies::is_flatpak() {
+        return ensure_ytdlp().await;
+    }
+    if let Some(custom) = crate::core::binary_overrides::get("yt-dlp") {
+        return Ok(custom);
+    }
+    let Some(path) = select_managed_ytdlp(false).await else {
+        return ensure_ytdlp().await;
+    };
+    let bin = dependencies::managed_bin_dir()
+        .ok_or_else(|| anyhow!("Could not determine data directory"))?;
+    let valid = check_ytdlp_binary(&path).await.is_ok();
+    let installed = match repair_target(&bin, &path, valid) {
+        Some(ManagedFormat::OneFile) => download_ytdlp_binary().await?,
+        Some(ManagedFormat::ZipApp) => download_ytdlp_zipapp().await?,
+        Some(ManagedFormat::OneDir) => download_ytdlp_onedir().await?,
+        None => return Ok(path),
+    };
+    reset_ytdlp_cache();
+    Ok(installed)
+}
+
 pub async fn update_ytdlp() -> anyhow::Result<PathBuf> {
+    if crate::core::dependencies::worker_mode() {
+        anyhow::bail!("Cannot update a worker-pinned yt-dlp");
+    }
     if crate::core::dependencies::is_flatpak() {
         return Err(anyhow!(
             "yt-dlp is provided by the Flatpak runtime and cannot be updated from inside the app"
@@ -617,9 +669,14 @@ pub(super) fn ytdlp_release_base(channel: YtdlpChannel) -> &'static str {
 pub(super) use crate::core::dependencies::integrity;
 
 pub(super) async fn download_ytdlp_binary() -> anyhow::Result<PathBuf> {
-    let target =
-        managed_ytdlp_path().ok_or_else(|| anyhow!("Could not determine data directory"))?;
-    download_ytdlp_asset(ytdlp_asset_name(), target).await
+    if crate::core::dependencies::worker_mode()
+        || crate::core::binary_overrides::get("yt-dlp").is_some()
+    {
+        anyhow::bail!("yt-dlp is not managed by OmniGet");
+    }
+    let bin = crate::core::dependencies::managed_bin_dir()
+        .ok_or_else(|| anyhow!("Could not determine data directory"))?;
+    download_ytdlp_asset(ytdlp_asset_name(), managed_onefile_in(&bin)).await
 }
 
 pub(super) const YTDLP_ZIPAPP_ASSET: &str = "yt-dlp";
@@ -714,17 +771,26 @@ pub(super) async fn download_ytdlp_asset(asset: &str, target: PathBuf) -> anyhow
         .map_err(|e| anyhow!("yt-dlp: integrity check not possible: {}", e))?;
     integrity::verify_sha256(&bytes, &expected, &format!("yt-dlp ({:?})", channel))?;
 
-    let temp = target.with_file_name(format!(
-        "{}.new",
-        target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("yt-dlp")
-    ));
-    let temp_clone = temp.clone();
-    crate::core::blocking::spawn_blocking(move || std::fs::write(&temp_clone, &bytes))
-        .await
-        .map_err(|e| anyhow!("spawn_blocking failed: {}", e))??;
+    install_ytdlp_bytes(&target, &bytes).await?;
+    Ok(target)
+}
+
+async fn install_ytdlp_bytes(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let parent = target
+        .parent()
+        .ok_or_else(|| anyhow!("Invalid yt-dlp directory"))?;
+    let name = target
+        .file_name()
+        .ok_or_else(|| anyhow!("Invalid yt-dlp filename"))?;
+    let workspace = tempfile::Builder::new()
+        .prefix(".ytdlp-")
+        .tempdir_in(parent)?;
+    let temp = workspace.path().join(name);
+    let mut output = tokio::fs::File::create(&temp).await?;
+    output.write_all(bytes).await?;
+    output.flush().await?;
+    drop(output);
 
     #[cfg(unix)]
     {
@@ -733,11 +799,9 @@ pub(super) async fn download_ytdlp_asset(asset: &str, target: PathBuf) -> anyhow
         std::fs::set_permissions(&temp, perms)?;
     }
 
-    crate::core::dependencies::replace_managed_binary(&temp, &target)?;
-
     #[cfg(target_os = "macos")]
     {
-        let target_mac = target.clone();
+        let target_mac = temp.clone();
         let _ = crate::core::blocking::spawn_blocking(move || {
             crate::core::process::std_command("xattr")
                 .args(["-d", "com.apple.quarantine"])
@@ -747,7 +811,36 @@ pub(super) async fn download_ytdlp_asset(asset: &str, target: PathBuf) -> anyhow
         .await;
     }
 
-    Ok(target)
+    check_ytdlp_binary(&temp).await?;
+    crate::core::dependencies::replace_managed_binary(&temp, target)
+}
+
+async fn check_ytdlp_binary(path: &Path) -> anyhow::Result<()> {
+    use tokio::io::AsyncReadExt;
+    let mut command = ytdlp_command(path);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = crate::core::process::spawn_retrying_busy(|| command.spawn())?;
+    let mut output = Vec::new();
+    let status = tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| std::io::Error::other("Missing yt-dlp stdout"))?;
+        stdout.take(512).read_to_end(&mut output).await?;
+        child.wait().await
+    })
+    .await
+    .map_err(|_| anyhow!("yt-dlp --version timed out"))??;
+    let text = String::from_utf8_lossy(&output);
+    if !status.success() || text.lines().next().and_then(parse_ytdlp_version).is_none() {
+        anyhow::bail!("yt-dlp --version failed");
+    }
+    Ok(())
 }
 
 pub(super) async fn latest_channel_version(channel: YtdlpChannel) -> Option<(u32, u32, u32)> {
@@ -911,24 +1004,17 @@ pub(super) async fn find_ffmpeg_location() -> Option<String> {
 
 pub(super) async fn find_ffmpeg_location_cached() -> Option<String> {
     if let Ok(cache) = FFMPEG_LOCATION_CACHE.read() {
-        if let Some(ref cached) = *cache {
-            if let Some(ref dir) = cached {
-                let check_path =
-                    std::path::Path::new(dir).join(crate::core::dependencies::bin_name("ffmpeg"));
-                if check_path.exists() {
-                    return cached.clone();
-                }
-                tracing::warn!("[ffmpeg] cached location no longer valid: {}", dir);
-            } else {
-                return None;
+        if let Some(dir) = cache.as_ref() {
+            if crate::core::dependencies::has_ffmpeg_and_ffprobe(Path::new(dir)) {
+                return Some(dir.clone());
             }
         }
     }
-    let result = find_ffmpeg_location().await;
+    let result = find_ffmpeg_location().await?;
     if let Ok(mut cache) = FFMPEG_LOCATION_CACHE.write() {
         *cache = Some(result.clone());
     }
-    result
+    Some(result)
 }
 
 pub(super) fn per_domain_cookie_file(url: &str) -> Option<std::path::PathBuf> {
@@ -1110,7 +1196,59 @@ pub(super) fn is_standalone_ytdlp_build(path: &Path) -> bool {
 
 #[cfg(test)]
 mod cached_path_tests {
-    use super::live_cached_path;
+    use super::*;
+
+    #[test]
+    fn repair_matches_only_the_selected_managed_layout() {
+        use crate::core::dependencies::ytdlp_onedir;
+        let bin = Path::new("managed");
+        let exe = managed_onefile_in(bin);
+        let zip = bin.join("yt-dlp.pyz");
+        let dir = ytdlp_onedir::exe_in(&bin.join(ytdlp_onedir::DIR_NAME));
+        for (path, format) in [
+            (&exe, ManagedFormat::OneFile),
+            (&zip, ManagedFormat::ZipApp),
+            (&dir, ManagedFormat::OneDir),
+        ] {
+            assert_eq!(repair_target(bin, path, false), Some(format));
+            assert_eq!(repair_target(bin, path, true), None);
+        }
+        for other in ["custom/yt-dlp", "/app/bin/yt-dlp", "managed/other.pyz"] {
+            assert_eq!(repair_target(bin, Path::new(other), false), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invalid_staged_download_preserves_the_installed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = managed_onefile_in(dir.path());
+        std::fs::write(&target, b"old").unwrap();
+        assert!(install_ytdlp_bytes(&target, b"not executable")
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn staged_version_must_parse_and_exit_successfully_before_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("yt-dlp");
+        std::fs::write(&target, b"old").unwrap();
+        for script in [
+            "#!/bin/sh\necho invalid\n",
+            "#!/bin/sh\necho 2026.11.30\nexit 1\n",
+        ] {
+            assert!(install_ytdlp_bytes(&target, script.as_bytes())
+                .await
+                .is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        }
+        let valid = b"#!/bin/sh\ntest \"$1\" = --version || exit 1\necho 2026.11.30\n";
+        install_ytdlp_bytes(&target, valid).await.unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), valid);
+    }
 
     #[test]
     fn a_remembered_miss_is_looked_up_again() {

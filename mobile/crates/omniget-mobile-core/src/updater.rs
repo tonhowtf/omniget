@@ -347,7 +347,7 @@ pub fn extract_zip(zip: &Path, dst: &Path) -> Result<()> {
     let mut a = ::zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| anyhow!(tr!("压缩包打不开：{error}", error = e)))?;
     for i in 0..a.len() {
         let mut e = a.by_index(i).map_err(|e| anyhow!(tr!("压缩包打不开：{error}", error = e)))?;
-        let Some(rel) = e.enclosed_name() else { bail!(tr!("压缩包里有不安全的路径：{path}", path = e.name())) };
+        let Some(rel) = e.enclosed_name() else { bail!(tr!("压缩包里有不安全的路径：{path}", path = e.name()?)) };
         let out = dst.join(rel);
         if e.is_dir() {
             std::fs::create_dir_all(&out)?;
@@ -362,7 +362,7 @@ pub fn extract_zip(zip: &Path, dst: &Path) -> Result<()> {
             let mut target = String::new();
             e.read_to_string(&mut target)?;
             if !inside(dst, &out.parent().unwrap_or(dst).join(&target)) {
-                bail!(tr!("压缩包里有不安全的路径：{path}", path = format!("{} -> {target}", e.name())));
+                bail!(tr!("压缩包里有不安全的路径：{path}", path = format!("{} -> {target}", e.name()?)));
             }
             let _ = std::fs::remove_file(&out);
             std::os::unix::fs::symlink(&target, &out)?;

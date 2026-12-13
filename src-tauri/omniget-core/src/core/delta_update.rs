@@ -47,21 +47,8 @@ pub struct DeltaApplyResult {
 }
 
 pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
-    let mut file = BufReader::new(
-        File::open(path).with_context(|| format!("failed to open {}", path.display()))?,
-    );
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        total = total.saturating_add(n as u64);
-    }
-    Ok((hex::encode(hasher.finalize()), total))
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    Ok(super::checksum::sha256_reader(file)?)
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>> {

@@ -30,12 +30,18 @@ fn to_guid(s: &str) -> Option<GUID> {
 
 fn active_scheme() -> Option<String> {
     let mut p: *mut GUID = std::ptr::null_mut();
+    // SAFETY: The output pointer receives a local allocation only on success.
     let r = unsafe { PowerGetActiveScheme(std::ptr::null_mut(), &mut p) };
-    if r != 0 || p.is_null() {
+    if r != 0 {
         return None;
     }
-    let g = unsafe { *p };
-    unsafe { LocalFree(p as _) };
+    let scheme = std::ptr::NonNull::new(p)?;
+    // SAFETY: Copy the GUID while the allocation is live, then release it once.
+    let g = unsafe {
+        let g = scheme.read();
+        LocalFree(scheme.as_ptr() as _);
+        g
+    };
     Some(guid_string(g.data1, g.data2, g.data3, g.data4))
 }
 

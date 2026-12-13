@@ -148,6 +148,17 @@ function demoBudget() {
   };
 }
 
+const reconnectRequired = localStorage.getItem("omniget.preview.mcpReconnect") === "1";
+const previewMcpUrl = "http://127.0.0.1:47729/mcp";
+const previewClients = new Map<string, { id: string; name: string; scopes: string[] }>();
+let previewAccess = {
+  access: { enabled: true, open: false, askFirst: false, disabledScopes: [], disabledAreas: [], reconnectRequired },
+  reconnectRequired,
+  configUnavailable: false,
+  scopes: ["discover", "enqueue", "history"],
+  areas: [{ area: "downloads", commands: 3 }],
+};
+
 export const fixtures: Record<string, Fixture> = {
   settings_get_v3: snapshot,
   settings_patch_v3: ({ request }) => {
@@ -176,6 +187,10 @@ export const fixtures: Record<string, Fixture> = {
   usage_tray_resize: empty,
 
   check_ytdlp_available: () => true,
+  check_dependencies: () => [
+    { name: "yt-dlp", installed: true, version: "2026.12.06", source: "managed", path: "/preview/bin/yt-dlp", outdated: false },
+    { name: "FFmpeg", installed: true, version: "8.0", source: "managed", path: "/preview/bin/ffmpeg", outdated: false },
+  ],
   validate_output_path: () => ({ limit: 260, current: 40, reserve: 40, ok: true }),
   cookies_list: () => ({ registry: { buckets: {} }, cookies_dir: "/preview/cookies" }),
   video_status: () => ({
@@ -223,6 +238,145 @@ export const fixtures: Record<string, Fixture> = {
   }),
   gd_sniffed: () => [],
   ...marketFixtures,
+  gd_session_status: ({ connectorId }) => {
+    const id = String(connectorId ?? "");
+    const mode = new URLSearchParams(location.search).get("session") ?? "";
+    if (mode === "signed-out") {
+      return {
+        signed_in: false,
+        source: "none",
+        hint: "",
+        domain: id === "udemy" ? "udemy.com" : id === "hotmart" ? "hotmart.com" : `${id}.com`,
+      };
+    }
+    return {
+      signed_in: id === "udemy" || id === "hotmart",
+      source: id === "udemy" ? "browser" : id === "hotmart" ? "extension" : "none",
+      hint: id === "udemy" ? "Chrome" : id === "hotmart" ? "Browser extension" : "",
+      domain: id === "udemy" ? "udemy.com" : id === "hotmart" ? "hotmart.com" : `${id}.com`,
+    };
+  },
+  gd_sync_cookies: () => 4,
+  gd_import_cookie_text: () => 3,
+  gd_browser_sources: () => ({
+    sources: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        running: false,
+        profiles: [{ dir: "Default", name: "Default", email: "student@example.com" }],
+      },
+      {
+        id: "firefox",
+        name: "Firefox",
+        running: false,
+        profiles: [{ dir: "default-release", name: "Default", email: null }],
+      },
+    ],
+    imported: null,
+  }),
+  gd_browser_import: ({ source, profile }) => ({
+    from: String(source ?? "Chrome"),
+    profile: String(profile ?? "Default"),
+  }),
+  browser_extension_status: () => [
+    { browser: "chrome", supported: true, bundled_version: "1.0.4", installable: true, install_hint_key: "chrome", store_url: null },
+    { browser: "firefox", supported: true, bundled_version: "1.0.4", installable: true, install_hint_key: "firefox", store_url: null },
+  ],
+  browser_extension_export: ({ browser }) => ({
+    path: `/preview/extensions/${String(browser ?? "chrome")}`,
+    version: "1.0.4",
+    browser: String(browser ?? "chrome"),
+  }),
+  browser_extension_open_folder: () => null,
+  get_bridge_info: () => ({
+    enabled: true,
+    port: 47729,
+    token: "preview-bridge-token",
+    url: "http://127.0.0.1:47729",
+  }),
+  bridge_open_pairing: () => ({ ok: true, window_secs: 120, enabled: true }),
+  gd_find: (args) => {
+    const url = String(args.url ?? "");
+    const mode = new URLSearchParams(location.search).get("market") ?? "";
+    if (mode === "auth-error") {
+      throw `resolve: Error: Not signed in. Sign in in the browser, then try again. (${url})`;
+    }
+    if (mode === "cloudflare") {
+      return {
+        connector: "udemy",
+        ms: 180,
+        items: 0,
+        drm: 0,
+        logs: ["preview: cloudflare challenge"],
+        fallback_reason: "cloudflare_blocked",
+        suggested_connector: "udemy",
+        images_only: false,
+        tree: { id: "root", title: "Udemy", kind: "folder", children: [] },
+      };
+    }
+    if (mode === "images-only") {
+      return {
+        connector: null,
+        ms: 210,
+        items: 2,
+        drm: 0,
+        logs: ["preview: images only fallback"],
+        fallback_reason: "images_only",
+        suggested_connector: null,
+        images_only: true,
+        tree: {
+          id: "root",
+          title: "Page",
+          kind: "folder",
+          children: [
+            { id: "img-1", title: "Banner.jpg", kind: "image", source: { format: "direct", url: "https://example.com/banner.jpg" } },
+            { id: "img-2", title: "Cover.jpg", kind: "image", source: { format: "direct", url: "https://example.com/cover.jpg" } },
+          ],
+        },
+      };
+    }
+    if (/udemy\.com\/(home\/my-courses|my-courses|$)/i.test(url)) {
+      return {
+        connector: "udemy",
+        ms: 340,
+        items: 2,
+        drm: 0,
+        logs: [`preview: lazy udemy library for ${url}`],
+        fallback_reason: null,
+        suggested_connector: null,
+        images_only: false,
+        tree: {
+          id: "udemy-library",
+          title: "My Udemy Courses",
+          kind: "folder",
+          children: [
+            {
+              id: "u-course-1",
+              title: "Rust Systems Programming & Async Tokio",
+              kind: "folder",
+              note: "48 lectures",
+              origin: "https://www.udemy.com/course/rust-systems-tokio/",
+            },
+            {
+              id: "u-course-2",
+              title: "Svelte 5 & Desktop Apps with Tauri 2",
+              kind: "folder",
+              note: "32 lectures",
+              origin: "https://www.udemy.com/course/svelte-5-tauri-2/",
+            },
+          ],
+        },
+      };
+    }
+    const base = marketFixtures.gd_find(args) as Record<string, unknown>;
+    return {
+      ...base,
+      fallback_reason: null,
+      suggested_connector: null,
+      images_only: false,
+    };
+  },
   ...downloadsFixtures,
   roadmap_get: () => ({
     updated: "2026-11-26",
@@ -320,9 +474,9 @@ export const fixtures: Record<string, Fixture> = {
   },
   edit_download_task: ({ requeue }) => ({ relinkedPartial: false, requeued: Boolean(requeue) }),
   torrent_update_files: () => true,
-  cli_install_status: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
-  install_cli_to_path: () => ({ installed: true, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
-  uninstall_cli_from_path: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget", onPath: true }),
+  cli_install_status: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
+  install_cli_to_path: () => ({ installed: true, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
+  uninstall_cli_from_path: () => ({ installed: false, targetPath: "/usr/local/bin/omniget", binaryPath: "/Applications/OmniGet.app/Contents/MacOS/omniget-cli", onPath: true }),
   get_aria2_rpc_info: () => ({
     enabled: Boolean((settings.bridge as Json | undefined)?.aria2_rpc_enabled),
     port: Number((settings.bridge as Json | undefined)?.aria2_rpc_port ?? 16800),
@@ -339,6 +493,19 @@ export const fixtures: Record<string, Fixture> = {
   after_downloads_set: ({ action }) => ({ action: action ?? null, pending: 0, saw_work: false, countdown: null }),
   detect_platform: ({ url }) => {
     const value = String(url ?? "");
+    const courseMatch =
+      /(?:^|\/\/)(?:[a-z0-9-]+\.)?udemy\.com\b/i.test(value) ? "udemy"
+      : /(?:^|\/\/)(?:[a-z0-9-]+\.)?hotmart\.com\b/i.test(value) ? "hotmart"
+      : /(?:^|\/\/)(?:www\.)?courseflix\.net\b/i.test(value) ? "courseflix"
+      : null;
+    if (courseMatch) {
+      return {
+        platform: `course:${courseMatch}`,
+        supported: true,
+        content_id: courseMatch,
+        content_type: "course",
+      };
+    }
     const youtube = /youtube\.com|youtu\.be/.test(value);
     const isList = youtube && /[?&]list=/.test(value);
     return {
@@ -402,6 +569,42 @@ export const fixtures: Record<string, Fixture> = {
     approvalsDemo() === "corner"
       ? [{ request_id: "req-demo", tool_call_id: "call-demo", tool: "fs_apply_patch", agent: "Reviewer", kind: "file_change", asked_ms: Date.now() - 20000, deadline_ms: null, can_always: true, preview: "src/lib/a.ts", impact: { files: 3, added: 42, removed: 7, outside: true } }]
       : [],
+  tool_mcp_access_get: () => structuredClone(previewAccess),
+  tool_mcp_access_set: ({ access }) => {
+    const next = access as typeof previewAccess.access;
+    const pending = previewAccess.reconnectRequired && next.reconnectRequired && !next.open;
+    if (!pending) localStorage.removeItem("omniget.preview.mcpReconnect");
+    previewAccess = {
+      ...previewAccess,
+      access: { ...next, enabled: previewAccess.access.enabled, reconnectRequired: pending },
+      reconnectRequired: pending,
+    };
+    return structuredClone(previewAccess);
+  },
+  tool_mcp_status: () => ({ enabled: previewAccess.access.enabled, bridge_enabled: true, url: previewMcpUrl, token: "", snippets: [] }),
+  tool_mcp_clients: () => [...previewClients.values()],
+  tool_mcp_executors: () => [],
+  tool_mcp_execution_grants_list: () => ({ grants: [], roots: [], derived: [] }),
+  tool_mcp_client_create: ({ name, scopes }) => {
+    const principal = { id: crypto.randomUUID(), name: String(name), scopes: scopes as string[] };
+    previewClients.set(principal.id, principal);
+    return { principal, token: `preview-${principal.id}` };
+  },
+  tool_mcp_client_revoke: ({ id }) => previewClients.delete(String(id)),
+  tool_mcp_client_snippets: ({ token }) => [
+    ["Cursor", JSON.stringify({ mcpServers: { omniget: { url: previewMcpUrl, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
+    ["Hermes Agent", `hermes mcp add omniget --url ${previewMcpUrl}`],
+  ],
+  tool_mcp_set_enabled: ({ enabled }) => (previewAccess.access.enabled = Boolean(enabled)),
+  connect_tools: () => [
+    { id: "claude-code", name: "Claude Code", installed: true, connected: false, skill: false },
+    { id: "codex", name: "Codex", installed: true, connected: false, skill: false },
+    { id: "cursor", name: "Cursor", installed: true, connected: false, skill: false },
+  ],
+  connect_tool: ({ client }) => ({ message: `Connected ${String(client ?? "agent")}` }),
+  connect_ai_list: () => [],
+  connect_prompt: () => "",
+  connect_tunnel_status: () => ({ state: "off", url: null, error: null }),
   connect_pending: () =>
     approvalsDemo() === "dialog"
       ? [{ id: "connect-demo", client: "claude-code", client_name: "Claude Code", workspace: "/preview/project", browser: false, code: "4821", created_ms: Date.now() }]
@@ -432,7 +635,16 @@ export const fixtures: Record<string, Fixture> = {
   }),
   "plugin:app|name": () => "OmniGet",
   "plugin:app|tauri_version": () => "2.0.0",
-  "plugin:updater|check": empty,
+  get_updater_proxy_url: empty,
+  "plugin:resources|close": empty,
+  "plugin:updater|check": () => {
+    const mode = localStorage.getItem("omniget.preview.update");
+    if (mode === "missing-signature") throw new Error("Missing signature");
+    return mode === "bad-signature" ? { rid: 1, currentVersion: "0.0.0", version: "1.0.0", body: "Preview" } : null;
+  },
+  "plugin:updater|download_and_install": () => {
+    throw new Error("The signature verification failed");
+  },
   "plugin:window|is_maximized": () => false,
   "plugin:window|is_fullscreen": () => false,
   "plugin:window|is_focused": () => true,

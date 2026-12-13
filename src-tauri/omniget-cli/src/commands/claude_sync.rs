@@ -6,6 +6,7 @@ use omniget_core::core::llm::cli_runtime::accounts::{
     default_profile_dir, AccountStore, CliAccount, CliKind, SHARE_LINK,
 };
 use serde_json::{Map, Value};
+#[cfg(any(target_os = "macos", test))]
 use sha2::{Digest, Sha256};
 
 const HOOK_MARK: &str = "# omniget: conta principal do Claude Code";
@@ -185,7 +186,7 @@ fn base_path() -> Option<PathBuf> {
     omniget_core::core::paths::app_data_dir().map(|d| d.join("llm").join("claude-sync.json"))
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 fn keychain_service(config_dir: &Path) -> String {
     if config_dir.as_os_str().is_empty() {
         return "Claude Code-credentials".to_string();
@@ -391,10 +392,10 @@ fn sync_mcp_logins(
         write_creds(&a.config_dir, &serde_json::to_string(&c)?)?;
         if !quiet {
             if !added.is_empty() {
-                println!("{}: MCP logins copied ({})", a.label, added.join(", "));
+                println!("MCP logins copied: {}", added.len());
             }
             if !removed.is_empty() {
-                println!("{}: MCP logins removed ({})", a.label, removed.join(", "));
+                println!("MCP logins removed: {}", removed.len());
             }
         }
     }
@@ -485,17 +486,13 @@ fn sync_inner(
             match adopt(&store, a) {
                 Ok(moved) => {
                     if !quiet {
-                        println!(
-                            "{}: login moved from the temporary folder to {}",
-                            a.label,
-                            moved.config_dir.display()
-                        );
+                        println!("Login moved out of the temporary folder.");
                     }
                     *a = moved;
                 }
-                Err(e) => {
+                Err(_) => {
                     if !quiet {
-                        println!("{}: still in the temporary folder ({e})", a.label);
+                        println!("Could not move a login out of the temporary folder.");
                     }
                 }
             }
@@ -512,13 +509,9 @@ fn sync_inner(
         let linked = link_shared(&source, &a.config_dir)?;
         if !quiet {
             if linked.is_empty() {
-                println!("{}: files already shared", a.label);
+                println!("Files already shared.");
             } else {
-                println!(
-                    "{}: now uses the ones from ~/.claude → {}",
-                    a.label,
-                    linked.join(", ")
-                );
+                println!("Shared {} files from the main configuration.", linked.len());
             }
         }
     }

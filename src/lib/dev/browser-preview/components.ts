@@ -117,7 +117,9 @@ function itemDetail(url: string) {
 async function fetchJson({ url, force }: Args) {
   const u = String(url ?? "");
   await sleep(u.endsWith("registry.json") ? 500 + Math.random() * 600 : 350);
-  if (!u.startsWith("https://")) throw { code: "url_not_https", detail: null };
+  if (!URL.canParse(u)) throw { code: "url_not_https", detail: null };
+  const parsed = new URL(u);
+  if (parsed.protocol !== "https:") throw { code: "url_not_https", detail: null };
   const now = Math.floor(Date.now() / 1000);
   if (OFFLINE.has(u) && !force) {
     const reg = REGISTRIES.find((r) => r.index_url === u)!;
@@ -125,7 +127,7 @@ async function fetchJson({ url, force }: Args) {
   }
   const reg = REGISTRIES.find((r) => r.index_url === u);
   if (reg) return { url: u, body: { name: reg.name, homepage: reg.homepage, items: INDEX[reg.id] }, fetched_at: now - 2 * 3600, from_cache: !force, stale: false, offline_error: null };
-  if (u.includes("example.com")) throw { code: "http_status", detail: "404" };
+  if (parsed.hostname === "example.com") throw { code: "http_status", detail: "404" };
   return { url: u, body: itemDetail(u), fetched_at: now, from_cache: false, stale: false, offline_error: null };
 }
 

@@ -126,6 +126,7 @@ pub async fn get_video_info(
     url: &str,
     extra_flags: &[String],
 ) -> anyhow::Result<serde_json::Value> {
+    validate_custom_flags(extra_flags).map_err(anyhow::Error::msg)?;
     let _timer_start = std::time::Instant::now();
 
     if is_youtube_url(url) {
@@ -432,6 +433,7 @@ pub async fn get_playlist_info(
     url: &str,
     extra_flags: &[String],
 ) -> anyhow::Result<(String, Vec<PlaylistEntry>)> {
+    validate_custom_flags(extra_flags).map_err(anyhow::Error::msg)?;
     if is_youtube_url(url) {
         yt_rate_limiter().acquire().await;
     }

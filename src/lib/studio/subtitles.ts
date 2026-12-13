@@ -1,4 +1,5 @@
 import type { RawSegment, Segment, Word } from "./types";
+import { markupText } from "$lib/text-markup";
 
 export const MIN_CUE_MS = 200;
 
@@ -193,13 +194,7 @@ export function toVtt(list: Segment[]): string {
 }
 
 function stripMarkup(text: string): string {
-  return text
-    .replace(/<[^>]*>/g, "")
-    .replace(/\{[^}]*\}/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ");
+  return markupText(text).replace(/\{[^}]*\}/g, "");
 }
 
 export function parseSubtitles(source: string): Segment[] {

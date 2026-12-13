@@ -249,6 +249,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn target_table_skips_headers_and_unavailable_clients() {
+        let table = "[info] Available impersonate targets
+Client          OS           Source
+--------------------------------------
+Chrome-133      Macos-15     curl_cffi
+Safari-17.2     Ios-17.2     curl_cffi
+Chrome-131      Android-14   curl_cffi
+Firefox         -            curl_cffi
+Edge            -            curl_cffi (unavailable)";
+        let flags: Vec<_> = parse_targets(table)
+            .iter()
+            .map(ImpersonateTarget::as_flag_value)
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                "Chrome-133:Macos-15",
+                "Safari-17.2:Ios-17.2",
+                "Chrome-131:Android-14",
+                "Firefox"
+            ]
+        );
+        assert!(parse_targets("").is_empty());
+    }
+
+    #[test]
     fn browser_defaults_do_not_overwrite_caller_headers() {
         let mut custom = HeaderMap::new();
         custom.insert(

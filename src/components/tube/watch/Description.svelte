@@ -34,8 +34,7 @@
   let hasText = $derived(info.description.some((r) => r.text.trim()));
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="desc" class:open onclick={() => !open && (open = true)}>
+<div class="desc" class:open>
   <div class="top">
     {#if views}<span>{views}</span>{/if}
     {#if when}<span>{when}</span>{/if}
@@ -46,11 +45,14 @@
       <Runs runs={info.description} videoId={info.id} {onseek} />
     </div>
   {/if}
-  {#if !open && (overflows || !hasText)}
-    <button class="toggle" onclick={(e) => { e.stopPropagation(); open = true; }}>{$t("tube.watch.more")}</button>
-  {:else if open}
-    <button class="toggle less" onclick={(e) => { e.stopPropagation(); open = false; }}>{$t("tube.watch.less")}</button>
-  {/if}
+  <button
+    type="button"
+    class="toggle"
+    class:less={open}
+    class:compact={!open && !overflows && hasText}
+    aria-expanded={open}
+    onclick={() => (open = !open)}
+  >{$t(open ? "tube.watch.less" : "tube.watch.more")}</button>
 </div>
 
 <style>
@@ -92,6 +94,17 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .desc:not(.open) .toggle::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .toggle:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
   .toggle {
     padding: 0;
     border: 0;
@@ -103,6 +116,13 @@
   .toggle.less {
     display: block;
     margin-top: 16px;
+  }
+  .toggle.compact:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .toggle:focus-visible {
     outline: 2px solid var(--yt-link);

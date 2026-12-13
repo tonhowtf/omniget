@@ -101,6 +101,13 @@ impl Route {
         }
     }
 
+    pub(super) fn required_password(&self) -> anyhow::Result<&str> {
+        self.password
+            .as_deref()
+            .filter(|password| !password.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("A non-empty proxy password is required"))
+    }
+
     fn compute_id(&self) -> String {
         let mut h = Sha256::new();
         h.update(format!("{:?}", self.kind));
@@ -189,9 +196,6 @@ impl Route {
                 if let Some(sni) = &self.sni {
                     q.push(format!("sni={}", encode(sni)));
                 }
-                if self.insecure {
-                    q.push("allowInsecure=1".into());
-                }
                 if !q.is_empty() {
                     s.push('?');
                     s.push_str(&q.join("&"));
@@ -212,6 +216,24 @@ impl RouteKind {
             RouteKind::MtProxy => "MTProto",
             RouteKind::Shadowsocks => "Shadowsocks",
             RouteKind::Trojan => "Trojan",
+        }
+    }
+}
+
+#[test]
+fn required_proxy_password_rejects_only_missing_or_empty_values() {
+    for kind in [RouteKind::Shadowsocks, RouteKind::Trojan] {
+        let mut route = Route::new(kind, "proxy.invalid", 443, RouteSource::Manual);
+        for password in [None, Some(String::new())] {
+            route.password = password;
+            assert_eq!(
+                route.required_password().unwrap_err().to_string(),
+                "A non-empty proxy password is required"
+            );
+        }
+        for password in [" example phrase ", " "] {
+            route.password = Some(password.into());
+            assert_eq!(route.required_password().unwrap(), password);
         }
     }
 }

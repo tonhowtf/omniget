@@ -35,6 +35,22 @@ test("hasRecognizedLoginCookie detects signed-in sessions for known sites", () =
     hasRecognizedLoginCookie("https://x.com/home", [{ name: "auth_token", value: "tok" }]),
     true
   );
+  assert.equal(
+    hasRecognizedLoginCookie("https://www.udemy.com/course/rust/", [{ name: "access_token", value: "jwt" }]),
+    true
+  );
+  assert.equal(
+    hasRecognizedLoginCookie("https://acme.udemy.com/course/rust/", [{ name: "dj_session_id", value: "sess" }]),
+    true
+  );
+  assert.equal(
+    hasRecognizedLoginCookie("https://courseflix.net/course/1", [{ name: "token", value: "abc" }]),
+    true
+  );
+  assert.equal(
+    hasRecognizedLoginCookie("https://www.coursera.org/learn/ml", [{ name: "CAUTH", value: "xyz" }]),
+    true
+  );
 });
 
 test("site sign-in preference defaults to true and persists per host", async () => {

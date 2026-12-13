@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +14,7 @@ const GEN_TICKET_URL: &str =
     "https://api.bilibili.com/bapis/bilibili.api.ticket.v1.Ticket/GenWebTicket";
 const EXCLIMB_URL: &str = "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi";
 const ANONYMOUS_SLUG: &str = "_anonymous";
+// WHY: Public client constant for the anonymous ticket timestamp, never a user credential.
 const HMAC_KEY: &[u8] = b"XgwSnGZ1p";
 const TICKET_TTL_SECS: u64 = 3 * 24 * 60 * 60;
 
@@ -66,7 +67,7 @@ pub fn save_state(state: &AnonymousCookieState) -> std::io::Result<()> {
     }
     let serialized = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-    std::fs::write(path, serialized)
+    crate::core::secrets::write_private(&path, serialized.as_bytes()).map_err(std::io::Error::other)
 }
 
 pub async fn ensure_fresh() -> Result<AnonymousCookieState> {
@@ -229,7 +230,7 @@ fn write_netscape_for_anonymous(state: &AnonymousCookieState) -> std::io::Result
             expires, name, value
         ));
     }
-    std::fs::write(path, content)
+    crate::core::secrets::write_private(&path, content.as_bytes()).map_err(std::io::Error::other)
 }
 
 fn gen_uuid_b_lsid() -> String {
@@ -346,4 +347,15 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hmac_matches_a_fixed_sha256_vector() {
+        assert_eq!(
+            super::hmac_sha256_hex(b"test-only", b"compatibility check"),
+            "380dd447b356eb93ec0ace518d8012940dea438f0944e0fc33164c1990b038e4"
+        );
+    }
 }

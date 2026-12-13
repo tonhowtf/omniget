@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeNavHref, CORE_NAV_ITEMS, NAV_ALIASES, type NavItem, visibleCoreNav } from "./nav-config";
+import { activeNavHref, CORE_NAV_ITEMS, NAV_ALIASES, type NavItem, usesSidebarDrawer, visibleCoreNav } from "./nav-config";
 
 const pinned: NavItem = { href: "/music", labelKey: "music.title", icon: "music", group: "app", pinned: true };
 
@@ -42,5 +42,20 @@ describe("visibleCoreNav", () => {
 
   it("a disabled canvas stays hidden either way", () => {
     expect(visibleCoreNav({ worldEnabled: false }).some((i) => i.href === "/world")).toBe(false);
+  });
+});
+
+describe("usesSidebarDrawer", () => {
+  it("collapses all routes at the compact desktop width", () => {
+    expect(usesSidebarDrawer("/", 800)).toBe(true);
+    expect(usesSidebarDrawer("/downloads", 860)).toBe(true);
+    expect(usesSidebarDrawer("/downloads", 861)).toBe(false);
+  });
+
+  it("reserves more room for the nested settings sidebar", () => {
+    expect(usesSidebarDrawer("/settings", 1100)).toBe(true);
+    expect(usesSidebarDrawer("/settings/account", 1179)).toBe(true);
+    expect(usesSidebarDrawer("/settings", 1180)).toBe(false);
+    expect(usesSidebarDrawer("/settingsx", 1000)).toBe(false);
   });
 });

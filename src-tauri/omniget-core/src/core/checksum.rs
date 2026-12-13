@@ -140,6 +140,23 @@ pub fn parse_expected_checksum(raw: &str) -> Result<ParsedExpectedChecksum, Chec
     Ok(ParsedExpectedChecksum { algorithm, hex })
 }
 
+pub fn sha256_reader(mut reader: impl Read) -> std::io::Result<(String, u64)> {
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        hasher.update(&buf[..n]);
+        total = total.saturating_add(n as u64);
+    }
+    Ok((hex::encode(hasher.finalize()), total))
+}
+
 pub fn compute_file_checksum_sync<F>(
     path: &Path,
     algorithm: ChecksumAlgorithm,
@@ -301,6 +318,16 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn streaming_sha256_preserves_lowercase_hex_and_byte_count() {
+        let (hash, bytes) = super::sha256_reader(&b"abc"[..]).unwrap();
+        assert_eq!(bytes, 3);
+        assert_eq!(
+            hash,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
     use super::*;
 
     #[test]

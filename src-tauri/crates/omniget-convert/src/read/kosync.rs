@@ -59,7 +59,30 @@ pub fn same_contents(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 pub fn user_key(password: &str) -> String {
+    // WHY: KOReader requires this wire format. Treat the result as a password.
     hex::encode(Md5::digest(password.as_bytes()))
+}
+
+pub fn server_base(raw: &str) -> Result<String, String> {
+    let url = url::Url::parse(raw.trim()).map_err(|_| "Invalid KOReader server URL")?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.port() == Some(0)
+    {
+        return Err("Invalid KOReader server URL".into());
+    }
+    let local = match url.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+        None => return Err("Missing KOReader server host".into()),
+    };
+    if url.scheme() != "https" && !(url.scheme() == "http" && local) {
+        return Err("Use HTTPS for KOReader servers outside the local network".into());
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -74,24 +97,50 @@ pub struct Progress {
 }
 
 pub struct Client {
-    pub base: String,
-    pub user: String,
-    pub key: String,
+    base: String,
+    user: String,
+    key: String,
     http: reqwest::Client,
 }
 
 impl Client {
-    pub fn new(base: &str, user: &str, password_or_key: &str, is_key: bool) -> Self {
-        Self {
-            base: base.trim_end_matches('/').to_string(),
+    pub fn new(
+        base: &str,
+        user: &str,
+        password_or_key: &str,
+        is_key: bool,
+    ) -> Result<Self, String> {
+        let base = server_base(base)?;
+        if user.trim().is_empty() || password_or_key.is_empty() {
+            return Err("Enter a KOReader username and password".into());
+        }
+        // WHY: Redirects can forward both the custom auth header and the registration body.
+        let mut builder = omniget_core::core::http_client::apply_global_proxy(
+            reqwest::Client::builder()
+                .user_agent(super::sources::USER_AGENT)
+                .timeout(std::time::Duration::from_secs(30))
+                .redirect(reqwest::redirect::Policy::none()),
+        );
+        if base.starts_with("http://") {
+            use std::net::{Ipv4Addr, Ipv6Addr};
+            builder = builder.no_proxy().resolve_to_addrs(
+                "localhost",
+                &[
+                    (Ipv4Addr::LOCALHOST, 0).into(),
+                    (Ipv6Addr::LOCALHOST, 0).into(),
+                ],
+            );
+        }
+        Ok(Self {
+            base,
             user: user.to_string(),
             key: if is_key {
                 password_or_key.to_string()
             } else {
                 user_key(password_or_key)
             },
-            http: super::sources::client(),
-        }
+            http: builder.build().map_err(|e| e.to_string())?,
+        })
     }
 
     fn req(&self, m: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
@@ -202,5 +251,41 @@ mod tests {
     #[test]
     fn key_is_md5() {
         assert_eq!(user_key("abc"), "900150983cd24fb0d6963f7d28e17f72");
+    }
+
+    #[test]
+    fn invalid_credentials_and_remote_http_fail_before_creating_a_client() {
+        assert!(Client::new("https://sync.example", "reader", "", false).is_err());
+        assert!(Client::new("https://sync.example", "", "abc", false).is_err());
+        assert!(Client::new("http://sync.example", "reader", "abc", false).is_err());
+    }
+
+    #[test]
+    fn sync_requires_https_except_on_loopback_and_private_ips() {
+        assert_eq!(
+            server_base("https://SYNC.example:443/path/").unwrap(),
+            "https://sync.example/path"
+        );
+        for base in [
+            "http://localhost:8580",
+            "http://127.0.0.1",
+            "http://[::1]",
+            "http://192.168.1.5:8580",
+            "http://[fd00::1]",
+        ] {
+            assert!(server_base(base).is_ok(), "{base}");
+        }
+        for base in [
+            "http://sync.example",
+            "http://localhost.example",
+            "http://192.0.2.1",
+            "http://[2001:db8::1]",
+            "ftp://localhost",
+            "https://user@sync.example",
+            "https://sync.example?x",
+            "https://sync.example#x",
+        ] {
+            assert!(server_base(base).is_err(), "{base}");
+        }
     }
 }

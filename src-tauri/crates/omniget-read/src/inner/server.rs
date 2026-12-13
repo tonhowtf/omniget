@@ -826,17 +826,20 @@ async fn opds_feed(
     xml_response(body, ATOM)
 }
 
+fn kosync_matches(cfg: &ShareConfig, user: &str, key: &str) -> bool {
+    let user_matches = constant_time_eq::constant_time_eq(user.as_bytes(), cfg.username.as_bytes());
+    let key_matches = constant_time_eq::constant_time_eq(
+        key.as_bytes(),
+        kosync::user_key(&cfg.password).as_bytes(),
+    );
+    !cfg.password.is_empty() && user_matches && key_matches
+}
+
 fn kosync_user(headers: &HeaderMap) -> Option<String> {
     let cfg = share_config();
     let user = headers.get("x-auth-user")?.to_str().ok()?;
     let key = headers.get("x-auth-key")?.to_str().ok()?;
-    (user == cfg.username
-        && !cfg.password.is_empty()
-        && constant_time_eq::constant_time_eq(
-            key.as_bytes(),
-            kosync::user_key(&cfg.password).as_bytes(),
-        ))
-    .then(|| user.to_string())
+    kosync_matches(&cfg, user, key).then(|| user.to_string())
 }
 
 fn kosync_unauthorized() -> Response {
@@ -851,7 +854,7 @@ async fn kosync_create(Json(body): Json<serde_json::Value>) -> Response {
     let cfg = share_config();
     let user = body["username"].as_str().unwrap_or("");
     let key = body["password"].as_str().unwrap_or("");
-    if user == cfg.username && key == kosync::user_key(&cfg.password) {
+    if kosync_matches(&cfg, user, key) {
         (
             StatusCode::CREATED,
             Json(serde_json::json!({ "username": user })),
@@ -931,5 +934,25 @@ async fn kosync_get(headers: HeaderMap, Path(doc): Path<String>) -> Response {
         }))
         .into_response(),
         None => Json(serde_json::json!({})).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod kosync_tests {
+    use super::*;
+
+    #[test]
+    fn create_and_auth_require_the_same_nonempty_credentials() {
+        let mut cfg = ShareConfig {
+            username: "reader".into(),
+            password: "abc".into(),
+            ..Default::default()
+        };
+        let key = kosync::user_key("abc");
+        assert!(kosync_matches(&cfg, "reader", &key));
+        assert!(!kosync_matches(&cfg, "other", &key));
+        assert!(!kosync_matches(&cfg, "reader", &kosync::user_key("xyz")));
+        cfg.password.clear();
+        assert!(!kosync_matches(&cfg, "reader", &kosync::user_key("")));
     }
 }

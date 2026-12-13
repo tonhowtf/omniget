@@ -114,7 +114,8 @@ pub fn with_audio_language(selector: &str, code: &str) -> Option<String> {
         .into_iter()
         .filter_map(|alternative| {
             let parts = split_outside_brackets(alternative, '+');
-            let carries_audio: fn(&str) -> bool = if parts.iter().any(|part| is_audio_part(part)) {
+            let separate_audio = parts.iter().any(|part| is_audio_part(part));
+            let carries_audio: fn(&str) -> bool = if separate_audio {
                 is_audio_part
             } else if parts.iter().any(|part| is_combined_part(part)) {
                 is_combined_part
@@ -127,6 +128,11 @@ pub fn with_audio_language(selector: &str, code: &str) -> Option<String> {
                     .map(|part| {
                         if carries_audio(part) {
                             format!("{part}[language^={code}]")
+                        } else if separate_audio && is_combined_part(part) {
+                            // yt-dlp keeps the first audio stream when a muxed video wins.
+                            let (name, filters) =
+                                part.split_at(part.find('[').unwrap_or(part.len()));
+                            format!("{}{filters}", name.replacen('*', "", 1))
                         } else {
                             (*part).to_owned()
                         }
@@ -140,6 +146,32 @@ pub fn with_audio_language(selector: &str, code: &str) -> Option<String> {
         return Some(selector.to_owned());
     }
     Some(format!("{}/{}", narrowed.join("/"), selector))
+}
+
+pub fn video_with_audio_format(
+    id: &str,
+    quality_height: Option<u32>,
+    mode: &str,
+    ffmpeg_available: bool,
+) -> String {
+    if mode != "auto"
+        || id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return id.to_owned();
+    }
+    // Fall back to a complete file if the requested video and audio cannot be merged.
+    let muxed = match quality_height {
+        Some(h) if h > 0 => format!("b[height<={h}]/b"),
+        _ => "b".to_owned(),
+    };
+    if ffmpeg_available {
+        format!("{id}+ba[ext=m4a]/{id}+ba/{muxed}")
+    } else {
+        muxed
+    }
 }
 
 pub fn audio_language_format(
@@ -174,6 +206,30 @@ pub fn cached_audio_languages(url: &str) -> Vec<AudioLanguage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_only_with_audio_keeps_the_target_and_supports_languages() {
+        let selector = video_with_audio_format("137", Some(1080), "auto", true);
+        assert_eq!(selector, "137+ba[ext=m4a]/137+ba/b[height<=1080]/b");
+        assert!(with_audio_language(&selector, "pt")
+            .unwrap()
+            .starts_with("137+ba[ext=m4a][language^=pt]/137+ba[language^=pt]/"));
+        assert_eq!(
+            video_with_audio_format("137", Some(1080), "auto", false),
+            "b[height<=1080]/b"
+        );
+        assert_eq!(video_with_audio_format("137", None, "auto", false), "b");
+    }
+
+    #[test]
+    fn video_only_with_audio_respects_explicit_modes_and_selectors() {
+        for id in ["137+140", "137+ba/b", "bv[height<=720]+ba", "18/22"] {
+            assert_eq!(video_with_audio_format(id, None, "auto", true), id);
+        }
+        for mode in ["mute", "audio"] {
+            assert_eq!(video_with_audio_format("137", None, mode, true), "137");
+        }
+    }
 
     fn fixture() -> Vec<FormatInfo> {
         let json = serde_json::json!({ "formats": [
@@ -282,7 +338,7 @@ mod tests {
     fn every_audio_part_is_narrowed_and_the_plain_selector_stays_as_fallback() {
         assert_eq!(
             with_audio_language("bv*+ba/b", "pt").as_deref(),
-            Some("bv*+ba[language^=pt]/b[language^=pt]/bv*+ba/b")
+            Some("bv+ba[language^=pt]/b[language^=pt]/bv*+ba/b")
         );
         assert_eq!(
             with_audio_language("ba/b", "en-US").as_deref(),
@@ -294,7 +350,7 @@ mod tests {
                 "pt"
             )
             .as_deref(),
-            Some("bv*[height<=720]+ba[ext=m4a][language^=pt]/bv*[height<=720]+ba[language^=pt]/b[height<=720][language^=pt]/b[language^=pt]/bv*[height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b")
+            Some("bv[height<=720]+ba[ext=m4a][language^=pt]/bv[height<=720]+ba[language^=pt]/b[height<=720][language^=pt]/b[language^=pt]/bv*[height<=720]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b")
         );
         assert_eq!(
             with_audio_language("137+bestaudio/best", "ja").as_deref(),
@@ -318,7 +374,7 @@ mod tests {
         );
         assert_eq!(
             with_audio_language("bv*[height<=720]+ba/b", "pt").as_deref(),
-            Some("bv*[height<=720]+ba[language^=pt]/b[language^=pt]/bv*[height<=720]+ba/b")
+            Some("bv[height<=720]+ba[language^=pt]/b[language^=pt]/bv*[height<=720]+ba/b")
         );
     }
 
@@ -327,7 +383,7 @@ mod tests {
         assert_eq!(
             with_audio_language("bv*[format_note*=a/b]+ba/b", "pt").as_deref(),
             Some(
-                "bv*[format_note*=a/b]+ba[language^=pt]/b[language^=pt]/bv*[format_note*=a/b]+ba/b"
+                "bv[format_note*=a/b]+ba[language^=pt]/b[language^=pt]/bv*[format_note*=a/b]+ba/b"
             )
         );
     }
@@ -349,10 +405,10 @@ mod tests {
         let best = audio_language_format(None, None, "auto", false, true, "pt").unwrap();
         assert_eq!(
             best,
-            "bv*+ba[ext=m4a][language^=pt]/bv*+ba[language^=pt]/b[language^=pt]/bv*+ba[ext=m4a]/bv*+ba/b"
+            "bv+ba[ext=m4a][language^=pt]/bv+ba[language^=pt]/b[language^=pt]/bv*+ba[ext=m4a]/bv*+ba/b"
         );
         let capped = audio_language_format(None, Some(720), "auto", false, true, "pt").unwrap();
-        assert!(capped.starts_with("bv*[height<=720]+ba[ext=m4a][language^=pt]/"));
+        assert!(capped.starts_with("bv[height<=720]+ba[ext=m4a][language^=pt]/"));
         assert!(capped.ends_with("/b[height<=720]/b"));
     }
 
@@ -360,7 +416,7 @@ mod tests {
     fn the_compatible_setting_keeps_preferring_h264_with_the_chosen_language() {
         let selector = audio_language_format(None, Some(1080), "auto", true, true, "pt").unwrap();
         assert!(
-            selector.starts_with("bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a][language^=pt]/")
+            selector.starts_with("bv[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a][language^=pt]/")
         );
         assert!(super::super::prefers_compatible_video(&selector));
         assert!(!super::super::prefers_compatible_video(

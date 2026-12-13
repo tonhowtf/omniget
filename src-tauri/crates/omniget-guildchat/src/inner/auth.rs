@@ -5,7 +5,7 @@ use std::time::Duration;
 use base64::Engine;
 use futures::{SinkExt, StreamExt};
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Oaep, RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -17,35 +17,35 @@ use super::{props, ws};
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 const B64URL: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
-pub fn generate_key(bits: usize) -> Result<RsaPrivateKey, String> {
-    let mut rng = rsa::rand_core::OsRng;
-    RsaPrivateKey::new(&mut rng, bits).map_err(|e| format!("rsa: {e}"))
+pub fn generate_key(bits: usize) -> Result<PrivateKey, String> {
+    let mut rng = rand::rng();
+    PrivateKey::new(&mut rng, bits).map_err(|e| format!("rsa: {e}"))
 }
 
-pub fn public_key_der(key: &RsaPrivateKey) -> Result<Vec<u8>, String> {
-    RsaPublicKey::from(key)
+pub fn public_key_der(key: &PrivateKey) -> Result<Vec<u8>, String> {
+    PublicKey::from(key)
         .to_public_key_der()
         .map(|d| d.as_bytes().to_vec())
         .map_err(|e| format!("rsa: {e}"))
 }
 
-pub fn encoded_public_key(key: &RsaPrivateKey) -> Result<String, String> {
+pub fn encoded_public_key(key: &PrivateKey) -> Result<String, String> {
     public_key_der(key).map(|der| B64.encode(der))
 }
 
-pub fn fingerprint(key: &RsaPrivateKey) -> Result<String, String> {
+pub fn fingerprint(key: &PrivateKey) -> Result<String, String> {
     public_key_der(key).map(|der| B64URL.encode(Sha256::digest(der)))
 }
 
-pub fn decrypt_b64(key: &RsaPrivateKey, data: &str) -> Result<Vec<u8>, String> {
+pub fn decrypt_b64(key: &PrivateKey, data: &str) -> Result<Vec<u8>, String> {
     let raw = B64
         .decode(data.trim())
         .map_err(|_| "remote auth: bad base64".to_string())?;
-    key.decrypt(Oaep::new::<Sha256>(), &raw)
+    key.oaep_decrypt::<Sha256>(&raw)
         .map_err(|_| "remote auth: could not decrypt".to_string())
 }
 
-pub fn nonce_proof(key: &RsaPrivateKey, encrypted_nonce: &str) -> Result<String, String> {
+pub fn nonce_proof(key: &PrivateKey, encrypted_nonce: &str) -> Result<String, String> {
     let nonce = decrypt_b64(key, encrypted_nonce)?;
     Ok(B64URL.encode(Sha256::digest(nonce)))
 }
@@ -238,7 +238,7 @@ async fn qr_session(emit: &impl Fn(QrEvent)) -> Result<Option<QrEvent>, String> 
     }
 }
 
-async fn exchange_ticket(ticket: &str, key: &RsaPrivateKey) -> Result<String, String> {
+async fn exchange_ticket(ticket: &str, key: &PrivateKey) -> Result<String, String> {
     let http = super::rest::http_client()?;
     let resp = http
         .post(format!("{}/users/@me/remote-auth/login", props::API_BASE))
@@ -268,19 +268,14 @@ mod tests {
     use super::*;
     use std::sync::OnceLock;
 
-    fn key() -> &'static RsaPrivateKey {
-        static KEY: OnceLock<RsaPrivateKey> = OnceLock::new();
+    fn key() -> &'static PrivateKey {
+        static KEY: OnceLock<PrivateKey> = OnceLock::new();
         KEY.get_or_init(|| generate_key(1024).unwrap())
     }
 
-    fn encrypt_for(key: &RsaPrivateKey, data: &[u8]) -> String {
-        let public = RsaPublicKey::from(key);
-        let mut rng = rsa::rand_core::OsRng;
-        B64.encode(
-            public
-                .encrypt(&mut rng, Oaep::new::<Sha256>(), data)
-                .unwrap(),
-        )
+    fn encrypt_for(key: &PrivateKey, data: &[u8]) -> String {
+        let public = PublicKey::from(key);
+        B64.encode(public.oaep_encrypt::<Sha256>(data).unwrap())
     }
 
     #[test]
@@ -289,8 +284,8 @@ mod tests {
         let der = B64.decode(&enc).unwrap();
         assert_eq!(der[0], 0x30);
         use rsa::pkcs8::DecodePublicKey;
-        let back = RsaPublicKey::from_public_key_der(&der).unwrap();
-        assert_eq!(back, RsaPublicKey::from(key()));
+        let back = PublicKey::from_public_key_der(&der).unwrap();
+        assert_eq!(back, PublicKey::from(key()));
     }
 
     #[test]

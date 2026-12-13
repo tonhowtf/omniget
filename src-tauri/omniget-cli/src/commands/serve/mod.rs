@@ -836,6 +836,7 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         let client = reqwest::Client::builder()
+            .no_proxy()
             .build()
             .expect("build reqwest client");
         (addr, client)

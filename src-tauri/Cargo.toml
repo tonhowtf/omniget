@@ -28,7 +28,7 @@ resolver = "2"
 
 [package]
 name = "omniget"
-version = "1.0.3"
+version = "1.0.4"
 description = "Desktop app with a local MCP server that gives coding agents a toolbox for downloads, media, files, chats and system cleanup, plus a downloader for YouTube, Instagram, TikTok, X, torrents, the sites yt-dlp supports and the online courses you bought, and a Canvas for agent terminals"
 authors = ["tonhowtf"]
 license = "GPL-3.0"
@@ -63,10 +63,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
 tauri-utils = { version = "2", default-features = false }
 tauri-plugin-shell = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "socks"] }
@@ -75,15 +75,13 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
-aes = "0.8"
-cbc = "0.1"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query", "ws"] }
 tower-http = { version = "0.6", features = ["cors"] }
-constant_time_eq = "0.4"
+constant_time_eq = "0.6"
 socket2 = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
@@ -94,13 +92,12 @@ url = "2"
 urlencoding = "2"
 rand = "0.10.0"
 rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 tempfile = "=3.27.0"
-sha2 = "0.10"
+sha2 = "0.11"
 ed25519-dalek = "3"
 data-encoding = "2"
 hex = "0.4"
-hmac = "0.12"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 flate2 = "1"
 tar = "0.4"
@@ -137,9 +134,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 fs4 = "1"
 
 [dev-dependencies]
-libunftp = { version = "0.24", default-features = false, features = ["ring"] }
+libunftp = { version = "0.25", default-features = false, features = ["ring"] }
 unftp-sbe-fs = "0.4"
-spake2 = "0.4"
+spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
@@ -157,7 +154,7 @@ block2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSImage", "NSBitmapImageRep"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+webkit2gtk = { version = "3", features = ["v2_38"] }
 keyring = { version = "3", features = ["async-secret-service", "crypto-rust", "tokio"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
@@ -301,6 +298,7 @@ lto = "fat"
 codegen-units = 1
 
 [patch.crates-io]
+librqbit-upnp = { path = "vendor/librqbit-upnp-compat" }
 grammers-session = { path = "vendor/grammers-session-patched" }
 grammers-mtsender = { path = "vendor/grammers-mtsender-patched" }
 pdfcraft-organize = { path = "vendor/pdfcraft/organize" }

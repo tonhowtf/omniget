@@ -18,20 +18,68 @@ pub struct KosyncConfig {
     pub device: String,
 }
 
+const MASKED_PASSWORD: &str = "••••••";
+
+impl KosyncConfig {
+    fn password_for<'a>(&'a self, saved: &'a Self) -> Result<&'a str, String> {
+        if self.password != MASKED_PASSWORD {
+            return Ok(&self.password);
+        }
+        if self.username != saved.username
+            || (self.server != saved.server
+                && kosync::server_base(&self.server)? != kosync::server_base(&saved.server)?)
+        {
+            return Err("Re-enter the KOReader password after changing server or username".into());
+        }
+        Ok(&saved.password)
+    }
+}
+
+// WHY: Keep the keychain and database snapshot together during local reads and writes.
+static KOSYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn kosync_config() -> KosyncConfig {
-    let mut c: KosyncConfig = db::kv_get("kosync").unwrap_or(KosyncConfig {
+    let _guard = KOSYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    kosync_snapshot()
+}
+
+fn kosync_snapshot() -> KosyncConfig {
+    if let Some(mut c) = db::kv_get::<KosyncConfig>("kosync") {
+        c.password = super::secret("kosync");
+        return c;
+    }
+    KosyncConfig {
         server: "https://sync.koreader.rocks".into(),
         device: "OmniGet".into(),
         ..Default::default()
-    });
-    c.password = super::secret("kosync");
-    c
+    }
 }
 
-fn client() -> Option<kosync::Client> {
+fn save_kosync(mut c: KosyncConfig) -> Result<(), String> {
+    let _guard = KOSYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = kosync_snapshot();
+    let replace = c.password != MASKED_PASSWORD;
+    if replace {
+        super::set_secret("kosync", &c.password)?;
+    } else {
+        // WHY: The account may have changed while authentication was in flight.
+        c.password_for(&saved)?;
+    }
+    c.password.clear();
+    if let Err(err) = db::kv_set("kosync", &c) {
+        if replace {
+            super::set_secret("kosync", &saved.password)?;
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn client() -> Result<Option<kosync::Client>, String> {
     let c = kosync_config();
     (c.enabled && !c.username.is_empty() && !c.password.is_empty())
         .then(|| kosync::Client::new(&c.server, &c.username, &c.password, false))
+        .transpose()
 }
 
 #[tauri::command(root = "omniget_ipc")]
@@ -40,30 +88,34 @@ pub async fn read_kosync_config(
     register: Option<bool>,
 ) -> Result<KosyncConfig, String> {
     if let Some(mut c) = set {
-        if c.password != "••••••" {
-            super::set_secret("kosync", &c.password)?;
+        let register = register.unwrap_or(false);
+        if register && !c.enabled {
+            return Err("Enable KOReader sync before registering".into());
         }
-        c.password = String::new();
-        blocking(move || db::kv_set("kosync", &c)).await?;
-        let cfg = kosync_config();
-        if cfg.enabled {
-            let cl = kosync::Client::new(&cfg.server, &cfg.username, &cfg.password, false);
-            if register.unwrap_or(false) {
+        let saved = kosync_config();
+        if c.enabled || c.server != saved.server {
+            c.server = kosync::server_base(&c.server)?;
+        }
+        let password = c.password_for(&saved)?;
+        if c.enabled {
+            let cl = kosync::Client::new(&c.server, &c.username, password, false)?;
+            if register {
                 cl.register().await?;
             }
             cl.auth().await?;
         }
+        blocking(move || save_kosync(c)).await?;
     }
     let mut c = kosync_config();
     if !c.password.is_empty() {
-        c.password = "••••••".into();
+        c.password = MASKED_PASSWORD.into();
     }
     Ok(c)
 }
 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn read_kosync_push(id: i64) -> Result<(), String> {
-    let Some(cl) = client() else { return Ok(()) };
+    let Some(cl) = client()? else { return Ok(()) };
     let b = blocking(move || db::book(id)).await?;
     if b.hash.is_empty() {
         return Ok(());
@@ -86,7 +138,7 @@ pub async fn read_kosync_push(id: i64) -> Result<(), String> {
 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn read_kosync_pull(id: i64) -> Result<Option<kosync::Progress>, String> {
-    let Some(cl) = client() else { return Ok(None) };
+    let Some(cl) = client()? else { return Ok(None) };
     let b = blocking(move || db::book(id)).await?;
     if b.hash.is_empty() {
         return Ok(None);
@@ -505,4 +557,41 @@ pub async fn read_import_mihon(app: AppHandle, path: String) -> Result<MihonImpo
         imported,
         unmatched,
     })
+}
+
+#[cfg(test)]
+mod kosync_tests {
+    use super::*;
+
+    #[test]
+    fn masked_password_only_works_for_the_saved_account() {
+        let saved = KosyncConfig {
+            server: "https://sync.example/books".into(),
+            username: "reader".into(),
+            password: "abc".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        let mut next = KosyncConfig {
+            server: "https://SYNC.example:443/books/".into(),
+            password: MASKED_PASSWORD.into(),
+            ..saved.clone()
+        };
+        assert_eq!(next.password_for(&saved).unwrap(), "abc");
+        next.username = "other".into();
+        assert!(next.password_for(&saved).is_err());
+        next.username = saved.username.clone();
+        for server in [
+            "https://other.example/books",
+            "https://sync.example:444/books",
+            "https://sync.example/other",
+        ] {
+            next.server = server.into();
+            assert!(next.password_for(&saved).is_err());
+        }
+        next.enabled = false;
+        assert!(next.password_for(&saved).is_err());
+        next.password = "xyz".into();
+        assert_eq!(next.password_for(&saved).unwrap(), "xyz");
+    }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CORE_NAV_ITEMS } from "./nav-config";
 import { SUPERPOWERS } from "./superpowers/catalog";
-import { paletteNavEntries } from "./command-palette-nav";
+import { paletteNavEntries, searchCommands } from "./command-palette-nav";
 
 describe("paletteNavEntries", () => {
   it("lists every core page and every superpower once", () => {
@@ -32,5 +32,36 @@ describe("paletteNavEntries", () => {
     expect(entries.find((entry) => entry.id === "nav-telegram")).toMatchObject({ label: "Telegram", href: "/telegram" });
     expect(entries.find((entry) => entry.id === "nav-music")).toMatchObject({ labelKey: "music.title" });
     expect(entries.find((entry) => entry.id === "nav-downloads")?.keywords).toContain("queue");
+  });
+});
+
+describe("searchCommands", () => {
+  const commands = [
+    { label: "Ler", group: "Ferramentas", keywords: "reader pdf" },
+    { label: "PDF", group: "Ferramentas", keywords: "pages" },
+    { label: "Configurações", group: "Navegar", keywords: "preferences options" },
+    { label: "Conectar via MCP", group: "Navegar", keywords: "codex cursor" },
+  ];
+
+  it("ranks visible titles above hidden aliases", () => {
+    expect(searchCommands(commands, "pdf")).toEqual([commands[1], commands[0]]);
+  });
+
+  it("matches terms in any order across translations, accents and aliases", () => {
+    expect(searchCommands(commands, "CONFIGURACOES")).toEqual([commands[2]]);
+    expect(searchCommands(commands, "  Codex   mcp ")).toEqual([commands[3]]);
+    expect(searchCommands(commands, "pages leitor")).toEqual([]);
+  });
+
+  it("keeps the original list and order when cleared", () => {
+    expect(searchCommands(commands, " ")).toBe(commands);
+  });
+
+  it("reuses each destination's artwork, including aliases", () => {
+    const entries = paletteNavEntries(CORE_NAV_ITEMS, SUPERPOWERS, {});
+    for (const entry of entries) {
+      const target = [...CORE_NAV_ITEMS, ...SUPERPOWERS].find(({ href }) => href === entry.href);
+      expect(entry.icon).toBe(target?.icon);
+    }
   });
 });

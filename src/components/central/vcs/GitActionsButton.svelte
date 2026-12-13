@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { open as openExternal } from "@tauri-apps/plugin-shell";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
@@ -62,6 +62,8 @@
   let suggested: { changes: ChangeSummary[]; text: string } | null = null;
   let root: HTMLDivElement | undefined = $state();
   let chevEl: HTMLButtonElement | undefined = $state();
+  let mainEl: HTMLButtonElement | undefined = $state();
+  let opener: HTMLButtonElement | undefined;
   let menuPos = $state({ top: 0, right: 0 });
   let branchDlg = $state<{ list: BranchInfo[]; name: string } | null>(null);
   let stashDlg = $state<{ list: string[]; message: string } | null>(null);
@@ -139,6 +141,7 @@
   };
 
   async function prepare(action: Action) {
+    opener = menuOpen ? chevEl : mainEl;
     menuOpen = false;
     if (action === "none") return;
     if (action === "view_pr") {
@@ -244,6 +247,7 @@
   }
 
   async function extra(x: Extra | "checkout" | "merge" | "deleteBranch" | "newBranch" | "stashPush" | "stashApply" | "stashPop" | "stashDrop", args: Record<string, unknown> = {}) {
+    if (menuOpen) opener = chevEl;
     menuOpen = false;
     if (!ops) return;
     if (x === "branches") {
@@ -302,27 +306,46 @@
   }
 
   function onDialogKey(e: KeyboardEvent) {
+    if (e.isComposing || e.defaultPrevented) return;
+    const box = e.currentTarget as HTMLElement;
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && dialog) {
       e.preventDefault();
       e.stopPropagation();
-      if (dialog.message.trim()) void run(dialog.action, dialog.message, dialog.draft);
+      box.querySelector<HTMLButtonElement>(".dlg-actions .primary")?.click();
     } else if (e.key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
-      dialog = null;
-      branchDlg = null;
-      stashDlg = null;
-      failure = null;
+      if (failure) failure = null;
+      else if (branchDlg) branchDlg = null;
+      else if (stashDlg) stashDlg = null;
+      else dialog = null;
+    } else if (e.key === "Tab") {
+      const controls = box.querySelectorAll<HTMLElement>("input:enabled, textarea:enabled, button:enabled");
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     }
   }
 
-  $effect(() => {
-    if (!dialog && !branchDlg && !stashDlg && !failure) return;
-    const h = (e: KeyboardEvent) => {
-      if ((e.key === "Enter" && (e.metaKey || e.ctrlKey)) || e.key === "Escape") onDialogKey(e);
-    };
-    window.addEventListener("keydown", h, true);
-    return () => window.removeEventListener("keydown", h, true);
-  });
+  function onMenuKey(e: KeyboardEvent) {
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      e.stopPropagation();
+      menuOpen = false;
+      chevEl?.focus();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const items = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button:enabled"));
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    items[next]?.focus();
+  }
 
   function onDocClick(e: MouseEvent) {
     const t = e.target as Node;
@@ -335,8 +358,22 @@
   }
 
   function portal(el: HTMLElement) {
+    const prior = document.activeElement;
+    const target = el.classList.contains("gab-menu") ? chevEl : prior instanceof HTMLElement && prior.closest(".dlg") ? prior : opener;
     document.body.appendChild(el);
-    return { destroy: () => el.remove() };
+    void tick().then(() => {
+      if (el.isConnected) el.querySelector<HTMLElement>("textarea, input, [role=menuitem]:enabled, [role=alertdialog] .primary")?.focus();
+    });
+    return {
+      destroy() {
+        el.remove();
+        void tick().then(() => {
+          if (document.activeElement === document.body) {
+            (target?.isConnected && !target.matches(":disabled") ? target : chevEl)?.focus({ preventScroll: true });
+          }
+        });
+      },
+    };
   }
 
   const menuItems = $derived.by((): { action: Action; enabled: boolean }[] => {
@@ -358,6 +395,8 @@
   <div class="split" class:busy={!!busy}>
     <button
       class="main"
+      bind:this={mainEl}
+      aria-label={busy ?? quick.hint ?? label(quick.action)}
       disabled={!!busy || quick.action === "none"}
       title={busy ?? quick.hint ?? label(quick.action)}
       onclick={() => prepare(quick.action)}
@@ -369,6 +408,7 @@
       class="chev"
       bind:this={chevEl}
       aria-label={$t("agents.central.vcs.git.options")}
+      aria-haspopup="menu"
       aria-expanded={menuOpen}
       disabled={!!busy}
       onclick={(e) => {
@@ -389,7 +429,7 @@
   {/if}
 
   {#if menuOpen}
-    <div class="menu gab-menu" role="menu" use:portal style:top="{menuPos.top}px" style:right="{menuPos.right}px">
+    <div class="menu gab-menu" role="menu" tabindex="-1" aria-label={$t("agents.central.vcs.git.options")} use:portal onkeydown={onMenuKey} style:top="{menuPos.top}px" style:right="{menuPos.right}px">
       {#if status?.is_repo}
         <div class="menu-head">
           <span class="branch">{status.branch ?? "HEAD"}</span>
@@ -427,16 +467,12 @@
   {/if}
 
   {#if dialog}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="backdrop" use:portal onclick={() => (dialog = null)}>
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={onDialogKey}>
+    <div class="backdrop" role="presentation" use:portal onclick={(e) => e.target === e.currentTarget && (dialog = null)}>
+      <div class="dlg" role="dialog" aria-modal="true" aria-label={label(dialog.action)} tabindex="-1" onkeydown={onDialogKey}>
         <h3>{label(dialog.action)}</h3>
         <label class="fld">
           <span>{dialog.action.startsWith("commit") ? $t("agents.central.vcs.git.message") : $t("agents.central.vcs.git.pr_title_body", { term })}</span>
-          <!-- svelte-ignore a11y_autofocus -->
-          <textarea bind:value={dialog.message} rows="8" autofocus></textarea>
+          <textarea bind:value={dialog.message} rows="8"></textarea>
         </label>
         {#if dialog.files.length > 1}
           <div class="files" role="group" aria-label={tx("files", "Files in this commit")}>
@@ -481,11 +517,8 @@
   {/if}
 
   {#if branchDlg}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="backdrop" use:portal onclick={() => (branchDlg = null)}>
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={onDialogKey}>
+    <div class="backdrop" role="presentation" use:portal onclick={(e) => e.target === e.currentTarget && (branchDlg = null)}>
+      <div class="dlg" role="dialog" aria-modal="true" aria-label={tx("action.branches", "Branches…")} tabindex="-1" onkeydown={onDialogKey}>
         <h3>{tx("action.branches", "Branches…")}</h3>
         <div class="newb">
           <input
@@ -522,11 +555,8 @@
   {/if}
 
   {#if stashDlg}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="backdrop" use:portal onclick={() => (stashDlg = null)}>
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div class="dlg" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={onDialogKey}>
+    <div class="backdrop" role="presentation" use:portal onclick={(e) => e.target === e.currentTarget && (stashDlg = null)}>
+      <div class="dlg" role="dialog" aria-modal="true" aria-label={tx("action.stash", "Stash…")} tabindex="-1" onkeydown={onDialogKey}>
         <h3>{tx("action.stash", "Stash…")}</h3>
         <div class="newb">
           <input placeholder={tx("stash_message", "Stash message (optional)")} bind:value={stashDlg.message} />
@@ -550,11 +580,8 @@
   {/if}
 
   {#if failure}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="backdrop" use:portal onclick={() => (failure = null)}>
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div class="dlg" role="alertdialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={onDialogKey}>
+    <div class="backdrop" role="presentation" use:portal onclick={(e) => e.target === e.currentTarget && (failure = null)}>
+      <div class="dlg" role="alertdialog" aria-modal="true" aria-label={failure.title} tabindex="-1" onkeydown={onDialogKey}>
         <h3>{failure.title}</h3>
         {#if failure.conflicts.length}
           <p class="hint">{tx("conflicts_in", "Conflicts in {{count}} files. Open Changes to see Current and Incoming, or abort the merge.", { count: failure.conflicts.length })}</p>
@@ -596,6 +623,10 @@
     cursor: pointer;
     height: 28px;
     font-size: 12px;
+  }
+  .split button:focus-visible, .menu button:focus-visible, .dlg :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .split button:hover:not(:disabled) {
     background: var(--button-hover, var(--fill-2));

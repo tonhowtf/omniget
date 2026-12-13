@@ -30,7 +30,7 @@
   </div>
   {#if action}
     <div class="empty-action">{@render action()}</div>
-  {:else if error && onRetry}
+  {:else if onRetry}
     <div class="empty-action"><button type="button" class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("settings.rebrand.state.retry")}</button></div>
   {/if}
 </div>

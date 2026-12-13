@@ -136,7 +136,7 @@ describe("appearance import", () => {
     expect(attributes.get("data-theme")).toBe("dark");
   });
 
-  it("valid key: sends it verbatim, applies the imported preset and keeps the key", async () => {
+  it("valid key: sends it verbatim, migrates legacy preset to canonical design and keeps the key", async () => {
     const raw = JSON.stringify({ preset: "claude-amber", mode: "dark" });
     storage.set(WORKSPACE_KEY, raw);
     route({
@@ -146,12 +146,69 @@ describe("appearance import", () => {
     await store.loadSettings();
     expect(calls("settings_import_appearance_v3")[0]).toEqual({ request: { source: WORKSPACE_KEY, rawWorkspace: raw } });
     expect(attributes.get("data-theme")).toBe("dark");
-    expect(attributes.get("data-preset")).toBe("claude-amber");
-    expect(attributes.get("data-ds-preset")).toBe("claude-amber");
-    expect(attributes.get("data-ds-mode")).toBe("dark");
-    expect(classes.has("ds-scope")).toBe(true);
+    expect(attributes.get("data-design")).toBe("editorial");
+    expect(attributes.has("data-preset")).toBe(false);
+    expect(attributes.has("data-ds-preset")).toBe(false);
+    expect(classes.has("ds-scope")).toBe(false);
     expect(localStorageStub.removeItem).not.toHaveBeenCalled();
     expect(storage.get(WORKSPACE_KEY)).toBe(raw);
+  });
+
+  it("migrates legacy presets losslessly to the 5 curated full-system themes", () => {
+    expect(store.migrateLegacyPreset("omniget-desktop")).toEqual({ design: "omniget" });
+    expect(store.migrateLegacyPreset("amber-slate")).toEqual({ design: "omniget" });
+    expect(store.migrateLegacyPreset("dracula")).toEqual({ design: "tonho", forcedMode: "dark" });
+    expect(store.migrateLegacyPreset("nyxvamp-radiance")).toEqual({ design: "tonho", forcedMode: "light" });
+    expect(store.migrateLegacyPreset("tonho")).toEqual({ design: "tonho", forcedMode: undefined });
+    expect(store.migrateLegacyPreset("claude-amber")).toEqual({ design: "editorial" });
+    expect(store.migrateLegacyPreset("catppuccin-mocha")).toEqual({ design: "precision", forcedMode: "dark" });
+    expect(store.migrateLegacyPreset("catppuccin-latte")).toEqual({ design: "precision", forcedMode: "light" });
+    expect(store.migrateLegacyPreset("eink-day")).toEqual({ design: "paper-ink", forcedMode: "light" });
+    expect(store.migrateLegacyPreset("eink-night")).toEqual({ design: "paper-ink", forcedMode: "dark" });
+  });
+
+  it("leaves bundled theme fonts active when legacy omniget-default typography is present, and applies custom overrides", async () => {
+    const legacyTypo = settings({ mode: "dark", preset: "tonho" });
+    legacyTypo.typography = {
+      font_display: "Bricolage Grotesque Variable",
+      font_body: "Inter",
+      font_mono: "IBM Plex Mono",
+      line_height_base: 1.55,
+      spacing_scale: 1,
+      preset_name: "omniget-default",
+    };
+    route({ settings_get_v3: () => snapshot(legacyTypo, "1") });
+    await store.loadSettings();
+    expect(attributes.get("data-design")).toBe("tonho");
+    expect(inlineStyle.has("--font-display")).toBe(false);
+    expect(inlineStyle.has("--font-body")).toBe(false);
+    expect(inlineStyle.has("--font-mono")).toBe(false);
+
+    const customTypo = settings({ mode: "dark", preset: "tonho" });
+    customTypo.typography = {
+      font_display: "Fira Sans",
+      font_body: "Fira Sans",
+      font_mono: "JetBrains Mono",
+      line_height_base: 1.55,
+      spacing_scale: 1,
+      preset_name: "custom",
+    };
+    route({ settings_get_v3: () => snapshot(customTypo, "2") });
+    await store.loadSettings();
+    expect(inlineStyle.get("--font-display")).toContain("Fira Sans");
+    expect(inlineStyle.get("--font-body")).toContain("Fira Sans");
+    expect(inlineStyle.get("--font-mono")).toContain("JetBrains Mono");
+  });
+
+  it("honors explicit appearance.preset even when migration_version is omitted", async () => {
+    const partial = settings({ migration: 0, mode: "dark", preset: "tonho" });
+    route({
+      settings_get_v3: () => snapshot(partial, "0"),
+      settings_import_appearance_v3: () => ({ outcome: "imported", snapshot: snapshot(settings({ mode: "dark", preset: "tonho" }), "1") }),
+    });
+    await store.loadSettings();
+    expect(attributes.get("data-design")).toBe("tonho");
+    expect(attributes.get("data-theme")).toBe("dark");
   });
 
   it("corrupted key is sent as text for the backup; oversized is treated as absent", async () => {

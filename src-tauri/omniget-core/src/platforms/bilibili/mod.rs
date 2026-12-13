@@ -374,7 +374,7 @@ fn should_use_api_engine(
     if !has_account || *media_type == MediaType::Playlist || format_id.is_some() {
         return false;
     }
-    !matches!(download_mode, Some("audio") | Some("audio_only"))
+    !matches!(download_mode, Some("audio" | "audio_only" | "mute"))
 }
 
 #[async_trait]
@@ -434,6 +434,22 @@ impl PlatformDownloader for BilibiliDownloader {
 #[cfg(test)]
 mod routing_tests {
     use super::*;
+
+    #[test]
+    fn silent_video_bypasses_the_engine_that_always_muxes_audio() {
+        assert!(!should_use_api_engine(
+            true,
+            &MediaType::Video,
+            Some("mute"),
+            None
+        ));
+        assert!(should_use_api_engine(
+            true,
+            &MediaType::Video,
+            Some("auto"),
+            None
+        ));
+    }
 
     #[test]
     fn audio_only_skips_api_engine() {

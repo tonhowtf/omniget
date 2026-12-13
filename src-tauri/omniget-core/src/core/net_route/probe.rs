@@ -33,8 +33,7 @@ pub fn req_pq_message(nonce: &[u8; 16]) -> Vec<u8> {
 pub async fn probe(route: &Route, dc: i16, opts: &NetOpts) -> anyhow::Result<ProbeOk> {
     let start = Instant::now();
     let mut conn = packets::open(route, dc, opts).await?;
-    let mut nonce = [0u8; 16];
-    rand::rng().fill(&mut nonce[..]);
+    let nonce: [u8; 16] = rand::random();
     let sent = Instant::now();
     conn.tx
         .send(req_pq_message(&nonce))

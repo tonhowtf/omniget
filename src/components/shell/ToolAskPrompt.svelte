@@ -1,6 +1,7 @@
 <script lang="ts">
   import { agentActions } from "$lib/native-agent/actions";
   import ApprovalCard from "./ApprovalCard.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -131,6 +132,9 @@
     describedBy={preview ? "tool-ask-body tool-ask-preview" : "tool-ask-body"}
     error={failed ? ($t("tool_ask.failed") as string) : null}
   >
+    {#snippet leading()}
+      <LoopMascot variant="mark" size={28} />
+    {/snippet}
     {#snippet aside()}
       {#if asks.length > 1}<span class="ask-count">{$t("tool_ask.count", { index: 1, total: asks.length })}</span>{/if}
     {/snippet}

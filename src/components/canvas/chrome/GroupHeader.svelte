@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { t } from "$lib/i18n";
   import { useEngine } from "$lib/canvas/engine.svelte";
   import type { Group } from "$lib/canvas/model/types";
@@ -8,6 +9,10 @@
   const engine = useEngine();
   let editing = $state(false);
   let draft = $state("");
+  let trigger = $state<HTMLButtonElement>();
+  let input = $state<HTMLInputElement>();
+  const name = $derived(group.name || $t("canvas.sidebar.group", { default: "Group" }));
+  const renameLabel = $derived(`${$t("canvas.engine.rename", { default: "Rename" })} ${name}`);
 
   const bounds = $derived.by(() => {
     void engine.store.version;
@@ -19,47 +24,71 @@
     e.stopPropagation();
     e.preventDefault();
     engine.tools.startGroupDrag(e, group.id);
+    // Keep double-clicks on the header. Drag events still bubble to the canvas.
+    if (e.isTrusted) trigger?.setPointerCapture(e.pointerId);
   }
 
-  function rename() {
+  async function startRename() {
+    draft = group.name ?? "";
+    editing = true;
+    await tick();
+    input?.focus({ preventScroll: true });
+    input?.select();
+  }
+
+  function finishRename(save: boolean, restoreFocus: boolean) {
+    if (!editing) return;
     editing = false;
-    const name = draft.trim();
-    if (name && name !== group.name) engine.renameGroup(group.id, name);
+    const next = draft.trim();
+    if (save && next && next !== group.name) engine.renameGroup(group.id, next);
+    if (restoreFocus) void tick().then(() => trigger?.focus({ preventScroll: true }));
   }
 </script>
 
 {#if bounds}
-  <div class="pos" style:transform={atWorld(bounds.x, bounds.y, 0, -26)}>
-    <div
-      class="header"
-      data-canvas-chrome
-      role="button"
-      tabindex="-1"
-      style:--gc={group.color ?? "#7c8cff"}
-      onpointerdown={down}
-      ondblclick={(e) => {
-        e.stopPropagation();
-        draft = group.name ?? "";
-        editing = true;
-      }}
-    >
-      <span class="swatch"></span>
-      {#if editing}
-        <!-- svelte-ignore a11y_autofocus -->
+  <div
+    class="pos"
+    style:transform={atWorld(bounds.x, bounds.y, 0, -26)}
+    style:--gc={group.color ?? "#7c8cff"}
+    data-canvas-chrome
+    data-canvas-keys="own"
+  >
+    {#if editing}
+      <div class="header">
+        <span class="swatch"></span>
         <input
+          bind:this={input}
           bind:value={draft}
-          autofocus
-          onblur={rename}
+          aria-label={renameLabel}
+          onblur={() => finishRename(true, false)}
           onkeydown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter") rename();
-            if (e.key === "Escape") editing = false;
+            if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+            e.preventDefault();
+            finishRename(e.key === "Enter", true);
           }}
         />
-      {:else}
-        <span class="name">{group.name || $t("canvas.engine.group", { default: "Group" })}</span>
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <button
+        bind:this={trigger}
+        type="button"
+        class="header"
+        aria-label={renameLabel}
+        aria-keyshortcuts="F2"
+        onpointerdown={down}
+        onclick={(e) => { if (e.detail === 0) void startRename(); }}
+        ondblclick={() => void startRename()}
+        onkeydown={(e) => {
+          if (e.key !== "F2") return;
+          e.preventDefault();
+          void startRename();
+        }}
+      >
+        <span class="swatch"></span>
+        <span class="name">{name}</span>
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -77,6 +106,7 @@
     height: 22px;
     padding: 0 8px;
     border-radius: 6px;
+    font-family: inherit;
     font-size: 11px;
     font-weight: 600;
     color: var(--text);
@@ -86,6 +116,11 @@
     cursor: grab;
     user-select: none;
     white-space: nowrap;
+  }
+  button.header:focus-visible,
+  div.header:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .swatch {
     width: 8px;

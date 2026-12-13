@@ -10,6 +10,41 @@ pub(crate) struct Bridge {
     job: Option<String>,
 }
 
+#[test]
+fn queue_failures_keep_known_codes_without_echoing_bridge_data() {
+    let mut body = json!({
+        "ok": false, "code": "QUEUE_REJECTED",
+        "message": "https://example.org/?token=private", "error": "private"
+    });
+    let (code, message) = enqueue_error(&body);
+    assert_eq!(code, "QUEUE_REJECTED");
+    assert!(!message.contains("private"));
+    body["code"] = json!("private");
+    assert_eq!(enqueue_error(&body).0, "ERR_QUEUE_REQUEST");
+}
+
+fn enqueue_error(body: &Value) -> (&'static str, &'static str) {
+    match body["code"].as_str() {
+        Some("QUEUE_REJECTED") => (
+            "QUEUE_REJECTED",
+            "OmniGet could not add the link to the queue.",
+        ),
+        Some("INVALID_URL") => ("INVALID_URL", "The requested URL is invalid."),
+        Some("PLATFORM_OPTED_OUT") => (
+            "PLATFORM_OPTED_OUT",
+            "This platform is disabled in OmniGet.",
+        ),
+        Some("UNAUTHORIZED") => (
+            "UNAUTHORIZED",
+            "OmniGet refused the queue request. Check the CLI connection.",
+        ),
+        _ => (
+            "ERR_QUEUE_REQUEST",
+            "No queue receipt was confirmed. Check queue list before retrying.",
+        ),
+    }
+}
+
 pub(crate) fn job_context() -> Option<String> {
     std::env::var("OMNIGET_JOB_ID")
         .ok()
@@ -55,6 +90,7 @@ impl Bridge {
             base,
             token,
             http: reqwest::Client::builder()
+                .no_proxy()
                 .timeout(Duration::from_secs(150))
                 .build()?,
             job,
@@ -155,6 +191,32 @@ impl Bridge {
     pub(crate) async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
         self.send(self.http.post(format!("{}{path}", self.base)).json(&body))
             .await
+    }
+
+    pub(crate) async fn enqueue(
+        &self,
+        url: &str,
+        draft: bool,
+    ) -> Result<Value, (&'static str, &'static str)> {
+        let request = self
+            .http
+            .post(format!("{}/v1/enqueue", self.base))
+            .json(&json!({
+                "url": url,
+                "draft": draft,
+                "waitForResult": true,
+            }));
+        let res = self
+            .authed(request)
+            .send()
+            .await
+            .map_err(|_| enqueue_error(&Value::Null))?;
+        let success = res.status().is_success();
+        let body = res.json::<Value>().await.unwrap_or(Value::Null);
+        if !success || body["ok"] != true {
+            return Err(enqueue_error(&body));
+        }
+        Ok(body)
     }
 
     pub(crate) async fn post_with_timeout(

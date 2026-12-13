@@ -1,6 +1,6 @@
 const MODEL_HINTS: Record<string, string> = {
   openai: "gpt-4o-mini",
-  anthropic: "claude-sonnet-4-5",
+  anthropic: "claude-sonnet-5-5",
   deepseek: "deepseek-chat",
   openrouter: "openai/gpt-4o-mini",
   gemini: "gemini-2.5-flash",

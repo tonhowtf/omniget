@@ -12,6 +12,8 @@ const MAX_TIMEOUT_S: u64 = 600;
 /// These carry the bridge itself; calling them through it would cut the line.
 const RESERVED: &[&str] = &["native_agent_register", "native_agent_reply"];
 const DENIED: &[&str] = &[
+    "download_with_custom_args",
+    "retry_download_with_command",
     "cookies_read",
     "cookies_export_to",
     "get_bridge_info",
@@ -47,8 +49,9 @@ const DENIED: &[&str] = &[
     "phone_pair_open",
 ];
 const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipboard"];
-/// Screen commands that speak for the person; the tool beside each one asks the owner first.
+/// Screen commands with a dedicated MCP permission or input policy.
 const HAS_TOOL: &[(&str, &str)] = &[
+    ("devtools_http_send", "dev_http"),
     ("phonechat_send_text", "wa_send"),
     ("phonechat_schedule", "wa_send"),
     ("phonechat_react", "wa_react"),
@@ -79,6 +82,9 @@ fn catalog() -> &'static Vec<Value> {
 pub fn areas() -> Vec<Value> {
     let mut counts = BTreeMap::<&str, usize>::new();
     for c in catalog() {
+        if c["name"].as_str().is_some_and(denied) {
+            continue;
+        }
         *counts.entry(c["area"].as_str().unwrap_or("")).or_default() += 1;
     }
     counts
@@ -133,7 +139,7 @@ pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
     }
     if denied(name) {
         return Err(format!(
-            "COMMAND_DENIED: `{name}` hands out credentials, answers an approval or drives a terminal, so it is not reachable through MCP; ask the person to do it in the OmniGet window"
+            "COMMAND_DENIED: `{name}` is unavailable through MCP. Use the OmniGet window instead."
         ));
     }
     let entry = catalog()
@@ -212,6 +218,17 @@ mod tests {
     }
 
     #[test]
+    fn custom_download_commands_are_local_only() {
+        for name in ["download_with_custom_args", "retry_download_with_command"] {
+            assert!(denied(name));
+            let found = commands(&json!({"query": name})).unwrap();
+            assert_eq!(found["total"], 0);
+        }
+        assert!(!denied("download_from_url"));
+        assert!(!denied("retry_download"));
+    }
+
+    #[test]
     fn credentials_approvals_and_terminals_are_denied() {
         for name in [
             "cookies_read",
@@ -275,6 +292,12 @@ mod tests {
                 .iter()
                 .all(|c| c["name"] != *command));
         }
+    }
+
+    #[test]
+    fn http_requests_use_the_dedicated_tool() {
+        assert!(denied("devtools_http_send"));
+        assert_eq!(tool_for("devtools_http_send"), Some("dev_http"));
     }
 
     #[test]

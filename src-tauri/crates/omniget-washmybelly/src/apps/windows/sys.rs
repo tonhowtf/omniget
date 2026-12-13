@@ -22,10 +22,14 @@ fn env_dir(k: &str) -> Option<PathBuf> {
 }
 
 pub fn registry_apps() -> Vec<App> {
+    registry_apps_with(&ListProbe { check_paths: true })
+}
+
+fn registry_apps_with(probe: &ListProbe) -> Vec<App> {
     let mut apps = Vec::new();
     for root in Root::ALL {
         for e in registry::read_entries(root) {
-            if let Some(a) = inventory::entry_to_app(&e, &ListProbe, &env) {
+            if let Some(a) = inventory::entry_to_app(&e, probe, &env) {
                 inventory::merge_into(&mut apps, a);
             }
         }
@@ -71,8 +75,7 @@ pub fn msi_products() -> Vec<inventory::MsiProduct> {
         INSTALLPROPERTY_PUBLISHER, INSTALLPROPERTY_VERSIONSTRING, MSIINSTALLCONTEXT_ALL,
         MSIINSTALLCONTEXT_MACHINE,
     };
-    let mut out = Vec::new();
-    for i in 0u32..20_000 {
+    inventory::enumerate_msi(|i| {
         let mut code = wide_buf(39);
         let mut ctx: i32 = 0;
         let rc = unsafe {
@@ -87,29 +90,25 @@ pub fn msi_products() -> Vec<inventory::MsiProduct> {
                 std::ptr::null_mut(),
             )
         };
-        if rc == 259 {
-            break;
-        }
         if rc != 0 {
-            continue;
+            return Err(rc);
         }
         let code_s = String::from_utf16_lossy(&code[..38]);
         if !parse::is_guid(&code_s) {
-            continue;
+            return Ok(None);
         }
         let Some(name) = msi_property(&code, ctx, INSTALLPROPERTY_INSTALLEDPRODUCTNAME) else {
-            continue;
+            return Ok(None);
         };
-        out.push(inventory::MsiProduct {
+        Ok(Some(inventory::MsiProduct {
             code: code_s,
             name,
             version: msi_property(&code, ctx, INSTALLPROPERTY_VERSIONSTRING),
             publisher: msi_property(&code, ctx, INSTALLPROPERTY_PUBLISHER),
             location: msi_property(&code, ctx, INSTALLPROPERTY_INSTALLLOCATION),
             machine: ctx == MSIINSTALLCONTEXT_MACHINE,
-        });
-    }
-    out
+        }))
+    })
 }
 
 fn winget_program() -> Option<PathBuf> {
@@ -227,9 +226,7 @@ fn merge_local_apps(apps: &mut Vec<App>) {
 }
 
 pub fn list_quick() -> Vec<App> {
-    let mut apps = base_apps();
-    merge_local_apps(&mut apps);
-    inventory::finalize(apps)
+    inventory::finalize(registry_apps_with(&ListProbe { check_paths: false }))
 }
 
 pub fn list() -> Result<Vec<App>, String> {

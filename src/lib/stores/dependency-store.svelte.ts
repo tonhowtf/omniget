@@ -1,21 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { DependencyStatus } from "#components/settings/settings-helpers.ts";
+import { engineDependencies } from "$lib/engine-dependencies";
 
-let ytdlpAvailable: boolean = $state(false);
-let checked: boolean = $state(false);
+let missingTools = $state<string[]>([]);
+let checkId = 0;
 
-export function isYtdlpAvailable(): boolean {
-  return ytdlpAvailable;
+export function getMissingEngineTools(): readonly string[] {
+  return missingTools;
 }
 
-export function isDepsChecked(): boolean {
-  return checked;
-}
-
-export async function refreshYtdlpStatus(): Promise<void> {
-  try {
-    ytdlpAvailable = await invoke<boolean>("check_ytdlp_available");
-  } catch {
-    ytdlpAvailable = false;
+export async function refreshEngineStatus(): Promise<DependencyStatus[] | null> {
+  const id = ++checkId;
+  const engine = await invoke<DependencyStatus[]>("check_dependencies")
+    .then((rows) => engineDependencies(rows))
+    .catch(() => null);
+  if (id === checkId && engine) {
+    missingTools = engine.filter((dep) => !dep.installed).map((dep) => dep.name);
   }
-  checked = true;
+  return engine;
 }

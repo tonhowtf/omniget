@@ -62,6 +62,18 @@ pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let _timer_start = std::time::Instant::now();
+    if !crate::external_url::is_direct_media_or_stream_url(&url) {
+        if let Some(course) = omniget_core::core::global_dl::course_domains::detect_course_url(&url)
+        {
+            tracing::debug!("[perf] detect_platform took {:?}", _timer_start.elapsed());
+            return Ok(PlatformInfo {
+                platform: format!("course:{}", course.id),
+                supported: true,
+                content_id: Some(course.id),
+                content_type: Some("course".to_string()),
+            });
+        }
+    }
     match Platform::from_url(&url) {
         Some(platform) => {
             let parsed = url_parser::parse_url(&url);
@@ -75,7 +87,9 @@ pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
             };
             let result = Ok(PlatformInfo {
                 platform: platform_name,
-                supported: true,
+                supported: parsed
+                    .as_ref()
+                    .is_none_or(|p| p.content_type.is_supported()),
                 content_id: parsed.as_ref().and_then(|p| p.content_id.clone()),
                 content_type,
             });
@@ -380,24 +394,24 @@ fn listed_playlists(
 fn only_selected_items(
     mut info: crate::models::media::MediaInfo,
     selected: &[u32],
-) -> crate::models::media::MediaInfo {
+) -> Result<crate::models::media::MediaInfo, String> {
     let set: std::collections::HashSet<u32> = selected.iter().copied().collect();
-    let filtered: Vec<_> = info
-        .available_qualities
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| set.contains(&((*i as u32) + 1)))
-        .map(|(_, q)| q.clone())
-        .collect();
-    if !filtered.is_empty() {
-        info.available_qualities = filtered;
+    let count = info.available_qualities.len();
+    if set.is_empty() || set.iter().any(|&i| i == 0 || i as usize > count) {
+        return Err("Playlist selection unavailable. Reload the playlist.".into());
     }
-    info
+    let mut index = 0;
+    info.available_qualities.retain(|_| {
+        index += 1;
+        set.contains(&index)
+    });
+    Ok(info)
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command(root = "omniget_ipc")]
 pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, String> {
+    let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let ytdlp_path = ytdlp::find_ytdlp_cached()
         .await
@@ -462,25 +476,35 @@ pub async fn download_from_url(
     subtitle_lang: Option<String>,
     engine: Option<String>,
     audio_language: Option<String>,
+    merge_audio: Option<bool>,
 ) -> Result<DownloadStarted, String> {
-    let format_id = match audio_language.as_deref().filter(|code| !code.is_empty()) {
-        Some(code) => {
-            if !omniget_core::core::ytdlp::valid_audio_language(code) {
-                return Err("Invalid audio language".to_string());
-            }
-            omniget_core::core::ytdlp::audio_language_format(
-                format_id.as_deref(),
-                quality
-                    .as_deref()
-                    .and_then(|q| q.trim_end_matches('p').parse::<u32>().ok()),
-                download_mode.as_deref().unwrap_or("auto"),
-                config::load_settings(&app).download.video_compatibility == "compatible",
-                omniget_core::core::ffmpeg::is_ffmpeg_available().await,
-                code,
-            )
+    let language = audio_language.as_deref().filter(|code| !code.is_empty());
+    if language.is_some_and(|code| !omniget_core::core::ytdlp::valid_audio_language(code)) {
+        return Err("Invalid audio language".to_string());
+    }
+    let mut format_id = format_id;
+    if merge_audio == Some(true) || language.is_some() {
+        let mode = download_mode.as_deref().unwrap_or("auto");
+        let height = quality
+            .as_deref()
+            .and_then(|q| q.trim_end_matches('p').parse::<u32>().ok());
+        let ffmpeg = omniget_core::core::ffmpeg::is_ffmpeg_available().await;
+        if merge_audio == Some(true) {
+            format_id = format_id.map(|id| {
+                omniget_core::core::ytdlp::video_with_audio_format(&id, height, mode, ffmpeg)
+            });
         }
-        None => format_id,
-    };
+        if let Some(code) = language {
+            format_id = omniget_core::core::ytdlp::audio_language_format(
+                format_id.as_deref(),
+                height,
+                mode,
+                config::load_settings(&app).download.video_compatibility == "compatible",
+                ffmpeg,
+                code,
+            );
+        }
+    }
     download_from_url_with_args(
         app,
         state,
@@ -526,6 +550,12 @@ pub async fn download_from_url_with_args(
 ) -> Result<DownloadStarted, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    if engine.is_none() && !crate::external_url::is_direct_media_or_stream_url(&url) {
+        if let Some(course) = omniget_core::core::global_dl::course_domains::detect_course_url(&url)
+        {
+            return Err(format!("COURSE_USE_COURSES_PAGE|{}", course.id));
+        }
+    }
     let _timer_start = std::time::Instant::now();
     let custom_ytdlp_args = match time_range.as_deref().map(str::trim) {
         Some(r) if !r.is_empty() && is_valid_time_range(r) => {
@@ -561,7 +591,6 @@ pub async fn download_from_url_with_args(
     {
         let settings = config::load_settings(&app);
         crate::core::http_client::init_proxy(settings.proxy.clone());
-        crate::core::http_client::set_insecure_tls(settings.advanced.insecure_tls);
         omniget_core::core::bandwidth_limiter::set_global_limit_str(&settings.download.speed_limit);
         crate::core::http_fetcher::set_global_max_concurrent_segments(
             settings.advanced.max_concurrent_segments as usize,
@@ -615,12 +644,17 @@ pub async fn download_from_url_with_args(
         matched_rule.and_then(|r| r.then.header_preset.as_deref()),
         None,
     );
+    let rule_user_agent = matched_rule
+        .and_then(|r| r.then.user_agent.clone())
+        .filter(|s| !s.trim().is_empty());
+    let rule_max_connections = matched_rule.and_then(|r| r.then.max_connections);
+    let rule_request_cap_bytes = matched_rule.and_then(|r| r.then.request_cap_bytes);
     let title = crate::core::flight_recorder::redact_url(&url);
     let ytdlp_path = ytdlp::find_ytdlp_cached().await;
 
     let cached_info = {
         let info = queue::try_get_cached_info(&url).await;
-        let selected = playlist_items.as_deref().filter(|sel| !sel.is_empty());
+        let selected = playlist_items.as_deref();
         match (info, selected) {
             (info, Some(sel)) if platform_name == "youtube" => {
                 let listed = listed_playlists()
@@ -641,10 +675,10 @@ pub async fn download_from_url_with_args(
                         .map_err(|e| e.to_string())?
                     }
                 };
-                Some(only_selected_items(playlist, sel))
+                Some(only_selected_items(playlist, sel)?)
             }
             (Some(info), Some(sel)) if info.media_type == MediaType::Playlist => {
-                Some(only_selected_items(info, sel))
+                Some(only_selected_items(info, sel)?)
             }
             (info, _) => info,
         }
@@ -668,7 +702,7 @@ pub async fn download_from_url_with_args(
             referer,
             preset_headers,
             None,
-            None,
+            rule_user_agent,
             cached_info,
             None,
             None,
@@ -681,6 +715,17 @@ pub async fn download_from_url_with_args(
             scheduled_at,
             stop_at,
         );
+        if rule_max_connections.is_some() || rule_request_cap_bytes.is_some() {
+            let ctrl = omniget_core::core::http_fetcher::control_for(download_id);
+            if let Some(mc) = rule_max_connections {
+                ctrl.max_connections
+                    .store(mc.clamp(1, 32), std::sync::atomic::Ordering::Relaxed);
+            }
+            if let Some(rcap) = rule_request_cap_bytes {
+                ctrl.request_cap_bytes
+                    .store(rcap, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         q.get_state()
     };
     emit_queue_state_from_state(&app, state_to_emit);
@@ -707,6 +752,7 @@ pub async fn download_with_custom_args(
     if url.trim().is_empty() {
         return Err("URL is required".to_string());
     }
+    omniget_core::core::ytdlp::validate_custom_flags(&custom_args)?;
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     if let Err(err) = crate::core::path_limits::validate_output_dir(&output_dir) {
         return Err(format!(
@@ -1096,6 +1142,7 @@ pub async fn retry_download_with_command(
     if argv.is_empty() {
         return Err("Command is empty".to_string());
     }
+    omniget_core::core::ytdlp::validate_custom_flags(&argv)?;
     let state_to_emit = {
         let mut q = state.download_queue.lock().await;
         if let Err(e) = q.retry_with_command(download_id, argv) {
@@ -1190,6 +1237,7 @@ pub async fn restore_recovery(
             item.quality,
             item.format_id,
             item.referer,
+            None,
             None,
             None,
             None,
@@ -2162,6 +2210,45 @@ pub async fn edit_download_task(
     })
 }
 
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_set_speed_limit(id: u64, bytes_per_sec: Option<u64>) -> Result<(), String> {
+    omniget_core::core::http_fetcher::set_download_speed_limit(id, bytes_per_sec);
+    Ok(())
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_set_sequential(id: u64, sequential: bool) -> Result<(), String> {
+    omniget_core::core::http_fetcher::set_download_sequential(id, sequential);
+    Ok(())
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_keep_stream(id: u64) -> Result<(), String> {
+    omniget_core::core::http_fetcher::request_keep_stream(id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod course_guard_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn detect_platform_identifies_course_urls_and_exempts_direct_media() {
+        let info = detect_platform("https://www.udemy.com/course/rust-programming/".into())
+            .await
+            .unwrap();
+        assert_eq!(info.platform, "course:udemy");
+        assert!(info.supported);
+        assert_eq!(info.content_id.as_deref(), Some("udemy"));
+        assert_eq!(info.content_type.as_deref(), Some("course"));
+
+        let direct = detect_platform("https://cdn.hotmart.com/files/slides.pdf".into())
+            .await
+            .unwrap();
+        assert_eq!(direct.platform, "direct_file");
+    }
+}
+
 #[cfg(test)]
 mod move_partial_tests {
     use super::*;
@@ -2289,7 +2376,7 @@ mod playlist_selection_tests {
 
     #[test]
     fn selected_items_stay_in_list_order_whatever_order_they_were_ticked() {
-        let picked = only_selected_items(list(5), &[4, 2]);
+        let picked = only_selected_items(list(5), &[4, 2, 4]).unwrap();
         let urls: Vec<&str> = picked
             .available_qualities
             .iter()
@@ -2299,11 +2386,19 @@ mod playlist_selection_tests {
     }
 
     #[test]
-    fn a_selection_that_matches_nothing_keeps_the_whole_list() {
-        assert_eq!(
-            only_selected_items(list(3), &[9]).available_qualities.len(),
-            3
-        );
+    fn invalid_or_stale_selection_never_downloads_unselected_items() {
+        for selected in [&[][..], &[0], &[9], &[1, 9]] {
+            assert!(only_selected_items(list(3), selected).is_err());
+        }
+    }
+
+    #[test]
+    fn large_playlist_keeps_all_requested_items() {
+        let selected: Vec<_> = (1..=60).filter(|&n| n != 15).collect();
+        let picked = only_selected_items(list(60), &selected).unwrap();
+        assert_eq!(picked.available_qualities.len(), 59);
+        assert_eq!(picked.available_qualities[14].url, "u16");
+        assert_eq!(picked.available_qualities[58].url, "u60");
     }
 
     #[test]

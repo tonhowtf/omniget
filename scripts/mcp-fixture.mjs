@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import process from 'node:process';
 
@@ -28,6 +29,7 @@ const opts = {
 };
 
 const SERVER_INFO = { name: 'mcp-fixture', version: '1.0.0' };
+const MAX_DELAY_MS = 60_000;
 
 const TOOLS = [
   {
@@ -53,7 +55,7 @@ const TOOLS = [
     description: 'Answer after a delay, to exercise timeouts and cancellation.',
     inputSchema: {
       type: 'object',
-      properties: { ms: { type: 'integer' } },
+      properties: { ms: { type: 'integer', minimum: 0, maximum: MAX_DELAY_MS } },
       required: [],
     },
   },
@@ -89,7 +91,7 @@ const TOOLS = [
 
 let lastHeaders = {};
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, Math.min(MAX_DELAY_MS, Math.max(0, ms))));
 
 let handled = 0;
 
@@ -108,9 +110,14 @@ async function callTool(name, args) {
       const sum = Number(a.a ?? 0) + Number(a.b ?? 0);
       return textResult(String(sum), { sum });
     }
-    case 'slow':
-      await sleep(Number(a.ms ?? opts.slowMs));
+    case 'slow': {
+      const delay = Number(a.ms ?? opts.slowMs);
+      if (!Number.isSafeInteger(delay) || delay < 0 || delay > MAX_DELAY_MS) {
+        return { content: [{ type: 'text', text: 'Invalid delay' }], isError: true };
+      }
+      await sleep(delay);
       return textResult('done', { done: true });
+    }
     case 'fail':
       return { content: [{ type: 'text', text: 'tool failed on purpose' }], isError: true };
     case 'big': {
@@ -215,7 +222,7 @@ function runStdio() {
 const sessions = new Map();
 
 function newSessionId() {
-  return `fixture-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+  return `fixture-${randomUUID()}`;
 }
 
 function sseFrame(data, event, id) {

@@ -329,7 +329,13 @@ pub(crate) fn youtube_flaky(f: &Failure) -> bool {
     ["this video is not available", "requested format is not available", "no video formats found", "page needs to be reloaded", "video unavailable"].iter().any(|k| r.contains(k))
 }
 
+fn media_args(raw: &str) -> Result<[String; 2]> {
+    let target = crate::net::media_url(raw, true)?;
+    Ok(["--".into(), target.to_string()])
+}
+
 async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String>, item: Option<u32>, extra: &[String], auth: Option<&Auth>) -> std::result::Result<Value, Failure> {
+    let target = media_args(url).map_err(|_| Failure::new(ErrorCode::Unsupported, tr!("链接不完整"), "Invalid media URL"))?;
     // 登录状态：临时 cookies 文件只给这一次的 yt-dlp 用，这个函数返回（或者被取消）时 `_cookies` 被丢掉，文件就删了
     let (auth_args, _cookies) = match auth {
         Some(a) => a.ytdlp().map_err(|e| errors::from_anyhow(&e, url))?,
@@ -353,7 +359,7 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     for (k, v) in headers {
         c.arg("--add-headers").arg(format!("{k}:{v}"));
     }
-    c.args(auth_args).args(extra).arg(url);
+    c.args(auth_args).args(extra).args(target);
     let r = crate::tools::run_full(c, PROBE_TIMEOUT).await?;
     // 报错进任务记录、错误原文、AI 助手之前，先把 cookie 的值抹掉
     let stderr = match auth {
@@ -818,8 +824,12 @@ async fn direct_not_media(http: &reqwest::Client, url: &str, v: &Value) -> Optio
     if matches!(crate::detect::media_kind_of_ext(ext), "video" | "audio" | "image") {
         return None;
     }
-    let target = v.get("url").and_then(Value::as_str).unwrap_or(url);
-    let mut req = http.get(target).header("Range", "bytes=0-63").timeout(Duration::from_secs(15));
+    let base = crate::net::media_url(url, true).ok()?;
+    let target = crate::net::media_url(v.get("url").and_then(Value::as_str).unwrap_or(url), true).ok()?;
+    if !crate::net::linked_media(&base, &target) {
+        return None;
+    }
+    let mut req = http.get(target.clone()).header("Range", "bytes=0-63").timeout(Duration::from_secs(15));
     for (k, x) in headers_of(v) {
         if !k.eq_ignore_ascii_case("accept-encoding") {
             req = req.header(k, x);
@@ -838,7 +848,7 @@ async fn direct_not_media(http: &reqwest::Client, url: &str, v: &Value) -> Optio
     b.truncate(64);
     let Magic::Not(what) = magic(&b) else { return None };
     let kind = kind_label(what);
-    let raw = format!("generic direct link is not media ({kind}, ext={ext}): {target}");
+    let raw = format!("generic direct link is not media ({kind}, ext={ext})");
     // 失效的短链接（b23.tv 不跳转，回一段「啥都木有」的 JSON）
     let short = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).is_some_and(|h| ["b23.tv", "v.douyin.com", "xhslink.com", "t.co", "bit.ly", "fb.watch", "vm.tiktok.com"].contains(&h.as_str()));
     Some(if short { Failure::new(ErrorCode::Unavailable, tr!("这个短链接已经失效了"), raw) } else { Failure::new(ErrorCode::NoMedia, tr!("这个链接是一个文件（{kind}），不是视频或音频", kind = kind), raw) })
@@ -1196,7 +1206,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     c.args(&args).args(auth_args);
     match info_json {
         Some(p) => c.arg("--load-info-json").arg(p),
-        None => c.arg(url),
+        None => c.args(media_args(url)?),
     };
     c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     // 暂停、取消时整个 future 被丢掉：yt-dlp 和它启动的 ffmpeg、aria2c 一起结束（tools::Proc）
@@ -1390,6 +1400,13 @@ pub fn default_name(info: &MediaInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_input_is_a_single_positional_url() {
+        assert!(media_args("not-a-link").is_err());
+        let url = "https://media.example/watch?a=1&b=2";
+        assert_eq!(media_args(url).unwrap(), ["--", url]);
+    }
     #[test]
     fn parses_progress() {
         let l = "CAPTAE|P|downloading|1048576|10485760|NA|137";

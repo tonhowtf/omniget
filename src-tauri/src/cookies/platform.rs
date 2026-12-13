@@ -17,6 +17,9 @@ pub enum PlatformKind {
     Reddit,
     Pinterest,
     Bluesky,
+    Udemy,
+    Hotmart,
+    Course,
     Generic,
 }
 
@@ -37,6 +40,9 @@ impl PlatformKind {
             PlatformKind::Reddit => "reddit",
             PlatformKind::Pinterest => "pinterest",
             PlatformKind::Bluesky => "bluesky",
+            PlatformKind::Udemy => "udemy",
+            PlatformKind::Hotmart => "hotmart",
+            PlatformKind::Course => "course",
             PlatformKind::Generic => "generic",
         }
     }
@@ -61,6 +67,22 @@ impl PlatformKind {
             "reddit.com" => PlatformKind::Reddit,
             "pinterest.com" => PlatformKind::Pinterest,
             "bsky.app" | "bsky.social" => PlatformKind::Bluesky,
+            "udemy.com" => PlatformKind::Udemy,
+            "hotmart.com" => PlatformKind::Hotmart,
+            "courseflix.net"
+            | "branas.io"
+            | "100tasks.com"
+            | "entregadigital.app.br"
+            | "fisicacomrenatobrito.com.br"
+            | "ggcheckout.com"
+            | "tle-eliminators.com"
+            | "teachable.com"
+            | "thinkific.com"
+            | "kajabi.com"
+            | "mykajabi.com"
+            | "skool.com"
+            | "rocketseat.com.br"
+            | "coursera.org" => PlatformKind::Course,
             _ => PlatformKind::Generic,
         }
     }
@@ -148,5 +170,29 @@ mod tests {
     #[test]
     fn root_handles_leading_dot() {
         assert_eq!(root_domain_of(".youtube.com"), "youtube.com");
+    }
+
+    #[test]
+    fn course_platforms_map_explicitly() {
+        assert_eq!(PlatformKind::from_domain("udemy.com"), PlatformKind::Udemy);
+        assert_eq!(
+            PlatformKind::from_domain("acme.udemy.com"),
+            PlatformKind::Udemy
+        );
+        assert_eq!(
+            PlatformKind::from_domain("consumer.hotmart.com"),
+            PlatformKind::Hotmart
+        );
+        assert_eq!(
+            PlatformKind::from_domain("www.courseflix.net"),
+            PlatformKind::Course
+        );
+        assert_eq!(
+            PlatformKind::from_domain("app.rocketseat.com.br"),
+            PlatformKind::Course
+        );
+        assert_eq!(PlatformKind::Udemy.as_str(), "udemy");
+        assert_eq!(PlatformKind::Hotmart.as_str(), "hotmart");
+        assert_eq!(PlatformKind::Course.as_str(), "course");
     }
 }

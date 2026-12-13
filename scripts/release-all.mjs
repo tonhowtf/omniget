@@ -96,7 +96,10 @@ function releaseLocal(target, extra = [], env = process.env) {
 function linux(platform, target) {
   const image = `omniget-release-linux-${platform.split("/")[1]}`;
   run("docker", ["build", "--platform", platform, "-t", image, "-f", join(root, "scripts", "release", "linux.Dockerfile"), join(root, "scripts", "release")]);
-  const ref = capture("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`]) ? tag : "HEAD";
+  const tagged = capture("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`]);
+  const head = capture("git", ["rev-parse", "--verify", "HEAD"]);
+  if (!head || (tagged && tagged !== head)) fail("Linux and native builds must use the same commit");
+  const ref = tagged ?? "HEAD";
   if (ref === "HEAD") console.warn(`warning: no tag ${tag}; building HEAD`);
   const inDir = join(workDir, image);
   mkdirSync(inDir, { recursive: true });
@@ -141,6 +144,15 @@ function xwinEnv(target) {
 function finalize() {
   if (!existsSync(outDir)) fail(`${outDir} does not exist`);
   const files = readdirSync(outDir).filter((f) => f.includes(version));
+  const bundle = "omniget-mcp.mcpb";
+  const record = "server.json";
+  if (existsSync(join(outDir, bundle)) || existsSync(join(outDir, record))) {
+    const registry = JSON.parse(readFileSync(join(outDir, record), "utf8"));
+    const entry = registry.packages.find((pkg) => pkg.registryType === "mcpb");
+    const digest = capture("shasum", ["-a", "256", bundle], { cwd: outDir })?.split(" ")[0];
+    if (!digest || registry.version !== version || entry?.fileSha256 !== digest) fail("Invalid MCPB metadata");
+    files.push(bundle, record);
+  }
   console.log(`${outDir}:\n  ${files.sort().join("\n  ")}`);
   run(process.execPath, [join(root, "scripts", "make-latest-json.mjs"), outDir, ...(notes ? ["--notes", notes] : [])]);
   const sums = capture("shasum", ["-a", "256", ...files.filter((f) => !f.endsWith(".sig")).sort()], { cwd: outDir });

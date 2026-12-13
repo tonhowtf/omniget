@@ -1099,10 +1099,7 @@ mod tests {
         let snap = repo.snapshot();
         assert_eq!(snap.status, LoadStatus::Absent);
         assert_eq!(snap.revision, 0);
-        assert_eq!(
-            snap.settings.appearance.preset.as_deref(),
-            Some("omniget-desktop")
-        );
+        assert_eq!(snap.settings.appearance.preset.as_deref(), Some("omniget"));
         assert!(!dir.path().join(SETTINGS_FILE).exists());
     }
 
@@ -1245,7 +1242,7 @@ mod tests {
         assert_eq!(repo.revision(), 8);
         let s = repo.settings();
         assert_eq!(s.appearance.migration_version, 1);
-        assert_eq!(s.appearance.preset.as_deref(), Some("amber-slate"));
+        assert_eq!(s.appearance.preset.as_deref(), Some("omniget"));
         assert_eq!(s.appearance.legacy_theme.as_deref(), Some("dark"));
         let backups = recovery_files(dir.path());
         assert_eq!(backups.len(), 1);
@@ -1313,7 +1310,7 @@ mod tests {
         assert_eq!(commit.revision, 1);
         assert_eq!(
             repo.settings().appearance.preset.as_deref(),
-            Some("omniget-desktop")
+            Some("omniget")
         );
         let backups = recovery_files(dir.path());
         let backup: Value = serde_json::from_slice(&fs::read(&backups[0]).unwrap()).unwrap();

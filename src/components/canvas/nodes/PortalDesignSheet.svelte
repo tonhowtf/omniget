@@ -24,6 +24,7 @@
   let sending = $state(false);
   let error = $state("");
   let showHtml = $state(false);
+  let sheet: HTMLDialogElement;
 
   const img = $derived.by(() => {
     if (!event.screenshotPath) return "";
@@ -75,7 +76,7 @@
         attachments: files,
       });
       onsent?.(r.deliveredTo.name);
-      onclose();
+      if (sheet?.open) onclose();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -83,10 +84,29 @@
     }
   }
 
+  function openSheet(dialog: HTMLDialogElement) {
+    const portal = toBody(dialog);
+    dialog.showModal();
+    dialog.addEventListener("keydown", onKey);
+    return {
+      destroy() {
+        dialog.removeEventListener("keydown", onKey);
+        dialog.close();
+        portal.destroy();
+      },
+    };
+  }
+
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onclose();
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.key === "Tab") {
+      const controls = sheet.querySelectorAll<HTMLElement>("button:enabled, textarea:enabled, select:enabled");
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (document.activeElement === sheet || document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void send();
@@ -94,9 +114,17 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="scrim" use:toBody data-canvas-chrome onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={onKey}>
-  <div class="sheet" role="dialog" aria-modal="true" aria-label={$t("canvas.portal.design.title", { default: "Ask about this selection" })}>
+<dialog
+  bind:this={sheet}
+  use:openSheet
+  class="scrim"
+  data-canvas-chrome
+  aria-modal="true"
+  aria-label={$t("canvas.portal.design.title", { default: "Ask about this selection" })}
+  onclick={(e) => e.target === e.currentTarget && onclose()}
+  oncancel={(e) => { e.preventDefault(); onclose(); }}
+>
+  <div class="sheet">
     <h3>{$t("canvas.portal.design.title", { default: "Ask about this selection" })}</h3>
     {#if img}
       <img class="crop" src={img} alt={event.pick?.selector ?? ""} />
@@ -116,6 +144,7 @@
       bind:value={comment}
       rows="3"
       autofocus
+      aria-label={$t("canvas.portal.design.comment", { default: "What should change here?" })}
       placeholder={$t("canvas.portal.design.comment", { default: "What should change here?" })}
       onpaste={onPaste}
     ></textarea>
@@ -153,15 +182,18 @@
       </button>
     </div>
   </div>
-</div>
+</dialog>
 
 <style>
   .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    display: grid;
-    place-items: center;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: visible;
+  }
+  .scrim::backdrop {
     background: rgb(0 0 0 / 0.3);
   }
   .sheet {
@@ -297,5 +329,9 @@
   .actions .ghost {
     display: inline-grid;
     place-items: center;
+  }
+  .sheet :is(button, textarea, select):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 </style>

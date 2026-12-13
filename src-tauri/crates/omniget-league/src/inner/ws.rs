@@ -138,8 +138,11 @@ async fn run_session(client: &LcuClient) -> Result<(), String> {
             .parse()
             .map_err(|_| "bad auth header".to_string())?,
     );
+    let ca = native_tls::Certificate::from_pem(super::RIOT_CA)
+        .map_err(|e| format!("invalid Riot CA: {e}"))?;
     let tls = native_tls::TlsConnector::builder()
-        .danger_accept_invalid_certs(true)
+        .disable_built_in_roots(true)
+        .add_root_certificate(ca)
         .build()
         .map_err(|e| format!("tls setup failed: {}", e))?;
     let (stream, _) = tokio_tungstenite::connect_async_tls_with_config(

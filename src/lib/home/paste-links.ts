@@ -1,6 +1,7 @@
 import { isUrl } from "./omnibox-controller";
 
 const HTTP_LINK = /https?:\/\/[^\s,;|<>"'`，。；、！？）】》」』]+/gi;
+const LOCAL_TORRENT_PATH = /^(?:\/|[a-z]:[\\/]|\\\\).*\.torrent$/i;
 const TRAILING = /[.,;:!?]+$/;
 
 const TRACKING_ANYWHERE = /^(utm_[a-z_]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|mc_eid|yclid|igsh|igshid|_hsenc|_hsmi|mkt_tok)$/i;
@@ -88,15 +89,22 @@ export function linksFromPaste(text: string): string[] {
     seen.add(key);
     out.push(link);
   };
-  for (const token of text.split(/\s+/)) {
-    if (!token) continue;
-    if (/^https?:\/\//i.test(token) || token.includes("http")) {
-      for (const match of token.matchAll(HTTP_LINK)) {
-        const link = cleanLink(trimToken(match[0]));
-        if (parse(link)) add(link, linkKey(link));
+  for (const line of text.split(/[\r\n]+/)) {
+    const path = line.trim();
+    if (LOCAL_TORRENT_PATH.test(path) && !/\.torrent\s+|\s(?:https?:\/\/|magnet:|p2p:)/i.test(path)) {
+      add(path, path);
+      continue;
+    }
+    for (const token of line.split(/\s+/)) {
+      if (!token) continue;
+      if (/^https?:\/\//i.test(token) || token.includes("http")) {
+        for (const match of token.matchAll(HTTP_LINK)) {
+          const link = cleanLink(trimToken(match[0]));
+          if (parse(link)) add(link, linkKey(link));
+        }
+      } else if (isUrl(token)) {
+        add(token, token);
       }
-    } else if (isUrl(token)) {
-      add(token, token);
     }
   }
   return out;
@@ -106,5 +114,5 @@ export function singleLinkInShareText(text: string): string | null {
   const trimmed = text.trim();
   if (!/\s/.test(trimmed) && isUrl(trimmed)) return null;
   const links = linksFromPaste(trimmed);
-  return links.length === 1 ? links[0] : null;
+  return links.length === 1 && links[0] !== trimmed ? links[0] : null;
 }

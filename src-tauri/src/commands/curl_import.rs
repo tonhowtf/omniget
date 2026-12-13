@@ -395,6 +395,7 @@ pub async fn curl_command_download(
         filename: None,
         size: None,
         decryption_keys: None,
+        ..Default::default()
     };
     crate::extension_storage::write_extension_metadata(&payload).map_err(|e| e.to_string())?;
     let result =

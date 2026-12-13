@@ -17,9 +17,9 @@ on:
         required: false
         default: ''
       assemble:
-        description: 'Draft the release from this run'
+        description: 'Assemble all targets for signing (draft only with CI updater signing)'
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -29,6 +29,7 @@ permissions:
   contents: read
 
 env:
+  OMNIGET_UPDATER_SIGNING: ${{ vars.UPDATER_SIGNING == 'ci' && 'ci' || 'offline' }}
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
@@ -43,9 +44,18 @@ jobs:
       - id: pick
         env:
           ONLY: ${{ github.event.inputs.only }}
+          TRIAL_REF: ${{ github.event.inputs.ref }}
+          ASSEMBLE: ${{ github.event_name == 'push' || inputs.assemble }}
         run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9_.-]+)?$ ]] || { echo "::error::Expected vX.Y.Z"; exit 1; }
+          if [[ "$ASSEMBLE" == true && ( -n "$TRIAL_REF" || -n "$ONLY" ) ]]; then
+            echo "::error::Only complete tag builds can assemble a draft. Disable assembly for trial builds."
+            exit 1
+          fi
           ALL='[{"name":"mac-arm64","os":"macos-latest","target":"aarch64-apple-darwin"},{"name":"mac-x64","os":"macos-latest","target":"x86_64-apple-darwin"},{"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},{"name":"windows-x64","os":"windows-latest","target":"x86_64-pc-windows-msvc"}]'
           M=$(jq -c --arg only "$ONLY" '{include: (if $only == "" then . else map(select(.name as $n | ($only | split(",") | map(gsub(" "; "")) | index($n)))) end)}' <<< "$ALL")
+          jq -e '.include | length > 0' <<< "$M" > /dev/null
           echo "matrix=$M" >> "$GITHUB_OUTPUT"
           echo "$M"
 
@@ -91,13 +101,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev patchelf xdg-utils rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev patchelf xdg-utils rpm binutils zsync
 
       - name: zip (Windows CLI archive)
         if: runner.os == 'Windows'
         run: choco install zip -y --no-progress
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
 
@@ -135,7 +145,11 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" > /dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          keychains=("$KC")
+          while IFS= read -r path; do
+            if [[ -n "$path" && "$path" != "$KC" ]]; then keychains+=("$path"); fi
+          done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"([^"]+)"[[:space:]]*$/\1/')
+          security list-keychains -d user -s "${keychains[@]}"
           security find-identity -v -p codesigning "$KC" | tail -1
 
       - name: Build, sign and collect
@@ -233,6 +247,16 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: node scripts/release-local.mjs --target ${{ matrix.target }} --cli --out dist-release --stage collect
 
+      - name: Preserve the checksum produced by each CLI build
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          cd "dist-release/$TAG"
+          grep '  omniget-cli-' SHA256SUMS > "cli-$PLATFORM.sha256"
+          test "$(wc -l < "cli-$PLATFORM.sha256")" -eq 1
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.name }}
@@ -250,9 +274,12 @@ jobs:
         with:
           ref: ${{ github.event.inputs.ref || env.TAG }}
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
+
+      - name: Check the release version and notes
+        run: node scripts/check-release.mjs "$TAG"
 
       - name: Package Chrome extension
         run: |
@@ -267,8 +294,42 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  assemble:
+  mcpb:
     needs: [build, extension]
+    if: github.event_name == 'push' || github.event.inputs.assemble == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: inputs
+          merge-multiple: true
+
+      - name: Verify the four adapters and assemble the desktop extension
+        run: |
+          set -euo pipefail
+          cat inputs/cli-*.sha256 > inputs/SHA256SUMS
+          node scripts/package-mcpb.mjs inputs package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-mcpb
+          path: package/*
+          if-no-files-found: error
+          retention-days: 30
+
+  assemble:
+    needs: [build, extension, mcpb]
     if: github.event_name == 'push' || github.event.inputs.assemble == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -286,40 +347,80 @@ jobs:
           path: out
           merge-multiple: true
 
-      - name: SHA256SUMS and latest.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - name: Check complete release inventory and SHA256SUMS
+        run: |
+          set -euo pipefail
+          (
+            cd out
+            sha256sum --check cli-*.sha256
+            rm cli-*.sha256
+            test "$(sha256sum omniget-mcp.mcpb | cut -d' ' -f1)" = "$(jq -er '.packages[] | select(.registryType == "mcpb").fileSha256' server.json)"
+          )
+          node --input-type=module <<'JS'
+          import { requiredReleaseFiles } from './scripts/release/sign-updater.mjs';
+          import { readdirSync, statSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const files = requiredReleaseFiles(process.env.TAG.slice(1));
+          const staged = readdirSync('out');
+          assert.deepEqual(staged.filter(f => !f.endsWith('.sig')).sort(), files.sort());
+          for (const name of files) assert(statSync('out/' + name).size > 0, name);
+          if (process.env.OMNIGET_UPDATER_SIGNING === 'offline') assert.equal(staged.length, files.length);
+          JS
+          (cd out && find . -maxdepth 1 -type f ! -name '*.sig' ! -name latest.json ! -name SHA256SUMS -printf '%f\0' | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/sums")
+          mv "$RUNNER_TEMP/sums" out/SHA256SUMS
+          ls -la out
+
+      - name: Verify signatures and generate the update manifest
+        if: env.OMNIGET_UPDATER_SIGNING == 'ci'
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
           NOTES="$RUNNER_TEMP/notes.txt"
-          node -e '
-            const xml = require("fs").readFileSync("flatpak/wtf.tonho.omniget.metainfo.xml", "utf8");
-            const start = xml.indexOf(`<release version="${process.argv[1]}"`);
-            const entry = start < 0 ? "" : xml.slice(start, xml.indexOf("</release>", start));
-            const text = [...entry.matchAll(/<p>([\s\S]*?)<\/p>/g)].map((m) => m[1].trim()).join("\n\n");
-            const ent = { lt: "<", gt: ">", quot: "\"", apos: "\u0027", amp: "&" };
-            process.stdout.write(text.replace(/&(lt|gt|quot|apos|amp);/g, (_, k) => ent[k]));
-          ' "$VERSION" > "$NOTES"
+          node scripts/check-release.mjs "$TAG" --notes > "$NOTES"
           ARGS=(out --base https://getomniget.com/dl)
-          [ -s "$NOTES" ] && ARGS+=(--notes "$NOTES")
+          test -s "$NOTES"
+          ARGS+=(--notes "$NOTES")
           node scripts/make-latest-json.mjs "${ARGS[@]}"
-          (cd out && sha256sum $(ls | grep -v -e '\.sig$' -e '^latest\.json$' -e '^SHA256SUMS$' | sort) > SHA256SUMS)
-          ls -la out
-          jq '.platforms | keys' out/latest.json
+          jq -e --arg version "$VERSION" '
+            .version == $version and
+            (.platforms | has("darwin-aarch64") and has("darwin-x86_64") and has("windows-x86_64") and has("windows-x86_64-msi") and has("linux-x86_64"))
+          ' out/latest.json > /dev/null
 
       - name: Build provenance for every file in SHA256SUMS
         if: github.repository == 'tonhowtf/omniget'
-        continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: out/SHA256SUMS
 
+      - name: Attest the exact checksum list for local verification
+        if: github.repository == 'tonhowtf/omniget' && env.OMNIGET_UPDATER_SIGNING == 'offline'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/SHA256SUMS
+
+      - name: Preserve verified packages for local updater signing
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: for-signing-${{ env.TAG }}
+          path: out/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Draft release with every file
+        if: env.OMNIGET_UPDATER_SIGNING == 'ci'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            test "$draft" = true || { echo "::error::Refusing to replace files on a published release"; exit 1; }
             gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --draft --title "OmniGet $TAG" --notes "Build $TAG. Publish with pnpm fetch:release and pnpm mirror on the site repository."
+            gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "OmniGet $TAG" --notes-file "$RUNNER_TEMP/notes.txt"
           fi

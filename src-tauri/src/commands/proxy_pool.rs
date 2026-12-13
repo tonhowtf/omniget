@@ -71,7 +71,11 @@ pub async fn set(
 pub async fn check(ids: Vec<String>, url: Option<String>, limit: usize) -> Result<Value, String> {
     let target = match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
         Some(raw) => {
-            Some(omniget_devtools::devtools::http::checked_url(raw).map_err(|e| e.wire())?)
+            let url = omniget_devtools::devtools::http::checked_url(raw).map_err(|e| e.wire())?;
+            if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+                return Err("Proxy check requires an HTTPS URL without credentials".into());
+            }
+            Some(url)
         }
         None => None,
     };

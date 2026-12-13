@@ -85,10 +85,9 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
 
 pub fn pinned_client_config(pin: &str) -> Result<rustls::ClientConfig, PeerError> {
     let pin = normalize_pin(pin)?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| PeerError::Transport(format!("tls config: {e}")))?
+    let builder = rustls::ClientConfig::builder();
+    let provider = Arc::clone(builder.crypto_provider());
+    let mut cfg = builder
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(PinnedVerifier { pin, provider }))
         .with_no_client_auth();
@@ -269,6 +268,32 @@ mod tests {
             validate_lan_url("ftp://192.168.1.10:21"),
             Err(PeerError::InvalidUrl(_))
         ));
+    }
+
+    #[test]
+    fn pinned_tls_uses_the_shared_ring_defaults() {
+        use rustls::crypto::{ring, CryptoProvider};
+
+        let config = pinned_client_config("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
+        let provider = config.crypto_provider();
+        assert!(Arc::ptr_eq(
+            provider,
+            CryptoProvider::get_default().unwrap()
+        ));
+        assert!(provider
+            .cipher_suites
+            .iter()
+            .map(|s| s.suite())
+            .eq(ring::DEFAULT_CIPHER_SUITES.iter().map(|s| s.suite())));
+        assert!(provider
+            .kx_groups
+            .iter()
+            .map(|g| g.name())
+            .eq(ring::DEFAULT_KX_GROUPS.iter().map(|g| g.name())));
+        assert_eq!(
+            config.alpn_protocols,
+            [b"h2".to_vec(), b"http/1.1".to_vec()]
+        );
     }
 
     #[test]

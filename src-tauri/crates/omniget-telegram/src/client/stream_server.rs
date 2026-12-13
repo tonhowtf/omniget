@@ -421,6 +421,15 @@ fn safe_name(s: &str) -> bool {
         && !s.contains("..")
 }
 
+fn remux_chat_type(value: &str) -> Option<&'static str> {
+    match value {
+        "private" => Some("private"),
+        "group" => Some("group"),
+        "channel" => Some("channel"),
+        _ => None,
+    }
+}
+
 async fn video_codec(input: &str) -> String {
     let out = omniget_core::core::process::command("ffprobe")
         .args([
@@ -432,6 +441,7 @@ async fn video_codec(input: &str) -> String {
             "stream=codec_name",
             "-of",
             "csv=p=0",
+            "-i",
         ])
         .arg(input)
         .stdin(std::process::Stdio::null())
@@ -585,9 +595,9 @@ async fn handle_remux(
     if q.token.as_deref() != Some(state.token.as_str()) {
         return plain(StatusCode::FORBIDDEN, "invalid token");
     }
-    if !safe_name(&chat_type) {
+    let Some(chat_type) = remux_chat_type(&chat_type) else {
         return plain(StatusCode::BAD_REQUEST, "bad chat type");
-    }
+    };
     let mode = match q.mode.as_deref() {
         Some("copy") => "copy",
         Some("transcode") => "transcode",
@@ -721,4 +731,18 @@ pub fn needs_remux(file_name: &str, mime: &str) -> bool {
         mime,
         "video/x-matroska" | "video/x-msvideo" | "video/webm" | "video/x-flv" | "video/x-ms-wmv"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remux_chat_type;
+
+    #[test]
+    fn remux_accepts_only_supported_peer_types() {
+        for kind in ["private", "group", "channel"] {
+            assert_eq!(remux_chat_type(kind), Some(kind));
+        }
+        assert_eq!(remux_chat_type("other"), None);
+        assert_eq!(remux_chat_type(""), None);
+    }
 }

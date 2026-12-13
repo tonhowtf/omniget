@@ -5,6 +5,7 @@
     countDrm,
     countModules,
     findThumbnail,
+    isLazyCourseCard,
     platformVisual,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
@@ -28,6 +29,7 @@
   let visual = $derived(platformVisual(connectorId || course.title));
   let cover = $derived(findThumbnail(course));
   let imgFailed = $state(false);
+  let lazy = $derived(isLazyCourseCard(course));
   let lessonCount = $derived(collectDownloadable(course).length);
   let moduleCount = $derived(countModules(course));
   let drmCount = $derived(countDrm(course));
@@ -73,9 +75,17 @@
         {/if}
 
         <div class="cover-badges">
-          <span class="badge-glass">
-            {$t("global_dl.items_count", { count: lessonCount })}
-          </span>
+          {#if lazy}
+            {#if course.note}
+              <span class="badge-overlay">{course.note}</span>
+            {:else}
+              <span class="badge-overlay">{$t("global_dl.open_course_badge")}</span>
+            {/if}
+          {:else}
+            <span class="badge-overlay">
+              {$t("global_dl.items_count", { count: lessonCount })}
+            </span>
+          {/if}
           {#if drmCount > 0}
             <span class="badge-drm" title={$t("global_dl.drm_tooltip") as string}>
               {$t("global_dl.drm")} · {drmCount}
@@ -90,38 +100,49 @@
         <h3 title={course.title}>{course.title}</h3>
       </button>
 
-      {#if moduleCount > 0 || course.note}
+      {#if moduleCount > 0 || (course.note && !lazy)}
         <p class="meta">
           {#if moduleCount > 0}
             <span>{$t("global_dl.modules_count", { count: moduleCount })}</span>
           {/if}
-          {#if course.note}
+          {#if course.note && !lazy}
             <span>{course.note}</span>
           {/if}
         </p>
       {/if}
 
       <div class="actions">
-        <button
-          type="button"
-          class="btn btn-primary btn-sm action-main"
-          onclick={() => onDownload(course)}
-          disabled={busy || lessonCount === 0}
-        >
-          <svg class="btn-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8 2.5v7.5" />
-            <path d="M4.75 7.25L8 10.5l3.25-3.25" />
-            <path d="M3 13h10" />
-          </svg>
-          {$t("global_dl.download")}
-        </button>
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          onclick={() => onInspect(course)}
-        >
-          {$t("global_dl.lessons_button")}
-        </button>
+        {#if lazy}
+          <button
+            type="button"
+            class="btn btn-primary btn-sm action-main"
+            onclick={() => onInspect(course)}
+            disabled={busy}
+          >
+            {$t("global_dl.open_course")}
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-primary btn-sm action-main"
+            onclick={() => onDownload(course)}
+            disabled={busy || lessonCount === 0}
+          >
+            <svg class="btn-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.5v7.5" />
+              <path d="M4.75 7.25L8 10.5l3.25-3.25" />
+              <path d="M3 13h10" />
+            </svg>
+            {$t("global_dl.download")}
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick={() => onInspect(course)}
+          >
+            {$t("global_dl.lessons_button")}
+          </button>
+        {/if}
       </div>
     </div>
   </article>
@@ -151,7 +172,7 @@
     aspect-ratio: 16 / 9;
     width: 100%;
     overflow: hidden;
-    border-bottom: var(--hairline, 1px) solid var(--content-border);
+    border-block-end: var(--hairline, 1px) solid var(--content-border);
   }
 
   .cover img {
@@ -159,11 +180,17 @@
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: transform 240ms var(--ease-out, ease-out);
+    transition: transform var(--duration-base, 200ms) var(--ease-out, ease-out);
   }
 
-  .course-card:hover .cover img {
-    transform: scale(1.03);
+  @media (hover: hover) {
+    .course-card:hover .cover img {
+      transform: scale(1.03);
+    }
+
+    .course-card:hover .cover-emblem {
+      transform: scale(1.05);
+    }
   }
 
   .cover-art {
@@ -185,16 +212,12 @@
 
   .cover-emblem {
     position: relative;
-    transition: transform 220ms var(--ease-out, ease-out);
-  }
-
-  .course-card:hover .cover-emblem {
-    transform: scale(1.06);
+    transition: transform var(--duration-base, 200ms) var(--ease-out, ease-out);
   }
 
   .cover-corner-logo {
     position: absolute;
-    top: 8px;
+    inset-block-start: 8px;
     inset-inline-start: 8px;
     z-index: 2;
   }
@@ -202,15 +225,14 @@
   .cover-scrim {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.45) 0%, transparent 55%);
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.48) 0%, transparent 55%);
     pointer-events: none;
   }
 
   .cover-badges {
     position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 8px;
+    inset-inline: 10px;
+    inset-block-end: 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -218,25 +240,24 @@
     pointer-events: none;
   }
 
-  .badge-glass,
+  .badge-overlay,
   .badge-drm {
     font-size: var(--text-xs);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     padding: 2px 8px;
     border-radius: var(--radius-full);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
   }
 
-  .badge-glass {
-    background: rgba(16, 18, 23, 0.72);
-    color: #f3f4f6;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+  .badge-overlay {
+    background: rgba(16, 18, 23, 0.84);
+    color: rgb(243 244 246);
+    border: 1px solid rgba(255, 255, 255, 0.16);
   }
 
   .badge-drm {
-    background: color-mix(in srgb, var(--error) 84%, black);
-    color: #fff;
+    background: color-mix(in srgb, var(--error) 86%, black);
+    color: rgb(255 255 255);
   }
 
   .body {
@@ -284,8 +305,8 @@
   .actions {
     display: flex;
     gap: var(--space-2);
-    margin-top: auto;
-    padding-top: var(--space-1);
+    margin-block-start: auto;
+    padding-block-start: var(--space-1);
   }
 
   .action-main {

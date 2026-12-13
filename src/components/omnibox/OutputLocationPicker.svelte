@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
@@ -15,8 +16,47 @@
   let mutating = $state(false);
   let pendingWrites = 0;
   let writeChain: Promise<void> = Promise.resolve();
+  let picker: HTMLDivElement;
+  let trigger: HTMLButtonElement;
 
+  function closeMenu() {
+    isDropdownOpen = false;
+    trigger.focus();
+  }
 
+  function dismissOutside(event: Event) {
+    if (isDropdownOpen && event.target instanceof Node && !picker.contains(event.target)) isDropdownOpen = false;
+  }
+
+  async function openMenu(last = false) {
+    isDropdownOpen = true;
+    await tick();
+    if (!isDropdownOpen || !picker?.isConnected) return;
+    const buttons = picker.querySelectorAll<HTMLButtonElement>(".location-picker-option:enabled");
+    (last ? buttons[buttons.length - 1] : picker.querySelector<HTMLButtonElement>(".active") ?? buttons[0])?.focus();
+  }
+
+  function navigate(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || !(event.target instanceof Element) || !picker.contains(event.target)) return;
+    if (event.key === "Escape" && isDropdownOpen) {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    if (!isDropdownOpen && !event.key.startsWith("Arrow")) return;
+    event.preventDefault();
+    if (!isDropdownOpen || event.target === trigger) {
+      void openMenu(event.key === "ArrowUp" || event.key === "End");
+      return;
+    }
+    const options = Array.from(picker.querySelectorAll<HTMLButtonElement>(".location-picker-option:enabled"));
+    const row = event.target.closest("li");
+    const index = options.findIndex((option) => row?.contains(option));
+    const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+    options[next]?.focus();
+  }
 
   function enqueueSavedDirsUpdate(mutator: (dirs: string[]) => string[]) {
     pendingWrites += 1;
@@ -39,7 +79,7 @@
   }
 
   async function handleBrowse() {
-    isDropdownOpen = false;
+    closeMenu();
     const picked = await open({
       directory: true,
       title: $t("settings.download.choose_folder"),
@@ -57,11 +97,15 @@
 
   function pickDir(path: string) {
     selectedOutputDir = path;
-    isDropdownOpen = false;
+    closeMenu();
   }
 
   async function removeDir(e: MouseEvent, path: string) {
     e.stopPropagation();
+    const row = (e.currentTarget as HTMLElement).closest("li");
+    const next = row?.nextElementSibling?.querySelector<HTMLButtonElement>(".location-picker-option:not(.browse-btn)")
+      ?? row?.previousElementSibling?.querySelector<HTMLButtonElement>(".location-picker-option");
+    next?.focus();
     if (selectedOutputDir === path) {
       selectedOutputDir = defaultDir;
     }
@@ -69,58 +113,58 @@
   }
 </script>
 
-<div class="location-picker">
+<svelte:window onkeydown={navigate} onpointerdown={dismissOutside} onfocusin={dismissOutside} />
+
+<div class="location-picker" bind:this={picker}>
   <button
     type="button"
     class="location-picker-trigger"
-    onclick={() => { isDropdownOpen = !isDropdownOpen; }}
-    aria-haspopup="listbox"
+    bind:this={trigger}
+    onclick={() => isDropdownOpen ? closeMenu() : void openMenu()}
     aria-expanded={isDropdownOpen}
   >
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
     </svg>
     <span class="location-picker-label">{$t('settings.download.section_output')}:</span>
-    <span class="location-picker-value" title={selectedOutputDir}>{selectedOutputDir || defaultDir}</span>
+    <span class="location-picker-value" dir="ltr" title={selectedOutputDir || defaultDir}>{selectedOutputDir || defaultDir}</span>
     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <polyline points="6 9 12 15 18 9" />
     </svg>
   </button>
 
   {#if isDropdownOpen}
-    <ul class="location-picker-menu" role="listbox">
+    <ul class="location-picker-menu" aria-label={$t('settings.download.section_output')}>
       <li class="location-picker-item-wrapper">
         <button
           type="button"
           class="location-picker-option"
           class:active={selectedOutputDir === defaultDir || !selectedOutputDir}
-          role="option"
-          aria-selected={selectedOutputDir === defaultDir}
+          aria-pressed={selectedOutputDir === defaultDir || !selectedOutputDir}
           onclick={() => pickDir(defaultDir)}
         >
           <span class="location-picker-option-alias">{$t('settings.download.default_output_dir')}</span>
-          <span class="location-picker-option-meta" title={defaultDir}>{defaultDir}</span>
+          <span class="location-picker-option-meta" dir="ltr" title={defaultDir}>{defaultDir}</span>
         </button>
       </li>
 
-      {#each savedDirs as dir}
+      {#each savedDirs as dir (dir)}
         <li class="location-picker-item-wrapper">
           <button
             type="button"
             class="location-picker-option"
             class:active={selectedOutputDir === dir}
-            role="option"
-            aria-selected={selectedOutputDir === dir}
+            aria-pressed={selectedOutputDir === dir}
             onclick={() => pickDir(dir)}
           >
-            <span class="location-picker-option-meta" title={dir}>{dir}</span>
+            <span class="location-picker-option-meta" dir="ltr" title={dir}>{dir}</span>
           </button>
           <button 
             type="button" 
             class="location-picker-remove" 
             onclick={(e) => removeDir(e, dir)}
             disabled={mutating}
-            aria-label={$t("settings.download.remove_saved_dir")}
+            aria-label={`${$t("settings.download.remove_saved_dir")} ${dir}`}
             title={$t("settings.download.remove_saved_dir")}
             >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -135,8 +179,6 @@
         <button
           type="button"
           class="location-picker-option browse-btn"
-          role="option"
-          aria-selected="false"
           disabled={mutating}
           onclick={handleBrowse}
         >
@@ -169,7 +211,7 @@
     cursor: pointer;
     box-shadow: var(--button-box-shadow);
     width: 100%;
-    text-align: left;
+    text-align: start;
     overflow: hidden;
   }
 
@@ -197,8 +239,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    direction: rtl;
-    text-align: left;
+    text-align: start;
   }
 
   .location-picker-menu {
@@ -236,7 +277,7 @@
     background: transparent;
     border: none;
     border-radius: calc(var(--border-radius) - 4px);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     overflow: hidden;
   }
@@ -261,6 +302,11 @@
     color: var(--danger);
   }
 
+  .location-picker-menu button:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+
   @media (hover: hover) {
     .location-picker-option:hover {
       background: var(--button-hover);
@@ -283,8 +329,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     width: 100%;
-    direction: rtl;
-    text-align: left;
+    text-align: start;
   }
 
   .browse-btn {

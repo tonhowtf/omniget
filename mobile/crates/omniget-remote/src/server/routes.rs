@@ -5,10 +5,10 @@
 //! 要带 `Authorization: Bearer <设备令牌>`：其余全部。
 
 use super::{now_ms, Remote, Session, Shared};
-use crate::proto::{self, code, AddJob, LibQuery, PairReq, SpakeFinish, SpakeStart, SpakeStarted};
+use crate::proto::{self, code, AddJob, LibQuery, PairReq, PhoneHello, SpakeStarted};
 use axum::body::{Body, Bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Extension, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -25,6 +25,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 type St = State<Remote>;
+const MAX_REQUEST_BYTES: usize = 512 * 1024;
 
 /// 已经验过令牌的手机（中间件放进请求里）
 #[derive(Clone)]
@@ -55,6 +56,7 @@ pub fn router(r: Remote) -> Router {
         .merge(authed)
         .fallback(not_allowed)
         .method_not_allowed_fallback(not_allowed)
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(r)
 }
 
@@ -92,16 +94,78 @@ fn fail(e: anyhow::Error) -> Response {
     reply(st, &c, msg)
 }
 
-/// 请求体 → 结构。多了字段、类型不对都拒掉
-fn parse<T: DeserializeOwned>(b: &Bytes) -> Result<T, Response> {
-    serde_json::from_slice(b).map_err(|e| {
-        tracing::debug!("手机发来的请求不对：{e}");
-        bad(tr!("请求的格式不对"))
-    })
+fn valid_text(s: &str, max: usize) -> bool {
+    s.len() <= max && !s.chars().any(char::is_control)
+}
+
+trait RequestBody: DeserializeOwned {
+    fn valid(&self) -> bool {
+        true
+    }
+}
+
+// WHY: Named structs also accept positional arrays unless we require a JSON object.
+fn parse<T: RequestBody>(b: &Bytes) -> Result<T, Response> {
+    let invalid = || bad(tr!("请求的格式不对"));
+    if b.len() > MAX_REQUEST_BYTES || b.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(invalid());
+    }
+    let Json(body) = Json::<T>::from_bytes(b).map_err(|_| invalid())?;
+    body.valid().then_some(body).ok_or_else(invalid)
+}
+
+fn valid_phone(phone: &PhoneHello) -> bool {
+    valid_text(&phone.name, 512) && valid_text(&phone.platform, 512)
+}
+
+impl RequestBody for PairReq {
+    fn valid(&self) -> bool {
+        valid_text(&self.code, 512) && valid_phone(&self.phone)
+    }
+}
+
+// WHY: The shared client types permit additional fields.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpakeStart {
+    msg: String,
+}
+
+impl RequestBody for SpakeStart {
+    fn valid(&self) -> bool {
+        valid_text(&self.msg, 512)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpakeFinish {
+    session: String,
+    confirm: String,
+    #[serde(flatten)]
+    phone: PhoneHello,
+}
+
+impl RequestBody for SpakeFinish {
+    fn valid(&self) -> bool {
+        valid_text(&self.session, 512) && valid_text(&self.confirm, 512) && valid_phone(&self.phone)
+    }
+}
+
+impl RequestBody for AddJob {
+    fn valid(&self) -> bool {
+        valid_text(&self.url, 4096) && [&self.quality, &self.format, &self.preset].into_iter().flatten().all(|s| valid_text(s, 512))
+    }
 }
 
 fn path_id(p: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Result<u64, Response> {
     p.map(|x| x.0).map_err(|_| not_found())
+}
+
+fn remote_media_allowed(r: &Remote, raw: &str) -> bool {
+    let local_only = r.0.opts.bind.is_some_and(|ip| ip.is_loopback());
+    let canonical = omniget_mobile_core::detect::canonical(raw);
+    [raw, &canonical].iter().all(|url| omniget_mobile_core::net::media_url(url, local_only).is_ok())
 }
 
 /// 任务给手机看的样子：去掉电脑上的文件路径、录直播的中间目录、本机的封面文件路径
@@ -299,8 +363,7 @@ async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Respo
         Err(e) => return e,
     };
     let url = a.url.trim();
-    let ok = url.len() <= 4096 && url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-    if !ok {
+    if !remote_media_allowed(&r, url) {
         return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
     }
     let req = AddRequest {
@@ -321,8 +384,17 @@ async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Respo
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActBody {
+    #[serde(deserialize_with = "action_name")]
     action: JobAction,
 }
+
+// WHY: JobAction also supports Serde's externally tagged object syntax. The wire format is a string.
+fn action_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<JobAction, D::Error> {
+    let name = String::deserialize(d)?;
+    JobAction::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
+}
+
+impl RequestBody for ActBody {}
 
 async fn action(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
     let id = match path_id(id) {
@@ -348,6 +420,8 @@ struct VariantBody {
     index: usize,
 }
 
+impl RequestBody for VariantBody {}
+
 /// M3U8 选清晰度（倒计时里换一档）。选好马上开始用 action `pickgo`
 async fn variant(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
     let id = match path_id(id) {
@@ -370,8 +444,34 @@ async fn variant(State(r): St, id: Result<Path<u64>, axum::extract::rejection::P
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntriesBody {
+    #[serde(deserialize_with = "entry_ids")]
     ids: Vec<String>,
 }
+
+fn entry_ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    struct Ids;
+    impl<'de> serde::de::Visitor<'de> for Ids {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a bounded list of entry IDs")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut ids = Vec::new();
+            while let Some(id) = seq.next_element::<String>()? {
+                if ids.len() >= omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize || !valid_text(&id, 1024) {
+                    return Err(serde::de::Error::custom("invalid entry list"));
+                }
+                ids.push(id);
+            }
+            Ok(ids)
+        }
+    }
+    d.deserialize_seq(Ids)
+}
+
+impl RequestBody for EntriesBody {}
 
 /// 播放列表、多视频帖子选条目：每个条目一个新任务（`["all"]` = 全部）
 async fn entries(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, body: Bytes) -> Response {
@@ -398,6 +498,12 @@ struct ProbeBody {
     url: String,
 }
 
+impl RequestBody for ProbeBody {
+    fn valid(&self) -> bool {
+        valid_text(&self.url, 4096)
+    }
+}
+
 /// 读取视频信息（标题、时长、封面、各清晰度大小）。不带任何登录状态
 async fn probe(State(r): St, body: Bytes) -> Response {
     let b: ProbeBody = match parse(&body) {
@@ -405,7 +511,7 @@ async fn probe(State(r): St, body: Bytes) -> Response {
         Err(e) => return e,
     };
     let url = b.url.trim().to_string();
-    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+    if !remote_media_allowed(&r, &url) {
         return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
     }
     let core = &r.0.core;
@@ -420,6 +526,9 @@ async fn probe(State(r): St, body: Bytes) -> Response {
 
 async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejection::QueryRejection>) -> Response {
     let Ok(Query(q)) = q else { return bad(tr!("请求的格式不对")) };
+    if q.days.is_some_and(|n| n < 0 || n.checked_mul(86_400_000).is_none()) {
+        return bad(tr!("请求的格式不对"));
+    }
     let query = omniget_mobile_core::library::Query {
         q: q.q,
         kind: q.kind,
@@ -639,4 +748,49 @@ async fn ws_loop(mut ws: WebSocket, s: Arc<Shared>, p: Phone) {
         }
     }
     s.set_online(&p.id, -1);
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn request_bodies_have_a_bounded_flat_shape() {
+        let valid = Bytes::from_static(br#"{"url":"https://media.example/video"}"#);
+        assert!(parse::<ProbeBody>(&valid).is_ok());
+        for invalid in [
+            r#"[]"#, r#"["media"]"#, r#"{"url":{}}"#, r#"{"url":"media","extra":true}"#, r#"{"url":42}"#,
+            r#"{"url":"one","url":"two"}"#, r#"{"url":"line\nbreak"}"#, r#"{"url":"media"} {}"#,
+        ] {
+            assert!(parse::<ProbeBody>(&Bytes::copy_from_slice(invalid.as_bytes())).is_err());
+        }
+        assert!(parse::<ProbeBody>(&Bytes::from(vec![b' '; MAX_REQUEST_BYTES + 1])).is_err());
+        let entries = parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":["one","two"]}"#)).unwrap();
+        assert_eq!(entries.ids, ["one", "two"]);
+        assert!(parse::<EntriesBody>(&Bytes::from_static(br#"{"ids":[1]}"#)).is_err());
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":["x".repeat(1025)]}).to_string())).is_err());
+        let mut ids = vec!["one"; omniget_mobile_core::engine::ytdlp::MAX_ENTRIES as usize];
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":ids}).to_string())).is_ok());
+        ids.push("one");
+        assert!(parse::<EntriesBody>(&Bytes::from(json!({"ids":ids}).to_string())).is_err());
+    }
+
+    #[test]
+    fn typed_bodies_preserve_defaults_and_reject_unexpected_fields() {
+        let pair = parse::<PairReq>(&Bytes::from_static(br#"{"code":"sample"}"#)).unwrap();
+        assert!(pair.phone.name.is_empty() && pair.phone.platform.is_empty());
+        assert!(parse::<PairReq>(&Bytes::from_static(br#"{"code":"sample","extra":false}"#)).is_err());
+        assert!(parse::<SpakeStart>(&Bytes::from_static(br#"{"msg":"sample","extra":false}"#)).is_err());
+        let finish = parse::<SpakeFinish>(&Bytes::from_static(br#"{"session":"a","confirm":"b","name":"Phone","platform":"ios"}"#)).unwrap();
+        assert_eq!(finish.phone.name, "Phone");
+        assert!(parse::<SpakeFinish>(&Bytes::from_static(br#"{"session":"a","confirm":"b","extra":false}"#)).is_err());
+        let job = parse::<AddJob>(&Bytes::from_static(br#"{"url":"media","quality":null,"format":"MP4"}"#)).unwrap();
+        assert!(!job.audio_only && job.quality.is_none());
+        assert_eq!(job.format.as_deref(), Some("MP4"));
+        assert!(parse::<AddJob>(&Bytes::from(json!({"url":"media","preset":"x".repeat(513)}).to_string())).is_err());
+        assert_eq!(parse::<VariantBody>(&Bytes::from_static(br#"{"index":2}"#)).unwrap().index, 2);
+        assert!(parse::<VariantBody>(&Bytes::from_static(br#"{"index":-1}"#)).is_err());
+        assert_eq!(parse::<ActBody>(&Bytes::from_static(br#"{"action":"pause"}"#)).unwrap().action, JobAction::Pause);
+        assert!(parse::<ActBody>(&Bytes::from_static(br#"{"action":{"pause":null}}"#)).is_err());
+    }
 }

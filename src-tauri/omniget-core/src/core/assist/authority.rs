@@ -35,10 +35,9 @@ pub fn external(conversation: &str) -> bool {
 }
 pub fn agent_revision(agent: &crate::core::llm::agent::AgentDef) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(agent).map_err(|_| "INVALID_EXECUTOR")?)
-    ))
+    Ok(hex::encode(Sha256::digest(
+        serde_json::to_vec(agent).map_err(|_| "INVALID_EXECUTOR")?,
+    )))
 }
 pub fn execution_active(db: &AssistDb, conversation: &str, bot: &str) -> Result<(), String> {
     let active:bool=db.with(|c|c.query_row("SELECT EXISTS(SELECT 1 FROM external_executions e JOIN external_grants g ON g.id=e.grant_id JOIN missions_missions m ON m.id=e.mission WHERE e.conversation=?1 AND e.bot=?2 AND g.revoked=0 AND m.principal=g.principal AND m.state IN ('running','verifying'))",params![conversation,bot],|r|r.get(0)))?;

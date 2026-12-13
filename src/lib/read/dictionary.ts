@@ -1,7 +1,7 @@
 import { escapeHtml } from "$lib/markdown";
+import { readMarkup } from "$lib/text-markup";
 
 const ALLOWED = new Set(["p", "i", "b", "ol", "ul", "li", "em", "strong"]);
-const TAG_OR_BRACKET = /<(\/?)([a-z][a-z0-9]*)\b(?:"[^"]*"|'[^']*'|[^>"'])*>|</gi;
 
 type DictionaryEntry = {
   partOfSpeech?: unknown;
@@ -9,14 +9,11 @@ type DictionaryEntry = {
 };
 
 export function plainDefinitionHtml(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(TAG_OR_BRACKET, (_whole, slash: string | undefined, name: string | undefined) => {
-      if (!name) return "&lt;";
-      const tag = name.toLowerCase();
-      return ALLOWED.has(tag) ? `<${slash}${tag}>` : "";
-    });
+  return readMarkup(
+    html,
+    (text) => text.replaceAll("<", "&lt;"),
+    (name, closing) => ALLOWED.has(name) ? `<${closing ? "/" : ""}${name}>` : "",
+  );
 }
 
 export function definitionsHtml(entries: DictionaryEntry[]): string {

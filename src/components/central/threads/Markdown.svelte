@@ -42,12 +42,30 @@
     if (p && onopenfile) {
       e.preventDefault();
       onopenfile(p);
+      return;
     }
+    if (e.key === "Enter") {
+      const a = (e.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
+      if (a?.href && /^https?:/.test(a.href)) {
+        e.preventDefault();
+        void import("@tauri-apps/plugin-shell").then((m) => m.open(a.href)).catch(() => window.open(a.href, "_blank"));
+      }
+    }
+  }
+
+  function delegateInteractions(node: HTMLElement) {
+    node.addEventListener("click", onClick);
+    node.addEventListener("keydown", onKey);
+    return {
+      destroy() {
+        node.removeEventListener("click", onClick);
+        node.removeEventListener("keydown", onKey);
+      },
+    };
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md markdown" data-streaming={streaming ? "" : undefined} onclick={onClick} onkeydown={onKey}>
+<div class="md markdown" data-streaming={streaming ? "" : undefined} use:delegateInteractions>
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markdown -->
   {@html html}
 </div>
@@ -60,7 +78,8 @@
   .md :global(code) { font-family: var(--font-mono); font-size: 0.9em; background: var(--fill-1); padding: 0.1em 0.35em; border-radius: 5px; }
   .md :global(pre code) { background: transparent; padding: 0; }
   .md :global(code.file-chip) { cursor: pointer; color: var(--accent-hi); background: var(--accent-soft); text-decoration: none; }
-  .md :global(code.file-chip:hover), .md :global(code.file-chip:focus-visible) { text-decoration: underline; outline: none; }
+  .md :global(code.file-chip:hover) { text-decoration: underline; }
+  .md :global(code.file-chip:focus-visible) { text-decoration: underline; outline: var(--focus-ring); outline-offset: 2px; }
   .md :global(ul), .md :global(ol) { padding-left: 1.4em; margin: 0 0 0.7em; }
   .md :global(blockquote) { margin: 0 0 0.7em; padding-left: 12px; border-left: 3px solid var(--separator); color: var(--text-muted); }
   .md :global(table) { border-collapse: collapse; margin: 0 0 0.7em; font-size: 13px; display: block; overflow-x: auto; }

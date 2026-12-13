@@ -6,6 +6,11 @@ on:
       - 'src-tauri/**/Cargo.toml'
       - 'src-tauri/Cargo.lock'
       - 'src-tauri/deny.toml'
+      - 'mobile/Cargo.toml'
+      - 'mobile/**/Cargo.toml'
+      - 'mobile/Cargo.lock'
+      - 'mobile/deny.toml'
+      - 'mobile/android/gradle/wrapper/**'
       - '.github/workflows/security.yml'
   schedule:
     - cron: '17 6 * * 1'
@@ -20,7 +25,11 @@ permissions:
 
 jobs:
   advisories:
-    name: RustSec advisories (cargo-deny)
+    name: RustSec advisories (${{ matrix.workspace }})
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [src-tauri, mobile]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,7 +37,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+      - name: Check Android wrapper against the Gradle 9.7.1 release checksums
+        if: matrix.workspace == 'mobile'
+        working-directory: mobile/android/gradle/wrapper
+        run: |
+          echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle-wrapper.jar" | sha256sum -c -
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.7.1-bin.zip' gradle-wrapper.properties
+          grep -Fx 'distributionSha256Sum=acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a' gradle-wrapper.properties
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
-          manifest-path: src-tauri/Cargo.toml
+          manifest-path: ${{ matrix.workspace }}/Cargo.toml
           command: check advisories

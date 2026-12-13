@@ -19,11 +19,8 @@ fn store_root() -> Option<PathBuf> {
 }
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher)?;
-    Ok(format!("{:x}", hasher.finalize()))
+    let file = std::fs::File::open(path)?;
+    omniget_core::core::checksum::sha256_reader(file).map(|(hash, _)| hash)
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]

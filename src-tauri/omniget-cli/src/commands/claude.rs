@@ -333,11 +333,7 @@ fn make_main(account: &CliAccount) -> anyhow::Result<()> {
     let store =
         AccountStore::default_store().ok_or_else(|| anyhow!("OmniGet data folder not found"))?;
     set_primary(&store, &account.id).map_err(|e| anyhow!("{e:?}"))?;
-    let who = identity(account);
-    println!(
-        "Main account: {}",
-        describe(account, who.as_ref().filter(|i| i.logged_in))
-    );
+    println!("Main account updated.");
     let installed = super::claude_sync::write_main(account)?;
     println!("`claude` in the terminal opens with it, the app tries it first and `omniget claude` marks it in the list (Enter opens it). To go straight to another account: omniget claude <account>.");
     for rc in installed {
@@ -353,15 +349,15 @@ fn remove(account: &CliAccount) -> anyhow::Result<()> {
     let store =
         AccountStore::default_store().ok_or_else(|| anyhow!("OmniGet data folder not found"))?;
     store.remove(&account.id).map_err(|e| anyhow!("{e:?}"))?;
-    println!("Removed: {} ({})", account.label, account.id);
+    println!("Account removed.");
     if !account.config_dir.as_os_str().is_empty() {
         println!(
             "The login stays in {}; delete the folder if you will not use it again.",
             account.config_dir.display()
         );
     }
-    if let Some(next) = main_account() {
-        println!("Main account now: {} ({})", next.label, next.id);
+    if main_account().is_some() {
+        println!("A new main account is selected. Use `omniget claude --list` to view it.");
     }
     Ok(())
 }

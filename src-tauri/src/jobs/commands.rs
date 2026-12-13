@@ -314,7 +314,7 @@ pub fn fingerprint(body: &Value) -> String {
     if let Some(m) = b.as_object_mut() {
         m.remove("command_id");
     }
-    format!("{:x}", Sha256::digest(canonical(&b).as_bytes()))
+    hex::encode(Sha256::digest(canonical(&b).as_bytes()))
 }
 
 fn read_receipt(

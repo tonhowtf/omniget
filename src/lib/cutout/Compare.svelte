@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import { pointIn } from "./plan";
+  import { isMac } from "$lib/platform";
+  import { movePoint, pointIn } from "./plan";
   import type { Click, Preview } from "./types";
 
   let {
@@ -18,17 +19,39 @@
   } = $props();
 
   let split = $state(50);
+  const hintId = $props.id();
   let frame = $state<HTMLDivElement | null>(null);
+  let cursor = $state({ x: 0.5, y: 0.5 });
 
   function place(event: MouseEvent, keep: boolean) {
     if (!clickable || !frame || !onclick) return;
     const point = pointIn(event.clientX, event.clientY, frame.getBoundingClientRect());
-    if (point) onclick({ ...point, keep });
+    if (point) {
+      cursor = point;
+      onclick({ ...point, keep });
+    }
   }
 
   function onPointer(event: MouseEvent) {
     if (event.button !== 0) return;
+    if (event.detail === 0) {
+      onclick?.({ ...cursor, keep: !event.altKey });
+      return;
+    }
     place(event, !event.altKey);
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || !preview) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) onclick?.({ ...cursor, keep: !event.altKey });
+      return;
+    }
+    const next = movePoint(cursor, preview, event.key, event.shiftKey);
+    if (!next) return;
+    event.preventDefault();
+    cursor = next;
   }
 
   function onContext(event: MouseEvent) {
@@ -40,21 +63,32 @@
 
 <div class="co-compare" class:busy={loading}>
   {#if preview}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="co-frame"
-      class:clickable
       bind:this={frame}
       style:aspect-ratio="{preview.width} / {preview.height}"
       style:width="min(100%, calc(56vh * {preview.width} / {preview.height}))"
-      onclick={onPointer}
-      oncontextmenu={onContext}
     >
       {#if clickable}
         <img class="co-layer co-after" src={preview.after} alt={$t("cutout.after") as string} draggable="false" />
         {#each clicks as click, i (i)}
           <span class="co-dot" class:remove={!click.keep} style:left="{click.x * 100}%" style:top="{click.y * 100}%" aria-hidden="true"></span>
         {/each}
+        <button
+          type="button"
+          class="co-target"
+          aria-label={`${$t("cutout.refine")} · ${Math.round(cursor.x * preview.width)}, ${Math.round(cursor.y * preview.height)}`}
+          aria-describedby={hintId}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space Alt+Enter Alt+Space"
+          onclick={onPointer}
+          onkeydown={onKey}
+          oncontextmenu={onContext}
+        >
+          <span class="co-cursor" aria-hidden="true" style:left="{cursor.x * 100}%" style:top="{cursor.y * 100}%"></span>
+        </button>
+        <span id={hintId} class="co-keys" class:above={cursor.y > 0.5}>
+          ←↑↓→ {$t("command_palette.navigate")} · ↵ {$t("settings.agents.keep")} · {isMac() ? "⌥" : "Alt"}+↵ {$t("video.common.remove")}
+        </span>
       {:else}
         <img class="co-layer" src={preview.before} alt={$t("cutout.before") as string} draggable="false" />
         <img class="co-layer co-after" src={preview.after} alt={$t("cutout.after") as string} draggable="false" style:clip-path="inset(0 0 0 {split}%)" />
@@ -104,8 +138,52 @@
     box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
   }
 
-  .co-frame.clickable {
+  .co-target {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
     cursor: crosshair;
+  }
+
+  .co-target:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -3px;
+  }
+
+  .co-target:focus-visible .co-cursor {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    border: 2px solid white;
+    box-shadow: 0 0 0 2px black, inset 0 0 0 1px black;
+    pointer-events: none;
+  }
+
+  .co-keys {
+    display: none;
+    position: absolute;
+    inset: auto var(--space-2) var(--space-2);
+    pointer-events: none;
+    border-radius: var(--radius-sm);
+    padding: var(--space-1);
+    background: rgba(0, 0, 0, 0.8);
+    color: white;
+    text-align: center;
+    font-size: var(--text-xs);
+  }
+
+  .co-target:focus-visible + .co-keys {
+    display: block;
+  }
+
+  .co-keys.above {
+    inset-block: var(--space-2) auto;
   }
 
   .co-placeholder {

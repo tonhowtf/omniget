@@ -94,7 +94,7 @@
         <line x1="12" y1="19" x2="20" y2="19" />
       </svg>
       <span>{$t("downloads.command.title")}</span>
-      <span class="cmd-chip">{engineLabel}</span>
+      <span class="cmd-chip" dir="ltr">{engineLabel}</span>
       {#if command.max_attempts > 1 && command.attempt > 1}
         <span class="cmd-chip">{$t("downloads.detail.attempt", { attempt: String(command.attempt), max: String(command.max_attempts) })}</span>
       {/if}
@@ -108,6 +108,7 @@
             bind:this={textarea}
             bind:value={text}
             class="cmd-editor"
+            dir="ltr"
             rows="6"
             spellcheck="false"
             autocapitalize="off"
@@ -125,7 +126,7 @@
             </button>
           </div>
         {:else}
-          <pre class="cmd-code"><code>{command.display}</code></pre>
+          <pre class="cmd-code" dir="ltr"><code>{command.display}</code></pre>
           <div class="cmd-actions">
             <button type="button" class="btn btn-secondary btn-sm" onclick={copy}>{$t("downloads.command.copy")}</button>
             {#if canEdit}
@@ -151,7 +152,7 @@
     gap: 6px;
     height: 20px;
     padding: 0 6px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     background: transparent;
     border: none;
     border-radius: var(--radius-xs);

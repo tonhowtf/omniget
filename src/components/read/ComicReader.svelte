@@ -44,6 +44,7 @@
   let page = $state(untrack(() => Math.min(Math.max(0, startPage), Math.max(0, pages.length - 1))));
   let ui = $state(true);
   let panel = $state<"" | "settings" | "pages">("");
+  let panelTrigger: HTMLButtonElement | undefined;
   let zoom = $state(1);
   let pan = $state({ x: 0, y: 0 });
   let dims = $state<Record<number, { w: number; h: number }>>({});
@@ -159,6 +160,7 @@
     savePrefs();
     onmode?.(m);
     zoom = 1;
+    pan = { x: 0, y: 0 };
     if (m === "webtoon") void tick().then(() => jump(page));
   }
 
@@ -364,14 +366,37 @@
   }
   let wheelLock = false;
 
+  async function togglePanel(next: "settings" | "pages", trigger: HTMLButtonElement) {
+    panelTrigger = trigger;
+    panel = panel === next ? "" : next;
+    if (!panel) return;
+    await tick();
+    if (panel === next) stage?.parentElement?.querySelector<HTMLButtonElement>(".panel button.on")?.focus();
+  }
+
   function keys(e: KeyboardEvent) {
-    if ((e.target as HTMLElement)?.closest("input, select, textarea")) return;
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!(e.target instanceof Element) || !stage?.parentElement?.contains(e.target)) return;
     const k = e.key;
     if (k === "Escape") {
-      if (panel) panel = "";
-      else if (fullscreen) void toggleFullscreen();
+      e.preventDefault();
+      if (panel) {
+        panel = "";
+        panelTrigger?.focus();
+      } else if (fullscreen) void toggleFullscreen();
       else onclose();
-    } else if (k === "ArrowRight") right();
+      return;
+    }
+    if (e.target.closest("button, input, select, textarea, a[href], [contenteditable]")) return;
+    if (e.shiftKey && zoom > 1 && mode !== "webtoon" && k.startsWith("Arrow")) {
+      e.preventDefault();
+      pan = {
+        x: pan.x + (k === "ArrowLeft" ? 48 : k === "ArrowRight" ? -48 : 0),
+        y: pan.y + (k === "ArrowUp" ? 48 : k === "ArrowDown" ? -48 : 0),
+      };
+      return;
+    }
+    if (k === "ArrowRight") right();
     else if (k === "ArrowLeft") left();
     else if (k === "ArrowDown" || k === "PageDown" || k === " ") {
       if (mode === "webtoon" && k === "ArrowDown") return;
@@ -385,8 +410,10 @@
     else if (k === "End") jump(pages.length - 1);
     else if (k === "f") void toggleFullscreen();
     else if (k === "+" || k === "=") zoom = Math.min(6, zoom * 1.2);
-    else if (k === "-") zoom = Math.max(1, zoom / 1.2);
-    else if (k === "0") {
+    else if (k === "-") {
+      zoom = Math.max(1, zoom / 1.2);
+      if (zoom === 1) pan = { x: 0, y: 0 };
+    } else if (k === "0") {
       zoom = 1;
       pan = { x: 0, y: 0 };
     } else if (k === "d") {
@@ -440,6 +467,23 @@
     if (fullscreen) void getCurrentWindow().setFullscreen(false).catch(() => undefined);
   });
 
+  function stagePointers(node: HTMLElement) {
+    node.addEventListener("click", tap);
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
+    return {
+      destroy() {
+        node.removeEventListener("click", tap);
+        node.removeEventListener("pointerdown", down);
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", up);
+        node.removeEventListener("pointercancel", up);
+      },
+    };
+  }
+
   let pct = $derived(pages.length ? Math.round(((page + 1) / pages.length) * 100) : 0);
 </script>
 
@@ -454,25 +498,22 @@
       {#if hasPrev}<button data-agent-actions="click" use:agentActions={["click"]} class="ib" onclick={onprevchapter} title={$t("read.comic.prev_chapter") as string} aria-label={$t("read.comic.prev_chapter") as string}><ReadIcon name="left" size={18} /></button>{/if}
       {#if hasNext}<button data-agent-actions="click" use:agentActions={["click"]} class="ib" onclick={onnextchapter} title={$t("read.comic.next_chapter") as string} aria-label={$t("read.comic.next_chapter") as string}><ReadIcon name="right" size={18} /></button>{/if}
       <button data-agent-actions="click" use:agentActions={["click"]} class="ib" class:on={showTranslated && shown.some((i) => translated[i])} onclick={() => (shown.some((i) => translated[i]) ? (showTranslated = !showTranslated) : translateShown())} title={$t("read.comic.translate") as string} aria-label={$t("read.comic.translate") as string} disabled={translating}><ReadIcon name="translate" size={17} spin={false} /></button>
-      <button data-agent-actions="click" use:agentActions={["click"]} class="ib" class:on={panel === "pages"} onclick={() => (panel = panel === "pages" ? "" : "pages")} title={$t("read.comic.pages") as string} aria-label={$t("read.comic.pages") as string}><ReadIcon name="grid" size={17} /></button>
-      <button data-agent-actions="click" use:agentActions={["click"]} class="ib" class:on={panel === "settings"} onclick={() => (panel = panel === "settings" ? "" : "settings")} title={$t("read.reader.settings") as string} aria-label={$t("read.reader.settings") as string}><ReadIcon name="settings" size={17} /></button>
+      <button data-agent-actions="click" use:agentActions={["click"]} class="ib" class:on={panel === "pages"} aria-expanded={panel === "pages"} onclick={(e) => togglePanel("pages", e.currentTarget)} title={$t("read.comic.pages") as string} aria-label={$t("read.comic.pages") as string}><ReadIcon name="grid" size={17} /></button>
+      <button data-agent-actions="click" use:agentActions={["click"]} class="ib" class:on={panel === "settings"} aria-expanded={panel === "settings"} onclick={(e) => togglePanel("settings", e.currentTarget)} title={$t("read.reader.settings") as string} aria-label={$t("read.reader.settings") as string}><ReadIcon name="settings" size={17} /></button>
       <button data-agent-actions="click" use:agentActions={["click"]} class="ib" onclick={toggleFullscreen} title={$t("read.reader.fullscreen") as string} aria-label={$t("read.reader.fullscreen") as string}><ReadIcon name={fullscreen ? "minimize" : "maximize"} size={17} /></button>
     </header>
   {/if}
 
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="stage"
     bind:this={stage}
     tabindex="0"
     role="application"
     aria-label={title}
-    onclick={tap}
+    aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Space Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
+    use:stagePointers
     onwheel={wheel}
-    onpointerdown={down}
-    onpointermove={move}
-    onpointerup={up}
-    onpointercancel={up}
   >
     {#if mode === "webtoon"}
       <div class="strip" bind:this={strip} style:gap="{prefs.comicGap}px">
@@ -506,7 +547,7 @@
         {:else}
           <p>{$t("read.comic.no_more")}</p>
         {/if}
-        <button class="btn" onclick={(e) => { e.stopPropagation(); atEnd = false; }}>{$t("read.comic.back_to_pages")}</button>
+        <button class="btn" onclick={(e) => { e.stopPropagation(); atEnd = false; stage?.focus(); }}>{$t("read.comic.back_to_pages")}</button>
       </div>
     {:else}
       <div
@@ -610,7 +651,7 @@
   {:else if panel === "pages"}
     <aside class="panel thumbs" aria-label={$t("read.comic.pages") as string}>
       {#each pages as p, i (i)}
-        <button class:on={shown.includes(i)} onclick={() => { jump(i); panel = ""; }}>
+        <button class:on={shown.includes(i)} onclick={() => { jump(i); panel = ""; stage?.focus(); }}>
           <img src={p} alt="" loading="lazy" decoding="async" />
           <span>{i + 1}</span>
         </button>
@@ -684,6 +725,14 @@
     align-items: center;
     justify-content: center;
     cursor: default;
+  }
+  .stage:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -3px;
+  }
+  .panel button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
   .spread {
     display: flex;

@@ -5,6 +5,38 @@ use std::sync::{Arc, OnceLock};
 
 static EMIT_COUNT: AtomicU64 = AtomicU64::new(0);
 static QUEUE_BROADCAST: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
+static SCHEDULER_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+static SCHEDULER_WAKEUPS: AtomicU64 = AtomicU64::new(0);
+
+fn scheduler_notify() -> &'static tokio::sync::Notify {
+    SCHEDULER_NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+pub fn notify_scheduler() {
+    scheduler_notify().notify_one();
+}
+
+pub fn scheduler_wakeups() -> u64 {
+    SCHEDULER_WAKEUPS.load(Ordering::Relaxed)
+}
+
+pub fn compute_next_scheduler_deadline(items: &[QueueItem], now: u64) -> Option<u64> {
+    let mut earliest: Option<u64> = None;
+    for item in items {
+        if item.status == QueueStatus::Active {
+            if let Some(stop) = item.stop_at_ms {
+                let d = stop.saturating_sub(now);
+                earliest = Some(earliest.map_or(d, |e| e.min(d)));
+            }
+        } else if item.status == QueueStatus::Queued {
+            if let Some(sched) = item.scheduled_at_ms {
+                let d = sched.saturating_sub(now);
+                earliest = Some(earliest.map_or(d, |e| e.min(d)));
+            }
+        }
+    }
+    earliest
+}
 
 fn queue_broadcast() -> &'static tokio::sync::broadcast::Sender<String> {
     QUEUE_BROADCAST.get_or_init(|| tokio::sync::broadcast::channel(16).0)
@@ -565,7 +597,11 @@ impl DownloadQueue {
                 referer: item.referer.clone(),
             },
         ));
+        let has_schedule = item.scheduled_at_ms.is_some() || item.stop_at_ms.is_some();
         self.items.push(item);
+        if has_schedule {
+            notify_scheduler();
+        }
     }
 
     pub fn push_expired_link(&mut self, r: &crate::core::recovery::RecoveryItem) {
@@ -874,6 +910,7 @@ impl DownloadQueue {
             item.speed_bytes_per_sec = 0.0;
             item.eta_seconds = None;
             item.finished_at_ms = Some(now_ms());
+            omniget_core::core::http_fetcher::clear_control(id);
             enqueue_persist(PersistOp::RemoveRecovery(id));
 
             let entry = crate::core::queue_history::HistoryEntry {
@@ -957,6 +994,7 @@ impl DownloadQueue {
             item.speed_bytes_per_sec = 0.0;
             item.torrent_id = torrent_id;
             item.finished_at_ms = Some(now_ms());
+            omniget_core::core::http_fetcher::clear_control(id);
             enqueue_persist(PersistOp::RemoveRecovery(id));
         }
     }
@@ -1192,6 +1230,8 @@ impl DownloadQueue {
                         retryable: false,
                     };
                     item.speed_bytes_per_sec = 0.0;
+                    item.finished_at_ms = Some(now_ms());
+                    omniget_core::core::http_fetcher::clear_control(id);
                     return (true, None);
                 }
                 QueueStatus::Seeding => {
@@ -1201,6 +1241,8 @@ impl DownloadQueue {
                         retryable: false,
                     };
                     item.speed_bytes_per_sec = 0.0;
+                    item.finished_at_ms = Some(now_ms());
+                    omniget_core::core::http_fetcher::clear_control(id);
                     return (true, tid);
                 }
                 QueueStatus::Paused => {
@@ -1215,6 +1257,8 @@ impl DownloadQueue {
                         retryable: false,
                     };
                     item.speed_bytes_per_sec = 0.0;
+                    item.finished_at_ms = Some(now_ms());
+                    omniget_core::core::http_fetcher::clear_control(id);
                     return (true, tid);
                 }
                 QueueStatus::Queued => {
@@ -1236,6 +1280,8 @@ impl DownloadQueue {
                         message: "Cancelled".to_string(),
                         retryable: false,
                     };
+                    item.finished_at_ms = Some(now_ms());
+                    omniget_core::core::http_fetcher::clear_control(id);
                     return (true, None);
                 }
                 _ => {}
@@ -1318,6 +1364,7 @@ impl DownloadQueue {
             enqueue_persist(PersistOp::RemoveRecoveryAndHistory(id));
             omniget_core::core::ytdlp::clear_command(id);
             omniget_core::core::ytdlp::leftovers::forget_task_destinations(id);
+            omniget_core::core::http_fetcher::clear_control(id);
         }
         result
     }
@@ -1403,17 +1450,24 @@ impl DownloadQueue {
     }
 
     pub fn has_url(&self, url: &str) -> bool {
+        self.active_id_for_url(url).is_some()
+    }
+
+    pub(crate) fn active_id_for_url(&self, url: &str) -> Option<u64> {
         let needle = canonicalize_url_for_dedup(url);
-        self.items.iter().any(|i| {
-            canonicalize_url_for_dedup(&i.url) == needle
-                && matches!(
-                    i.status,
-                    QueueStatus::Queued
-                        | QueueStatus::Active
-                        | QueueStatus::Paused
-                        | QueueStatus::Seeding
-                )
-        })
+        self.items
+            .iter()
+            .find(|i| {
+                canonicalize_url_for_dedup(&i.url) == needle
+                    && matches!(
+                        i.status,
+                        QueueStatus::Queued
+                            | QueueStatus::Active
+                            | QueueStatus::Paused
+                            | QueueStatus::Seeding
+                    )
+            })
+            .map(|item| item.id)
     }
 }
 
@@ -1597,7 +1651,46 @@ pub fn redacted_for_display(mut state: Vec<QueueItemInfo>) -> Vec<QueueItemInfo>
     state
 }
 
-pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemInfo>) {
+struct EmitThrottleState {
+    last_emit: Option<std::time::Instant>,
+    last_sig: (usize, usize, usize, usize),
+    pending: Option<(tauri::AppHandle, Vec<QueueItemInfo>)>,
+    timer_armed: bool,
+    last_title: String,
+}
+
+static EMIT_THROTTLE: OnceLock<std::sync::Mutex<EmitThrottleState>> = OnceLock::new();
+
+fn emit_throttle() -> &'static std::sync::Mutex<EmitThrottleState> {
+    EMIT_THROTTLE.get_or_init(|| {
+        std::sync::Mutex::new(EmitThrottleState {
+            last_emit: None,
+            last_sig: (0, 0, 0, 0),
+            pending: None,
+            timer_armed: false,
+            last_title: String::new(),
+        })
+    })
+}
+
+fn queue_emit_signature(state: &[QueueItemInfo]) -> (usize, usize, usize, usize) {
+    let mut active = 0usize;
+    let mut paused = 0usize;
+    let mut terminal = 0usize;
+    for item in state {
+        match item.status {
+            QueueStatus::Active => active += 1,
+            QueueStatus::Paused => paused += 1,
+            QueueStatus::Complete { .. } | QueueStatus::Error { .. } | QueueStatus::Seeding => {
+                terminal += 1;
+            }
+            QueueStatus::Queued => {}
+        }
+    }
+    (state.len(), active, paused, terminal)
+}
+
+fn flush_queue_state_now(app: &tauri::AppHandle, state: Vec<QueueItemInfo>) {
     let state = redacted_for_display(state);
     let n = EMIT_COUNT.fetch_add(1, Ordering::Relaxed);
     if n.is_multiple_of(10) {
@@ -1641,13 +1734,70 @@ pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemI
         !known.is_empty(),
     );
 
-    if let Some(window) = app.get_webview_window("main") {
-        let title = if total > 0 {
-            format!("({}) omniget", total)
+    let title = if total > 0 {
+        format!("({}) omniget", total)
+    } else {
+        "omniget".into()
+    };
+    let title_changed = {
+        let mut guard = emit_throttle().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.last_title != title {
+            guard.last_title = title.clone();
+            true
         } else {
-            "omniget".into()
-        };
-        let _ = window.set_title(&title);
+            false
+        }
+    };
+    if title_changed {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_title(&title);
+        }
+    }
+}
+
+pub fn emit_queue_state_from_state(app: &tauri::AppHandle, state: Vec<QueueItemInfo>) {
+    const BURST_WINDOW: std::time::Duration = std::time::Duration::from_millis(100);
+    let sig = queue_emit_signature(&state);
+    let (emit_now, wait_delay) = {
+        let mut guard = emit_throttle().lock().unwrap_or_else(|e| e.into_inner());
+        let elapsed = guard.last_emit.map(|t| t.elapsed()).unwrap_or(BURST_WINDOW);
+        let state_transition = sig != guard.last_sig;
+        if state_transition || elapsed >= BURST_WINDOW {
+            guard.last_emit = Some(std::time::Instant::now());
+            guard.last_sig = sig;
+            guard.pending = None;
+            (true, None)
+        } else {
+            guard.pending = Some((app.clone(), state.clone()));
+            if !guard.timer_armed {
+                guard.timer_armed = true;
+                (false, Some(BURST_WINDOW.saturating_sub(elapsed)))
+            } else {
+                (false, None)
+            }
+        }
+    };
+
+    if emit_now {
+        flush_queue_state_now(app, state);
+    } else if let Some(delay) = wait_delay {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let flushed = {
+                let mut guard = emit_throttle().lock().unwrap_or_else(|e| e.into_inner());
+                guard.timer_armed = false;
+                if let Some((a, s)) = guard.pending.take() {
+                    guard.last_emit = Some(std::time::Instant::now());
+                    guard.last_sig = queue_emit_signature(&s);
+                    Some((a, s))
+                } else {
+                    None
+                }
+            };
+            if let Some((a, s)) = flushed {
+                flush_queue_state_now(&a, s);
+            }
+        });
     }
 }
 
@@ -1811,6 +1961,10 @@ async fn host_slot_unless_cancelled(
     }
 }
 
+fn needs_history_downloader(downloader: &dyn PlatformDownloader, platform: &str) -> bool {
+    downloader.name() == "external" && platform != "mcp_worker"
+}
+
 async fn spawn_download_inner(
     app: tauri::AppHandle,
     queue: Arc<tokio::sync::Mutex<DownloadQueue>>,
@@ -1889,7 +2043,7 @@ async fn spawn_download_inner(
         )
     };
 
-    if downloader.name() == "external" && platform_name != "mcp_worker" {
+    if needs_history_downloader(&*downloader, &platform_name) {
         let app_state = app.state::<crate::AppState>();
         match crate::core::url_resolver::resolve_downloader(&app_state.registry, &url).await {
             Some(resolved) => {
@@ -2239,7 +2393,7 @@ async fn spawn_download_inner(
         final_output_dir = final_output_dir.join(&platform_name);
     }
     let torrent_id_slot = Arc::new(tokio::sync::Mutex::new(None));
-    let audio_format = if download_mode.as_deref() == Some("audio") {
+    let audio_format = if matches!(download_mode.as_deref(), Some("audio" | "audio_only")) {
         Some(settings.download.music_audio_format.clone())
     } else {
         None
@@ -2840,9 +2994,13 @@ async fn spawn_download_inner(
                 .and_then(|f| f.strip_prefix("bv*[height<="))
                 .and_then(|f| f.split(']').next())
                 .and_then(|h| h.parse::<u64>().ok());
-            let audio_only =
-                opts.download_mode.as_deref() == Some("audio") && dl.file_path.is_file();
-            if ceiling.is_some() || audio_only || external_intent.is_some() {
+            let audio_only = matches!(opts.download_mode.as_deref(), Some("audio" | "audio_only"))
+                && dl.file_path.is_file();
+            let instagram_carousel = platform_name == "instagram"
+                && info.media_type == crate::models::media::MediaType::Carousel
+                && info.available_qualities.len() > 1;
+            if (ceiling.is_some() && !instagram_carousel) || audio_only || external_intent.is_some()
+            {
                 let probe = if let Some(intent) = external_intent.as_ref() {
                     match intent.destination_identity.as_ref() {
                         Some(identity) => {
@@ -2930,12 +3088,23 @@ async fn spawn_download_inner(
                 }
             }
 
-            let final_size = tokio::fs::metadata(&dl.file_path)
-                .await
-                .map(|m| m.len())
-                .unwrap_or(dl.file_size_bytes);
+            let final_size = if instagram_carousel {
+                dl.file_size_bytes
+            } else {
+                tokio::fs::metadata(&dl.file_path)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(dl.file_size_bytes)
+            };
             let state = {
                 let mut q = queue.lock().await;
+                if instagram_carousel {
+                    if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                        item.kind = Some(QueueKind::Generic);
+                        item.downloaded_bytes = final_size;
+                        item.total_bytes = Some(final_size);
+                    }
+                }
                 if platform_name == "magnet" && dl.torrent_id.is_some() {
                     q.mark_seeding(
                         item_id,
@@ -3015,6 +3184,7 @@ async fn spawn_download_inner(
                     if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
                         item.status = QueueStatus::Queued;
                         item.scheduled_at_ms = Some(now_ms().saturating_add(delay_secs * 1000));
+                        notify_scheduler();
                         item.cancel_token = CancellationToken::new();
                         item.percent = Some(0.0);
                         item.speed_bytes_per_sec = 0.0;
@@ -3397,6 +3567,8 @@ pub async fn try_start_next(app: tauri::AppHandle, queue: Arc<tokio::sync::Mutex
             };
             let delay_ms = if item_platform.as_deref() == Some("youtube") {
                 2000
+            } else if item_platform.as_deref() == Some("direct_file") {
+                0
             } else if batch_size > 3 {
                 stagger.max(1000)
             } else {
@@ -3417,11 +3589,11 @@ pub async fn try_start_next(app: tauri::AppHandle, queue: Arc<tokio::sync::Mutex
 
 pub fn start_scheduler(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        let notify = scheduler_notify();
         loop {
             let state = app.state::<crate::AppState>();
             let queue = state.download_queue.clone();
-            let (has_due, stopped_any) = {
+            let (has_due, stopped_any, next_wait_ms) = {
                 let q = queue.lock().await;
                 let now = now_ms();
                 let mut stopped = false;
@@ -3439,12 +3611,36 @@ pub fn start_scheduler(app: tauri::AppHandle) {
                     i.status == QueueStatus::Queued
                         && i.scheduled_at_ms.map(|t| now >= t).unwrap_or(false)
                 });
-                (due, stopped)
+                let next_wait = if due || stopped {
+                    None
+                } else {
+                    compute_next_scheduler_deadline(&q.items, now)
+                };
+                (due, stopped, next_wait)
             };
             if has_due || stopped_any {
+                SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
                 try_start_next(app.clone(), queue.clone()).await;
+                continue;
             }
-            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            match next_wait_ms {
+                None => {
+                    // Park with zero timers until an item with scheduled_at_ms or stop_at_ms is added.
+                    notify.notified().await;
+                }
+                Some(0) => {
+                    SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                Some(wait_ms) => {
+                    tokio::select! {
+                        () = notify.notified() => {}
+                        () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {
+                            SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
         }
     });
 }
@@ -3483,6 +3679,52 @@ mod source_url_tests {
     fn a_link_saved_redacted_is_reported_as_expired_not_opened() {
         let err = openable_source_url(&redact_url(PRIVATE)).unwrap_err();
         assert!(err.starts_with("LINK_EXPIRED"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod history_retry_tests {
+    use super::*;
+    use crate::core::queue_history::HistoryEntry;
+    use omniget_core::core::registry::PlatformRegistry;
+
+    #[tokio::test]
+    async fn restored_retry_selects_the_registered_downloader() -> Result<(), String> {
+        let mut queue = DownloadQueue::new(1);
+        let entry = HistoryEntry {
+            id: 71,
+            url: "https://media.example.org/v2/playlist/example/playlist.json".into(),
+            title: "Example".into(),
+            platform: "generic".into(),
+            file_path: None,
+            file_size_bytes: None,
+            total_bytes: None,
+            success: false,
+            error: Some("NoopDownloader cannot fetch media info".into()),
+            completed_at: 1,
+            thumbnail_url: None,
+            kind: Some(QueueKind::Video),
+        };
+        assert!(queue.hydrate_entry(&entry, true));
+        queue.retry(entry.id)?;
+        let item = &queue.items[0];
+        assert_eq!(item.status, QueueStatus::Queued);
+        let mut registry = PlatformRegistry::new();
+        let generic: Arc<dyn PlatformDownloader> =
+            Arc::new(omniget_core::platforms::GenericYtdlpDownloader::new());
+        registry.register(generic.clone());
+        assert!(needs_history_downloader(&*item.downloader, &item.platform));
+        assert!(!needs_history_downloader(&*item.downloader, "mcp_worker"));
+        let selected = crate::core::url_resolver::resolve_downloader(&registry, &item.url)
+            .await
+            .ok_or("missing downloader for retry")?;
+        assert_eq!(selected.platform_name, "generic");
+        assert!(Arc::ptr_eq(&selected.downloader, &generic));
+        assert!(!needs_history_downloader(
+            &*selected.downloader,
+            &selected.platform_name
+        ));
+        Ok(())
     }
 }
 
@@ -3649,6 +3891,19 @@ mod clear_queue_tests {
             None,
             None,
         );
+    }
+
+    #[test]
+    fn queue_receipts_only_reuse_the_current_download_id() {
+        let mut queue = DownloadQueue::new(2);
+        enqueue_sample(&mut queue, 14, "generic");
+        let url = "https://example.com/video/14#fragment";
+        assert_eq!(queue.active_id_for_url(url), Some(14));
+        queue.items[0].status = QueueStatus::Complete { success: true };
+        assert_eq!(queue.active_id_for_url(url), None);
+        enqueue_sample(&mut queue, 15, "generic");
+        queue.items[1].url = "https://example.com/video/14".to_string();
+        assert_eq!(queue.active_id_for_url(url), Some(15));
     }
 
     #[test]

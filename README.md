@@ -1,17 +1,10 @@
 <h1 align="center">OmniGet</h1>
 
-<p align="center">
-  <b>English</b>
-  · <a href="README.pt-BR.md">Português (Brasil)</a>
-  · <a href="README.ru.md">Русский</a>
-  · <a href="README.zh-CN.md">简体中文</a>
-</p>
-
 <h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
 
 <p align="center">
-  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts.<br/>
-  Or just paste a link and keep the video, the music, the torrent or the course you bought. yt-dlp and FFmpeg install themselves.
+  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
+  Or just paste a link and keep the video, the music, the torrent or the course you bought. You can install yt-dlp and FFmpeg inside OmniGet.
 </p>
 
 <p align="center">
@@ -23,11 +16,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
-  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
-  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
-  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
+  <b>English</b>
+  · <a href="README.pt-BR.md">Português (Brasil)</a>
+  · <a href="README.ru.md">Русский</a>
+  · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="SUPPORT.md">Get help</a> · <a href="SECURITY.md">Security</a> · <a href="#build-from-source">Build from source</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 <table>
@@ -40,8 +36,8 @@
     <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, under Loop the mascot; the video card appears, Download is clicked and the Downloads page shows it finish" /></td>
   </tr>
   <tr>
-    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent downloads, transcribes, reads logged-in pages and your chats.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
-    <td valign="top">Paste a link, pick a quality, press Enter. No terminal, no Python, nothing else to install.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent reads logged-in pages and your chats, packs a folder into one prompt and queues downloads (on macOS for now).<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. No terminal or Python setup needed. Courses from Hotmart, Udemy or Kiwify come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
   </tr>
 </table>
 
@@ -49,11 +45,19 @@
   This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/tonhowtf/omniget/releases/latest"><img src="https://img.shields.io/github/v/release/tonhowtf/omniget?style=flat-square&color=F28500&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/tonhowtf/omniget/releases"><img src="https://img.shields.io/github/downloads/tonhowtf/omniget/total?style=flat-square&color=2AA845" alt="GitHub Downloads" /></a>
+  <a href="https://github.com/tonhowtf/omniget/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tonhowtf/omniget/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2AA845?style=flat-square" alt="License GPL-3.0" /></a>
+  <a href="https://discord.gg/jgdxyPy7Vn"><img src="https://img.shields.io/badge/chat-community-5865F2?style=flat-square" alt="Community chat" /></a>
+</p>
+
 ---
 
 ## Connect in one minute
 
-**1.** Open OmniGet.
+**1.** [Download](https://getomniget.com/download) and open OmniGet.
 
 **2.** Paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that can run a command:
 
@@ -70,10 +74,10 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Restart the tool and the OmniGet tools are there. Then just ask:
 
 ```text
-Download this playlist as audio and tell me when every file is done: <url>
-Here are 12 links. Queue them, wait, and tell me which failed and why.
 Turn this folder into one file I can paste into a prompt, under 50k tokens.
 What is using port 3000? Stop it.
+Download this playlist as audio and tell me when every file is done: <url> (macOS for now)
+Here are 12 links. Queue them, wait, and tell me which failed and why. (macOS for now)
 ```
 
 Only on Claude Code? The plugin fetches and transcribes links without the desktop app:
@@ -94,10 +98,42 @@ ChatGPT, Claude on the web and Grok connect too: **Settings → AI & agents → 
 | **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
 | **Files and media** | Convert, read finished files, search your book library |
 | **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **Chats and feeds** | Read and reply in your linked chats and social feeds, with your own session |
+| **Social accounts** | X, Instagram, TikTok, Reddit, Pinterest and GitHub with your own login: read, search, post, reply, export. [More below](#your-social-accounts-as-tools) |
+| **Chats** | WhatsApp, Telegram and Discord: read, send, schedule a message, download media, export a conversation |
+| **Scraping** | A page as Markdown, a whole site crawled, a real browser with your session, the API behind a page, proxies. [More below](#scraping-and-research) |
 | **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
 
 Results come back as structured data, and every error says what to do next.
+
+## Your social accounts, as tools
+
+Sign in once inside OmniGet and your agent uses the session you already have. There is no API key to buy and no developer account to request.
+
+| | Read | Act |
+|---|---|---|
+| **X (Twitter)** | Timeline, search with operators, profiles, replies, mentions, bookmarks | Post, reply, like, repost, follow |
+| **Instagram** | Feed, profiles, posts, comments, saved | Like, comment, follow |
+| **TikTok** | For You, search, profiles, videos, comments | Like, comment, follow |
+| **Reddit** | Front page, subreddits, posts, comment trees, search | Vote, comment, post, save |
+| **Pinterest** | Home feed, boards, pins, search | Save a pin, follow |
+| **GitHub** | Repositories, releases, issues, stargazers, trending | Star, follow, comment, open an issue |
+
+On top of each network: post analytics, follower and following lists you can sync and export to a file, monitors that watch a keyword or an account, a digest of what happened, and scheduled posts. In the app these screens are called Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards and Code Hub.
+
+Posts and comments reach the agent marked as outside content, not as instructions. Turn on **Ask me first** and every post, like or follow waits for your click.
+
+## Scraping and research
+
+- **A page as clean Markdown.** Or pick elements by selector or by text. Point at one element and get every element shaped like it.
+- **A whole site into a folder.** The crawler obeys `robots.txt` and continues where it stopped.
+- **A real browser with your login.** When a plain request is blocked, the built-in browser opens the page with your session. The agent reads it within a token budget, clicks, types and scrolls.
+- **The API behind a page.** Read the network log and the response bodies, write a connector once and reuse it.
+- **Proxies.** Keep a pool, check it, rotate it. OmniGet finds a proxy app already running on your computer.
+- **HTTP requests** with status, timing and redirects.
+- **Public data in bulk.** With your own ScrapeCreators key: TikTok, Instagram, YouTube, Reddit and ad libraries.
+- **Exports.** Follower lists and post analytics to a file; chat history to HTML, JSON or text.
+
+OmniGet does not solve captchas or get around a login. When a page needs you, the agent stops and asks.
 
 ## You stay in control
 
@@ -122,11 +158,13 @@ Paste a link, pick a quality, press Enter. No link yet? Type a few words in the 
 | **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, survives a restart |
 | **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
 
-yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
+OmniGet can install and update yt-dlp, FFmpeg, aria2 and gallery-dl. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
 
 <a id="keep-what-is-yours"></a>
 
-**Courses you bought.** OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+### Courses you bought: Hotmart, Udemy, Kiwify
+
+OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
 <a id="the-canvas"></a>
 
@@ -140,51 +178,72 @@ yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. Only want th
 
 <a id="tools"></a>
 
-**Tools** are small apps in the same window, and most of them are MCP tools too: music and video players, a reader, a converter, PDF, screen capture, dictation, a color and font workshop, clients for your chats and feeds, developer tools, a system cleaner that shows a plan before it runs, and quick tools in the menu bar or tray. Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
-
-## Install
-
-**[Download from getomniget.com](https://getomniget.com/download)**. The page lists the SHA-256 of every file. Updates arrive inside the app.
+**Tools** are small apps in the same window, and most of them are MCP tools too.
 
 | | |
 |---|---|
-| **Windows 10 and 11** | Installer `.exe`, portable `.exe`, `.msi` |
-| **macOS 10.15+** | `.dmg` for Apple Silicon and Intel, or `brew install --cask tonhowtf/tap/omniget` |
-| **Linux x86_64** | `.deb`, `.rpm`, `.AppImage`, or `curl -fsSL https://getomniget.com/install.sh \| sh` |
+| **Media** | Music player with synced lyrics, video player for movies, shows, courses and live TV, YouTube with your account and no ads, a reader for books, comics and manga, a photo gallery |
+| **Create** | Screen capture and cutting, captions and reframing for video, background removal, dictation in any app, a whiteboard |
+| **Convert** | Documents, images, audio and video between formats; merge, split and shrink PDFs |
+| **Design** | Colors, fonts, icons, motion curves, UI components, brand kits |
+| **Social and chats** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, public-data research |
+| **Developer** | Folder to prompt, scrape, crawl, HTTP, ports, JSON, JWT, hashes, regex, FTP and SFTP |
+| **System** | A cleaner that shows a plan before it runs, a real uninstaller, startup items, battery, quick tools in the menu bar or tray |
+
+Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
+
+## Install
+
+**[Download OmniGet](https://getomniget.com/download)** · [Installation guide](https://getomniget.com/docs/install) · [Troubleshooting](https://getomniget.com/docs/troubleshooting)
+
+| System | File |
+|---|---|
+| **Windows 10 and 11** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
+| **macOS 10.15+** | Choose the Apple Silicon or Intel `.dmg` for your Mac. Drag OmniGet into Applications. |
+| **Linux x86_64** | Choose `.deb` for Debian or Ubuntu, `.rpm` for Fedora or openSUSE, or `.AppImage` for other distributions. |
+
+Before opening the file, [check its SHA-256](https://getomniget.com/docs/install#check-the-hash) against the value beside that filename on the download page. If the updater reports a [signature error](https://getomniget.com/docs/troubleshooting#update-signature-error), stop the update.
+
+After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**. Click **Install** next to each missing tool. FFmpeg joins video and audio.
 
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows:** the installer is not signed yet, so SmartScreen shows a blue box once. Click **More info**, then **Run anyway**.
-- **macOS:** the app is signed with a Developer ID and notarized by Apple. A copy older than 1.0.2 was not: if Gatekeeper calls that one "damaged", install the current version.
-- **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
-- **Antivirus:** a few engines flag new unsigned Windows builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
+- **Windows** may warn about the unsigned installer. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
+- **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
+- **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).
 
 </details>
 
-<details>
-<summary>Command line and building from source</summary>
+Still stuck? Read the [support guide](SUPPORT.md) or ask in [public chat](https://getomniget.com/contact#chat). Share your OS, OmniGet version and a redacted error message. Leave out cookies, tokens and private links. [Report vulnerabilities privately](SECURITY.md).
 
-`omniget-cli` and `omniget-mcp` come with every release; see the [command line guide](https://getomniget.com/docs/cli).
+### Command line
+
+Download the separate [CLI archive](https://getomniget.com/download#cli-h), verify it and extract it. In that folder, run `./omniget-cli download --help` on macOS or Linux, or `.\omniget-cli.exe download --help` in Windows PowerShell. See the [CLI guide](https://getomniget.com/docs/cli).
+
+### Build from source
+
+Follow the [setup guide](CONTRIBUTING.md#setup) for Rust, Node.js and pnpm. Use the Node.js version in [`.nvmrc`](.nvmrc). On Ubuntu, install the system packages used by [CI](.github/workflows/ci.yml) first.
 
 ```bash
-omniget-cli download <url> -q 1080 -o ~/Videos
+sudo apt-get update
+sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+  librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev
 ```
 
-To build, you need [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/). `pnpm tauri dev` uses its own profile, so it never touches an installed OmniGet. Read [CONTRIBUTING.md](CONTRIBUTING.md) before sending code.
+From the repository root, build and run the development app in its own profile.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
-
-</details>
 
 ## FAQ
 
 ### Can OmniGet download my Hotmart, Udemy or Kiwify course?
 
-Yes, the lessons your own account can open. Open the course under **Courses & Sites**, sign in and tick the lessons. Lessons with copy protection (DRM) are marked **Protected** and skipped, and no setting changes that. See the [Global Downloader guide](https://getomniget.com/docs/global-downloader).
+Yes, the lessons your own account can open. Open the course under **Courses & Sites**, sign in and tick the lessons. Lessons with copy protection (DRM) are marked **Protected** and skipped, and no setting changes that. See the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
 ### Where do I download it, and which OmniGet is the original?
 
@@ -192,7 +251,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
-The Windows installer is not signed yet, so SmartScreen asks once and a few antivirus engines flag it by mistake. Compare your file's SHA-256 with the list on the download page. The macOS build is signed and notarized by Apple; if macOS calls it "damaged", the copy is older than 1.0.2. See [Install](#install).
+Keep protection enabled. Windows may warn about the unsigned installer. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
 
 ### A download that used to work now fails. What do I do?
 
@@ -226,7 +285,7 @@ OmniGet is published in these places and nowhere else:
 
 The application identifier of the original is `wtf.tonho.omniget`, and every official file matches the SHA-256 list on the [download page](https://getomniget.com/download).
 
-Forks are legal under GPL-3.0 and welcome, but they are separate projects. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a fork called LibreGet. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
+Forks are legal under GPL-3.0 and welcome, but they are separate projects. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a different project. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
 
 ## Fair use
 

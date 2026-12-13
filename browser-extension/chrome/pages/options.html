@@ -22,10 +22,8 @@
         <header id="settings-header" hidden>
           <h1>Pair this browser</h1>
           <p class="body">
-            Open OmniGet, go to <strong>Settings → Network → Browser
-            extension</strong> and click <strong>Pair extension</strong>,
-            then click <strong>Pair now</strong> below within 2 minutes.
-            Or copy the <em>token</em> shown there into the field below.
+            Click <strong>Pair in 1 click</strong> below and approve the prompt
+            in OmniGet. You can also paste a manual token under <em>Advanced</em>.
           </p>
         </header>
 
@@ -35,24 +33,31 @@
         </div>
 
         <form id="pair-form" novalidate>
-          <label class="field">
-            <span class="label">Pairing token</span>
-            <input
-              id="token"
-              name="token"
-              type="password"
-              placeholder="Paste the token from OmniGet → Settings → Network → Browser extension"
-              autocomplete="off"
-              spellcheck="false"
-              required
-            />
-            <button id="reveal" type="button" class="reveal" aria-pressed="false">
-              Show
-            </button>
-          </label>
+          <div class="actions">
+            <button id="pair-now" type="button" class="button primary">Pair in 1 click</button>
+            <button id="launch-app" type="button" class="button" hidden>Launch OmniGet</button>
+            <button id="test" type="button" class="button">Test connection</button>
+          </div>
+
+          <p id="status" class="status" role="status" aria-live="polite"></p>
 
           <details id="advanced" class="advanced">
-            <summary>Advanced: change endpoint URL</summary>
+            <summary>Advanced: manual token &amp; endpoint URL</summary>
+            <label class="field">
+              <span class="label">Pairing token</span>
+              <input
+                id="token"
+                name="token"
+                type="password"
+                placeholder="Paste the token from OmniGet"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <button id="reveal" type="button" class="reveal" aria-pressed="false">
+                Show
+              </button>
+            </label>
             <label class="field">
               <span class="label">Endpoint URL</span>
               <input
@@ -65,15 +70,10 @@
               />
               <span class="hint" id="endpoint-hint">Default: <code>http://127.0.0.1:47720</code></span>
             </label>
+            <div class="actions">
+              <button id="save" type="submit" class="button">Save manual token</button>
+            </div>
           </details>
-
-          <div class="actions">
-            <button id="pair-now" type="button" class="button primary">Pair now</button>
-            <button id="save" type="submit" class="button">Save</button>
-            <button id="test" type="button" class="button">Test connection</button>
-          </div>
-
-          <p id="status" class="status" role="status" aria-live="polite"></p>
         </form>
 
         <details id="download-takeover" class="install-help">
@@ -115,8 +115,16 @@
               <textarea id="takeover-skip-exts" rows="2" placeholder="html, htm, pdf, txt"></textarea>
             </label>
             <label class="check-row">
+              <input id="takeover-magnet" type="checkbox" class="rule-toggle" />
+              <span>Send clicked <code>magnet:</code> links straight to OmniGet</span>
+            </label>
+            <label class="check-row">
               <input id="overlay-enabled" type="checkbox" class="rule-toggle" />
               <span>Show floating OmniGet download button on HTML5 videos</span>
+            </label>
+            <label class="check-row">
+              <input id="overlay-hide-fullscreen" type="checkbox" class="rule-toggle" checked />
+              <span>Auto-hide floating video button in fullscreen</span>
             </label>
           </div>
           <div class="actions">

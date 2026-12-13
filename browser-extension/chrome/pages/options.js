@@ -4,8 +4,10 @@ import {
   checkBridgeHealth,
   discoverBridgeEndpoint,
   trimEndpoint,
-  pairWithEndpoint,
+  requestOneClickPair,
+  waitForBridgeOnline,
 } from "../src/bridge-client.js";
+import { openOmnigetScheme } from "../src/send-via-scheme.js";
 import {
   applyRegexRules,
   compileRegexRules,
@@ -158,6 +160,7 @@ if (typeof document !== "undefined") {
   const form = document.getElementById("pair-form");
   const testBtn = document.getElementById("test");
   const pairNowBtn = document.getElementById("pair-now");
+  const launchAppBtn = document.getElementById("launch-app");
   const statusEl = document.getElementById("status");
   const welcomeHeader = document.getElementById("welcome-header");
   const settingsHeader = document.getElementById("settings-header");
@@ -228,19 +231,20 @@ if (typeof document !== "undefined") {
     const found = await discoverBridgeEndpoint();
     if (found) {
       endpointInput.value = found.endpoint;
+      if (launchAppBtn) launchAppBtn.hidden = true;
       setDiscovery(
         "found",
-        `Found ${describeApp(found.endpoint, found.version)}. If that is your OmniGet, click "Pair extension" in OmniGet → Settings → Network → Browser extension, then click "Pair now" here.`
+        `Found ${describeApp(found.endpoint, found.version)}. Click "Pair in 1 click" and approve the prompt in OmniGet.`
       );
       endpointHint.textContent =
         "Auto-detected — change only if your OmniGet runs on a different host.";
       return;
     }
 
-    if (advancedDetails) advancedDetails.open = true;
+    if (launchAppBtn) launchAppBtn.hidden = false;
     setDiscovery(
       "missing",
-      "OmniGet doesn't seem to be running. Launch the desktop app, then refresh this page — or set the endpoint manually below."
+      "OmniGet doesn't seem to be running. Click Launch OmniGet or start the desktop app, then pair."
     );
   }
 
@@ -259,43 +263,92 @@ if (typeof document !== "undefined") {
       setStatus("Paste the pairing token first.", "error");
       return;
     }
-    await saveBridgeConfig({ endpoint, token });
+    const saved = await saveBridgeConfig({ endpoint, token }).catch(() => false);
+    if (!saved) {
+      setStatus("The browser could not save this pairing. Check extension storage and try again.", "error");
+      return;
+    }
     setStatus("Saved. The extension will use this token from now on.", "ok");
   });
 
+  if (launchAppBtn) {
+    launchAppBtn.addEventListener("click", async () => {
+      launchAppBtn.disabled = true;
+      setStatus("Launching OmniGet…");
+      await openOmnigetScheme("omniget://wake").catch(() => {});
+      const online = await waitForBridgeOnline({ maxWaitMs: 10_000 });
+      launchAppBtn.disabled = false;
+      if (online.ok) {
+        endpointInput.value = online.endpoint;
+        launchAppBtn.hidden = true;
+        setDiscovery("found", `Found ${describeApp(online.endpoint, online.version)}.`);
+        setStatus("OmniGet is running. Click \"Pair in 1 click\" to connect.", "ok");
+      } else {
+        setStatus("Could not detect OmniGet after launch. Make sure the desktop app is installed.", "error");
+      }
+    });
+  }
+
+  let pairAbort = null;
   if (pairNowBtn) {
     pairNowBtn.addEventListener("click", async () => {
-      const endpoint = resolvedEndpoint();
-      setStatus("Checking the app…");
-      const health = await checkBridgeHealth(endpoint);
-      if (!health.ok) {
-        const found = await discoverBridgeEndpoint();
-        if (found && found.endpoint !== endpoint) {
-          endpointInput.value = found.endpoint;
-          setDiscovery("found", `Found ${describeApp(found.endpoint, found.version)}.`);
+      pairAbort?.abort();
+      pairAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+      pairNowBtn.disabled = true;
+      try {
+        let endpoint = resolvedEndpoint();
+        setStatus("Checking the app…");
+        let health = await checkBridgeHealth(endpoint);
+        if (!health.ok) {
+          const found = await discoverBridgeEndpoint();
+          if (found) {
+            endpoint = found.endpoint;
+            endpointInput.value = found.endpoint;
+            health = { ok: true, version: found.version };
+            if (launchAppBtn) launchAppBtn.hidden = true;
+            setDiscovery("found", `Found ${describeApp(found.endpoint, found.version)}.`);
+          } else {
+            if (launchAppBtn) launchAppBtn.hidden = false;
+            setStatus(`Could not reach OmniGet at ${endpoint}. Launch the app first.`, "error");
+            return;
+          }
+        }
+        const app = describeApp(endpoint, health.version);
+        setStatus(`Waiting for approval in ${app}…`);
+        const result = await requestOneClickPair(endpoint, {
+          signal: pairAbort?.signal,
+          onStatus: (stage) => {
+            if (stage === "waiting-approval") {
+              setStatus(`Approve the connection prompt in ${app}…`);
+            }
+          },
+        }).catch(() => ({ ok: false }));
+        if (result?.ok) {
+          const { token } = await loadBridgeConfig();
+          tokenInput.value = token || "";
+          setDiscovery("found", `Paired with ${app}.`);
+          setStatus("Paired — you're all set.", "ok");
+          return;
+        }
+        if (result?.reason === "storage-failed") {
+          setStatus("The browser could not save this pairing. Check extension storage and pair again.", "error");
+          return;
+        }
+        if (result?.reason === "unsupported") {
           setStatus(
-            `Nothing answered at ${endpoint}. Found ${describeApp(found.endpoint, found.version)} instead — click "Pair now" again to pair with it.`,
+            `${app} requires opening the pairing window in Settings → Integrations → Browser extension first, then clicking Pair again.`,
             "error"
           );
           return;
         }
-        setStatus(`Could not reach OmniGet at ${endpoint}. Make sure the app is running.`, "error");
-        return;
+        if (result?.reason === "timeout") {
+          setStatus("Approval timed out. Click \"Pair in 1 click\" again or paste a token under Advanced.", "error");
+          return;
+        }
+        setStatus("Pairing failed. Check that OmniGet is running and try again.", "error");
+      } finally {
+        pairNowBtn.disabled = false;
       }
-      const app = describeApp(endpoint, health.version);
-      setStatus(`Pairing with ${app}…`);
-      const result = await pairWithEndpoint(endpoint).catch(() => ({ ok: false }));
-      if (result?.ok) {
-        const { token } = await loadBridgeConfig();
-        tokenInput.value = token || "";
-        setDiscovery("found", `Paired with ${app}.`);
-        setStatus("Paired — you're all set.", "ok");
-        return;
-      }
-      setStatus(
-        `${app} has no open pairing window. In OmniGet, go to Settings → Network → Browser extension and click "Pair extension", then click "Pair now" again within 2 minutes.`,
-        "error"
-      );
     });
   }
 
@@ -657,7 +710,9 @@ if (typeof document !== "undefined") {
   const takeoverBypass = document.getElementById("takeover-bypass");
   const takeoverSkipDomains = document.getElementById("takeover-skip-domains");
   const takeoverSkipExts = document.getElementById("takeover-skip-exts");
+  const takeoverMagnet = document.getElementById("takeover-magnet");
   const overlayEnabled = document.getElementById("overlay-enabled");
+  const overlayHideFullscreen = document.getElementById("overlay-hide-fullscreen");
   const takeoverSaveBtn = document.getElementById("takeover-save");
   const takeoverStatus = document.getElementById("takeover-status");
   let takeoverLoaded = false;
@@ -687,9 +742,13 @@ if (typeof document !== "undefined") {
       if (takeoverBypass) takeoverBypass.value = cfg.bypassModifier || "alt";
       if (takeoverSkipDomains) takeoverSkipDomains.value = (cfg.skipDomains || []).join(", ");
       if (takeoverSkipExts) takeoverSkipExts.value = (cfg.skipExtensions || []).join(", ");
+      if (takeoverMagnet) takeoverMagnet.checked = cfg.interceptMagnet === true;
     });
     globalThis.chrome?.runtime?.sendMessage?.({ type: "getVideoOverlay" }, (res) => {
       if (overlayEnabled) overlayEnabled.checked = Boolean(res?.enabled);
+      if (overlayHideFullscreen && typeof res?.hideInFullscreen === "boolean") {
+        overlayHideFullscreen.checked = res.hideInFullscreen;
+      }
     });
   }
 
@@ -713,11 +772,21 @@ if (typeof document !== "undefined") {
     });
   });
 
+  overlayHideFullscreen?.addEventListener("change", () => {
+    globalThis.chrome?.runtime?.sendMessage?.(
+      { type: "setVideoOverlayPrefs", hideInFullscreen: Boolean(overlayHideFullscreen.checked) },
+      () => {
+        setTakeoverStatus("Floating video overlay updated.", "ok");
+      }
+    );
+  });
+
   takeoverSaveBtn?.addEventListener("click", () => {
     const minKb = Math.max(0, Number(takeoverMinKb?.value) || 0);
     const config = {
       enabled: Boolean(takeoverEnabled?.checked),
       interceptUnknownSize: Boolean(takeoverUnknown?.checked),
+      interceptMagnet: Boolean(takeoverMagnet?.checked),
       minSizeKb: minKb,
       bypassModifier: takeoverBypass?.value || "alt",
       skipDomains: splitCsv(takeoverSkipDomains?.value),

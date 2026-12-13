@@ -6,6 +6,7 @@
   import { getSettings } from "$lib/stores/settings-store.svelte";
   import { currentOs } from "$lib/platform";
   import * as api from "$lib/washmybelly/api";
+  import { inventoryRead } from "$lib/washmybelly/apps";
   import { errorText } from "$lib/washmybelly/format";
   import { GROUP_ORDER, visibleModules, needsBadge, type Caps } from "#components/washmybelly/registry.ts";
   import EmptyState from "#components/washmybelly/ui/EmptyState.svelte";
@@ -51,6 +52,8 @@
   let resolveError = $state<string | null>(null);
   let brandFailed = $state(false);
   let side = $state<HTMLElement | null>(null);
+  const lifetime = new AbortController();
+  let loadSeq = 0;
 
   let modules = $derived(visibleModules(caps));
   let active = $derived.by(() => {
@@ -66,15 +69,22 @@
   });
 
   async function load(refresh = false) {
+    const seq = ++loadSeq;
     error = null;
     if (loaded) refreshing = true;
     try {
-      caps = await api.capabilities(refresh);
+      const request = api.capabilities(refresh);
+      // Five Windows probes each have a five-second budget. Leave time for IPC.
+      const next = caps.os === "windows"
+        ? await inventoryRead(request, 30_000, $t("washmybelly.uninstall.timeout") as string, lifetime.signal)
+        : await request;
+      if (seq !== loadSeq) return;
+      caps = next;
       loaded = true;
     } catch (e) {
-      error = errorText(e);
+      if (seq === loadSeq) error = errorText(e);
     } finally {
-      refreshing = false;
+      if (seq === loadSeq) refreshing = false;
     }
   }
 
@@ -114,6 +124,10 @@
 
   onMount(() => {
     if (enabled) void load();
+    return () => {
+      loadSeq++;
+      lifetime.abort();
+    };
   });
 </script>
 

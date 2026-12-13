@@ -47,7 +47,7 @@ pub fn remove(lib: &Library, paths: &[String], mode: RemoveMode) -> FileReport {
             Ok(())
         } else {
             match mode {
-                RemoveMode::Trash => trash::delete(p)
+                RemoveMode::Trash => omniget_core::core::recycle_bin::move_to_trash(p)
                     .map_err(|e| format!("This photo could not be moved to the trash: {e}.")),
                 RemoveMode::Delete => std::fs::remove_file(p)
                     .map_err(|e| format!("This photo could not be deleted: {e}.")),

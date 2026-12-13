@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyUpdaterFile } from "./updater-signature.mjs";
 
 const args = process.argv.slice(2);
 const dir = args.find((a) => !a.startsWith("--"));
@@ -26,6 +27,7 @@ const PLATFORMS = [
   ["amd64.AppImage.sig", "linux-x86_64"],
   ["aarch64.AppImage.sig", "linux-aarch64"],
   ["x64-setup.exe.sig", "windows-x86_64"],
+  ["x64_en-US.msi.sig", "windows-x86_64-msi"],
 ];
 
 const manifest = {
@@ -37,13 +39,18 @@ const manifest = {
 
 const files = readdirSync(dir);
 for (const [suffix, platform] of PLATFORMS) {
-  const sig = files.find((f) => f.endsWith(suffix) && f.includes(version));
+  const sig = files.find((f) => f.endsWith(`_${version}_${suffix}`));
+  if (!sig && platform === "windows-x86_64-msi" && files.some((f) => f.endsWith(`_${version}_x64_en-US.msi`))) {
+    throw new Error("missing updater signature for the Windows MSI");
+  }
   if (!sig) continue;
   const bundle = sig.slice(0, -".sig".length);
   if (!files.includes(bundle)) {
     console.error(`missing ${bundle} next to ${sig}`);
     process.exit(1);
   }
+  const signature = readFileSync(join(dir, sig), "utf8").trim();
+  verifyUpdaterFile(join(dir, bundle), signature);
   const deltas = [];
   for (const df of files) {
     if (!df.startsWith(`${bundle}.from-`) || !df.endsWith(".omnidelta.json")) continue;
@@ -63,7 +70,7 @@ for (const [suffix, platform] of PLATFORMS) {
     });
   }
   manifest.platforms[platform] = {
-    signature: readFileSync(join(dir, sig), "utf8").trim(),
+    signature,
     url: `${base}/v${version}/${bundle}`,
     ...(deltas.length > 0 ? { deltas } : {}),
   };
