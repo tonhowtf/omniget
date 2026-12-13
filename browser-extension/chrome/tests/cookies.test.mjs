@@ -99,9 +99,9 @@ test("course platforms resolve domains from shipped cookies-domains.json", async
   assert.ok(udemy);
   assert.equal(udemy.length, 1);
   assert.equal(udemy[0].name, "access_token");
-  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.hotmart.includes(".hotmart.club"));
-  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.courseflix.includes(".courseflix.net"));
-  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.pandavideo.includes(".pandavideo.com.br"));
+  assert.ok(new Set(DEFAULT_PLATFORM_COOKIE_DOMAINS.hotmart).has(".hotmart.club"));
+  assert.ok(new Set(DEFAULT_PLATFORM_COOKIE_DOMAINS.courseflix).has(".courseflix.net"));
+  assert.ok(new Set(DEFAULT_PLATFORM_COOKIE_DOMAINS.pandavideo).has(".pandavideo.com.br"));
 });
 
 test("collectCookiesForTransfer merges multi-hop, CHIPS partitioned, storeId, and onSendHeaders Cookie", async () => {
@@ -152,9 +152,15 @@ test("manifests keep host_permissions store-clean without course domains", async
   const firefoxManifest = JSON.parse(
     await readFile(new URL("../../firefox/manifest.json", import.meta.url), "utf8")
   );
+  const patternHost = (pattern) => {
+    const match = /^[^:]+:\/\/([^/]+)/.exec(pattern);
+    return match ? match[1].toLowerCase().replace(/^\*\./, "") : "";
+  };
+  const matchesDomain = (host, domain) => host === domain || host.endsWith("." + domain);
   for (const manifest of [chromeManifest, firefoxManifest]) {
-    assert.equal(manifest.host_permissions.some((p) => p.includes("udemy.com")), false);
-    assert.equal(manifest.host_permissions.some((p) => p.includes("hotmart.com")), false);
+    const hosts = manifest.host_permissions.map(patternHost);
+    assert.equal(hosts.some((h) => matchesDomain(h, "udemy.com")), false);
+    assert.equal(hosts.some((h) => matchesDomain(h, "hotmart.com")), false);
     assert.ok(manifest.optional_host_permissions.includes("*://*/*"));
   }
 });
