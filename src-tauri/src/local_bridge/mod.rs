@@ -274,7 +274,10 @@ pub async fn spawn(app: AppHandle) {
     let router = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/pair", get(pair))
-        .route("/v1/pair/request", post(pair_request))
+        .route(
+            "/v1/pair/request",
+            post(pair_request).layer(DefaultBodyLimit::max(PAIR_REQUEST_BODY_LIMIT)),
+        )
         .route("/v1/extension/rules", get(extension_rules))
         .route("/v1/video/lookup", post(video_lookup_start))
         .route("/v1/video/lookup/{token}", get(video_lookup_poll))
@@ -520,6 +523,9 @@ fn remaining_pair_window_secs(now: i64) -> Option<i64> {
     (until > now).then(|| ((until - now) + 999) / 1000)
 }
 
+const PAIR_REQUEST_BODY_LIMIT: usize = 1024;
+const PAIR_FIELD_MAX_CHARS: usize = 48;
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PairRequestBody {
@@ -529,10 +535,21 @@ struct PairRequestBody {
     extension_version: Option<String>,
 }
 
+fn sanitize_pair_field(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(PAIR_FIELD_MAX_CHARS)
+        .collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 async fn pair_request(
     State(state): State<BridgeState>,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    body: Result<Json<PairRequestBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     if !pair_request_allowed(&headers) {
         tracing::warn!("[bridge] pair/request rejected (bad Host or non-extension Origin)");
@@ -574,28 +591,20 @@ async fn pair_request(
     }
     PAIR_REQUEST_LAST_MS.store(now, Ordering::SeqCst);
 
-    let parsed: PairRequestBody = if body.is_empty() {
-        PairRequestBody::default()
-    } else {
-        serde_json::from_slice(&body).unwrap_or_default()
-    };
+    let parsed = body.map(|Json(v)| v).unwrap_or_default();
+    let browser = sanitize_pair_field(parsed.browser.as_deref());
+    let extension_version = sanitize_pair_field(parsed.extension_version.as_deref());
     let user_agent = headers
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let browser_label = parsed
-        .browser
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Browser")
-        .to_string();
+    let browser_label = browser.as_deref().unwrap_or("Browser").to_string();
 
     let _ = state.app.emit(
         "bridge-pair-request",
         serde_json::json!({
-            "browser": parsed.browser,
-            "extensionVersion": parsed.extension_version,
+            "browser": browser,
+            "extensionVersion": extension_version,
             "userAgent": user_agent,
         }),
     );
@@ -2047,5 +2056,20 @@ mod tests {
         assert_eq!(snap.subtitles.len(), 2);
         assert!(!snap.subtitles[0].auto);
         assert!(snap.subtitles[1].auto);
+    }
+
+    #[test]
+    fn sanitize_pair_field_strips_controls_and_bounds_length() {
+        assert_eq!(sanitize_pair_field(None), None);
+        assert_eq!(sanitize_pair_field(Some("  \r\n\t  ")), None);
+        assert_eq!(
+            sanitize_pair_field(Some("  Chrome\n\t134  ")),
+            Some("Chrome134".to_string())
+        );
+        let long = "a".repeat(PAIR_FIELD_MAX_CHARS + 20);
+        assert_eq!(
+            sanitize_pair_field(Some(&long)).unwrap().len(),
+            PAIR_FIELD_MAX_CHARS
+        );
     }
 }
