@@ -467,6 +467,23 @@
     if (fullscreen) void getCurrentWindow().setFullscreen(false).catch(() => undefined);
   });
 
+  function stagePointers(node: HTMLElement) {
+    node.addEventListener("click", tap);
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
+    return {
+      destroy() {
+        node.removeEventListener("click", tap);
+        node.removeEventListener("pointerdown", down);
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", up);
+        node.removeEventListener("pointercancel", up);
+      },
+    };
+  }
+
   let pct = $derived(pages.length ? Math.round(((page + 1) / pages.length) * 100) : 0);
 </script>
 
@@ -487,7 +504,7 @@
     </header>
   {/if}
 
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="stage"
     bind:this={stage}
@@ -495,12 +512,8 @@
     role="application"
     aria-label={title}
     aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Space Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
-    onclick={tap}
+    use:stagePointers
     onwheel={wheel}
-    onpointerdown={down}
-    onpointermove={move}
-    onpointerup={up}
-    onpointercancel={up}
   >
     {#if mode === "webtoon"}
       <div class="strip" bind:this={strip} style:gap="{prefs.comicGap}px">

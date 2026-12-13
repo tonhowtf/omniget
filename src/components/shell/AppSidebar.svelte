@@ -2,11 +2,12 @@
   import { onDestroy } from "svelte";
   import { page } from "$app/state";
   import { t } from "$lib/i18n";
-  import NavIcon from "#components/shell/NavIcon.svelte";
-  import Avatar from "#components/omni/Avatar.svelte";
-  import { getProfile, loadProfile } from "$lib/stores/profile-store.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
+  import SidebarGlyph from "#components/shell/SidebarGlyph.svelte";
+  import NotificationBell from "#components/shell/NotificationBell.svelte";
+  import { openCommandPalette } from "$lib/stores/command-palette-store.svelte";
   import { activeNavHref, type NavItem, usesSidebarDrawer } from "$lib/nav-config";
-  import { isMac } from "$lib/platform";
+  import { isMac, shortcut } from "$lib/platform";
 
   interface Props {
     primaryNav?: NavItem[];
@@ -27,6 +28,7 @@
   }: Props = $props();
 
   const shortcutLabel = isMac() ? "⌃⌘S" : "Ctrl+Shift+S";
+  const searchShortcut = shortcut("K");
 
   let viewportWidth = $state(typeof window === "undefined" ? Infinity : window.innerWidth);
   let autoCollapsed = $derived(usesSidebarDrawer(page.url.pathname, viewportWidth));
@@ -114,9 +116,16 @@
     clearTimeout(warmTimer);
   });
 
+  const BOTTOM_UTILITY_HREFS = new Set(["/settings", "/community"]);
 
-  loadProfile();
-  let profile = $derived(getProfile());
+  let mainRail = $derived([
+    ...primaryNav,
+    ...appNav.filter((item) => !BOTTOM_UTILITY_HREFS.has(item.href)),
+  ]);
+
+  let utilityRail = $derived(
+    appNav.filter((item) => BOTTOM_UTILITY_HREFS.has(item.href)),
+  );
 
   let activeHref = $derived(activeNavHref([...primaryNav, ...appNav], page.url.pathname));
 
@@ -130,6 +139,7 @@
   {@const active = item.href === activeHref}
   <a
     href={item.href}
+    data-sveltekit-preload-data="hover"
     class="mac-nav-item"
     class:pinned-link={item.pinned}
     class:active
@@ -141,7 +151,7 @@
     onfocus={(e) => showTip(e, title)}
     onblur={hideTip}
   >
-    <NavIcon icon={item.icon} size={railCollapsed ? 30 : 26} {active} />
+    <SidebarGlyph icon={item.icon} size={18} {active} />
     <span class="mac-nav-label">{title}</span>
     {#if item.badge === "downloads" && badgeCount > 0}
       <span class="mac-nav-badge live">{badgeLabel}</span>
@@ -161,53 +171,72 @@
 >
   <div class="mac-source-list-drag" data-tauri-drag-region></div>
 
-  <div class="sidebar-navigation">
-  <nav class="mac-nav-section" aria-label={$t("nav.section_primary")}>
-    {#each primaryNav as item (item.href)}
-      {@render navLink(item)}
-    {/each}
-  </nav>
-
-  <nav class="mac-nav-section" aria-label={$t("nav.section_app")}>
-    <div class="mac-nav-section-header">{$t("nav.section_app")}</div>
-    {#each appNav as item (item.href)}
-      {@render navLink(item)}
-    {/each}
-  </nav>
-
+  <div class="sidebar-brand-row">
+    <a href="/" class="sidebar-brand" data-sveltekit-preload-data="hover" aria-label="OmniGet">
+      <LoopMascot variant="mark" size={24} />
+      <span class="sidebar-brand-name">OmniGet</span>
+    </a>
+    <button
+      type="button"
+      class="sidebar-collapse-icon"
+      bind:this={collapseButton}
+      onclick={onToggle}
+      aria-label={railCollapsed ? $t("nav.expand_sidebar") : $t("nav.collapse_sidebar")}
+      aria-keyshortcuts={isMac() ? "Control+Meta+S" : "Control+Shift+S"}
+      aria-expanded={!railCollapsed}
+      title={`${railCollapsed ? $t("nav.expand_sidebar") : $t("nav.collapse_sidebar")} (${shortcutLabel})`}
+      onmouseenter={(e) => showTip(e, `${$t("nav.expand_sidebar")} ${shortcutLabel}`)}
+      onmouseleave={hideTip}
+      onfocus={(e) => showTip(e, `${$t("nav.expand_sidebar")} ${shortcutLabel}`)}
+      onblur={hideTip}
+    >
+      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="15" height="13" rx="3" />
+        <path d="M7.5 3.5v13" />
+        {#if railCollapsed}
+          <path d="M11 8l2 2-2 2" />
+        {:else}
+          <path d="M13 8l-2 2 2 2" />
+        {/if}
+      </svg>
+    </button>
   </div>
+
   <button
     type="button"
-    class="mac-sidebar-collapse"
-    bind:this={collapseButton}
-    onclick={onToggle}
-    aria-label={railCollapsed ? $t("nav.expand_sidebar") : $t("nav.collapse_sidebar")}
-    aria-keyshortcuts={isMac() ? "Control+Meta+S" : "Control+Shift+S"}
-    aria-expanded={!railCollapsed}
-    onmouseenter={(e) => showTip(e, `${$t("nav.expand_sidebar")} ${shortcutLabel}`)}
+    class="sidebar-search-btn"
+    onclick={() => openCommandPalette()}
+    aria-label={$t("command_palette.open") as string}
+    aria-keyshortcuts="Meta+K Control+K"
+    onmouseenter={(e) => showTip(e, `${$t("command_palette.search_trigger")} ${searchShortcut}`)}
     onmouseleave={hideTip}
-    onfocus={(e) => showTip(e, `${$t("nav.expand_sidebar")} ${shortcutLabel}`)}
+    onfocus={(e) => showTip(e, `${$t("command_palette.search_trigger")} ${searchShortcut}`)}
     onblur={hideTip}
   >
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="2.5" y="3.5" width="15" height="13" rx="3" />
-      <path d="M7.5 3.5v13" />
-      {#if railCollapsed}
-        <path d="M11 8l2 2-2 2" />
-      {:else}
-        <path d="M13 8l-2 2 2 2" />
-      {/if}
+    <svg class="sidebar-search-icon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="9" cy="9" r="5.5" />
+      <path d="m13.5 13.5 3.5 3.5" />
     </svg>
-    <span class="mac-sidebar-collapse-label">{$t("nav.collapse_sidebar")}</span>
-    <kbd class="mac-sidebar-collapse-kbd" dir="ltr">{shortcutLabel}</kbd>
+    <span class="sidebar-search-label">{$t("command_palette.search_trigger")}</span>
+    <kbd class="sidebar-search-kbd" dir="ltr">{searchShortcut}</kbd>
   </button>
-  {#if profile}
-    <a class="mac-sidebar-profile" href="/settings?tab=general&section=profile" title={$t("omni.sidebar_profile")}
-      aria-label={`${profile.nickname} · ${$t("omni.sidebar_profile")}`}>
-      <Avatar tint={profile.skin?.tint} size={30} compact animate="never" />
-      <span class="profile-copy"><span class="mac-sidebar-profile-nick">{profile.nickname}</span><small>{$t("profile.sidebar_sub")}</small></span>
-    </a>
-  {/if}
+
+  <div class="sidebar-navigation">
+    <nav class="mac-nav-section" aria-label={$t("nav.section_primary")}>
+      {#each mainRail as item (item.href)}
+        {@render navLink(item)}
+      {/each}
+    </nav>
+  </div>
+
+  <div class="sidebar-utility">
+    <NotificationBell sidebar collapsed={railCollapsed} />
+    <nav class="mac-nav-section utility-nav" aria-label={$t("nav.section_app")}>
+      {#each utilityRail as item (item.href)}
+        {@render navLink(item)}
+      {/each}
+    </nav>
+  </div>
 </aside>
 
 {#if tip}
@@ -215,106 +244,226 @@
 {/if}
 
 <style>
-  .mac-sidebar-collapse {
+  .sidebar-brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .sidebar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    color: var(--text);
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+    padding: 2px 4px 2px 2px;
+  }
+
+  .sidebar-brand:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .sidebar-brand-name {
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: var(--display-weight, 700);
+    letter-spacing: var(--track-tight);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-collapse-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+    flex-shrink: 0;
+    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .sidebar-collapse-icon:hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+  }
+
+  .sidebar-collapse-icon:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  :global([dir="rtl"]) .sidebar-collapse-icon svg {
+    transform: scaleX(-1);
+  }
+
+  .sidebar-search-btn {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 32px;
-    margin-top: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border: none;
+    width: 100%;
+    height: 34px;
+    margin-block-end: var(--space-3);
+    padding: 0 var(--space-2) 0 var(--space-3);
     border-radius: var(--radius-md);
-    background: transparent;
+    background: var(--surface);
     color: var(--text-dim);
-    font: inherit;
+    box-shadow: inset 0 0 0 var(--border-w, 1px) var(--content-border);
     font-size: var(--text-sm);
+    text-align: start;
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
-  .mac-sidebar-collapse:hover { background: var(--fill-1); color: var(--text); }
-  .mac-sidebar-collapse:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-  .mac-sidebar-collapse svg { flex-shrink: 0; }
-  :global([dir="rtl"]) .mac-sidebar-collapse svg { transform: scaleX(-1); }
-  .mac-sidebar-collapse-label { flex: 1; text-align: start; line-height: 1.25; overflow-wrap: anywhere; }
-  .mac-sidebar-collapse-kbd {
-    font: inherit;
-    font-size: var(--text-xs);
+
+  @media (hover: hover) {
+    .sidebar-search-btn:hover {
+      background: var(--surface-hi);
+      color: var(--text);
+      box-shadow: inset 0 0 0 var(--border-w, 1px) var(--border-hi);
+    }
+  }
+
+  .sidebar-search-btn:active {
+    transform: scale(var(--btn-press-scale, 0.985));
+  }
+
+  .sidebar-search-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .sidebar-search-icon {
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  .sidebar-search-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar-search-kbd {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
     color: var(--text-muted);
-    padding: 1px 5px;
+    padding: 2px 5px;
     border-radius: var(--radius-xs);
     background: var(--fill-2);
+    line-height: 1.2;
+    flex-shrink: 0;
   }
-  .sidebar-drawer-spacer { width: 64px; min-width: 64px; flex-shrink: 0; }
+
+  .sidebar-navigation {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-utility {
+    margin-top: auto;
+    padding-top: var(--space-2);
+    border-top: var(--border-w, 1px) solid var(--separator, var(--content-border));
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .utility-nav {
+    margin-bottom: 0;
+  }
+
+  .pinned-link {
+    margin-inline-start: var(--space-2);
+  }
+
+  .collapsed .sidebar-brand-row {
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-inline: 0;
+  }
+
+  .collapsed .sidebar-brand-name,
+  .collapsed .sidebar-search-label,
+  .collapsed .sidebar-search-kbd {
+    display: none;
+  }
+
+  .collapsed .sidebar-search-btn {
+    justify-content: center;
+    padding: 0;
+    height: 36px;
+  }
+
+  .collapsed .pinned-link {
+    margin-inline-start: 0;
+  }
+
+  .sidebar-drawer-spacer {
+    width: 64px;
+    min-width: 64px;
+    flex-shrink: 0;
+  }
+
   .sidebar-drawer {
-    --sidebar-width: 224px;
+    --sidebar-width: 232px;
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
     z-index: 900;
-    background: var(--surface);
-    box-shadow: 0 8px 28px rgba(var(--shadow-ink), 0.28);
+    background: var(--shell-bg, var(--sidebar-bg));
+    box-shadow: var(--elev-3);
   }
-  .collapsed .mac-sidebar-collapse { justify-content: center; padding: 0; }
-  .collapsed .mac-sidebar-collapse-label,
-  .collapsed .mac-sidebar-collapse-kbd { display: none; }
-  .collapsed .mac-sidebar-profile { justify-content: center; padding-inline: 0; }
-  .collapsed .profile-copy { display: none; }
 
   .mac-rail-tip {
     position: fixed;
     z-index: 1000;
     transform: translateY(-50%);
     padding: 5px 9px;
-    border-radius: 6px;
-    background: var(--surface);
+    border-radius: var(--radius-sm);
+    background: var(--popup-bg, var(--surface));
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 500;
     white-space: nowrap;
     pointer-events: none;
-    box-shadow: 0 4px 14px rgba(var(--shadow-ink), 0.28), inset 0 0 0 0.5px var(--content-border);
+    box-shadow: var(--elev-2);
     animation: rail-tip-in 90ms var(--ease-out, ease-out);
   }
-  @keyframes rail-tip-in { from { opacity: 0; transform: translate(-3px, -50%); } }
-  @media (prefers-reduced-motion: reduce) { .mac-rail-tip { animation: none; } }
 
-  .sidebar-navigation { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  :global(.mac-source-list) { overflow-y: hidden; }
-  .pinned-link { margin-inline-start: var(--space-3); }
-  .collapsed .pinned-link { margin-inline-start: 0; }
-  .profile-copy small { display: block; font-size: 11px; line-height: 1.3; color: var(--text-muted); }
-  .profile-copy { display: flex; flex-direction: column; min-width: 0; }
-  .mac-sidebar-profile { min-height: 44px; box-sizing: border-box; }
-
-  .mac-sidebar-profile {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-    padding: var(--space-2) var(--space-2);
-    border-top: var(--hairline) solid var(--separator, var(--content-border));
-    border-radius: var(--radius-md);
-    color: var(--text);
-    text-decoration: none;
-    min-width: 0;
-    transition: background var(--duration-fast) var(--ease-out);
+  @keyframes rail-tip-in {
+    from {
+      opacity: 0;
+      transform: translate(-3px, -50%);
+    }
   }
 
-  .mac-sidebar-profile:hover {
-    background: var(--fill-1);
-    color: var(--text);
+  @media (prefers-reduced-motion: reduce) {
+    .mac-rail-tip {
+      animation: none;
+    }
   }
 
-  .mac-sidebar-profile-nick {
-    font-size: var(--text-sm);
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mac-sidebar-profile:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-ring-offset);
+  :global(.mac-source-list) {
+    overflow-y: hidden;
   }
 </style>

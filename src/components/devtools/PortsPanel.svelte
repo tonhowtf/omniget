@@ -126,8 +126,12 @@
 {/if}
 
 {#if pending}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="dialog-backdrop" onclick={(e) => e.target === e.currentTarget && !stopping && (pending = null)}>
+  <div
+    class="dialog-backdrop"
+    role="presentation"
+    onclick={(e) => e.target === e.currentTarget && !stopping && (pending = null)}
+    onkeydown={(e) => e.key === "Escape" && !stopping && (pending = null)}
+  >
     <div use:confirmationFocus={pending.trigger} class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="pp-title" aria-describedby="pp-body">
       <h2 class="dialog-title" id="pp-title">{$t("devtools.ports.confirm_title", { port: pending.port })}</h2>
       <div class="dialog-body" id="pp-body">

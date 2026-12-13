@@ -571,10 +571,25 @@
     const ms = at > 1e12 ? at : at * 1000;
     return new Date(ms).toLocaleString();
   }
+  function treeContextMenu(el: HTMLElement) {
+    const onCtx = (e: MouseEvent) => { void openMenu(e, null); };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && e.target === el) {
+        void openMenu(e, null);
+      }
+    };
+    el.addEventListener("contextmenu", onCtx);
+    el.addEventListener("keydown", onKey);
+    return {
+      destroy() {
+        el.removeEventListener("contextmenu", onCtx);
+        el.removeEventListener("keydown", onKey);
+      },
+    };
+  }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="tree" class:focused class:selected bind:this={rootEl} oncontextmenu={(e) => openMenu(e, null)}>
+<div class="tree" class:focused class:selected bind:this={rootEl} use:treeContextMenu>
   <div class="bar" data-canvas-chrome>
     <div class="seg" role="tablist">
       <button type="button" role="tab" aria-selected={view === "list"} class:on={view === "list"} onclick={() => setView("list")}>{tr("canvas.files.viewFiles", "Files")}</button>

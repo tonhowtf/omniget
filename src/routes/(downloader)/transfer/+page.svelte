@@ -612,8 +612,12 @@
 </DevShell>
 
 {#if pendingDelete}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="dialog-backdrop" onclick={(e) => e.target === e.currentTarget && !deleting && (pendingDelete = null)}>
+  <div
+    class="dialog-backdrop"
+    role="presentation"
+    onclick={(e) => e.target === e.currentTarget && !deleting && (pendingDelete = null)}
+    onkeydown={(e) => e.key === "Escape" && !deleting && (pendingDelete = null)}
+  >
     <div use:confirmationFocus={pendingDelete.trigger} class="dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="tr-delete-title" aria-describedby="tr-delete-body">
       <h2 class="dialog-title" id="tr-delete-title">{$t("transfer.delete_title", { name: pendingDelete.entry.name })}</h2>
       <div class="dialog-body" id="tr-delete-body">

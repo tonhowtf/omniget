@@ -781,8 +781,12 @@
     <ScreenLayer />
   </div>
   {#if engine.floorsView}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="stage-catch" data-canvas-chrome onclick={() => (engine.floorsView = false)}></div>
+    <div
+      class="stage-catch"
+      role="presentation"
+      data-canvas-chrome
+      onclick={() => (engine.floorsView = false)}
+    ></div>
   {/if}
   <RemotePresence />
   <AiActivityLayer />
@@ -873,8 +877,13 @@
     </div>
   {/if}
   {#if engine.panel && engine.panel.kind !== "import" && engine.panel.kind !== "companion" && engine.panel.kind !== "visit"}
-    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-    <div class="modal" data-canvas-chrome onclick={(e) => e.target === e.currentTarget && (engine.panel = null)}>
+    <div
+      class="modal"
+      role="presentation"
+      data-canvas-chrome
+      onclick={(e) => e.target === e.currentTarget && (engine.panel = null)}
+      onkeydown={(e) => e.key === "Escape" && (engine.panel = null)}
+    >
       {#if engine.panel.kind === "partituras"}
         <PartituraLibrary
           workspaceId={engine.store.workspaceId}

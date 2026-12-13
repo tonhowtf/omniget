@@ -207,11 +207,11 @@ export function getAggregateSpeedHistory(): SpeedPoint[] {
 const FLUSH_MAX_WAIT_MS = 250;
 
 function scheduleFlush() {
-  updateAggregateBatch();
   if (flushScheduled) return;
   flushScheduled = true;
   onFrameOrAfter(() => {
     flushScheduled = false;
+    updateAggregateBatch();
     sampleAggregateSpeed(Date.now());
     downloads = new Map(downloads);
   }, FLUSH_MAX_WAIT_MS);

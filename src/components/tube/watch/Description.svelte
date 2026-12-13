@@ -34,8 +34,7 @@
   let hasText = $derived(info.description.some((r) => r.text.trim()));
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="desc" class:open onclick={() => !open && (open = true)}>
+<div class="desc" class:open>
   <div class="top">
     {#if views}<span>{views}</span>{/if}
     {#if when}<span>{when}</span>{/if}
@@ -52,7 +51,7 @@
     class:less={open}
     class:compact={!open && !overflows && hasText}
     aria-expanded={open}
-    onclick={(e) => { e.stopPropagation(); open = !open; }}
+    onclick={() => (open = !open)}
   >{$t(open ? "tube.watch.less" : "tube.watch.more")}</button>
 </div>
 
@@ -94,6 +93,17 @@
     line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  .desc:not(.open) .toggle::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .toggle:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
   }
   .toggle {
     padding: 0;

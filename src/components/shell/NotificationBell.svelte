@@ -2,6 +2,7 @@
   import { t, locale as i18nLocale } from "$lib/i18n";
   import { get } from "svelte/store";
   import timeAgo from "$lib/time-ago";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import {
     getNotificationHistory,
     getUnreadNotificationCount,
@@ -10,6 +11,13 @@
     setNotificationCenterOpen,
     type ToastAction,
   } from "$lib/stores/toast-store.svelte";
+
+  interface Props {
+    sidebar?: boolean;
+    collapsed?: boolean;
+  }
+
+  let { sidebar = false, collapsed = false }: Props = $props();
 
   let open = $state(false);
   let anchorEl = $state<HTMLDivElement | null>(null);
@@ -57,22 +65,27 @@
   });
 </script>
 
-<div class="notif-anchor" bind:this={anchorEl}>
+<div class="notif-anchor" class:sidebar-anchor={sidebar} bind:this={anchorEl}>
   <button
     type="button"
-    class="mac-toolbar-btn notif-btn"
+    class={sidebar ? "mac-nav-item notif-sidebar-btn" : "mac-toolbar-btn notif-btn"}
     class:active={open}
     onclick={toggle}
     aria-label={$t("notifications.button_label") as string}
     aria-expanded={open}
     aria-haspopup="dialog"
-    title={$t("notifications.button_label") as string}
+    title={collapsed ? ($t("notifications.button_label") as string) : undefined}
   >
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class="notif-bell-icon" viewBox="0 0 24 24" width={sidebar ? 18 : 16} height={sidebar ? 18 : 16} fill="none" stroke="currentColor" stroke-width={sidebar ? 1.65 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
       <path d="M13.73 21a2 2 0 0 1-3.46 0" />
     </svg>
-    {#if unread > 0}
+    {#if sidebar}
+      <span class="mac-nav-label">{$t("shell.notifications")}</span>
+      {#if unread > 0}
+        <span class="mac-nav-badge live" aria-hidden="true">{unread > 9 ? "9+" : unread}</span>
+      {/if}
+    {:else if unread > 0}
       <span class="notif-badge" aria-hidden="true">{unread > 9 ? "9+" : unread}</span>
     {/if}
   </button>
@@ -80,6 +93,7 @@
   {#if open}
     <div
       class="notif-popover"
+      class:from-sidebar={sidebar}
       role="dialog"
       aria-label={$t("notifications.title") as string}
     >
@@ -103,14 +117,7 @@
 
       {#if items.length === 0}
         <div class="notif-empty">
-          <img
-            src="/icons/notifications/info.webp"
-            alt=""
-            width="54"
-            height="54"
-            decoding="async"
-            draggable="false"
-          />
+          <LoopMascot variant="idle" size={56} />
           <p class="notif-empty-title">{$t("notifications.empty_title")}</p>
           <p class="notif-empty-hint">{$t("notifications.empty_hint")}</p>
         </div>
@@ -173,6 +180,35 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+  }
+
+  .notif-anchor.sidebar-anchor {
+    display: flex;
+    width: 100%;
+  }
+
+  .notif-sidebar-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    text-align: start;
+  }
+
+  .notif-bell-icon {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+
+  .notif-sidebar-btn.active .notif-bell-icon {
+    color: currentColor;
+  }
+
+  .notif-popover.from-sidebar {
+    top: auto;
+    bottom: calc(100% + 8px);
+    inset-inline-end: auto;
+    inset-inline-start: 0;
   }
 
   .notif-btn {
@@ -276,13 +312,8 @@
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: 4px;
+    gap: var(--space-1);
     padding: var(--space-6) var(--space-4);
-  }
-
-  .notif-empty img {
-    margin-bottom: 4px;
-    filter: drop-shadow(0 4px 8px rgba(var(--shadow-ink, 0, 0, 0), 0.2));
   }
 
   .notif-empty-title {

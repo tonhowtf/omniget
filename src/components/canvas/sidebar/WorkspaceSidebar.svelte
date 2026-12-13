@@ -769,6 +769,11 @@
     railHold = null;
     void goTo(engine, { workspaceId: ws.id, floorId: term.floorId, nodeId: term.nodeId }, { focus: true });
   }
+
+  function handleFormKey(node: HTMLElement) {
+    node.addEventListener("keydown", formKey);
+    return { destroy: () => node.removeEventListener("keydown", formKey) };
+  }
 </script>
 
 <svelte:window onpointerdown={(e) => {
@@ -794,7 +799,6 @@
   {@const i = flat.findIndex((w) => w.id === ws.id)}
   {@const n = numberOf(targets, ws.id)}
   {#if drag?.moved && drag.over === i && drag.id !== ws.id}<div class="drop-line"></div>{/if}
-  <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
   <div
     class="ws"
     class:active
@@ -909,8 +913,7 @@
     <div class="heading">{tr("canvas.sidebar.title", "Workspaces")}</div>
 
     {#if form}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="form" onkeydown={formKey}>
+      <form class="form" onsubmit={(e) => e.preventDefault()} use:handleFormKey>
         <label>
           <span>{tr("canvas.sidebar.name", "Name")}</span>
           <!-- svelte-ignore a11y_autofocus -->
@@ -989,7 +992,7 @@
             {form.id ? tr("canvas.sidebar.save", "Save") : tr("canvas.sidebar.create", "Create")}
           </button>
         </div>
-      </div>
+      </form>
     {/if}
 
     <div class="list" bind:this={listEl}>

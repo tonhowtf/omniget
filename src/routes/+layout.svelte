@@ -4,14 +4,25 @@
   import { startNativeAgentBridge } from "$lib/native-agent/bridge";
   onMount(() => {
     const stopHidden = syncDocumentHiddenClass();
+    document.documentElement.setAttribute("data-shell", "mac");
+    document.documentElement.setAttribute("data-platform", isMac() ? "macos" : "other");
     let disposed = false;
     let stop: (() => void) | undefined;
-    startNativeAgentBridge().then(cleanup => {
-      if (disposed) cleanup(); else stop = cleanup;
-    }).catch(() => {});
-    return () => { disposed = true; stop?.(); stopHidden(); };
+    // WHY: Defer native agent bridge setup until after first paint so boot stays instant.
+    const timer = setTimeout(() => {
+      if (disposed) return;
+      startNativeAgentBridge().then((cleanup) => {
+        if (disposed) cleanup();
+        else stop = cleanup;
+      }).catch(() => {});
+    }, 0);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      stop?.();
+      stopHidden();
+    };
   });
-  import "$lib/style/workspace-design.css";
   onMount(() => {
     setSettingsLocaleApplier(async (language) => {
       await loadTranslations(language, page.url.pathname);
@@ -41,11 +52,8 @@
   import AppToolbar from "#components/shell/AppToolbar.svelte";
   import CommandPalette from "#components/shell/CommandPalette.svelte";
   import DownloadStatusBar from "#components/download/DownloadStatusBar.svelte";
-  import MusicHost from "#components/music/MusicHost.svelte";
-  import TubeHost from "#components/tube/TubeHost.svelte";
-  import ReadHost from "#components/read/ReadHost.svelte";
   import { shellLayout } from "$lib/stores/shell-layout.svelte";
-  import { setCommandPaletteItems } from "$lib/stores/command-palette-store.svelte";
+  import { isCommandPaletteOpen, setCommandPaletteItems } from "$lib/stores/command-palette-store.svelte";
   import { accountPaletteItems, activateAccount, getAccounts } from "$lib/stores/agent-accounts-store.svelte";
   import { refreshUpdateInfo } from "$lib/stores/update-store.svelte";
   import { startClipboardMonitor, stopClipboardMonitor, onClipboardUrl } from "$lib/stores/clipboard-monitor";
@@ -130,26 +138,25 @@
   let badgeLabel = $derived(counts.badge > 99 ? "99+" : String(counts.badge));
   let settings = $derived(getSettings());
 
+  let lastSyncedLocaleKey = "";
   $effect(() => {
-    const payload = trayStrings($rawTranslations, $locale);
-    invoke("sync_tray_strings", { strings: payload }).catch(() => {
-    });
-  });
-
-  $effect(() => {
-    const strings = usageTrayStrings($rawTranslations, $locale);
-    invoke("usage_tray_sync_strings", { strings }).catch(() => {});
-  });
-
-  $effect(() => {
-    const payload = agentPrompts($rawTranslations, $locale);
-    invoke("sync_llm_prompts", { prompts: payload }).catch(() => {
-    });
-  });
-
-  $effect(() => {
-    const strings = llmNotifyStrings($rawTranslations, $locale);
-    invoke("sync_llm_notify_strings", { strings }).catch(() => {});
+    const lang = $locale || "en";
+    const dict = $rawTranslations;
+    const loaded = Boolean(dict && lang in dict);
+    const key = `${lang}:${loaded}`;
+    if (!loaded || key === lastSyncedLocaleKey) return;
+    lastSyncedLocaleKey = key;
+    const timer = setTimeout(() => {
+      const trayPayload = trayStrings(dict, lang);
+      invoke("sync_tray_strings", { strings: trayPayload }).catch(() => {});
+      const usagePayload = usageTrayStrings(dict, lang);
+      invoke("usage_tray_sync_strings", { strings: usagePayload }).catch(() => {});
+      const promptPayload = agentPrompts(dict, lang);
+      invoke("sync_llm_prompts", { prompts: promptPayload }).catch(() => {});
+      const notifyPayload = llmNotifyStrings(dict, lang);
+      invoke("sync_llm_notify_strings", { strings: notifyPayload }).catch(() => {});
+    }, 0);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -212,6 +219,9 @@
     page.url.pathname.startsWith("/settings"),
   );
 
+  let MusicHost = $state<any>(null);
+  let TubeHost = $state<any>(null);
+  let ReadHost = $state<any>(null);
   let DebugPanel = $state<any>(null);
   let OnboardingWizard = $state<any>(null);
   let ChangelogDialog = $state<any>(null);
@@ -271,6 +281,16 @@
     }
     if (modalTriggers.state.recoveryRequested && !RecoveryDialog) {
       ensureModal("recovery", () => import("#components/dialog/RecoveryDialog.svelte"), (c) => { RecoveryDialog = c; });
+    }
+    const path = page.url.pathname;
+    if (path.startsWith("/music") && (settings?.music?.enabled ?? true) && !MusicHost) {
+      ensureModal("musicHost", () => import("#components/music/MusicHost.svelte"), (c) => { MusicHost = c; });
+    }
+    if (path.startsWith("/youtube") && (settings?.tube?.enabled ?? true) && !TubeHost) {
+      ensureModal("tubeHost", () => import("#components/tube/TubeHost.svelte"), (c) => { TubeHost = c; });
+    }
+    if (path.startsWith("/read") && (settings?.read?.enabled ?? true) && !ReadHost) {
+      ensureModal("readHost", () => import("#components/read/ReadHost.svelte"), (c) => { ReadHost = c; });
     }
   });
 
@@ -459,10 +479,15 @@
   });
 
   $effect(() => {
-    document.documentElement.setAttribute("data-shell", "mac");
-    document.documentElement.setAttribute("data-platform", isMac() ? "macos" : "other");
     document.documentElement.setAttribute("dir", isRtlLocale($locale) ? "rtl" : "ltr");
     document.documentElement.setAttribute("lang", $locale || "en");
+  });
+
+  $effect(() => {
+    if (!isCommandPaletteOpen()) return;
+    void $locale;
+    void superpowerEnabled;
+    void getAccounts().accounts;
     buildCommandPaletteItems();
   });
 
@@ -540,9 +565,9 @@
 
 {#if !bareWindow}
 <Toast />
-{#if settings?.music?.enabled ?? true}<MusicHost />{/if}
-{#if settings?.tube?.enabled ?? true}<TubeHost />{/if}
-{#if settings?.read?.enabled ?? true}<ReadHost />{/if}
+{#if MusicHost && (settings?.music?.enabled ?? true)}<MusicHost />{/if}
+{#if TubeHost && (settings?.tube?.enabled ?? true)}<TubeHost />{/if}
+{#if ReadHost && (settings?.read?.enabled ?? true)}<ReadHost />{/if}
 <div class="approval-corner">
   <McpAuthPrompt />
   <ToolAskPrompt />

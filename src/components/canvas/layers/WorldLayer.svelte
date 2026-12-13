@@ -137,6 +137,32 @@
   }
 
   let raisedEl = $state<HTMLDivElement | null>(null);
+
+  function panelBarDrag(
+    el: HTMLElement,
+    params: { nodeId: string; lifted: boolean },
+  ) {
+    let state = params;
+    const onDown = (e: PointerEvent) => barDown(e, state.nodeId);
+    const onMove = (e: PointerEvent) => barMove(e);
+    const onUp = (e: PointerEvent) => barUp(e, raisedEl);
+    const onDbl = () => (state.lifted ? panels.lift(null) : panels.dock(state.nodeId, "none"));
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("dblclick", onDbl);
+    return {
+      update(next: { nodeId: string; lifted: boolean }) {
+        state = next;
+      },
+      destroy() {
+        el.removeEventListener("pointerdown", onDown);
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onUp);
+        el.removeEventListener("dblclick", onDbl);
+      },
+    };
+  }
 </script>
 
 <div class="world-area" style:clip-path={worldClip}>
@@ -208,9 +234,9 @@
 {#if raisedItems.length}
   <div class="raised" bind:this={raisedEl}>
     {#if liftedItem}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class="backdrop"
+        role="presentation"
         data-canvas-chrome
         style:clip-path={backdropClip}
         onclick={() => panels.lift(null)}
@@ -222,7 +248,6 @@
       {@const Comp = def?.component}
       {@const own = isTerminalKind(node.kind)}
       {@const bare = own || node.kind === "text"}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="panel-bar"
         class:docked={!!item.dock && !item.lifted}
@@ -232,10 +257,7 @@
         style:top="{item.bar.y}px"
         style:width="{item.bar.w}px"
         style:height="{item.bar.h}px"
-        onpointerdown={(e) => barDown(e, node.id)}
-        onpointermove={barMove}
-        onpointerup={(e) => barUp(e, raisedEl)}
-        ondblclick={() => (item.lifted ? panels.lift(null) : panels.dock(node.id, "none"))}
+        use:panelBarDrag={{ nodeId: node.id, lifted: !!item.lifted }}
       >
         {#if own}
           <span class="dot" style:background={stateVar(agentStates.stateOf(node))}></span>

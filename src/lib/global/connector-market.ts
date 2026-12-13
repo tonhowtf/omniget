@@ -51,6 +51,19 @@ export type PackageSummary = {
 
 export type InstallProgress = { stage: string; received: number; total: number | null };
 
+export type SessionStatus = {
+  signed_in: boolean;
+  source: "browser" | "extension" | "cookies" | "none";
+  hint: string;
+  domain?: string;
+};
+
+export type ResolveFallbackReason =
+  | "helper_not_installed"
+  | "url_not_matched_by_helper"
+  | "images_only"
+  | "cloudflare_blocked";
+
 const CODES = new Set(["signature", "hash", "mismatch", "package", "network", "stale", "not_found"]);
 const OPTED_OUT = "The owner of this site asked OmniGet not to support it.";
 
@@ -60,8 +73,15 @@ export function errorKey(raw: string): string {
   return CODES.has(code) ? `global_dl.market.err.${code}` : "global_dl.market.err.generic";
 }
 
+export function isCloudflareError(raw: string): boolean {
+  return /CLOUDFLARE_CHALLENGE|cloudflare|just a moment|cf-browser-verification|security check/i.test(raw);
+}
+
 export function authProblem(raw: string): boolean {
-  return /sign in|log ?in|login required|\bHTTP 40[13]\b/i.test(raw);
+  return (
+    isCloudflareError(raw) ||
+    /sign in|log ?in|login required|not signed in|session expired|access_token|not enrolled|\bHTTP 40[13]\b/i.test(raw)
+  );
 }
 
 export function looksLikeUrl(text: string): boolean {

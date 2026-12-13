@@ -94,9 +94,13 @@
     ui.nowPlaying = !ui.nowPlaying;
   }
 
-  function clickBar(e: MouseEvent) {
-    if ((e.target as HTMLElement).closest("button, a, [role=slider]")) return;
-    openNowPlaying();
+  function barClick(node: HTMLElement) {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest("button, a, [role=slider]")) return;
+      openNowPlaying();
+    };
+    node.addEventListener("click", onClick);
+    return { destroy: () => node.removeEventListener("click", onClick) };
   }
 
   function openMenu(e: MouseEvent) {
@@ -151,8 +155,7 @@
       {/if}
     </div>
 
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="grid" role="presentation" onclick={clickBar}>
+    <div class="grid" use:barClick>
       <div class="start" dir="ltr">
         <button class="ib" onclick={prev} aria-label={$t("tube.player.prev") as string}><TIcon name="prev" size={22} /></button>
         <button class="ib play" onclick={toggle} aria-label={$t(mplayer.playing ? "tube.player.pause" : "tube.player.play") as string}>

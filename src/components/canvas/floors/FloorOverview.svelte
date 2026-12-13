@@ -128,7 +128,6 @@
     aria-activedescendant={stack[cursor] ? `floor-${stack[cursor].id}` : undefined}>
     {#each stack as f, i (f.id)}
       {@const a = activity[f.id]}
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
         id={`floor-${f.id}`}
         role="option"
@@ -140,6 +139,12 @@
         onmouseenter={() => (cursor = i)}
         onclick={() => (cursor = i)}
         ondblclick={() => pick(f.id)}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            pick(f.id);
+          }
+        }}
       >
         <div class="slab" aria-hidden="true">
           {#if a?.attention}<span class="pin">{a.attention}</span>{/if}

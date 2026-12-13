@@ -1,0 +1,8 @@
+Bundled offline fonts in this directory are licensed under the SIL Open Font License, Version 1.1 (OFL-1.1):
+
+- Barlow Condensed (Jeremy Tribby) — barlow-condensed-latin-*.woff2
+- DM Sans (Colophon Foundry / Google) — dm-sans-latin-*.woff2
+- Newsreader (Production Type) — newsreader-latin-*.woff2
+- Geist & Geist Mono (Vercel) — geist-wght.woff2, geist-mono-wght.woff2
+- IBM Plex Sans (IBM) — ibm-plex-sans-latin-*.woff2
+- Noto Serif Lao (Google) — noto-serif-lao-lao-wght-normal.woff2

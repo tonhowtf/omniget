@@ -1,6 +1,10 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import { getAppearancePresentation } from "$lib/stores/settings-store.svelte";
+  import {
+    getAppearancePresentation,
+    OMNIGET_PRESET,
+    type CuratedDesign,
+  } from "$lib/stores/settings-store.svelte";
   import SettingGroup from "./rebrand/SettingGroup.svelte";
   import SettingRow from "./rebrand/SettingRow.svelte";
   import SettingStatus from "./rebrand/SettingStatus.svelte";
@@ -8,23 +12,24 @@
   import ThemeSwatches from "./appearance/ThemeSwatches.svelte";
   import FontRow from "./appearance/FontRow.svelte";
   import { densityFor, densityPatch, type Density } from "./appearance/density";
-  import { getSettings, saveSettings as updateSettings, MORE_THEMES } from "./settings-helpers";
+  import { getSettings, saveSettings as updateSettings } from "./settings-helpers";
 
-  const OMNIGET_PRESET = "omniget-desktop";
   const UI_SYSTEM_FONTS = ["system-ui", "System", "", "sans-serif", "ui-sans-serif"] as const;
-  const MONO_SYSTEM_FONTS = ["ui-monospace", "System", "system-ui", "", "monospace"] as const;
+  const MONO_SYSTEM_FONTS = ["ui-monospace", "System", "system-ui", "", "monospace", "IBM Plex Mono"] as const;
+  const BUILTIN_TYPO_PRESETS = new Set(["", "omniget-default", "system", "theme"]);
 
   const isSystemFont = (value: string) => (UI_SYSTEM_FONTS as readonly string[]).includes(value.trim());
 
   let settings = $derived(getSettings());
   let presentation = $derived(getAppearancePresentation());
   let mode = $derived(settings?.appearance?.mode ?? "system");
-  let preset = $derived(settings?.appearance?.preset ?? OMNIGET_PRESET);
-  let fixedTheme = $derived(presentation.namedTheme === null ? null : (MORE_THEMES.find((p) => p.id === presentation.namedTheme)?.label ?? presentation.namedTheme));
-  let omnigetArt = $derived(presentation.namedTheme === null && preset === OMNIGET_PRESET ? OMNIGET_PRESET : undefined);
+  let preset = $derived(presentation.preset ?? OMNIGET_PRESET);
   let density = $derived(densityFor(settings?.typography));
-  let fontBody = $derived(settings?.typography?.font_body ?? "system-ui");
-  let fontDisplay = $derived(settings?.typography?.font_display ?? fontBody);
+  let typoPreset = $derived((settings?.typography?.preset_name ?? "").trim());
+  let rawFontBody = $derived(settings?.typography?.font_body ?? "system-ui");
+  let rawFontDisplay = $derived(settings?.typography?.font_display ?? rawFontBody);
+  let fontBody = $derived(BUILTIN_TYPO_PRESETS.has(typoPreset) && rawFontBody.trim() === "Inter" ? "system-ui" : rawFontBody);
+  let fontDisplay = $derived(BUILTIN_TYPO_PRESETS.has(typoPreset) && rawFontDisplay.trim() === "Bricolage Grotesque Variable" ? "system-ui" : rawFontDisplay);
   let uiFont = $derived(isSystemFont(fontBody) && !isSystemFont(fontDisplay) ? fontDisplay : fontBody);
   let fontMono = $derived(settings?.typography?.font_mono ?? "ui-monospace");
 
@@ -37,7 +42,7 @@
     if ((await updateSettings({ appearance: { mode: next } })) === null) resync("settings-appearance-mode", mode);
   }
 
-  async function setPreset(next: string): Promise<boolean> {
+  async function setPreset(next: CuratedDesign): Promise<boolean> {
     return (await updateSettings({ appearance: { preset: next } })) !== null;
   }
 
@@ -47,7 +52,8 @@
   }
 
   async function saveUiFont(value: string): Promise<boolean> {
-    return (await updateSettings({ typography: { font_display: value, font_body: value } })) !== null;
+    const preset_name = isSystemFont(value) ? "system" : "custom";
+    return (await updateSettings({ typography: { font_display: value, font_body: value, preset_name } })) !== null;
   }
 
   async function saveMonoFont(value: string): Promise<boolean> {
@@ -60,13 +66,13 @@
 {/snippet}
 
 {#snippet screen(theme: "light" | "dark", d: string)}
-  <g data-theme={theme} data-preset={omnigetArt}>
+  <g data-design={preset} data-theme={theme}>
     <path class="scr" {d} />
   </g>
 {/snippet}
 
 {#snippet screenLines(theme: "light" | "dark", x: number, width: number)}
-  <g data-theme={theme} data-preset={omnigetArt}>
+  <g data-design={preset} data-theme={theme}>
     <path class="txt" d={`M${x} 18h${width}M${x} 25h${Math.round(width * 0.6)}`} />
     <rect class="pill" x={x} y="31" width={Math.round(width * 0.5)} height="5" rx="2.5" />
   </g>
@@ -103,6 +109,13 @@
 {#snippet drawComfortable()}{@render rows(12, 3, 3)}{/snippet}
 
 {#if settings}
+  <SettingGroup id="colors" icon="palette" title={$t("settings.appearance.designs.gallery_title")} description={$t("settings.appearance.designs.gallery_desc")}>
+    <div data-setting-key="settings.appearance.colors.title">
+      <ThemeSwatches value={preset} mode={presentation.resolvedMode} onchange={setPreset} />
+      <SettingStatus path="appearance.preset" />
+    </div>
+  </SettingGroup>
+
   <SettingGroup id="theme" icon="appearance" title={$t("settings.appearance.theme")} description={$t("settings.appearance.mode.desc")}>
     <div data-setting-key="settings.appearance.theme">
       <GeneralChoice
@@ -116,17 +129,7 @@
         ]}
         onchange={setMode}
       />
-      {#if fixedTheme}
-        <p class="note" role="status"><bdi>{$t("settings.appearance.mode.fixed_by_theme", { name: fixedTheme })}</bdi></p>
-      {/if}
       <SettingStatus path="appearance.mode" />
-    </div>
-  </SettingGroup>
-
-  <SettingGroup id="colors" icon="palette" title={$t("settings.appearance.colors.title")} description={$t("settings.appearance.colors.desc")}>
-    <div data-setting-key="settings.appearance.colors.title">
-      <ThemeSwatches value={preset} omnigetId={OMNIGET_PRESET} mode={presentation.resolvedMode} onchange={setPreset} />
-      <SettingStatus path="appearance.preset" />
     </div>
   </SettingGroup>
 
@@ -201,10 +204,10 @@
 {/if}
 
 <style>
-  .note { margin: var(--space-2) 0 0; font-size: 12px; line-height: 18px; color: var(--text-muted); }
-  .scr { fill: var(--primary); }
-  .txt { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; opacity: 0.7; }
+  .note { margin: var(--space-2) 0 0; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-muted); }
+  .scr { fill: var(--pane); }
+  .txt { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; opacity: 0.72; }
   .pill { fill: var(--accent); }
   .frame { fill: none; stroke: var(--tertiary); }
-  .row { fill: none; stroke: var(--tertiary); stroke-linecap: round; opacity: 0.7; }
+  .row { fill: none; stroke: var(--tertiary); stroke-linecap: round; opacity: 0.72; }
 </style>

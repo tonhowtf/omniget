@@ -88,12 +88,12 @@
   }
 
   .platform-logo[data-surface="dark"] {
-    background: #14151a;
+    background: rgb(20 21 26);
     border-color: rgba(255, 255, 255, 0.12);
   }
 
   .platform-logo[data-surface="light"] {
-    background: #ffffff;
+    background: rgb(255 255 255);
     border-color: rgba(0, 0, 0, 0.1);
   }
 

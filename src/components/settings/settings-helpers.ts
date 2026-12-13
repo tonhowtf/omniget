@@ -58,19 +58,12 @@ export type DependencyStatus = {
   outdated: boolean;
 };
 
-export const MORE_THEMES = [
-  { id: "catppuccin-latte", label: "Catppuccin Latte" },
-  { id: "catppuccin-frappe", label: "Catppuccin Frappé" },
-  { id: "catppuccin-macchiato", label: "Catppuccin Macchiato" },
-  { id: "catppuccin-mocha", label: "Catppuccin Mocha" },
-  { id: "one-dark-pro", label: "One Dark Pro" },
-  { id: "dracula", label: "Dracula" },
-  { id: "nyxvamp-veil", label: "NyxVamp Veil" },
-  { id: "nyxvamp-obsidian", label: "NyxVamp Obsidian" },
-  { id: "nyxvamp-radiance", label: "NyxVamp Radiance" },
-  { id: "eink-day", label: "E-ink Day" },
-  { id: "eink-sepia", label: "E-ink Sepia" },
-  { id: "eink-night", label: "E-ink Night" },
-];
+export const CURATED_DESIGN_ITEMS = [
+  { id: "omniget", i18nKey: "omniget" },
+  { id: "tonho", i18nKey: "tonho" },
+  { id: "editorial", i18nKey: "editorial" },
+  { id: "precision", i18nKey: "precision" },
+  { id: "paper-ink", i18nKey: "paper_ink" },
+] as const;
 
 export { getSettings };

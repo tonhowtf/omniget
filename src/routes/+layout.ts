@@ -1,5 +1,6 @@
 import { loadTranslations } from "$lib/i18n";
 import {
+  applyBootPresentation,
   applyFallbackPresentation,
   fallbackLocale,
   getSettings,
@@ -15,13 +16,18 @@ let firstRead: Promise<unknown> | null = null;
 export const load = async ({ url }) => {
   let lang = getSettings()?.appearance?.language;
   if (!lang) {
-    applyFallbackPresentation();
+    const cached = applyBootPresentation();
     if (!firstRead) {
-      firstRead = loadSettings().catch(() => {
-      });
+      firstRead = loadSettings().catch(() => {});
     }
-    await Promise.race([firstRead, new Promise((resolve) => setTimeout(resolve, FIRST_READ_GRACE_MS))]);
-    lang = getSettings()?.appearance?.language || fallbackLocale();
+    if (cached?.language) {
+      // WHY: Boot immediately with cached theme/locale; settings sync reconciles silently.
+      lang = cached.language;
+    } else {
+      applyFallbackPresentation();
+      await Promise.race([firstRead, new Promise((resolve) => setTimeout(resolve, FIRST_READ_GRACE_MS))]);
+      lang = getSettings()?.appearance?.language || fallbackLocale();
+    }
   }
   try {
     await loadTranslations(lang, url.pathname);

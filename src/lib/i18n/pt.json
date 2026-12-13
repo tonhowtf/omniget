@@ -1142,7 +1142,23 @@
     "select": "selecionar",
     "group_nav": "Navegação",
     "group_action": "Ações",
-    "action_paste": "Colar URL da área de transferência"
+    "action_paste": "Colar URL da área de transferência",
+    "search_trigger": "Buscar…",
+    "search_shortcut_hint": "Buscar páginas, cursos, ferramentas, ajustes ou ações…",
+    "suggested": "Sugeridos",
+    "group_courses": "Cursos e sites",
+    "group_tools": "Ferramentas e integrações",
+    "group_settings": "Configurações",
+    "group_downloads": "Downloads",
+    "try_download_url": "Baixar URL na Tela Inicial",
+    "search_youtube": "Buscar “{{query}}” no YouTube",
+    "action_toggle_mode": "Alternar modo claro / escuro",
+    "action_theme_switch": "Aplicar tema {{name}}",
+    "action_open_folder": "Abrir pasta de downloads",
+    "action_open_extension": "Conectar extensão do navegador",
+    "action_open_mcp": "Conectar agente de IA (MCP)",
+    "action_toggle_clipboard": "Alternar monitor da área de transferência",
+    "empty_hint": "Tente “udemy”, “whatsapp”, “legendas”, “cookies” ou “tema”."
   },
   "home": {
     "inspector_title": "Opções de download",
@@ -1170,7 +1186,29 @@
     "success_open": "Abrir Downloads",
     "success_folder": "Baixando em {{folder}}",
     "success_show_folder": "Mostrar pasta",
-    "mcp_hint": "Usando Claude Code, Cursor ou Codex? [Conectar via MCP]"
+    "mcp_hint": "Usando Claude Code, Cursor ou Codex? [Conectar via MCP]",
+    "loop_tip_label": "Mostrar dica rápida",
+    "loop_tip_search": "Dica: pressione {{key}} para ir direto a qualquer ferramenta, curso ou ajuste.",
+    "loop_tip_courses": "Dica: cole qualquer link da Udemy ou Hotmart para abrir o curso direto.",
+    "loop_tip_batch": "Dica: cole vários links de uma vez para baixar todos juntos.",
+    "loop_tip_drop": "Dica: solte um arquivo .torrent ou uma lista .txt aqui.",
+    "starter_label": "Ações rápidas",
+    "chip_clipboard": "Link detectado — Colar e abrir",
+    "chip_courses": "Cursos — Udemy, Hotmart e mais",
+    "chip_try_speed": "Testar velocidade com arquivo de 5 MB",
+    "course_badge": "Curso online",
+    "course_status_signed_in": "Conectado à {{name}} — pronto para carregar as aulas.",
+    "course_status_install": "Configura o ajudante da {{name}} em um clique e carrega suas aulas.",
+    "course_status_ready": "Pronto para carregar vídeos, legendas e anexos em Cursos.",
+    "course_open_cta": "Abrir curso",
+    "course_opening": "Abrindo curso…",
+    "course_browse_library": "Ver Meus Cursos na {{name}}",
+    "first_milestone_title": "Primeiro download concluído!",
+    "setup_pill_step": "Etapa 2/3",
+    "setup_pill_extension": "Parear extensão do navegador para capturas em um clique",
+    "courses_btn_title": "Cursos",
+    "courses_btn_sub": "Udemy, Hotmart, CourseFlix e mais",
+    "courses_btn_action": "Abrir"
   },
   "downloads": {
     "phase_downloading": "Baixando",
@@ -1951,7 +1989,15 @@
     "clear_all_confirm": "Remover todos os {{count}} itens da fila, incluindo downloads com erro e em andamento? Os arquivos já salvos no disco não serão apagados.",
     "clear_all_done": "Fila limpa ({{count}} itens removidos)",
     "clear_finished_done": "Downloads concluídos e com erro removidos",
-    "section_failed": "Com erro"
+    "section_failed": "Com erro",
+    "preview_sequential": "Pré-visualizar enquanto baixa",
+    "preview_sequential_on": "Modo sequencial ativo — pronto para pré-visualizar",
+    "stop_and_keep": "Parar e manter gravação",
+    "speed_item_limit": "Limite de velocidade do item",
+    "all_done_title": "Todos os downloads concluídos",
+    "all_done_hint": "Tudo na sua fila foi salvo e está pronto.",
+    "filtered_empty": "Nenhum download corresponde a este filtro.",
+    "clear_filter": "Mostrar todos os downloads"
   },
   "toast": {
     "download_complete": "Pronto! {{name}} está na sua pasta",
@@ -2087,7 +2133,32 @@
         "split_note": "Hoje os títulos e o texto usam fontes diferentes. Salvar aqui deixa os dois com a mesma fonte."
       },
       "downloads_only": "Só downloads",
-      "downloads_only_desc": "Esconde Ferramentas e Canvas da barra lateral. A busca (⌘K) continua abrindo tudo."
+      "downloads_only_desc": "Esconde Ferramentas e Canvas da barra lateral. A busca (⌘K) continua abrindo tudo.",
+      "designs": {
+        "gallery_title": "Sistema de design",
+        "gallery_desc": "Altera paleta, tipografia, geometria, bordas e movimento juntos em todo o aplicativo.",
+        "preview_sample": "Aa",
+        "omniget": {
+          "name": "OmniGet",
+          "desc": "Canvas limpo nativo com laranja quente e tipografia do sistema."
+        },
+        "tonho": {
+          "name": "Tonho",
+          "desc": "Superfícies ultravioleta, destaque ciano, Barlow Condensed e profundidade tátil."
+        },
+        "editorial": {
+          "name": "Editorial",
+          "desc": "Tons quentes de papel, terracota, títulos em Newsreader e ritmo calmo."
+        },
+        "precision": {
+          "name": "Precisão",
+          "desc": "Superfícies neutras precisas, destaque índigo, fonte Geist e resposta rápida."
+        },
+        "paper_ink": {
+          "name": "Papel e Tinta",
+          "desc": "Alto contraste fosco com IBM Plex Sans, bordas nítidas e zero ruído visual."
+        }
+      }
     },
     "download": {
       "default_output_dir": "Pasta padrão",
@@ -3162,7 +3233,49 @@
     "intent_downloads_desc": "Cole um link e receba o arquivo. Ferramentas e Canvas ficam escondidos da barra lateral.",
     "intent_note": "Dá para mudar quando quiser em Configurações › Aparência › Só downloads.",
     "done_desc_agent": "Agora crie uma conexão e cole o trecho no seu agente de código. Leva cerca de um minuto.",
-    "finish_agent": "Conectar meu agente"
+    "finish_agent": "Conectar meu agente",
+    "v2": {
+      "step1_title": "O que você vai baixar ou conectar hoje?",
+      "step1_desc": "Escolha seu fluxo principal. Tudo continua acessível com {{key}}.",
+      "most_common": "Mais usado",
+      "goal_downloads_title": "Vídeos, playlists e arquivos",
+      "goal_downloads_desc": "Cole links do YouTube, Instagram, TikTok, X, torrents ou arquivos diretos com downloads multiconexão.",
+      "goal_courses_title": "Cursos online (Udemy, Hotmart e mais)",
+      "goal_courses_desc": "Salve aulas, legendas e anexos de cursos que você possui usando sua sessão do navegador.",
+      "goal_agent_title": "Conectar meu agente de código (MCP)",
+      "goal_agent_desc": "Dê ao Claude Code, Codex, Cursor, VS Code ou Gemini CLI ferramentas locais com aprovação por clique.",
+      "mode_label": "Modo de cor",
+      "mode_auto": "Automático",
+      "step2_downloads_title": "Pronto para downloads rápidos",
+      "step2_downloads_desc": "Pareie seu navegador para capturas em um clique e confira sua pasta de destino.",
+      "step2_courses_title": "Conecte suas plataformas de curso",
+      "step2_courses_desc": "Reaproveite seus logins do navegador sem precisar copiar cookies manualmente.",
+      "step2_agent_title": "Conecte seu agente de código",
+      "step2_agent_desc": "Conecte ferramentas locais em um clique. Tudo fica neste computador.",
+      "ext_card_title": "Extensão do navegador (captura em um clique)",
+      "ext_card_desc": "Envie vídeos, arquivos e páginas de curso direto do Chrome, Edge, Brave ou Firefox para o OmniGet.",
+      "ext_cta": "Instalar e parear extensão",
+      "ext_ready": "Extensão pronta",
+      "ext_ready_toast": "Pasta da extensão pronta e janela de pareamento aberta.",
+      "engine_installing": "Preparando motor de download em segundo plano…",
+      "engine_ready": "Motor de download pronto",
+      "engine_failed": "O motor de download precisa de atenção",
+      "courses_session_title": "Use a sessão do seu navegador",
+      "courses_session_desc": "Importe seus logins ativos do Chrome ou Firefox, ou capture páginas de curso pela extensão.",
+      "use_browser": "Usar sessão do {{name}}",
+      "browser_bound": "Conectado à sessão do {{name}}",
+      "courses_helpers_title": "Plataformas principais de cursos",
+      "mcp_agents_title": "Agentes de código detectados",
+      "mcp_agents_empty": "Nenhum agente encontrado ainda. Você pode copiar a configuração MCP na próxima tela.",
+      "mcp_connect": "Conectar",
+      "mcp_connected": "Conectado",
+      "mcp_safety_note": "Apenas local em 127.0.0.1. Ações sensíveis sempre pedem para você clicar em Permitir.",
+      "mcp_copy_prompt": "Copiar prompt de teste",
+      "mcp_test_prompt_fallback": "Liste meus downloads recentes usando o OmniGet.",
+      "cta_downloads": "Começar a usar o OmniGet",
+      "cta_courses": "Abrir Cursos",
+      "cta_agent": "Testar conexão"
+    }
   },
   "hints": {
     "hotkey": "Atalho global: baixa automaticamente a URL que está no seu clipboard.",
@@ -3563,8 +3676,8 @@
     "agents_run_help": "Com isso, o cliente pode pôr qualquer agente da sua lista para trabalhar numa tarefa, na pasta que ele indicar, em segundo plano, como o `omniget agent run`. Ele só vê e para as tarefas que ele mesmo iniciou. As perguntas de permissão dos agentes continuam esperando por você, a não ser que você também deixe este cliente respondê-las.",
     "telegram_read": "Ler chats, mensagens e arquivos do Telegram, e fazer resumos (/telegram)",
     "telegram_write": "Baixar do Telegram, gerenciar regras de salvar novos, e enviar, encaminhar ou apagar mensagens depois que você aprovar cada uma (/telegram)",
-    "social_read": "Ler seus feeds, perfis, posts e comentários dos Posts curtos, Feed de fotos, Feed de clipes, Fóruns, Murais de pins e Hub de código (/shortpost, /photofeed, /clipfeed, /forums, /pinboard, /codehub)",
-    "social_write": "Postar, curtir, repostar, comentar, seguir, votar, salvar e dar estrela nas suas contas dos Posts curtos, Feed de fotos, Feed de clipes, Fóruns, Murais de pins e Hub de código, depois que você aprovar cada ação (/shortpost, /photofeed, /clipfeed, /forums, /pinboard, /codehub)",
+    "social_read": "Ler seus feeds, perfis, posts e comentários dos X (Twitter), Instagram, TikTok, Reddit, Pinterest e GitHub (/shortpost, /photofeed, /clipfeed, /forums, /pinboard, /codehub)",
+    "social_write": "Postar, curtir, repostar, comentar, seguir, votar, salvar e dar estrela nas suas contas dos X (Twitter), Instagram, TikTok, Reddit, Pinterest e GitHub, depois que você aprovar cada ação (/shortpost, /photofeed, /clipfeed, /forums, /pinboard, /codehub)",
     "phonechat_read": "Ler suas conversas e mensagens do celular e acompanhar as novas ao vivo (/phonechat)",
     "phonechat_write": "Enviar e agendar mensagens do celular com o seu nome, marcar conversas como lidas e mostrar digitando (/phonechat)",
     "devtools_read": "Empacotar pastas em prompts, ler e percorrer páginas da web, enviar requisições HTTP, ver e testar o pool de proxies, listar portas abertas e usar os utilitários offline (/devtools, /pack, /scrape, /api)",
@@ -3595,7 +3708,7 @@
     "video_desc": "Filmes, séries, cursos e TV ao vivo em um só player. Aulas numeradas com progresso, notas, transcrições e flashcards; Jellyfin, IPTV e add-ons como fontes.",
     "tube_desc": "YouTube e YouTube Music em um só lugar, com a sua própria conta: sem anúncios, com SponsorBlock, sem Shorts se você quiser, downloads no mesmo menu de qualidade e inscrições sem conta.",
     "telegram_desc": "Baixe mídia dos seus chats e canais do Telegram, com uma conexão que acha sozinha o caminho por bloqueios e proxies.",
-    "global_desc": "Um navegador dentro do OmniGet: entre, navegue e baixe de qualquer site.",
+    "global_desc": "Navegador integrado para Udemy, Hotmart, CourseFlix, Teachable, Kajabi e qualquer site com login.",
     "search": "Buscar ferramentas",
     "no_results": "Nada encontrado para “{{query}}”.",
     "converter_desc": "Converta dados, documentos, imagens, desenhos, áudio e vídeo neste computador. Abre fotos de iPhone (HEIC), arquivos do Photoshop e RAW de câmera, e transforma imagens em SVG. Usa ffmpeg, Pandoc, ImageMagick ou LibreOffice quando estão instalados.",
@@ -3608,14 +3721,14 @@
     "capture_desc": "Grave a tela e corte vídeos na hora, sem perder qualidade.",
     "studio_desc": "Legende, reenquadre e ponha abertura nos seus vídeos localmente, e renderize um MP4 pronto.",
     "dictation_desc": "Segure um atalho e fale para digitar em qualquer app, com transcrição no seu computador.",
-    "phonechat_desc": "Conecte o celular com um QR code, leia suas conversas e baixe fotos, vídeos, áudios e documentos de qualquer conversa, ou exporte conversas inteiras.",
-    "guildchat_desc": "Leia e responda seus servidores e DMs, baixe a mídia de um canal ou exporte o histórico em HTML, JSON ou texto.",
+    "phonechat_desc": "Conecte o WhatsApp por QR code, leia suas conversas e salve fotos, vídeos, áudios e documentos no computador.",
+    "guildchat_desc": "Leia e responda seus servidores e DMs do Discord, baixe mídias de canais ou exporte o histórico.",
     "pdf_desc": "Junte, separe, reordene, gire e reduza PDFs, ou transforme imagens em PDF. Tudo acontece neste computador.",
     "cutout_desc": "Tire o fundo de fotos e de frames de vídeo e receba um PNG transparente. Roda neste computador.",
     "photos_desc": "Uma galeria rápida das imagens deste computador, inclusive fotos de iPhone (HEIC), RAW de câmera e arquivos do Photoshop. Ache duplicatas e fotos parecidas, faça ajustes rápidos sem mexer no original e exporte uma ou várias de uma vez.",
-    "shortpost_desc": "Leia sua timeline dos Posts curtos, perfis e respostas, e poste, curta, reposte ou siga.",
-    "photofeed_desc": "Leia seu Feed de fotos, perfis, posts e comentários, e curta, comente ou siga.",
-    "clipfeed_desc": "Navegue pelo Para Você do Feed de clipes, perfis, vídeos e comentários, e curta, comente ou siga.",
+    "shortpost_desc": "Leia sua timeline dos X (Twitter), perfis e respostas, e poste, curta, reposte ou siga.",
+    "photofeed_desc": "Leia seu Instagram, perfis, posts e comentários, e curta, comente ou siga.",
+    "clipfeed_desc": "Navegue pelo Para Você do TikTok, perfis, vídeos e comentários, e curta, comente ou siga.",
     "devtools_desc": "Utilitários offline para JSON, JWT, hashes, regex e diff, e um inspetor de portas.",
     "pack_desc": "Transforma uma pasta ou repositório em um arquivo pronto para o prompt, com limite de tokens e busca por segredos.",
     "scrape_desc": "Transforma qualquer página em Markdown limpo, ou escolhe elementos por seletor.",
@@ -3639,9 +3752,9 @@
     "tag_local": "Local",
     "tag_account": "Login",
     "clear": "Limpar busca e filtro",
-    "forums_desc": "Navegue pela página inicial dos Fóruns, comunidades, posts e árvores de comentários, e vote, comente, poste ou salve.",
-    "pinboard_desc": "Navegue pelo feed inicial dos Murais de pins, pastas e pins, busque ideias, e salve pins ou siga pessoas.",
-    "codehub_desc": "Acompanhe repositórios, releases, issues, quem deu estrela e projetos em alta no Hub de código, e dê estrela, siga ou comente com o seu próprio token.",
+    "forums_desc": "Navegue pela página inicial dos Reddit, comunidades, posts e árvores de comentários, e vote, comente, poste ou salve.",
+    "pinboard_desc": "Navegue pelo feed inicial dos Pinterest, pastas e pins, busque ideias, e salve pins ou siga pessoas.",
+    "codehub_desc": "Acompanhe repositórios, releases, issues, quem deu estrela e projetos em alta no GitHub, e dê estrela, siga ou comente com o seu próprio token.",
     "research_desc": "Dados públicos do TikTok, Instagram, YouTube, Reddit, bibliotecas de anúncios e mais com a sua chave do ScrapeCreators, além de pesquisa de criadores, briefing de conteúdo, anúncios e Reels.",
     "turn_on": "Ligar",
     "tag_mcp": "Funciona com agentes",
@@ -8330,7 +8443,7 @@
     }
   },
   "tube": {
-    "title": "Tube Player",
+    "title": "YouTube & Música",
     "library": {
       "history": "Histórico",
       "watch_later": "Assistir mais tarde",
@@ -9818,7 +9931,8 @@
       "hls": "Vídeo",
       "dash": "Vídeo",
       "document": "Documento",
-      "image": "Imagem"
+      "image": "Imagem",
+      "quiz": "Questionário"
     },
     "status": {
       "queued": "Na fila",
@@ -9911,7 +10025,53 @@
     "no_matching_lessons": "Nenhuma aula corresponde a “{{query}}”.",
     "job_done_title": "Download do curso concluído",
     "job_partial_title": "Concluído com algumas falhas",
-    "job_failed_title": "Falha ao baixar o curso"
+    "job_failed_title": "Falha ao baixar o curso",
+    "open_course": "Abrir curso",
+    "open_course_badge": "Curso",
+    "load_course": "Carregar curso",
+    "browse_my_courses": "Ver meus cursos",
+    "sign_in_platform": "Entrar na {{name}}",
+    "session_signed_in": "Conectado à {{name}}",
+    "session_signed_in_via": "Conectado à {{name}} ({{source}})",
+    "session_not_signed_in": "Entre na {{name}} para listar seus cursos",
+    "session_use_browser": "Usar sessão do Chrome, Firefox ou extensão",
+    "session_source_browser": "Navegador integrado",
+    "session_source_extension": "Extensão",
+    "session_source_cookies": "Cookies salvos",
+    "session_synced": "Sessão da {{name}} sincronizada do navegador.",
+    "setting_up_platform": "Preparando {{name}}…",
+    "quick_start_title": "Baixe seus cursos online",
+    "quick_start_desc": "Escolha uma plataforma abaixo ou cole o link de um curso para carregar vídeos, legendas e anexos.",
+    "course_ready_hint": "Aulas do curso carregadas. Selecione o que deseja e clique em Baixar.",
+    "summary_videos": "{{count}} vídeos",
+    "summary_subtitles": "{{count}} legendas",
+    "summary_attachments": "{{count}} anexos",
+    "summary_quizzes": "{{count}} questionários",
+    "summary_drm_skipped": "{{count}} protegidos (ignorados)",
+    "filter_category": "Filtrar por tipo",
+    "cat_all": "Todos",
+    "cat_videos": "Vídeos",
+    "cat_subtitles": "Legendas",
+    "cat_attachments": "Anexos",
+    "cat_quizzes": "Questionários",
+    "select_visible": "Selecionar visíveis ({{count}})",
+    "no_category_items": "Nenhum item corresponde a este filtro.",
+    "reset_filters": "Mostrar todos os itens",
+    "captions_format": "Legendas",
+    "recovery_install_title": "Instale o ajudante da {{name}} para carregar este curso",
+    "recovery_install_body": "O OmniGet precisa do ajudante da {{name}} para listar aulas em vez de miniaturas da página.",
+    "recovery_install_cta": "Instalar {{name}} e tentar novamente",
+    "recovery_unmatched_title": "Abra a página de um curso ou Meus Cursos na {{name}}",
+    "recovery_unmatched_body": "Esta página da {{name}} não tem grade de aulas. Abra sua lista de cursos ou cole o link de um curso.",
+    "recovery_open_my_courses": "Abrir Meus Cursos na {{name}}",
+    "cloudflare_title": "Conclua a verificação de segurança",
+    "cloudflare_body": "Finalize a verificação na janela do navegador para o site carregar seu curso e clique em Continuar.",
+    "cloudflare_continue": "Continuar",
+    "images_only_title": "Nenhum vídeo de curso encontrado nesta página",
+    "images_only_body": "Apenas imagens da página foram detectadas. Se este for um curso privado, entre primeiro ou abra a página na janela do navegador.",
+    "images_only_signin": "Entrar e tentar novamente",
+    "images_only_show": "Mostrar imagens da página ({{count}})",
+    "images_only_hide": "Ocultar imagens da página"
   },
   "connect": {
     "request_title": "{{client}} quer se conectar ao OmniGet",
@@ -12211,10 +12371,10 @@
     "keep": "Manter"
   },
   "phonechat": {
-    "title": "Conversas do celular",
+    "title": "WhatsApp",
     "subtitle": "Conecte sua conta e salve fotos, vídeos, áudios, documentos e conversas inteiras no computador.",
-    "boot": "Verificando as Conversas do celular…",
-    "boot_error": "Não deu para carregar as Conversas do celular",
+    "boot": "Verificando as WhatsApp…",
+    "boot_error": "Não deu para carregar as WhatsApp",
     "retry": "Tentar de novo",
     "cancel": "Cancelar",
     "close": "Fechar",
@@ -12371,8 +12531,8 @@
       "edited": "<Mensagem editada>"
     },
     "errors": {
-      "offline": "As Conversas do celular estão sem conexão. Conecte e tente de novo.",
-      "not_running": "As Conversas do celular ainda não estão conectadas.",
+      "offline": "As WhatsApp estão sem conexão. Conecte e tente de novo.",
+      "not_running": "As WhatsApp ainda não estão conectadas.",
       "invalid_phone": "Digite o número completo, com o código do país.",
       "qr_expired": "O QR code expirou. Gere outro para tentar de novo.",
       "stream_replaced": "Outra janela do OmniGet ou outro aparelho assumiu esta sessão.",
@@ -12488,7 +12648,7 @@
     }
   },
   "guildchat": {
-    "title": "Conversas de servidor",
+    "title": "Discord",
     "subtitle": "Leia e responda seus servidores e DMs, e guarde a mídia e o histórico deles.",
     "boot": "Verificando suas contas…",
     "tos": {
@@ -12992,37 +13152,37 @@
   "social": {
     "boot": "Conferindo a sessão…",
     "shortpost": {
-      "title": "Posts curtos",
-      "subtitle": "Sua timeline, perfis, respostas e posts, pela sua própria sessão dos Posts curtos. Os agentes usam pelo MCP.",
+      "title": "X (Twitter)",
+      "subtitle": "Sua timeline, perfis, respostas e posts, pela sua própria sessão dos X (Twitter). Os agentes usam pelo MCP.",
       "for_you": "Para você",
       "following": "Seguindo"
     },
     "photofeed": {
-      "title": "Feed de fotos",
-      "subtitle": "Seu feed, perfis, posts e comentários, pela sua própria sessão do Feed de fotos. Os agentes usam pelo MCP."
+      "title": "Instagram",
+      "subtitle": "Seu feed, perfis, posts e comentários, pela sua própria sessão do Instagram. Os agentes usam pelo MCP."
     },
     "clipfeed": {
-      "title": "Feed de clipes",
-      "subtitle": "Seu Para Você, perfis, vídeos e comentários, pela sua própria sessão do Feed de clipes. Os agentes usam pelo MCP."
+      "title": "TikTok",
+      "subtitle": "Seu Para Você, perfis, vídeos e comentários, pela sua própria sessão do TikTok. Os agentes usam pelo MCP."
     },
     "codehub": {
-      "title": "Hub de código",
-      "subtitle": "Repositórios, atividade, issues e pessoas no Hub de código, pela API pública ou com o seu próprio token. Os agentes usam pelo MCP.",
-      "search_placeholder": "Buscar no Hub de código (language:rust stars:>100)",
+      "title": "GitHub",
+      "subtitle": "Repositórios, atividade, issues e pessoas no GitHub, pela API pública ou com o seu próprio token. Os agentes usam pelo MCP.",
+      "search_placeholder": "Buscar no GitHub (language:rust stars:>100)",
       "feed_received": "Para você",
       "feed_trending": "Em alta",
       "kind_repositories": "Repositórios",
       "kind_issues": "Issues e PRs",
       "kind_users": "Pessoas",
       "repos": "{{count}} repositórios",
-      "setup_title": "Conectar o Hub de código",
-      "setup_hint": "Aqui o Hub de código funciona pela API pública, não pelo navegador. Salve um token de acesso pessoal para agir como a sua conta (5.000 pedidos por hora), ou só um nome de usuário para ler dados públicos (60 pedidos por hora).",
+      "setup_title": "Conectar o GitHub",
+      "setup_hint": "Aqui o GitHub funciona pela API pública, não pelo navegador. Salve um token de acesso pessoal para agir como a sua conta (5.000 pedidos por hora), ou só um nome de usuário para ler dados públicos (60 pedidos por hora).",
       "token_label": "Token de acesso pessoal",
       "token_placeholder": "Cole o token",
       "token_save": "Salvar token",
       "token_note": "Fica no armazenamento seguro deste computador. Os agentes nunca veem o token e nenhuma ferramenta o recebe como argumento.",
       "token_saved": "Já existe um token salvo neste computador. Cole outro para trocar.",
-      "token_create": "Criar um token no Hub de código",
+      "token_create": "Criar um token no GitHub",
       "token_remove": "Remover o token salvo",
       "username_label": "Nome de usuário (só leitura)",
       "username_save": "Usar este nome",
@@ -13030,17 +13190,17 @@
       "setup_open": "Token"
     },
     "pinboard": {
-      "title": "Murais de pins",
-      "subtitle": "Seu feed inicial, pastas e pins, pela sua própria sessão dos Murais de pins. Os agentes usam pelo MCP.",
-      "search_placeholder": "Buscar nos Murais de pins",
+      "title": "Pinterest",
+      "subtitle": "Seu feed inicial, pastas e pins, pela sua própria sessão dos Pinterest. Os agentes usam pelo MCP.",
+      "search_placeholder": "Buscar nos Pinterest",
       "kind_pins": "Pins",
       "kind_boards": "Pastas",
       "kind_users": "Pessoas"
     },
     "forums": {
-      "title": "Fóruns",
-      "subtitle": "Sua página inicial, comunidades, posts salvos e comentários, pela sua própria sessão dos Fóruns. Os agentes usam pelo MCP.",
-      "search_placeholder": "Buscar nos Fóruns",
+      "title": "Reddit",
+      "subtitle": "Sua página inicial, comunidades, posts salvos e comentários, pela sua própria sessão dos Reddit. Os agentes usam pelo MCP.",
+      "search_placeholder": "Buscar nos Reddit",
       "feed_home": "Início",
       "feed_popular": "Populares",
       "feed_all": "Tudo",
@@ -13081,8 +13241,8 @@
       "new_chat": "Nova conversa",
       "history": "Conversas com o Assistente",
       "thinking": "O Assistente está pensando…",
-      "empty": "Pergunte ao Assistente sobre posts, pessoas ou o que está acontecendo nos Posts curtos. Ele responde pela sua própria conta dos Posts curtos.",
-      "open_original": "Abrir nos Posts curtos",
+      "empty": "Pergunte ao Assistente sobre posts, pessoas ou o que está acontecendo nos X (Twitter). Ele responde pela sua própria conta dos X (Twitter).",
+      "open_original": "Abrir nos X (Twitter)",
       "ask_about_post": "Perguntar ao Assistente sobre este post",
       "explain_post": "Explique este post e o contexto dele."
     },
@@ -14348,5 +14508,15 @@
     "revoke": "Remover",
     "pairedToast": "Celular pareado.",
     "revokedToast": "Celular removido."
+  },
+  "shell": {
+    "notifications": "Notificações",
+    "extension_on": "Extensão ativa",
+    "extension_off": "Extensão inativa",
+    "mcp_on": "MCP pronto",
+    "mcp_off": "MCP inativo",
+    "active_downloads_one": "1 ativo",
+    "active_downloads_many": "{{count}} ativos",
+    "ready": "Pronto"
   }
 }

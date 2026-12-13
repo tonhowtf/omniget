@@ -1,32 +1,36 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
+  import { goto } from "$app/navigation";
   import { t, locale, loadTranslations } from "$lib/i18n";
-  import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
+  import {
+    getAppearancePresentation,
+    getSettings,
+    updateSettings,
+  } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
-  import { installationError } from "$lib/engine-dependencies";
-  import { isMac } from "$lib/platform";
-  import { goto } from "$app/navigation";
-  import Mascot from "#components/mascot/Mascot.svelte";
-  import StepAiTools from "#components/central/onboarding/StepAiTools.svelte";
+  import { showToast } from "$lib/stores/toast-store.svelte";
+  import { shortcut } from "$lib/platform";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
+  import PlatformLogo from "#components/global/PlatformLogo.svelte";
+  import type { MarketView } from "$lib/global/connector-market";
 
-  type DependencyStatus = {
-    name: string;
-    installed: boolean;
-    version: string | null;
+  type Intent = "downloads" | "courses" | "agent";
+  type DesignId = "omniget" | "tonho" | "editorial" | "precision" | "paper-ink";
+  type ThemeMode = "system" | "light" | "dark";
+  type LoginProfile = { dir: string; name: string; email: string | null };
+  type LoginSource = { id: string; name: string; profiles: LoginProfile[]; running: boolean };
+  type CodingTool = { id: string; name: string; installed: boolean; connected: boolean; skill: boolean };
+  type BrowserExtStatus = {
+    browser: string;
+    supported: boolean;
+    bundled_version: string | null;
+    installable: boolean;
+    install_hint_key: string;
+    store_url: string | null;
   };
-
-  type Intent = "agent" | "downloads";
-
-  const STEP_TITLES = [
-    "onboarding.welcome_title",
-    "onboarding.intent_title",
-    "onboarding.deps_title",
-    "agents.central.onboarding.title",
-    "onboarding.done_title",
-  ];
-  const TOTAL_STEPS = STEP_TITLES.length;
 
   const LANGUAGES: [string, string][] = [
     ["en", "English"],
@@ -43,21 +47,55 @@
     ["lo", "ລາວ"],
   ];
 
-  let step = $state(1);
-  let intent = $state<Intent | null>(null);
-  let dialogEl = $state<HTMLDialogElement | null>(null);
-  let deps = $state<DependencyStatus[]>([]);
-  let depsLoaded = $state(false);
-  let depsFailed = $state(false);
-  let depErrors = $state<Record<string, string>>({});
-  let checkId = 0;
-  let installingDep = $state<string | null>(null);
-  let settings = $derived(getSettings());
+  const DESIGNS: { id: DesignId; nameKey: string }[] = [
+    { id: "omniget", nameKey: "settings.appearance.designs.omniget.name" },
+    { id: "tonho", nameKey: "settings.appearance.designs.tonho.name" },
+    { id: "editorial", nameKey: "settings.appearance.designs.editorial.name" },
+    { id: "precision", nameKey: "settings.appearance.designs.precision.name" },
+    { id: "paper-ink", nameKey: "settings.appearance.designs.paper_ink.name" },
+  ];
 
-  let missingDeps = $derived(deps.filter((d) => !d.installed));
-  let allInstalled = $derived(depsLoaded && missingDeps.length === 0);
-  let stepTitle = $derived($t(STEP_TITLES[step - 1]));
-  let progress = $derived(Math.round((step / TOTAL_STEPS) * 100));
+  const CORE_COURSE_HELPERS = ["udemy", "hotmart"] as const;
+
+  let step = $state<1 | 2>(1);
+  let intent = $state<Intent>("downloads");
+  let dialogEl = $state<HTMLDialogElement | null>(null);
+
+  let settings = $derived(getSettings());
+  let appearance = $derived(getAppearancePresentation());
+  let activeDesign = $derived((appearance.preset || "omniget") as DesignId);
+  let activeMode = $derived((appearance.mode || "system") as ThemeMode);
+  let previewMode = $derived(appearance.resolvedMode);
+
+  // Pre-credited started-progress bar: Step 1 = 33%, Step 2 = 67%.
+  let progress = $derived(step === 1 ? 33 : 67);
+
+  // Background pre-flight state (started at t = 0ms, non-blocking).
+  let engineState = $state<"checking" | "installing" | "ready" | "error">("checking");
+  let engineError = $state("");
+  let browserSources = $state<LoginSource[]>([]);
+  let boundBrowser = $state<string | null>(null);
+  let bindingBrowser = $state<string | null>(null);
+  let browserExtensions = $state<BrowserExtStatus[]>([]);
+  let extExportedPath = $state<string | null>(null);
+  let extBusy = $state(false);
+  let extPaired = $state(false);
+  let codingTools = $state<CodingTool[]>([]);
+  let connectingTool = $state<string | null>(null);
+  let testPrompt = $state("");
+  let copiedPrompt = $state(false);
+  let helperState = $state<Record<string, "checking" | "installing" | "ready" | "error">>({
+    udemy: "checking",
+    hotmart: "checking",
+  });
+  let finishing = $state(false);
+  let destroyed = false;
+
+  let installedTools = $derived(codingTools.filter((tool) => tool.installed));
+  let primaryExtBrowser = $derived(
+    browserExtensions.find((e) => e.installable)?.browser ?? browserExtensions[0]?.browser ?? "chrome",
+  );
+  let outputDir = $derived(settings?.download.default_output_dir ?? "");
 
   $effect(() => {
     if (dialogEl && !dialogEl.open) {
@@ -65,41 +103,112 @@
     }
   });
 
-  $effect(() => {
-    if (step === 3) {
-      loadDeps();
-    }
+  onMount(() => {
+    void preflightEngine();
+    void preflightBrowsers();
+    void preflightAgents();
+    void preflightExtensions();
+    return () => {
+      destroyed = true;
+    };
   });
 
-  async function loadDeps() {
-    const id = ++checkId;
-    depsFailed = false;
-    const engine = await refreshEngineStatus();
-    if (id !== checkId) return;
-    deps = engine ?? [];
-    depsLoaded = !!engine;
-    depsFailed = !engine;
-  }
-
-  async function handleInstallDep(name: string) {
-    if (installingDep) return;
-    installingDep = name;
-    delete depErrors[name];
+  async function preflightEngine() {
+    engineState = "checking";
+    engineError = "";
     try {
-      await invoke("install_dependency", { name });
-      await loadDeps();
+      const deps = await refreshEngineStatus();
+      if (destroyed) return;
+      if (!deps) {
+        engineState = "error";
+        return;
+      }
+      const missing = deps.filter((d) => !d.installed);
+      if (missing.length === 0) {
+        engineState = "ready";
+        return;
+      }
+      engineState = "installing";
+      for (const dep of missing) {
+        if (destroyed) return;
+        await invoke("install_dependency", { name: dep.name });
+      }
+      const updated = await refreshEngineStatus();
+      if (destroyed) return;
+      engineState = updated && updated.every((d) => d.installed) ? "ready" : "error";
     } catch (e) {
-      depErrors[name] = installationError(name, e, $t, false, isMac());
-    } finally {
-      installingDep = null;
+      if (destroyed) return;
+      engineState = "error";
+      engineError = typeof e === "string" ? e : String(e);
     }
   }
 
-  async function handleInstallAll() {
-    for (const dep of missingDeps) {
-      await handleInstallDep(dep.name);
+  async function preflightBrowsers() {
+    try {
+      const res = await invoke<{ sources: LoginSource[]; imported: { from: string; profile: string } | null }>(
+        "gd_browser_sources",
+      );
+      if (destroyed) return;
+      browserSources = res.sources ?? [];
+      if (res.imported?.from) {
+        boundBrowser = res.imported.from;
+      }
+    } catch {}
+  }
+
+  async function preflightAgents() {
+    try {
+      const [tools, prompt] = await Promise.all([
+        invoke<CodingTool[]>("connect_tools").catch(() => [] as CodingTool[]),
+        invoke<string>("connect_prompt").catch(() => ""),
+      ]);
+      if (destroyed) return;
+      codingTools = tools;
+      testPrompt = prompt;
+    } catch {}
+  }
+
+  async function preflightExtensions() {
+    try {
+      const exts = await invoke<BrowserExtStatus[]>("browser_extension_status");
+      if (!destroyed) browserExtensions = exts ?? [];
+    } catch {}
+  }
+
+  async function ensureCoreCourseHelpers() {
+    try {
+      const market = await invoke<MarketView>("gd_market_list", { refresh: false });
+      if (destroyed) return;
+      for (const id of CORE_COURSE_HELPERS) {
+        const entry = market.entries.find((e) => e.id === id);
+        if (!entry || entry.state !== "not_installed") {
+          helperState = { ...helperState, [id]: "ready" };
+          continue;
+        }
+        if (!entry.compatible) {
+          helperState = { ...helperState, [id]: "error" };
+          continue;
+        }
+        helperState = { ...helperState, [id]: "installing" };
+        try {
+          await invoke("gd_market_install", { id });
+          if (!destroyed) helperState = { ...helperState, [id]: "ready" };
+        } catch {
+          if (!destroyed) helperState = { ...helperState, [id]: "error" };
+        }
+      }
+    } catch {
+      if (!destroyed) {
+        helperState = { udemy: "ready", hotmart: "ready" };
+      }
     }
   }
+
+  $effect(() => {
+    if (step === 2 && intent === "courses") {
+      void ensureCoreCourseHelpers();
+    }
+  });
 
   async function changeLanguage(e: Event) {
     const value = (e.target as HTMLSelectElement).value;
@@ -108,234 +217,590 @@
     locale.set(value);
   }
 
+  function pickDesign(id: DesignId) {
+    void updateSettings({ appearance: { preset: id } });
+  }
+
+  function pickMode(mode: ThemeMode) {
+    void updateSettings({ appearance: { mode } });
+  }
+
   async function chooseFolder() {
     const selected = await open({
       directory: true,
-      title: $t("onboarding.folder_title"),
+      title: $t("onboarding.folder_title") as string,
     });
-    if (selected) {
+    if (typeof selected === "string" && selected) {
       await updateSettings({ download: { default_output_dir: selected } });
     }
   }
 
-  async function chooseIntent(value: Intent) {
-    intent = value;
-    await updateSettings({ appearance: { downloads_only: value === "downloads" } });
+  async function bindBrowserSession(source: LoginSource) {
+    if (bindingBrowser) return;
+    bindingBrowser = source.id;
+    try {
+      const profile = source.profiles[0]?.dir ?? null;
+      const res = await invoke<{ from: string; profile: string }>("gd_browser_import", {
+        source: source.id,
+        profile,
+      });
+      boundBrowser = res.from || source.name;
+      showToast("success", $t("onboarding.v2.browser_bound", { name: boundBrowser }) as string);
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    } finally {
+      bindingBrowser = null;
+    }
+  }
+
+  async function installAndPairExtension() {
+    if (extBusy) return;
+    extBusy = true;
+    try {
+      const exported = await invoke<{ path: string }>("browser_extension_export", {
+        browser: primaryExtBrowser,
+      });
+      extExportedPath = exported.path;
+      await invoke("bridge_open_pairing").catch(() => {});
+      extPaired = true;
+      showToast("success", $t("onboarding.v2.ext_ready_toast") as string);
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    } finally {
+      extBusy = false;
+    }
+  }
+
+  async function openExtensionFolder() {
+    if (!extExportedPath) return;
+    await invoke("browser_extension_open_folder", { path: extExportedPath }).catch(() => {});
+  }
+
+  async function connectCodingTool(tool: CodingTool) {
+    if (connectingTool) return;
+    connectingTool = tool.id;
+    try {
+      await invoke("tool_mcp_set_enabled", { enabled: true }).catch(() => {});
+      const result = await invoke<{ message: string }>("connect_tool", {
+        client: tool.id,
+        workspace: null,
+        agents: false,
+        approvals: false,
+        browser: false,
+      });
+      codingTools = codingTools.map((item) =>
+        item.id === tool.id ? { ...item, connected: true } : item,
+      );
+      showToast("success", result.message);
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : String(e));
+    } finally {
+      connectingTool = null;
+    }
+  }
+
+  async function copyTestPrompt() {
+    const prompt = testPrompt.trim() || ($t("onboarding.v2.mcp_test_prompt_fallback") as string);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      copiedPrompt = true;
+      setTimeout(() => { copiedPrompt = false; }, 1800);
+    } catch {}
+  }
+
+  function handleKeydown(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
+    if (step === 1) {
+      if (e.key === "1") { intent = "downloads"; e.preventDefault(); }
+      else if (e.key === "2") { intent = "courses"; e.preventDefault(); }
+      else if (e.key === "3") { intent = "agent"; e.preventDefault(); }
+      else if (e.key === "Enter" && tag !== "BUTTON") {
+        e.preventDefault();
+        next();
+      }
+    }
   }
 
   function next() {
-    if (step === 2 && !intent) return;
-    if (step === 3 && intent === "downloads") step = 5;
-    else if (step < TOTAL_STEPS) step++;
+    if (step === 1) {
+      step = 2;
+    }
   }
 
   function back() {
-    if (step === 5 && intent === "downloads") step = 3;
-    else if (step > 1) step--;
+    if (step === 2) {
+      step = 1;
+    }
   }
 
   async function finish() {
-    await completeOnboarding();
-    if (intent === "agent") await goto("/settings?tab=ai&section=connect");
+    if (finishing) return;
+    finishing = true;
+    try {
+      await updateSettings({ appearance: { downloads_only: false } }).catch(() => {});
+      if (intent === "agent") {
+        await invoke("tool_mcp_set_enabled", { enabled: true }).catch(() => {});
+      }
+      await completeOnboarding();
+      if (intent === "courses") {
+        await goto("/global");
+      } else if (intent === "agent") {
+        await goto("/settings?tab=ai&section=connect");
+      } else {
+        await goto("/?autofocus=1");
+      }
+    } finally {
+      finishing = false;
+    }
   }
 
   async function skip() {
-    await completeOnboarding();
+    if (finishing) return;
+    finishing = true;
+    try {
+      await completeOnboarding();
+    } finally {
+      finishing = false;
+    }
   }
+
+  function shortFolder(path: string): string {
+    if (!path) return "";
+    const parts = path.split(/[\\/]/).filter(Boolean);
+    return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : path;
+  }
+
+  let finishLabel = $derived(
+    intent === "courses"
+      ? ($t("onboarding.v2.cta_courses") as string)
+      : intent === "agent"
+        ? ($t("onboarding.v2.cta_agent") as string)
+        : ($t("onboarding.v2.cta_downloads") as string),
+  );
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialogEl}
   class="onboarding-dialog"
-  aria-labelledby="onboarding-step-title"
-  oncancel={(e) => e.preventDefault()}
+  aria-labelledby="onboarding-heading"
+  oncancel={(e) => {
+    e.preventDefault();
+    void skip();
+  }}
+  onkeydown={handleKeydown}
 >
   <div class="wizard">
-    <div class="wizard-header">
-      <div class="wizard-progress" dir="ltr" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={$t("onboarding.step_of", { current: step, total: TOTAL_STEPS })}>
+    <header class="wizard-header">
+      <div
+        class="wizard-progress"
+        dir="ltr"
+        role="progressbar"
+        aria-valuenow={progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={$t("onboarding.step_of", { current: step, total: 3 }) as string}
+      >
         <div class="wizard-progress-fill" style:width="{progress}%"></div>
       </div>
+
       <span class="step-indicator" role="status" aria-atomic="true">
-        {$t("onboarding.step_of", { current: step, total: TOTAL_STEPS })}
-        <span id="onboarding-step-title" class="step-announcement">{stepTitle}</span>
+        {$t("onboarding.step_of", { current: step, total: 3 })}
       </span>
-      <button class="skip-btn" onclick={skip}>
-        {$t("onboarding.skip")}
-      </button>
-    </div>
+
+      <div class="header-right">
+        <label class="lang-pill" aria-label={$t("onboarding.language_label") as string}>
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M2 8h12M8 2a9 9 0 0 1 0 12M8 2a9 9 0 0 0 0 12" />
+          </svg>
+          <select
+            class="lang-select"
+            value={settings?.appearance.language ?? "en"}
+            onchange={changeLanguage}
+            aria-label={$t("onboarding.language_label") as string}
+          >
+            {#each LANGUAGES as [code, name] (code)}
+              <option value={code}>{name}</option>
+            {/each}
+          </select>
+        </label>
+
+        <button type="button" class="skip-btn" onclick={skip} disabled={finishing}>
+          {$t("onboarding.skip")}
+        </button>
+      </div>
+    </header>
 
     <div class="wizard-body">
       {#if step === 1}
-        <div class="step step-welcome">
-          <Mascot emotion="idle" />
-          <h2>{stepTitle}</h2>
-          <p class="step-desc">{$t("onboarding.welcome_desc")}</p>
-          <div class="pref-list">
-            <label class="pref-row" for="onboarding-language">
-              <span class="pref-label">{$t("onboarding.language_label")}</span>
-              <select
-                id="onboarding-language"
-                class="pref-select"
-                value={settings?.appearance.language ?? "en"}
-                onchange={changeLanguage}
-              >
-                {#each LANGUAGES as [code, name] (code)}
-                  <option value={code}>{name}</option>
-                {/each}
-              </select>
-            </label>
-            <div class="pref-row">
-              <span class="pref-label">{$t("onboarding.theme_label")}</span>
-              <div class="segmented" role="radiogroup" aria-label={$t("onboarding.theme_label")}>
-                {#each [["system", "onboarding.theme_system"], ["light", "onboarding.theme_light"], ["dark", "onboarding.theme_dark"]] as [id, key] (id)}
-                  <button
-                    type="button"
-                    class="segmented-btn"
-                    class:active={(settings?.appearance.theme ?? "system") === id}
-                    role="radio"
-                    aria-checked={(settings?.appearance.theme ?? "system") === id}
-                    onclick={() => updateSettings({ appearance: { theme: id } })}
-                  >{$t(key)}</button>
-                {/each}
-              </div>
+        <div class="step">
+          <LoopMascot variant="idle" size={76} />
+          <h2 id="onboarding-heading">{$t("onboarding.v2.step1_title")}</h2>
+          <p class="step-desc">{$t("onboarding.v2.step1_desc", { key: shortcut("K") })}</p>
+
+          <div class="intent-list" role="radiogroup" aria-label={$t("onboarding.v2.step1_title") as string}>
+            <button
+              type="button"
+              class="intent-card"
+              class:active={intent === "downloads"}
+              role="radio"
+              aria-checked={intent === "downloads"}
+              onclick={() => (intent = "downloads")}
+            >
+              <span class="intent-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 3v10M6 9.5 10 13.5l4-4M4 16.5h12" />
+                </svg>
+              </span>
+              <span class="intent-copy">
+                <span class="intent-head">
+                  <span class="intent-label">{$t("onboarding.v2.goal_downloads_title")}</span>
+                  <span class="badge-default">{$t("onboarding.v2.most_common")}</span>
+                </span>
+                <span class="intent-desc">{$t("onboarding.v2.goal_downloads_desc")}</span>
+              </span>
+              <kbd class="intent-key" aria-hidden="true">1</kbd>
+            </button>
+
+            <button
+              type="button"
+              class="intent-card"
+              class:active={intent === "courses"}
+              role="radio"
+              aria-checked={intent === "courses"}
+              onclick={() => (intent = "courses")}
+            >
+              <span class="intent-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2.5 7 10 3.5 17.5 7 10 10.5 2.5 7z" />
+                  <path d="M5.5 8.5v5c0 1.4 2 2.5 4.5 2.5s4.5-1.1 4.5-2.5v-5" />
+                </svg>
+              </span>
+              <span class="intent-copy">
+                <span class="intent-head">
+                  <span class="intent-label">{$t("onboarding.v2.goal_courses_title")}</span>
+                </span>
+                <span class="intent-desc">{$t("onboarding.v2.goal_courses_desc")}</span>
+              </span>
+              <kbd class="intent-key" aria-hidden="true">2</kbd>
+            </button>
+
+            <button
+              type="button"
+              class="intent-card"
+              class:active={intent === "agent"}
+              role="radio"
+              aria-checked={intent === "agent"}
+              onclick={() => (intent = "agent")}
+            >
+              <span class="intent-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="14" height="12" rx="2.5" />
+                  <path d="m7 9 2 1.8L7 12.5M11 12.5h3" />
+                </svg>
+              </span>
+              <span class="intent-copy">
+                <span class="intent-head">
+                  <span class="intent-label">{$t("onboarding.v2.goal_agent_title")}</span>
+                </span>
+                <span class="intent-desc">{$t("onboarding.v2.goal_agent_desc")}</span>
+              </span>
+              <kbd class="intent-key" aria-hidden="true">3</kbd>
+            </button>
+          </div>
+
+          <div class="theme-strip">
+            <div class="theme-swatches" role="radiogroup" aria-label={$t("onboarding.theme_label") as string}>
+              {#each DESIGNS as item (item.id)}
+                <button
+                  type="button"
+                  class="swatch-pill"
+                  class:active={activeDesign === item.id}
+                  role="radio"
+                  aria-checked={activeDesign === item.id}
+                  onclick={() => pickDesign(item.id)}
+                >
+                  <span
+                    class="swatch-dot"
+                    data-design={item.id}
+                    data-theme={previewMode}
+                    aria-hidden="true"
+                  >
+                    <span class="swatch-dot-accent"></span>
+                  </span>
+                  <span>{$t(item.nameKey)}</span>
+                </button>
+              {/each}
+            </div>
+
+            <div class="mode-toggle" role="radiogroup" aria-label={$t("onboarding.v2.mode_label") as string}>
+              {#each [["system", "onboarding.v2.mode_auto"], ["light", "onboarding.theme_light"], ["dark", "onboarding.theme_dark"]] as [m, key] (m)}
+                <button
+                  type="button"
+                  class="mode-btn"
+                  class:active={activeMode === m}
+                  role="radio"
+                  aria-checked={activeMode === m}
+                  onclick={() => pickMode(m as ThemeMode)}
+                >
+                  {$t(key)}
+                </button>
+              {/each}
             </div>
           </div>
         </div>
-      {:else if step === 2}
-        <div class="step step-intent">
-          <h2>{stepTitle}</h2>
-          <p class="step-desc">{$t("onboarding.intent_desc")}</p>
-          <div class="intent-list" role="radiogroup" aria-label={$t("onboarding.intent_title")}>
-            {#each [["agent", "onboarding.intent_agent", "onboarding.intent_agent_desc"], ["downloads", "onboarding.intent_downloads", "onboarding.intent_downloads_desc"]] as [id, label, desc] (id)}
-              <button
-                type="button"
-                class="intent-card"
-                class:active={intent === id}
-                role="radio"
-                aria-checked={intent === id}
-                onclick={() => chooseIntent(id as Intent)}
-              >
-                <span class="intent-label">{$t(label)}</span>
-                <span class="intent-desc">{$t(desc)}</span>
-              </button>
-            {/each}
-          </div>
-          <p class="step-note">{$t("onboarding.intent_note")}</p>
-        </div>
-      {:else if step === 3}
-        <div class="step step-deps">
-          <h2>{stepTitle}</h2>
-          <p class="step-desc">{$t("onboarding.deps_desc")}</p>
-          <div class="deps-list">
-            {#each deps as dep (dep.name)}
-              <div class="dep-row" data-installed={dep.installed}>
-                <span class="dep-dot" aria-hidden="true"></span>
-                <span class="dep-name" id={`onboarding-dep-${dep.name}`}><bdi dir="ltr">{dep.name}</bdi></span>
-                {#if installingDep === dep.name}
-                  <span class="spinner dep-spinner"></span>
-                {:else if dep.installed}
-                  <span class="dep-version" dir={dep.version ? "ltr" : "auto"}>{dep.version ? `v${dep.version}` : $t("settings.dependencies.status_installed")}</span>
+      {:else}
+        <div class="step step-readiness">
+          <h2 id="onboarding-heading">
+            {intent === "courses"
+              ? $t("onboarding.v2.step2_courses_title")
+              : intent === "agent"
+                ? $t("onboarding.v2.step2_agent_title")
+                : $t("onboarding.v2.step2_downloads_title")}
+          </h2>
+          <p class="step-desc">
+            {intent === "courses"
+              ? $t("onboarding.v2.step2_courses_desc")
+              : intent === "agent"
+                ? $t("onboarding.v2.step2_agent_desc")
+                : $t("onboarding.v2.step2_downloads_desc")}
+          </p>
+
+          {#if intent === "downloads"}
+            <div class="ready-cards">
+              <div class="ready-card">
+                <div class="ready-card-copy">
+                  <strong>{$t("onboarding.v2.ext_card_title")}</strong>
+                  <p>{$t("onboarding.v2.ext_card_desc")}</p>
+                </div>
+                {#if extPaired && extExportedPath}
+                  <div class="ready-inline-actions">
+                    <span class="status-pill status-pill--ok">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      {$t("onboarding.v2.ext_ready")}
+                    </span>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={openExtensionFolder}>
+                      {$t("settings.browser_ext.open_folder")}
+                    </button>
+                  </div>
                 {:else}
-                  <button class="btn btn-secondary btn-sm" aria-describedby={`onboarding-dep-${dep.name}`} disabled={!!installingDep} onclick={() => handleInstallDep(dep.name)}>
-                    {$t("settings.dependencies.install")}
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={extBusy}
+                    onclick={installAndPairExtension}
+                  >
+                    {extBusy ? $t("settings.browser_ext.extracting") : $t("onboarding.v2.ext_cta")}
                   </button>
                 {/if}
               </div>
-              {#if !dep.installed && depErrors[dep.name]}
-                <p class="dep-error" role="alert">{depErrors[dep.name]}</p>
-              {/if}
-            {/each}
-            {#if depsFailed}
-              <p class="dep-error" role="alert">{$t("settings.dependencies.load_failed")}</p>
-              <button type="button" class="btn btn-secondary btn-sm" onclick={loadDeps}>{$t("settings.rebrand.state.retry")}</button>
-            {:else if !depsLoaded}
-              <div class="dep-row"><span class="spinner dep-spinner"></span></div>
-            {/if}
-          </div>
-          {#if allInstalled}
-            <p class="deps-ready">{$t("onboarding.deps_ready")}</p>
-          {:else if missingDeps.length > 0 && installingDep === null}
-            <button class="btn btn-primary btn-lg" onclick={handleInstallAll}>
-              {$t("onboarding.deps_install_all")}
-            </button>
-          {/if}
-          {#if settings}
-            <div class="folder-row">
-              <span class="folder-label">{$t("onboarding.folder_current")}</span>
-              <span class="folder-path" dir="ltr" title={settings.download.default_output_dir}>{settings.download.default_output_dir}</span>
-              <button class="btn btn-ghost btn-sm" onclick={chooseFolder}>
-                {$t("onboarding.folder_change")}
-              </button>
+
+              <div class="ready-card">
+                <div class="ready-row">
+                  <div class="ready-card-copy">
+                    <strong>{$t("onboarding.folder_current")}</strong>
+                    <span class="mono-path" dir="ltr" title={outputDir}>{shortFolder(outputDir)}</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick={chooseFolder}>
+                    {$t("onboarding.folder_change")}
+                  </button>
+                </div>
+
+                <div class="engine-bar" role="status">
+                  {#if engineState === "ready"}
+                    <span class="status-pill status-pill--ok">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      {$t("onboarding.v2.engine_ready")}
+                    </span>
+                  {:else if engineState === "error"}
+                    <span class="status-pill status-pill--warn">{$t("onboarding.v2.engine_failed")}</span>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={preflightEngine}>
+                      {$t("settings.rebrand.state.retry")}
+                    </button>
+                  {:else}
+                    <span class="status-pill">
+                      <span class="spinner mini-spinner" aria-hidden="true"></span>
+                      {$t("onboarding.v2.engine_installing")}
+                    </span>
+                  {/if}
+                </div>
+                {#if engineError}
+                  <p class="tiny-error" role="alert">{engineError}</p>
+                {/if}
+              </div>
+            </div>
+          {:else if intent === "courses"}
+            <div class="ready-cards">
+              <div class="ready-card">
+                <div class="ready-card-copy">
+                  <strong>{$t("onboarding.v2.courses_session_title")}</strong>
+                  <p>{$t("onboarding.v2.courses_session_desc")}</p>
+                </div>
+                {#if boundBrowser}
+                  <span class="status-pill status-pill--ok">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    {$t("onboarding.v2.browser_bound", { name: boundBrowser })}
+                  </span>
+                {:else if browserSources.length > 0}
+                  <div class="browser-list">
+                    {#each browserSources.slice(0, 3) as source (source.id)}
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        disabled={bindingBrowser !== null}
+                        onclick={() => bindBrowserSession(source)}
+                      >
+                        {#if bindingBrowser === source.id}<span class="spinner mini-spinner" aria-hidden="true"></span>{/if}
+                        {$t("onboarding.v2.use_browser", { name: source.name })}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+                <div class="ready-inline-actions">
+                  {#if extPaired && extExportedPath}
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={openExtensionFolder}>
+                      {$t("settings.browser_ext.open_folder")}
+                    </button>
+                  {:else}
+                    <button type="button" class="btn btn-ghost btn-sm" disabled={extBusy} onclick={installAndPairExtension}>
+                      {$t("onboarding.v2.ext_cta")}
+                    </button>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="ready-card">
+                <div class="ready-card-copy">
+                  <strong>{$t("onboarding.v2.courses_helpers_title")}</strong>
+                </div>
+                <div class="helper-pills">
+                  {#each CORE_COURSE_HELPERS as hid (hid)}
+                    {@const st = helperState[hid]}
+                    <span class="helper-pill" class:ready={st === "ready"}>
+                      <PlatformLogo id={hid} name="" size={18} rounded="sm" />
+                      <span>{hid === "udemy" ? "Udemy" : "Hotmart"}</span>
+                      {#if st === "ready"}
+                        <span class="status-dot" aria-hidden="true"></span>
+                      {:else if st === "installing" || st === "checking"}
+                        <span class="spinner mini-spinner" aria-hidden="true"></span>
+                      {/if}
+                    </span>
+                  {/each}
+                </div>
+                <div class="ready-row">
+                  <span class="mono-path" dir="ltr" title={outputDir}>{shortFolder(outputDir)}</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick={chooseFolder}>
+                    {$t("onboarding.folder_change")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          {:else}
+            <div class="ready-cards">
+              <div class="ready-card">
+                <div class="ready-card-copy">
+                  <strong>{$t("onboarding.v2.mcp_agents_title")}</strong>
+                  {#if installedTools.length === 0}
+                    <p>{$t("onboarding.v2.mcp_agents_empty")}</p>
+                  {/if}
+                </div>
+                {#if installedTools.length > 0}
+                  <ul class="agent-list">
+                    {#each installedTools.slice(0, 4) as tool (tool.id)}
+                      <li>
+                        <span class="agent-name">{tool.name}</span>
+                        {#if tool.connected}
+                          <span class="status-pill status-pill--ok">
+                            <span class="status-dot" aria-hidden="true"></span>
+                            {$t("onboarding.v2.mcp_connected")}
+                          </span>
+                        {:else}
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            disabled={connectingTool !== null}
+                            onclick={() => connectCodingTool(tool)}
+                          >
+                            {#if connectingTool === tool.id}<span class="spinner mini-spinner" aria-hidden="true"></span>{/if}
+                            {$t("onboarding.v2.mcp_connect")}
+                          </button>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+
+              <div class="ready-card safety-card">
+                <div class="safety-row">
+                  <LoopMascot variant="mark" size={28} />
+                  <p class="safety-copy">{$t("onboarding.v2.mcp_safety_note")}</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={copyTestPrompt}>
+                  {copiedPrompt ? $t("agents.mcp.copied") : $t("onboarding.v2.mcp_copy_prompt")}
+                </button>
+              </div>
             </div>
           {/if}
-        </div>
-      {:else if step === 4}
-        <div class="step step-ai-tools">
-          <StepAiTools />
-          <p class="step-note">{$t("onboarding.ai_skip_note")}</p>
-        </div>
-      {:else}
-        <div class="step step-done">
-          <Mascot emotion="complete" />
-          <h2>{stepTitle}</h2>
-          <p class="step-desc">{$t(intent === "agent" ? "onboarding.done_desc_agent" : "onboarding.done_desc")}</p>
-          <p class="step-note">{$t("onboarding.more_later")}</p>
         </div>
       {/if}
     </div>
 
-    <div class="wizard-footer">
-      {#if step > 1}
-        <button class="btn btn-ghost" onclick={back}>
+    <footer class="wizard-footer">
+      {#if step === 2}
+        <button type="button" class="btn btn-ghost" onclick={back} disabled={finishing}>
           {$t("onboarding.back")}
         </button>
       {:else}
         <span></span>
       {/if}
-      {#if step < TOTAL_STEPS}
-        <button class="btn btn-lg" class:btn-primary={!(step === 3 && missingDeps.length > 0)} class:btn-secondary={step === 3 && missingDeps.length > 0} disabled={step === 2 && !intent} onclick={next}>
+
+      {#if step === 1}
+        <button type="button" class="btn btn-primary btn-lg" onclick={next}>
           {$t("onboarding.next")}
         </button>
       {:else}
-        <button class="btn btn-primary btn-lg" onclick={finish}>
-          {$t(intent === "agent" ? "onboarding.finish_agent" : "onboarding.finish")}
+        <button type="button" class="btn btn-primary btn-lg" onclick={finish} disabled={finishing}>
+          {finishLabel}
         </button>
       {/if}
-    </div>
+    </footer>
   </div>
 </dialog>
 
 <style>
   .onboarding-dialog {
     margin: auto;
-    border: none;
-    border-radius: var(--radius-xl);
-    background: var(--popup-bg);
+    border: var(--hairline, 1px) solid var(--border, var(--content-border));
+    border-radius: var(--pane-radius, var(--radius-xl));
+    background: var(--popup-bg, var(--pane-bg));
     color: var(--text);
     padding: 0;
-    width: 90%;
-    max-width: 460px;
+    width: 92%;
+    max-width: 540px;
     max-height: 90vh;
     max-height: 90dvh;
-    animation: dialog-in var(--duration-slow) var(--ease-spring);
+    animation: dialog-in var(--duration-base, 200ms) var(--ease-out);
     box-shadow: var(--elev-3);
     overflow: hidden;
-    transform-origin: top center;
   }
 
   .onboarding-dialog::backdrop {
-    background: var(--dialog-backdrop);
-    animation: backdrop-in var(--duration-base) var(--ease-out);
+    background: var(--dialog-backdrop, rgba(0, 0, 0, 0.48));
+    animation: backdrop-in var(--duration-fast, 120ms) var(--ease-out);
   }
 
   @keyframes dialog-in {
     from {
       opacity: 0;
-      transform: scale(0.96) translateY(8px);
+      transform: scale(0.97) translateY(6px);
     }
     to {
       opacity: 1;
-      transform: scale(1) translateY(0);
+      transform: none;
     }
   }
 
@@ -347,7 +812,6 @@
   .wizard {
     display: flex;
     flex-direction: column;
-    min-height: min(440px, 90vh);
     max-height: 90vh;
     max-height: 90dvh;
   }
@@ -357,15 +821,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-4) var(--space-5) 0;
+    gap: var(--space-2);
+    padding-block: var(--space-4) 0;
+    padding-inline: var(--space-5);
     flex-shrink: 0;
   }
 
   .wizard-progress {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
+    inset-block-start: 0;
+    inset-inline: 0;
     height: 3px;
     background: var(--fill-1);
   }
@@ -373,33 +838,63 @@
   .wizard-progress-fill {
     height: 100%;
     background: var(--accent);
-    transition: width var(--duration-slow) var(--ease-out);
-  }
-
-  .step-announcement {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    transition: width var(--duration-base, 200ms) var(--ease-out);
   }
 
   .step-indicator {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--text-dim);
     font-variant-numeric: tabular-nums;
   }
 
+  .header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .lang-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding-inline: 8px 4px;
+    height: 28px;
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
+    color: var(--text-muted);
+  }
+
+  .lang-pill:focus-within {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .lang-select {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+    padding-inline-end: 2px;
+    outline: none;
+  }
+
+  .lang-select:focus-visible {
+    outline: none;
+  }
+
   .skip-btn {
-    font-size: var(--text-sm);
+    font: inherit;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--text-dim);
     background: none;
     border: none;
     cursor: pointer;
-    padding: var(--space-1) var(--space-2);
+    padding: 4px 8px;
     border-radius: var(--radius-sm);
   }
 
@@ -419,7 +914,7 @@
     flex: 1;
     display: flex;
     justify-content: center;
-    padding: var(--space-5);
+    padding: var(--space-4) var(--space-5);
     overflow-y: auto;
     min-height: 0;
   }
@@ -431,33 +926,26 @@
     text-align: center;
     gap: var(--space-2);
     width: 100%;
-    margin: auto 0;
   }
 
   .step h2 {
-    margin: var(--space-2) 0 0;
+    margin: var(--space-1) 0 0;
     font-family: var(--font-display);
-    font-size: var(--text-2xl);
-    line-height: var(--leading-2xl);
-    font-weight: 700;
-    letter-spacing: var(--track-tight);
+    font-size: var(--text-xl);
+    line-height: 1.2;
+    font-weight: var(--display-weight, 700);
+    letter-spacing: var(--display-tracking, -0.02em);
     color: var(--text);
+    text-wrap: balance;
   }
 
   .step-desc {
-    font-size: var(--text-base);
-    color: var(--text-muted);
-    line-height: var(--leading-base);
-    max-width: 340px;
-    margin: 0;
-  }
-
-  .step-note {
     font-size: var(--text-sm);
-    color: var(--text-dim);
-    line-height: var(--leading-sm);
-    max-width: 340px;
-    margin: var(--space-2) 0 0;
+    color: var(--text-muted);
+    line-height: 1.45;
+    max-width: 46ch;
+    margin: 0;
+    text-wrap: balance;
   }
 
   .intent-list {
@@ -465,193 +953,395 @@
     flex-direction: column;
     gap: var(--space-2);
     width: 100%;
-    margin-top: var(--space-4);
+    margin-block-start: var(--space-2);
   }
 
   .intent-card {
     display: flex;
-    flex-direction: column;
     align-items: flex-start;
-    gap: var(--space-1);
+    gap: var(--space-3);
     width: 100%;
     padding: var(--space-3);
     text-align: start;
     background: var(--surface);
-    border: none;
+    border: var(--hairline, 1px) solid var(--content-border);
     border-radius: var(--radius-lg);
-    box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
+    color: var(--text);
+    font: inherit;
     cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .intent-card:hover {
+      background: var(--surface-hi, var(--fill-1));
+    }
   }
 
   .intent-card.active {
-    box-shadow: inset 0 0 0 2px var(--accent);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
   }
 
   .intent-card:focus-visible {
     outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .intent-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken, var(--fill-1));
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .intent-card.active .intent-icon {
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
+  }
+
+  .intent-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .intent-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .intent-label {
-    font-size: var(--text-base);
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
   }
 
-  .intent-desc {
-    font-size: var(--text-sm);
-    color: var(--text-dim);
-    line-height: var(--leading-sm);
+  .badge-default {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: var(--radius-full);
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
   }
 
-  .pref-list {
+  .intent-desc {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .intent-key {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    background: var(--surface-sunken, var(--fill-1));
+    border: var(--hairline, 1px) solid var(--content-border);
+    border-radius: var(--radius-xs);
+    padding: 1px 6px;
+    flex-shrink: 0;
+    align-self: center;
+  }
+
+  .theme-strip {
+    width: 100%;
+    margin-block-start: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
     display: flex;
     flex-direction: column;
-    gap: 0;
-    width: 100%;
-    margin-top: var(--space-4);
-    background: var(--surface);
-    border-radius: var(--radius-lg);
-    box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
-    overflow: hidden;
+    gap: var(--space-2);
   }
 
-  .pref-row {
+  .theme-swatches {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .swatch-pill {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: var(--row-base);
-    padding: var(--space-2) var(--space-3);
-    position: relative;
-  }
-
-  .pref-row + .pref-row::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    inset-inline: var(--space-3) 0;
-    height: var(--hairline);
-    background: var(--separator);
-  }
-
-  .pref-label {
-    font-size: var(--text-base);
+    gap: 6px;
+    height: 28px;
+    padding-inline: 8px 10px;
+    border-radius: var(--radius-full);
+    border: var(--hairline, 1px) solid var(--content-border);
+    background: var(--pane-bg, var(--bg));
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
     font-weight: 500;
+    cursor: pointer;
+    transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) {
+    .swatch-pill:hover {
+      color: var(--text);
+      border-color: var(--border-strong, var(--accent));
+    }
+  }
+
+  .swatch-pill.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
     color: var(--text);
+    font-weight: 600;
   }
 
-  .pref-select {
-    max-width: 200px;
-  }
-
-  .pref-select:focus-visible {
+  .swatch-pill:focus-visible {
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
   }
 
-  .deps-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    width: 100%;
-    margin-top: var(--space-4);
-    padding: 0;
-    background: var(--surface);
-    border-radius: var(--radius-lg);
-    box-shadow: inset 0 0 0 var(--hairline) var(--content-border);
-    overflow: hidden;
-  }
-
-  .dep-row + .dep-row {
-    border-top: var(--hairline) solid var(--separator);
-  }
-
-  .dep-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 40px;
-    padding: 0 var(--space-3);
-  }
-
-  .dep-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--radius-full);
-    background: var(--text-faint);
-    flex-shrink: 0;
-  }
-
-  .dep-row[data-installed="true"] .dep-dot {
-    background: var(--success);
-  }
-
-  .dep-name {
-    flex: 1;
-    text-align: start;
-    font-size: var(--text-base);
-    font-weight: 500;
-    color: var(--text);
-    font-family: var(--font-mono);
-  }
-
-  .dep-version {
-    font-size: var(--text-sm);
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .dep-spinner {
+  .swatch-dot {
     width: 14px;
     height: 14px;
+    border-radius: var(--radius-full);
+    background: var(--pane-bg);
+    border: 1px solid var(--border-strong, var(--border));
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
   }
 
-  .dep-error {
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    color: var(--danger);
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
+  .swatch-dot-accent {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+  }
+
+  .mode-toggle {
+    display: inline-flex;
+    align-self: center;
+    padding: 2px;
+    border-radius: var(--radius-full);
+    background: var(--surface-sunken, var(--fill-1));
+    gap: 2px;
+  }
+
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+
+  .mode-btn.active {
+    background: var(--pane-bg, var(--surface-hi));
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .mode-btn:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  .ready-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: 100%;
+    margin-block-start: var(--space-2);
     text-align: start;
   }
 
-  .deps-ready {
-    margin: var(--space-2) 0 0;
-    font-size: var(--text-base);
-    font-weight: 500;
-    color: var(--success);
+  .ready-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: var(--hairline, 1px) solid var(--content-border);
   }
 
-  .step-deps .btn-primary {
-    margin-top: var(--space-3);
+  .ready-card-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
   }
 
-  .folder-row {
+  .ready-card-copy strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .ready-card-copy p {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  .ready-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
-    width: 100%;
-    margin-top: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    border-radius: var(--radius-md);
-    font-size: var(--text-sm);
   }
 
-  .folder-label {
-    flex-shrink: 0;
-    color: var(--text-dim);
+  .ready-inline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 
-  .folder-path {
-    flex: 1;
-    min-width: 0;
+  .browser-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .mono-path {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-align: start;
-    font-family: var(--font-mono);
+  }
+
+  .engine-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block-start: var(--space-1);
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .status-pill--ok {
+    color: var(--success);
+  }
+
+  .status-pill--warn {
+    color: var(--warning);
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: var(--success);
+    flex-shrink: 0;
+  }
+
+  .mini-spinner {
+    width: 12px;
+    height: 12px;
+  }
+
+  .tiny-error {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--error);
+    overflow-wrap: anywhere;
+  }
+
+  .helper-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .helper-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 6px;
+    border-radius: var(--radius-full);
+    background: var(--pane-bg, var(--bg));
+    border: var(--hairline, 1px) solid var(--content-border);
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--text);
+  }
+
+  .helper-pill.ready {
+    border-color: color-mix(in srgb, var(--success) 38%, transparent);
+  }
+
+  .agent-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .agent-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block: 4px;
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
+  }
+
+  .agent-list li:first-child {
+    border-block-start: none;
+  }
+
+  .agent-name {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .safety-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .safety-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1 1 240px;
+  }
+
+  .safety-copy {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.45;
   }
 
   .wizard-footer {
@@ -659,7 +1349,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-5) var(--space-5);
+    padding: var(--space-3) var(--space-5) var(--space-4);
+    border-block-start: var(--hairline, 1px) solid var(--content-border);
     flex-shrink: 0;
   }
 
@@ -669,7 +1360,9 @@
       animation: none;
     }
 
-    .wizard-progress-fill {
+    .wizard-progress-fill,
+    .intent-card,
+    .swatch-pill {
       transition: none;
     }
   }

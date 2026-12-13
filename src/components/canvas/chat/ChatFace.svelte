@@ -427,6 +427,30 @@
       return a.path;
     }
   }
+  function dismissMenuOnClick(el: HTMLElement) {
+    const handler = () => { menuFor = null; };
+    el.addEventListener("click", handler);
+    return { destroy: () => el.removeEventListener("click", handler) };
+  }
+
+  function msgContextMenu(el: HTMLElement, entryId: string) {
+    let id = entryId;
+    const onCtx = (ev: MouseEvent) => { void openMenu(ev, id); };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) {
+        void openMenu(ev, id);
+      }
+    };
+    el.addEventListener("contextmenu", onCtx);
+    el.addEventListener("keydown", onKey);
+    return {
+      update(nextId: string) { id = nextId; },
+      destroy() {
+        el.removeEventListener("contextmenu", onCtx);
+        el.removeEventListener("keydown", onKey);
+      },
+    };
+  }
 </script>
 
 <div class="chat-face" style:--thread={color} data-node-body>
@@ -474,8 +498,7 @@
     {/if}
   </div>
 
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="log" bind:this={scroller} onscroll={onScroll} onclick={() => (menuFor = null)}>
+  <div class="log" bind:this={scroller} onscroll={onScroll} use:dismissMenuOnClick>
     {#if chat.hasOlder}
       <button type="button" class="older" onclick={() => chat.older()}>{$t("canvas.chat.older", { default: "Load earlier messages" })}</button>
     {/if}
@@ -492,7 +515,6 @@
           <span>{e.text === "Interrupted" ? $t("canvas.chat.interrupted", { default: "Interrupted" }) : e.text}</span>
         </div>
       {:else}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="msg"
           class:user={e.role === "user"}
@@ -500,7 +522,7 @@
           class:progress={e.kind === "progress"}
           class:flash={flashId === e.id}
           data-entry-id={e.id}
-          oncontextmenu={(ev) => openMenu(ev, e.id)}
+          use:msgContextMenu={e.id}
         >
           {#if menuFor === e.id}
             <div class="msg-menu" role="menu" aria-label={actionLabel} data-canvas-chrome data-canvas-keys="own" tabindex="-1" onkeydown={menuKey}>

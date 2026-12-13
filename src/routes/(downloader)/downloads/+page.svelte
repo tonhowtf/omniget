@@ -20,7 +20,8 @@
   import { getDownloadStats } from "$lib/stores/download-stats.svelte";
   import PlatformIcon from "#components/icons/PlatformIcon.svelte";
   import QueueKindBadge from "#components/download/QueueKindBadge.svelte";
-  import Mascot from "#components/mascot/Mascot.svelte";
+  import LoopMascot from "#components/mascot/LoopMascot.svelte";
+  import { platformDisplayName } from "$lib/platform-display-names";
   import RootCauseHint from "#components/download/RootCauseHint.svelte";
   import DownloadSpeedGraph from "#components/download/DownloadSpeedGraph.svelte";
   import DownloadLog from "#components/download/DownloadLog.svelte";
@@ -74,7 +75,7 @@
   function platformLabel(platform: string): string {
     if (!platform) return "";
     if (platform === "generic" || platform === "generic_ytdlp") return "Web";
-    return platform.charAt(0).toUpperCase() + platform.slice(1);
+    return platformDisplayName(platform);
   }
 
   function streamLabel(s: StreamInfo): string {
@@ -280,13 +281,81 @@
   });
 
   const FINISHED_PAGE_SIZE = 20;
+  const QUEUED_PAGE_SIZE = 40;
   let finishedVisibleCount = $state(FINISHED_PAGE_SIZE);
+  let queuedVisibleCount = $state(QUEUED_PAGE_SIZE);
+  let sequentialIds = $state<Set<number>>(new Set());
+  let itemSpeedLimits = $state<Record<number, number>>({});
+
+  let visibleQueued = $derived(
+    grouped.queued.length <= queuedVisibleCount
+      ? grouped.queued
+      : grouped.queued.slice(0, queuedVisibleCount)
+  );
 
   let visibleCompleted = $derived(
     grouped.completed.length <= finishedVisibleCount
       ? grouped.completed
       : grouped.completed.slice(0, finishedVisibleCount)
   );
+
+  let hasLiveWork = $derived(grouped.active.length > 0 || grouped.queued.length > 0);
+  let allDoneCelebration = $derived(
+    statusFilter === "all" &&
+    !searchQuery.trim() &&
+    grouped.active.length === 0 &&
+    grouped.paused.length === 0 &&
+    grouped.queued.length === 0 &&
+    grouped.errored.length === 0 &&
+    grouped.completed.length > 0
+  );
+  let filteredVisibleEmpty = $derived(
+    genericList.length > 0 &&
+    (
+      (showSection.active ? grouped.active.length + grouped.paused.length : 0) +
+      (showSection.queued ? grouped.queued.length : 0) +
+      (showSection.failed ? grouped.errored.length : 0) +
+      (showSection.completed ? grouped.completed.length : 0)
+    ) === 0
+  );
+
+  async function toggleSequentialPreview(id: number) {
+    const next = !sequentialIds.has(id);
+    try {
+      await invoke("download_set_sequential", { id, sequential: next });
+      const copy = new Set(sequentialIds);
+      if (next) copy.add(id);
+      else copy.delete(id);
+      sequentialIds = copy;
+      if (next) showToast("info", $t("downloads.preview_sequential_on") as string);
+    } catch (e: any) {
+      const msg = typeof e === "string" ? e : e?.message ?? $t("common.error");
+      showToast("error", msg);
+    }
+  }
+
+  async function stopAndKeepStream(id: number) {
+    try {
+      await invoke("download_keep_stream", { id });
+      showToast("info", $t("downloads.stop_and_keep") as string);
+    } catch (e: any) {
+      const msg = typeof e === "string" ? e : e?.message ?? $t("common.error");
+      showToast("error", msg);
+    }
+  }
+
+  async function cycleItemSpeedLimit(id: number) {
+    const current = itemSpeedLimits[id] ?? 0;
+    const steps = [0, 1_048_576, 5_242_880];
+    const next = steps[(steps.indexOf(current) + 1) % steps.length];
+    try {
+      await invoke("download_set_speed_limit", { id, bytesPerSec: next > 0 ? next : null });
+      itemSpeedLimits = { ...itemSpeedLimits, [id]: next };
+    } catch (e: any) {
+      const msg = typeof e === "string" ? e : e?.message ?? $t("common.error");
+      showToast("error", msg);
+    }
+  }
 
   let hasDownloads = $derived(genericList.length > 0);
   let finishedCount = $derived(getFinishedCount());
@@ -502,6 +571,22 @@
       const msg = typeof e === "string" ? e : e.message ?? $t("common.error");
       showToast("error", msg);
     }
+  }
+
+  function dblClickOpen(node: HTMLElement, path: string | null) {
+    let currentPath = path;
+    const handler = () => {
+      if (currentPath) void openFile(currentPath);
+    };
+    node.addEventListener("dblclick", handler);
+    return {
+      update(nextPath: string | null) {
+        currentPath = nextPath;
+      },
+      destroy() {
+        node.removeEventListener("dblclick", handler);
+      },
+    };
   }
 
   async function openFile(path: string) {
@@ -778,6 +863,13 @@
     }
   });
 
+  $effect(() => {
+    // WHY: Only tick the elapsed-time clock while downloads are actually running or queued.
+    if (!hasLiveWork) return;
+    clock = Date.now();
+    return visibleInterval(() => { clock = Date.now(); }, 1000, { runOnVisible: true });
+  });
+
   onMount(() => {
     window.addEventListener("keydown", onKeydown);
     void refreshAfterDownloads();
@@ -785,10 +877,8 @@
     if (savedLimit && !SPEED_PRESETS.has(savedLimit)) {
       customSpeedText = savedLimit;
     }
-    const stopTick = visibleInterval(() => { clock = Date.now(); }, 1000, { runOnVisible: true });
     return () => {
       window.removeEventListener("keydown", onKeydown);
-      stopTick();
       if (pendingRemoveTimer) {
         clearTimeout(pendingRemoveTimer);
         pendingRemoveTimer = null;
@@ -912,6 +1002,26 @@
     </div>
 
     <div class="download-list">
+      {#if allDoneCelebration}
+        <div class="downloads-done-banner" role="status">
+          <LoopMascot variant="complete" size={44} celebrate />
+          <div class="downloads-done-copy">
+            <strong>{$t('downloads.all_done_title')}</strong>
+            <span>{$t('downloads.all_done_hint')}</span>
+          </div>
+        </div>
+      {/if}
+
+      {#if filteredVisibleEmpty}
+        <div class="downloads-filtered-empty" role="status">
+          <LoopMascot variant="stalled" size={76} />
+          <p class="empty-hint">{$t('downloads.filtered_empty')}</p>
+          <button type="button" class="btn btn-secondary btn-sm" onclick={() => { statusFilter = "all"; searchQuery = ""; }}>
+            {$t('downloads.clear_filter')}
+          </button>
+        </div>
+      {/if}
+
       {#if showSection.active}
         {#each grouped.active as item (item.id)}
           {@render genericItem(item)}
@@ -930,7 +1040,7 @@
             <span class="queue-reorder-hint">{$t('downloads.reorder_hint')}</span>
           {/if}
         </h5>
-        {#each grouped.queued as item, index (item.id)}
+        {#each visibleQueued as item, index (item.id)}
           <div
             class="queue-drop-zone"
             class:drop-before={dropTargetId === item.id && dropPosition === "before"}
@@ -947,6 +1057,14 @@
             {@render genericItem(item, index)}
           </div>
         {/each}
+        {#if grouped.queued.length > queuedVisibleCount}
+          <button
+            class="button show-more-btn"
+            onclick={() => { queuedVisibleCount += QUEUED_PAGE_SIZE; }}
+          >
+            {$t('downloads.show_more', { count: grouped.queued.length - queuedVisibleCount })}
+          </button>
+        {/if}
       {/if}
 
       {#if showSection.failed && grouped.errored.length > 0}
@@ -984,7 +1102,7 @@
           <p class="history-empty">{$t('downloads.history_loading')}</p>
         {:else if historyEntries.length === 0}
           <div class="history-empty-state">
-            <img class="empty-state-art" src="/emoji/hourglass_not_done.png" alt="" width="72" height="72" draggable="false" />
+            <LoopMascot variant="idle" size={72} />
             <p class="history-empty-text">{$t('downloads.history_empty')}</p>
           </div>
         {:else}
@@ -1079,7 +1197,7 @@
   </div>
 {:else}
   <div class="downloads-empty downloads-mac-empty">
-    <Mascot emotion="idle" />
+    <LoopMascot variant="idle" size={104} />
     <div class="empty-copy">
       <p class="empty-text">{$t('downloads.empty')}</p>
       <p class="empty-hint">{$t('downloads.empty_hint')}</p>
@@ -1099,8 +1217,7 @@
 
 {#snippet genericItem(item: GenericDownloadItem, queueIndex?: number)}
   {@const instagramFolder = item.platform === "instagram" && item.queueKind === "generic"}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="download-item" data-status={item.status} data-phase={item.phase} ondblclick={() => item.status === "complete" && item.filePath && openFile(item.filePath)}>
+  <div class="download-item" data-status={item.status} data-phase={item.phase} use:dblClickOpen={item.status === "complete" ? (item.filePath ?? null) : null}>
     <div class="item-row">
       <input
         type="checkbox"
@@ -1123,6 +1240,50 @@
           </div>
           <div class="item-header-actions">
             {#if item.status === "downloading"}
+              {@const isSeq = sequentialIds.has(item.id)}
+              {@const itemCap = itemSpeedLimits[item.id] ?? 0}
+              {#if isVideoItem(item) || item.downloadMode === "audio"}
+                <button
+                  type="button"
+                  class="action-icon-btn"
+                  class:mdm-toggle-on={isSeq}
+                  aria-pressed={isSeq}
+                  onclick={() => toggleSequentialPreview(item.id)}
+                  aria-label={$t('downloads.preview_sequential')}
+                  title={$t(isSeq ? 'downloads.preview_sequential_on' : 'downloads.preview_sequential')}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="action-icon-btn"
+                class:mdm-toggle-on={itemCap > 0}
+                onclick={() => cycleItemSpeedLimit(item.id)}
+                aria-label={$t('downloads.speed_item_limit')}
+                title={`${$t('downloads.speed_item_limit')}: ${itemCap === 0 ? $t('downloads.speed_unlimited') : formatSpeed(itemCap)}`}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 14l4-4" />
+                  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                </svg>
+              </button>
+              {#if !item.totalBytes}
+                <button
+                  type="button"
+                  class="action-icon-btn"
+                  onclick={() => stopAndKeepStream(item.id)}
+                  aria-label={$t('downloads.stop_and_keep')}
+                  title={$t('downloads.stop_and_keep')}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                    <polyline points="17 21 17 13 7 13 7 21" />
+                  </svg>
+                </button>
+              {/if}
               <button
                 class="action-icon-btn"
                 onclick={() => pauseDownload(item.id)}
@@ -1664,6 +1825,48 @@
     border-radius: var(--radius-lg);
     transition: background var(--duration-fast) var(--ease-out);
     contain: content;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 84px;
+  }
+
+  .downloads-done-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    margin-block-end: var(--space-3);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--success) 10%, var(--surface));
+    box-shadow: inset 0 0 0 var(--border-w, 1px) color-mix(in srgb, var(--success) 26%, transparent);
+  }
+
+  .downloads-done-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+
+  .downloads-done-copy strong {
+    color: var(--text);
+    font-size: var(--text-base);
+    font-weight: 600;
+  }
+
+  .downloads-filtered-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-4);
+    text-align: center;
+  }
+
+  .action-icon-btn.mdm-toggle-on {
+    background: var(--accent-soft);
+    color: var(--accent-hi);
   }
 
   .download-item + .download-item,

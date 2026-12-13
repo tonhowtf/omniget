@@ -742,8 +742,7 @@
 <span class="anchor" bind:this={host} aria-hidden="true"></span>
 
 {#if open}
-  <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-  <div class="scrim" data-canvas-chrome onpointerdown={() => close()}></div>
+  <div class="scrim" role="presentation" data-canvas-chrome onpointerdown={() => close()}></div>
   <div
     class="palette"
     data-canvas-chrome
@@ -847,7 +846,6 @@
             {#if showHeaders && (i === 0 || results[i - 1].item.section !== r.item.section)}
               <div class="section">{tr(SECTION_LABEL[r.item.section][0], SECTION_LABEL[r.item.section][1])}</div>
             {/if}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
             <div
               class="row"
               class:active={i === active}
@@ -858,6 +856,12 @@
               aria-selected={i === active}
               onpointermove={() => (active = i)}
               onclick={(e) => void runItem(r, mac ? e.metaKey : e.ctrlKey)}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  void runItem(r, mac ? e.metaKey : e.ctrlKey);
+                }
+              }}
             >
               <span class="icon">
                 {#if r.item.state}

@@ -87,6 +87,10 @@
     opacity: 1;
   }
 
+  :global([data-design="paper-ink"]) .spotlight-glow {
+    display: none;
+  }
+
   .spotlight-inner {
     position: relative;
     z-index: 1;

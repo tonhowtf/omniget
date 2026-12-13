@@ -41,7 +41,7 @@
   });
 
   function openDownloader() {
-    goto(`/global?url=${encodeURIComponent(hitFor)}`);
+    goto(`/global?url=${encodeURIComponent(hitFor)}&auto=1`);
   }
 
   async function installAndContinue() {
@@ -91,7 +91,7 @@
     justify-content: center;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--hairline);
+    border: var(--hairline, 1px) solid var(--content-border);
     border-radius: var(--radius-lg);
     background: var(--surface);
     font-size: var(--text-sm);

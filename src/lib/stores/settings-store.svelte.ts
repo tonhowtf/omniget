@@ -47,16 +47,51 @@ type SettingsLoadState =
   | { kind: "failed"; code: string };
 type AppearanceMigrationState = "unknown" | "importing" | "done" | "failed";
 
-export const OMNIGET_PRESET = "omniget-desktop";
-const WORKSPACE_PRESET_IDS = [
-  "amber-minimal", "orange-soft", "claude-amber", "amber-hearth", "amber-slate", "orange-vivid",
-] as const;
-const WORKSPACE_PRESETS = new Set<string>(WORKSPACE_PRESET_IDS);
+export const CURATED_DESIGNS = ["omniget", "tonho", "editorial", "precision", "paper-ink"] as const;
+export type CuratedDesign = (typeof CURATED_DESIGNS)[number];
+export const OMNIGET_PRESET: CuratedDesign = "omniget";
 const MODES = new Set<string>(["system", "light", "dark"]);
+
+export const BOOT_PRESENTATION_KEY = "omniget.boot.presentation.v1";
+
+export type BootPresentation = {
+  language?: string;
+  mode: AppearanceMode;
+  design: CuratedDesign;
+};
+
+export function migrateLegacyPreset(raw: string | undefined | null): { design: CuratedDesign; forcedMode?: "light" | "dark" } {
+  const id = (raw ?? "").trim().toLowerCase();
+  if (!id || id === "omniget" || id === "omniget-desktop" || id.startsWith("amber-") || id.startsWith("orange-")) {
+    return { design: "omniget" };
+  }
+  if (id === "tonho" || id === "dracula" || id === "nyxvamp-veil" || id === "nyxvamp-obsidian") {
+    return { design: "tonho", forcedMode: id === "tonho" ? undefined : "dark" };
+  }
+  if (id === "nyxvamp-radiance") {
+    return { design: "tonho", forcedMode: "light" };
+  }
+  if (id === "editorial" || id === "claude-amber") {
+    return { design: "editorial" };
+  }
+  if (id === "precision" || id === "one-dark-pro" || id === "catppuccin-mocha" || id === "catppuccin-macchiato" || id === "catppuccin-frappe") {
+    return { design: "precision", forcedMode: id === "precision" ? undefined : "dark" };
+  }
+  if (id === "catppuccin-latte") {
+    return { design: "precision", forcedMode: "light" };
+  }
+  if (id === "paper-ink" || id === "eink-day" || id === "eink-sepia") {
+    return { design: "paper-ink", forcedMode: id === "paper-ink" ? undefined : "light" };
+  }
+  if (id === "eink-night") {
+    return { design: "paper-ink", forcedMode: "dark" };
+  }
+  return { design: "omniget" };
+}
 
 type AppearancePresentation = {
   mode: AppearanceMode;
-  preset: string;
+  preset: CuratedDesign;
   namedTheme: string | null;
   resolvedMode: "light" | "dark";
   systemDark: boolean;
@@ -132,14 +167,40 @@ function rootElement(): HTMLElement | null {
   return typeof document === "undefined" ? null : document.documentElement;
 }
 
+const BUILTIN_TYPOGRAPHY_PRESETS = new Set(["", "omniget-default", "system", "theme"]);
+
+function isDefaultUiFont(name: string): boolean {
+  const n = name.trim();
+  return n === "" || n === "System" || n === "system-ui";
+}
+
+function isDefaultMonoFont(name: string): boolean {
+  const n = name.trim();
+  return n === "" || n === "System" || n === "system-ui" || n === "ui-monospace" || n === "IBM Plex Mono";
+}
+
+function isLegacyDefaultDisplayFont(name: string, presetName: string | null | undefined): boolean {
+  return isDefaultUiFont(name)
+    || (BUILTIN_TYPOGRAPHY_PRESETS.has((presetName ?? "").trim()) && name.trim() === "Bricolage Grotesque Variable");
+}
+
+function isLegacyDefaultBodyFont(name: string, presetName: string | null | undefined): boolean {
+  return isDefaultUiFont(name)
+    || (BUILTIN_TYPOGRAPHY_PRESETS.has((presetName ?? "").trim()) && name.trim() === "Inter");
+}
+
 function applyTypography(typo: TypographySettings | undefined) {
   const rootEl = rootElement();
   if (!rootEl) return;
   const t = typo ?? TYPOGRAPHY_DEFAULTS;
   const root = rootEl.style;
-  root.setProperty("--font-display", `'OmniGet Lao', ${resolveFontStack("display", t.font_display)}`);
-  root.setProperty("--font-body", `'OmniGet Lao', ${resolveFontStack("body", t.font_body)}`);
-  root.setProperty("--font-mono", resolveFontStack("mono", t.font_mono));
+  // WHY: Leave active [data-design] bundled theme fonts in effect unless the user saved a custom override.
+  if (isLegacyDefaultDisplayFont(t.font_display, t.preset_name)) root.removeProperty("--font-display");
+  else root.setProperty("--font-display", `'OmniGet Lao', ${resolveFontStack("display", t.font_display)}`);
+  if (isLegacyDefaultBodyFont(t.font_body, t.preset_name)) root.removeProperty("--font-body");
+  else root.setProperty("--font-body", `'OmniGet Lao', ${resolveFontStack("body", t.font_body)}`);
+  if (isDefaultMonoFont(t.font_mono)) root.removeProperty("--font-mono");
+  else root.setProperty("--font-mono", resolveFontStack("mono", t.font_mono));
   root.setProperty("--leading-base", String(t.line_height_base));
   const scale = typeof t.spacing_scale === "number" && Number.isFinite(t.spacing_scale) ? t.spacing_scale : 1.0;
   if (Math.abs(scale - 1.0) > 0.001) {
@@ -158,20 +219,70 @@ function applyAccessibility(a: AppSettings["accessibility"]) {
   rootEl.setAttribute("data-reduce-transparency", a?.reduce_transparency ? "true" : "false");
 }
 
-function resolveAppearance(appearance: AppSettings["appearance"] | undefined): { mode: AppearanceMode; preset: string; namedTheme: string | null } {
+function resolveAppearance(appearance: AppSettings["appearance"] | undefined): { mode: AppearanceMode; preset: CuratedDesign; namedTheme: string | null } {
   const legacy = typeof appearance?.theme === "string" ? appearance.theme : "system";
   const migrated = (appearance?.migration_version ?? 0) >= 1;
+  const explicitPreset = typeof appearance?.preset === "string" && appearance.preset.trim() ? appearance.preset.trim() : "";
   let mode: AppearanceMode;
-  let preset: string;
-  if (migrated && MODES.has(appearance!.mode) && typeof appearance!.preset === "string" && appearance!.preset) {
+  let rawPreset: string;
+  if (migrated && MODES.has(appearance!.mode) && explicitPreset) {
     mode = appearance!.mode;
-    preset = appearance!.preset;
+    rawPreset = explicitPreset;
+  } else if (explicitPreset && !migrated) {
+    mode = typeof appearance?.mode === "string" && MODES.has(appearance.mode)
+      ? (appearance.mode as AppearanceMode)
+      : (MODES.has(legacy) ? (legacy as AppearanceMode) : "system");
+    rawPreset = explicitPreset;
   } else {
     mode = MODES.has(legacy) ? (legacy as AppearanceMode) : "system";
-    preset = MODES.has(legacy) || !legacy ? OMNIGET_PRESET : legacy;
+    rawPreset = MODES.has(legacy) || !legacy ? OMNIGET_PRESET : legacy;
   }
-  const namedTheme = preset !== OMNIGET_PRESET && !WORKSPACE_PRESETS.has(preset) ? preset : null;
-  return { mode, preset, namedTheme };
+  const resolved = migrateLegacyPreset(rawPreset);
+  if (resolved.forcedMode && (!migrated || mode === "system")) {
+    mode = resolved.forcedMode;
+  }
+  return { mode, preset: resolved.design, namedTheme: null };
+}
+
+let bootCache: BootPresentation = { mode: "system", design: OMNIGET_PRESET };
+
+export function readBootPresentation(): BootPresentation | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(BOOT_PRESENTATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BootPresentation>;
+    const design = migrateLegacyPreset(parsed.design).design;
+    const mode: AppearanceMode = typeof parsed.mode === "string" && MODES.has(parsed.mode)
+      ? (parsed.mode as AppearanceMode)
+      : "system";
+    const language = typeof parsed.language === "string" && parsed.language ? parsed.language : undefined;
+    bootCache = { language, mode, design };
+    return bootCache;
+  } catch {
+    return null;
+  }
+}
+
+function writeBootPresentation(patch: Partial<BootPresentation>) {
+  try {
+    bootCache = { ...bootCache, ...patch };
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(BOOT_PRESENTATION_KEY, JSON.stringify(bootCache));
+  } catch { }
+}
+
+export function applyBootPresentation(): BootPresentation | null {
+  const cached = readBootPresentation();
+  if (!cached) return null;
+  const root = rootElement();
+  if (!root) return cached;
+  const systemDark = readSystemDark();
+  const resolvedMode: "light" | "dark" = cached.mode === "system" ? (systemDark ? "dark" : "light") : cached.mode;
+  root.setAttribute("data-design", cached.design);
+  root.setAttribute("data-theme", resolvedMode);
+  presentation = { mode: cached.mode, preset: cached.design, namedTheme: null, resolvedMode, systemDark };
+  return cached;
 }
 
 const SYSTEM_DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -214,21 +325,15 @@ function applyTheme(appearance: AppSettings["appearance"] | undefined) {
   const systemDark = readSystemDark();
   const resolvedMode: "light" | "dark" = mode === "system" ? (systemDark ? "dark" : "light") : mode;
   presentation = { mode, preset, namedTheme, resolvedMode, systemDark };
+  writeBootPresentation({ mode, design: preset, language: appearance?.language || undefined });
   const root = rootElement();
   if (!root) return;
-  root.setAttribute("data-theme", namedTheme ?? resolvedMode);
-  const workspace = namedTheme === null && WORKSPACE_PRESETS.has(preset);
-  if (namedTheme === null) root.setAttribute("data-preset", preset);
-  else root.removeAttribute("data-preset");
-  if (workspace) {
-    root.setAttribute("data-ds-preset", preset);
-    root.setAttribute("data-ds-mode", resolvedMode);
-    root.classList.add("ds-scope");
-  } else {
-    root.removeAttribute("data-ds-preset");
-    root.removeAttribute("data-ds-mode");
-    root.classList.remove("ds-scope");
-  }
+  root.setAttribute("data-design", preset);
+  root.setAttribute("data-theme", resolvedMode);
+  root.removeAttribute("data-preset");
+  root.removeAttribute("data-ds-preset");
+  root.removeAttribute("data-ds-mode");
+  root.classList.remove("ds-scope");
 }
 
 export function getAppearancePresentation(): AppearancePresentation {
@@ -567,16 +672,23 @@ async function runTask(task: Task) {
 
 function normalizeLegacyPatch(partial: Patch): Patch {
   const appearance = partial.appearance;
-  if (!isPlainObject(appearance) || !("theme" in appearance)) return partial;
-  const { theme, ...rest } = appearance;
-  const next: Patch = { ...rest };
-  if (typeof theme === "string") {
-    if (MODES.has(theme)) {
-      next.mode = theme;
-      if (resolveAppearance(settings?.appearance).namedTheme !== null && !("preset" in rest)) next.preset = OMNIGET_PRESET;
-    } else if (!("preset" in rest)) {
-      next.preset = theme;
+  if (!isPlainObject(appearance)) return partial;
+  const next: Patch = { ...appearance };
+  if ("theme" in appearance) {
+    const theme = appearance.theme;
+    delete next.theme;
+    if (typeof theme === "string") {
+      if (MODES.has(theme)) {
+        next.mode = theme;
+      } else if (!("preset" in next)) {
+        const migrated = migrateLegacyPreset(theme);
+        next.preset = migrated.design;
+        if (migrated.forcedMode && !("mode" in next)) next.mode = migrated.forcedMode;
+      }
     }
+  }
+  if (typeof next.preset === "string") {
+    next.preset = migrateLegacyPreset(next.preset).design;
   }
   return { ...partial, appearance: next };
 }
