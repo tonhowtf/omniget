@@ -10,6 +10,15 @@ export const RECOGNIZED_AUTH_COOKIES = Object.freeze({
   "reddit.com": ["reddit_session", "token_v2"],
   "douyin.com": ["sessionid", "passport_csrf_token"],
   "xiaohongshu.com": ["web_session"],
+  "udemy.com": ["access_token", "dj_session_id", "client_id"],
+  "courseflix.net": ["token", "session"],
+  "hotmart.com": ["hmVlcIntegration", "HOTMART_SSO", "JSESSIONID", "hotmart_session"],
+  "hotmart.club": ["hmVlcIntegration", "HOTMART_SSO"],
+  "kiwify.com.br": ["access_token", "token", "kiwify_session"],
+  "teachable.com": ["_fedora_session", "user_session_id"],
+  "kajabi.com": ["_kjb_session"],
+  "coursera.org": ["CAUTH"],
+  "skool.com": ["auth_token", "client_id"],
 });
 
 export function normalizeHost(rawUrlOrHost) {

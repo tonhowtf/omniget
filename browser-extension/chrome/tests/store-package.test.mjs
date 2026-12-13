@@ -16,6 +16,8 @@ test("the store package drops permissions the store would reject", () => {
     assert.equal(manifest.permissions.includes("alarms"), false);
     assert.equal("key" in manifest, false);
     assert.equal(manifest.host_permissions.some((p) => p.includes("youtube")), false);
+    const popupHtml = execFileSync("unzip", ["-p", zip, "popup/popup.html"], { encoding: "utf8" });
+    assert.equal(popupHtml.includes("h264-toggle"), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

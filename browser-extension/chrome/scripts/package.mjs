@@ -50,7 +50,7 @@ function applyStorePolicy(dir) {
 
   const popupPath = join(dir, "popup", "popup.html");
   const popup = readFileSync(popupPath, "utf8");
-  const start = popup.indexOf('<label class="toggle-group" title="Force H.264 on YouTube">');
+  const start = popup.indexOf('<label class="setting-row" data-store-exclude="h264"');
   const end = start === -1 ? -1 : popup.indexOf("</label>", start);
   if (end === -1) throw new Error("popup.html: H.264 toggle not found");
   writeFileSync(popupPath, popup.slice(0, start).trimEnd() + "\n" + popup.slice(end + "</label>".length).replace(/^\n/, ""));

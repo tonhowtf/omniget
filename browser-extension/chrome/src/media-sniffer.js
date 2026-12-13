@@ -71,10 +71,71 @@ if (typeof chrome !== "undefined" && chrome?.storage?.local) {
 }
 
 const detectedMedia = new Map();
+const detectedSubtitles = new Map();
 const pendingRequests = new Map();
 const tabPageKeys = new Map();
 
 export const MAX_PENDING_REQUESTS = 4096;
+const MAX_SUBTITLES_PER_PAGE = 50;
+
+const SUBTITLE_EXTENSIONS = [".vtt", ".srt", ".ttml", ".dfxp", ".ass", ".ssa", ".sbv"];
+const SUBTITLE_CONTENT_TYPES = [
+  "text/vtt",
+  "application/x-subrip",
+  "application/ttml+xml",
+  "text/srt",
+  "application/x-ttml",
+];
+
+export function isSubtitleResource(url, contentType = "") {
+  const ct = String(contentType || "").toLowerCase();
+  if (ct && SUBTITLE_CONTENT_TYPES.some((t) => ct.includes(t))) {
+    return true;
+  }
+  if (typeof url !== "string" || !url) return false;
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    return SUBTITLE_EXTENSIONS.some((ext) => path.endsWith(ext) || path.includes(`${ext}/`));
+  } catch {
+    return false;
+  }
+}
+
+export function inferSubtitleMeta(url, contentType = "") {
+  let format = "vtt";
+  let lang = "";
+  let label = "";
+  const ct = String(contentType || "").toLowerCase();
+  if (ct.includes("subrip") || ct.includes("text/srt")) format = "srt";
+  else if (ct.includes("ttml")) format = "ttml";
+
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname;
+    const lowerPath = path.toLowerCase();
+    for (const ext of SUBTITLE_EXTENSIONS) {
+      if (lowerPath.endsWith(ext)) {
+        format = ext.slice(1);
+        break;
+      }
+    }
+    for (const key of ["lang", "language", "locale", "tlang", "hl", "srclang"]) {
+      const val = parsed.searchParams.get(key);
+      if (val && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(val.trim())) {
+        lang = val.trim();
+        break;
+      }
+    }
+    const base = decodeURIComponent(path.split("/").pop() || "").replace(/\.[a-z0-9]+$/i, "");
+    if (!lang) {
+      const m = base.match(/(?:^|[._-])([a-z]{2}(?:-[A-Z]{2}|_[A-Z]{2})?)(?:$|[._-])/);
+      if (m) lang = m[1].replace("_", "-");
+    }
+    label = base || lang || format.toUpperCase();
+  } catch {}
+
+  return { format, lang, label };
+}
 
 export function trimPendingRequests(pending, max = MAX_PENDING_REQUESTS) {
   if (pending.size <= max) return 0;
@@ -100,10 +161,42 @@ export function getDetectedMediaForUrl(url) {
   return detectedMedia.get(pageKey) || new Map();
 }
 
+export function getDetectedSubtitles(tabId) {
+  const pageKey = tabPageKeys.get(tabId);
+  if (!pageKey) return [];
+  const map = detectedSubtitles.get(pageKey);
+  return map ? Array.from(map.values()) : [];
+}
+
+export function getDetectedSubtitlesForUrl(url) {
+  const pageKey = normalizePageKey(url);
+  if (!pageKey) return [];
+  const map = detectedSubtitles.get(pageKey);
+  return map ? Array.from(map.values()) : [];
+}
+
+export async function recordDetectedSubtitle(tabId, entry) {
+  if (!entry?.url) return false;
+  const pageKey = await resolveTabPageKey(tabId);
+  if (!pageKey) return false;
+  let map = detectedSubtitles.get(pageKey);
+  if (!map) {
+    map = new Map();
+    detectedSubtitles.set(pageKey, map);
+  }
+  if (!map.has(entry.url) && map.size >= MAX_SUBTITLES_PER_PAGE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(entry.url, entry);
+  return true;
+}
+
 export function clearTabMedia(tabId) {
   const pageKey = tabPageKeys.get(tabId);
   if (!pageKey) return;
   detectedMedia.delete(pageKey);
+  detectedSubtitles.delete(pageKey);
   chrome.storage.local.remove(storageKeyForPage(pageKey)).catch(() => {});
 }
 
@@ -349,6 +442,47 @@ export function registerSnifferListeners(onMediaDetected) {
     const contentType = getContentType(details.responseHeaders);
     const contentLength = getResponseTotalSize(details.responseHeaders);
     const supportsRange = responseSupportsRange(details.responseHeaders);
+
+    if (isSubtitleResource(url, contentType)) {
+      pendingRequests.delete(details.requestId);
+      const meta = inferSubtitleMeta(url, contentType);
+      const referer =
+        reqData?.requestHeaders?.find((h) => h?.name?.toLowerCase() === "referer")?.value ||
+        details.initiator ||
+        details.documentUrl ||
+        "";
+      const origin =
+        reqData?.requestHeaders?.find((h) => h?.name?.toLowerCase() === "origin")?.value ||
+        "";
+      const recordSubForTab = (resolvedTabId) => {
+        if (resolvedTabId < 0) return;
+        const entry = {
+          url,
+          format: meta.format,
+          lang: meta.lang,
+          label: meta.label,
+          contentType,
+          referer,
+          origin,
+          mediaType: "subtitle",
+          detectedAt: Date.now(),
+          tabId: resolvedTabId,
+        };
+        loadSnifferState().then((allowed) => {
+          if (!allowed) return null;
+          return recordDetectedSubtitle(resolvedTabId, entry).then((recorded) => {
+            if (recorded) onMediaDetected(resolvedTabId, entry);
+          });
+        }).catch(() => {});
+      };
+      if (details.tabId >= 0) {
+        recordSubForTab(details.tabId);
+      } else {
+        const originHint = details.initiator || details.documentUrl || reqData?.initiator || "";
+        resolveDetachedTabId(originHint).then(recordSubForTab).catch(() => {});
+      }
+      return;
+    }
 
     const regexResult = applyRegexRules(url, getCompiledRegexRules());
     if (regexResult?.action === "block") {

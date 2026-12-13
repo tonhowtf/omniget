@@ -9,86 +9,186 @@
   <div class="popup">
     <header class="header">
       <div class="header-left">
-        <img src="../icons/active-16.png" alt="" class="logo">
+        <img src="../icons/active-24.png" alt="" class="logo">
         <span class="title">OmniGet</span>
+        <button type="button" class="status-pill muted" id="bridge-status-pill" title="OmniGet connection status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-label" id="bridge-status-label">Checking…</span>
+        </button>
       </div>
-      <div class="header-toggles">
-        <label class="toggle-group" title="Open app when downloading">
-          <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="btn-open-app" title="Open OmniGet" aria-label="Open OmniGet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M15 3h6v6"/>
             <path d="M10 14 21 3"/>
             <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
           </svg>
-          <span class="toggle">
-            <input type="checkbox" id="open-app-toggle" role="switch" aria-label="Open app when downloading">
+        </button>
+        <button type="button" class="icon-btn" id="btn-open-settings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="site-pause-banner" id="site-pause-banner" hidden>
+      <label class="site-pause-row">
+        <span class="site-pause-text" id="site-pause-label">Pause capture on this site</span>
+        <span class="toggle small">
+          <input type="checkbox" id="site-pause-toggle" role="switch" aria-label="Pause download capture on this site">
+          <span class="toggle-slider"></span>
+        </span>
+      </label>
+    </div>
+
+    <div class="declined-banner" id="declined-banner" hidden role="status">
+      <span class="declined-text" id="declined-text"></span>
+      <button type="button" class="declined-dismiss" id="declined-dismiss" aria-label="Dismiss notice">&times;</button>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="page" id="tab-page">Page</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="downloads" id="tab-downloads">
+        <span id="tab-downloads-label">Downloads</span>
+        <span class="tab-badge" id="tab-downloads-badge" hidden>0</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-settings">Settings</button>
+    </nav>
+
+    <main id="panel-page" class="panel" role="tabpanel" aria-labelledby="tab-page">
+      <div id="content" class="content">
+        <div class="state-empty">
+          <div class="listening-dot"></div>
+        </div>
+      </div>
+
+      <details class="page-tools" id="page-tools">
+        <summary class="page-tools-summary">
+          <span>More page tools</span>
+          <span class="tools-chevron" aria-hidden="true">&#9662;</span>
+        </summary>
+        <div class="page-tools-grid">
+          <button type="button" class="tool-btn" id="btn-scan-images" title="Scan downloadable images on this page">Images</button>
+          <button type="button" class="tool-btn" id="btn-save-page" title="Save this page as single offline .html">Save Page</button>
+          <button type="button" class="tool-btn" id="btn-subtitles" title="Download subtitles (.srt)">Subtitles</button>
+          <button type="button" class="tool-btn" id="btn-share-ai" title="Send transcript + frames to AI clipboard">Send to AI</button>
+          <button type="button" class="tool-btn" id="btn-clone-site" title="Clone site offline into Gallery">Clone Site</button>
+        </div>
+        <div id="images-drawer" class="images-drawer" hidden></div>
+      </details>
+
+      <div class="signin-footer" id="cookie-capture">
+        <label class="site-signin-row" id="site-signin-row">
+          <input type="checkbox" id="site-signin-toggle" checked>
+          <span>Use browser sign-in</span>
+        </label>
+        <button type="button" class="sync-pill" id="cookie-capture-btn">
+          <span id="cookie-capture-label">Sync cookies</span>
+        </button>
+      </div>
+    </main>
+
+    <section id="panel-downloads" class="panel" role="tabpanel" aria-labelledby="tab-downloads" hidden>
+      <div class="dl-controls">
+        <input type="search" id="dl-search" class="dl-search" placeholder="Search downloads…" autocomplete="off" spellcheck="false" aria-label="Search downloads">
+        <div class="dl-filters" role="group" aria-label="Filter downloads">
+          <button type="button" class="filter-chip active" data-filter="all">All <span class="chip-count" data-count="all">0</span></button>
+          <button type="button" class="filter-chip" data-filter="active">Active <span class="chip-count" data-count="active">0</span></button>
+          <button type="button" class="filter-chip" data-filter="done">Done <span class="chip-count" data-count="done">0</span></button>
+          <button type="button" class="filter-chip" data-filter="failed">Failed <span class="chip-count" data-count="failed">0</span></button>
+        </div>
+      </div>
+      <div id="downloads-content" class="downloads-content"></div>
+      <div class="dl-footer">
+        <button type="button" class="mini-btn" id="btn-clear-completed">Clear completed</button>
+        <button type="button" class="mini-btn accent" id="btn-dl-open-app">Open OmniGet</button>
+      </div>
+    </section>
+
+    <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="settings-list">
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-title">Intercept browser downloads</span>
+            <span class="setting-desc">Send large files straight to OmniGet</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="takeover-toggle" role="switch" aria-label="Intercept browser downloads">
             <span class="toggle-slider"></span>
           </span>
         </label>
-        <label class="toggle-group" title="Media detection">
-          <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-            <line x1="12" y1="20" x2="12.01" y2="20"/>
-          </svg>
-          <span class="toggle">
-            <input type="checkbox" id="sniffer-toggle" role="switch" aria-label="Media detection">
+
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-title">Media &amp; course stream sniffer</span>
+            <span class="setting-desc">Detect videos, HLS, DASH &amp; subtitles</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="sniffer-toggle" role="switch" aria-label="Media and course stream sniffer">
             <span class="toggle-slider"></span>
           </span>
         </label>
-        <label class="toggle-group" id="deep-search-group" title="Deep search" hidden>
-          <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="m20 20-3.5-3.5"/>
-            <path d="M8 11h6M11 8v6"/>
-          </svg>
-          <span class="toggle">
-            <input type="checkbox" id="deep-search-toggle" role="switch" aria-label="Deep search">
+
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-title">Floating download button on videos</span>
+            <span class="setting-desc">Works inside embedded course players too</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="overlay-toggle" role="switch" aria-label="Floating download button on videos">
             <span class="toggle-slider"></span>
           </span>
         </label>
-        <label class="toggle-group" title="Force H.264 on YouTube">
-          <svg class="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="18" height="14" rx="2"/>
-            <path d="M7 9v6M11 9v6M7 12h4M14 9h3.5a1.5 1.5 0 0 1 0 3H14zM14 12l3.5 3"/>
-          </svg>
-          <span class="toggle">
+
+        <label class="setting-row sub-setting" id="overlay-fullscreen-row" hidden>
+          <span class="setting-copy">
+            <span class="setting-title">Hide in fullscreen</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="overlay-fullscreen-toggle" role="switch" aria-label="Hide floating button in fullscreen" checked>
+            <span class="toggle-slider"></span>
+          </span>
+        </label>
+
+        <label class="setting-row" id="deep-search-group" hidden>
+          <span class="setting-copy">
+            <span class="setting-title">Deep Search (HLS/DASH)</span>
+            <span class="setting-desc">Find hidden playlists generated in-page</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="deep-search-toggle" role="switch" aria-label="Deep Search">
+            <span class="toggle-slider"></span>
+          </span>
+        </label>
+
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-title">Bring OmniGet to front on download</span>
+            <span class="setting-desc">Focus desktop app when sending links</span>
+          </span>
+          <span class="toggle small">
+            <input type="checkbox" id="open-app-toggle" role="switch" aria-label="Bring OmniGet to front on download">
+            <span class="toggle-slider"></span>
+          </span>
+        </label>
+
+        <label class="setting-row" data-store-exclude="h264" id="h264-group">
+          <span class="setting-copy">
+            <span class="setting-title">Force H.264 on YouTube</span>
+            <span class="setting-desc">Lighter playback on older hardware</span>
+          </span>
+          <span class="toggle small">
             <input type="checkbox" id="h264-toggle" role="switch" aria-label="Force H.264 on YouTube">
             <span class="toggle-slider"></span>
           </span>
         </label>
       </div>
-    </header>
-    <nav class="tabs" role="tablist" aria-label="Views">
-      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="page" id="tab-page">Page</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="downloads" id="tab-downloads">Downloads</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="images" id="tab-images">Images</button>
-    </nav>
-    <div class="quick-actions" id="quick-actions">
-      <button type="button" class="quick-action-btn" id="btn-save-page" title="Save this page as single offline .html into Gallery">Save Page</button>
-      <button type="button" class="quick-action-btn" id="btn-clone-site" title="Clone site offline into Gallery">Clone Site</button>
-      <button type="button" class="quick-action-btn" id="btn-share-ai" title="Send video transcript + keyframes to AI clipboard">Send to AI</button>
-      <button type="button" class="quick-action-btn" id="btn-subtitles" title="Download subtitles only (.srt)">Subtitles</button>
-    </div>
-    <div id="content" class="content">
-      <div class="state-empty">
-        <div class="listening-dot"></div>
+      <div class="settings-footer">
+        <button type="button" class="link-btn" id="btn-advanced-options">Advanced rules &amp; pairing…</button>
       </div>
-    </div>
-    <div class="cookie-capture" id="cookie-capture">
-      <label class="site-signin-row" id="site-signin-row">
-        <input type="checkbox" id="site-signin-toggle" checked>
-        <span>Use my browser sign-in for this site</span>
-      </label>
-      <button type="button" class="cookie-btn" id="cookie-capture-btn">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21.598 11.064a1.006 1.006 0 0 0-.854-.172A2.94 2.94 0 0 1 17.92 8.36a1 1 0 0 0-.85-.85 2.94 2.94 0 0 1-2.532-2.825 1 1 0 0 0-.85-.99 9.65 9.65 0 0 0-2.49-.005A10 10 0 0 0 12 22a10 10 0 0 0 9.834-9.745z"/>
-          <path d="M8 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-1 5a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm6 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm3-3a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3-6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/>
-        </svg>
-        <span class="cookie-btn-label" id="cookie-capture-label">Save site cookies</span>
-      </button>
-      <p class="cookie-hint" id="cookie-capture-hint">Sends cookies of this site to OmniGet's cookie manager.</p>
-    </div>
+    </section>
   </div>
   <script type="module" src="popup.js"></script>
 </body>

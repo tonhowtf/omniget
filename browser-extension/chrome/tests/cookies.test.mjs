@@ -5,10 +5,13 @@ import { readFile } from "node:fs/promises";
 import {
   COOKIE_DOMAINS_RESOURCE_PATH,
   DEFAULT_PLATFORM_COOKIE_DOMAINS,
+  collectCookiesForTransfer,
   extractCookiesForPlatform,
   getPlatformCookieDomainsCacheSource,
   loadPlatformCookieDomains,
+  parseCookieHeader,
   resetPlatformCookieDomainsCacheForTesting,
+  topLevelSiteOf,
 } from "../src/cookies.js";
 
 function mockGetAllCookies(cookieStore) {
@@ -77,11 +80,83 @@ test("converts expirationDate to integer expires field", async () => {
 
 test("returns null for unknown platforms", async () => {
   const cookies = await extractCookiesForPlatform(
-    "hotmart",
+    "nonexistent_platform",
     mockGetAllCookies(FAKE_COOKIES)
   );
 
   assert.equal(cookies, null);
+});
+
+test("course platforms resolve domains from shipped cookies-domains.json", async () => {
+  const udemy = await extractCookiesForPlatform(
+    "udemy",
+    mockGetAllCookies({
+      ".udemy.com": [
+        { domain: ".udemy.com", httpOnly: true, path: "/", secure: true, expirationDate: 1900000000, name: "access_token", value: "tok" },
+      ],
+    })
+  );
+  assert.ok(udemy);
+  assert.equal(udemy.length, 1);
+  assert.equal(udemy[0].name, "access_token");
+  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.hotmart.includes(".hotmart.club"));
+  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.courseflix.includes(".courseflix.net"));
+  assert.ok(DEFAULT_PLATFORM_COOKIE_DOMAINS.pandavideo.includes(".pandavideo.com.br"));
+});
+
+test("collectCookiesForTransfer merges multi-hop, CHIPS partitioned, storeId, and onSendHeaders Cookie", async () => {
+  assert.equal(topLevelSiteOf("https://www.udemy.com/course/rust/"), "https://udemy.com");
+  assert.equal(topLevelSiteOf("https://members.kiwify.com.br/lesson/1"), "https://kiwify.com.br");
+  assert.equal(parseCookieHeader("a=1; b=2", "https://cdn.example.com/v.mp4").length, 2);
+
+  const queries = [];
+  const fakeGetAll = async (details) => {
+    queries.push(details);
+    if (details.partitionKey?.topLevelSite === "https://udemy.com" && details.url === "https://player.vimeo.com/video/1") {
+      return [{ domain: ".vimeo.com", path: "/", name: "chips_tok", value: "part-1", httpOnly: true, secure: true }];
+    }
+    if (details.url === "https://www.udemy.com/course/rust/" && !details.partitionKey) {
+      return [{ domain: ".udemy.com", path: "/", name: "access_token", value: "live-jwt", httpOnly: true, secure: true }];
+    }
+    if (details.domain === ".udemycdn.com" && !details.partitionKey) {
+      return [{ domain: ".udemycdn.com", path: "/", name: "CloudFront-Policy", value: "cf-1", httpOnly: false, secure: true }];
+    }
+    return [];
+  };
+
+  const cookies = await collectCookiesForTransfer({
+    urls: ["https://player.vimeo.com/video/1", "https://www.udemy.com/course/rust/"],
+    domains: [".udemycdn.com"],
+    topLevelUrl: "https://www.udemy.com/course/rust/",
+    storeId: "firefox-container-2",
+    sentCookieHeader: "access_token=from-header; extra_mem=xyz",
+    sentCookieUrl: "https://www.udemy.com/course/rust/",
+    getAllCookies: fakeGetAll,
+  });
+
+  assert.ok(queries.every((q) => q.storeId === "firefox-container-2"));
+  const byName = new Map(cookies.map((c) => [c.name, c]));
+  assert.equal(byName.get("chips_tok")?.value, "part-1");
+  assert.equal(byName.get("CloudFront-Policy")?.value, "cf-1");
+  // Existing httpOnly cookie from cookies.getAll must not be overwritten by header copy.
+  assert.equal(byName.get("access_token")?.value, "live-jwt");
+  assert.equal(byName.get("access_token")?.httpOnly, true);
+  // Partitioned/header-only cookie missing from cookies.getAll IS merged.
+  assert.equal(byName.get("extra_mem")?.value, "xyz");
+});
+
+test("manifests keep host_permissions store-clean without course domains", async () => {
+  const chromeManifest = JSON.parse(
+    await readFile(new URL("../manifest.json", import.meta.url), "utf8")
+  );
+  const firefoxManifest = JSON.parse(
+    await readFile(new URL("../../firefox/manifest.json", import.meta.url), "utf8")
+  );
+  for (const manifest of [chromeManifest, firefoxManifest]) {
+    assert.equal(manifest.host_permissions.some((p) => p.includes("udemy.com")), false);
+    assert.equal(manifest.host_permissions.some((p) => p.includes("hotmart.com")), false);
+    assert.ok(manifest.optional_host_permissions.includes("*://*/*"));
+  }
 });
 
 test("returns null when no cookies exist for the platform", async () => {
