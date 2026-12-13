@@ -60,7 +60,7 @@ jobs:
             if [ "$known" = "false" ] || ! changed="$(git diff --name-only "$base" HEAD)"; then
               echo "could not list the changed files, running every platform"
               pick="$all"
-            elif echo "$changed" | grep -Eq "$pattern"; then
+            elif grep -Eq "$pattern" <<< "$changed"; then
               echo "build or dependency files changed:"
               echo "$changed" | grep -E "$pattern"
               pick="$all"
@@ -145,7 +145,10 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Updater signatures and AppImage metadata
-        run: node --test scripts/updater-signature.test.mjs scripts/release/appimage-update.test.mjs
+        run: node --test scripts/updater-signature.test.mjs scripts/release/appimage-update.test.mjs scripts/package-mcpb.test.mjs scripts/release/sign-updater.test.mjs
+
+      - name: Check version and release metadata
+        run: node scripts/check-release.mjs
 
       - name: IPC contract (invoke and listen targets)
         run: pnpm check:ipc

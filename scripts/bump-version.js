@@ -151,6 +151,8 @@ if (fs.existsSync(serverJsonPath)) {
     server.version = version;
     for (const pkg of server.packages ?? []) {
       if (pkg.registryType === "mcpb") {
+        // WHY: package-mcpb.mjs computes the digest after signing.
+        delete pkg.fileSha256;
         pkg.identifier = pkg.identifier.replace(
           /\/releases\/download\/v[^/]+\//,
           `/releases/download/v${version}/`

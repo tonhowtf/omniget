@@ -98,6 +98,14 @@ const areas = {
     f === "src-tauri/Cargo.toml" ||
     f === "src-tauri/Cargo.lock" ||
     f === "src-tauri/tauri.conf.json" ||
+    f === "scripts/check-release.mjs" ||
+    f === "src-tauri/omniget-cli/Cargo.toml" ||
+    f === "src-tauri/omniget-cli/mcpb/manifest.json" ||
+    f === "src/lib/stores/changelog-store.svelte.ts" ||
+    f === "flatpak/wtf.tonho.omniget.metainfo.xml" ||
+    f === "package-lock.json" ||
+    f === "server.json" ||
+    f === "CHANGELOG.md" ||
     f === "scripts/check-tauri-versions.mjs",
   extension: (f) => f.startsWith("browser-extension/") || f === "scripts/test-extension.mjs",
   plugin: (f) => f.startsWith("claude-plugin/"),
@@ -222,6 +230,8 @@ function extraChecks() {
   const jobs = [nodeCheck("test:updater", [
     "--test",
     join("scripts", "updater-signature.test.mjs"),
+    join("scripts", "package-mcpb.test.mjs"),
+    join("scripts", "release", "sign-updater.test.mjs"),
     join("scripts", "release", "appimage-update.test.mjs"),
   ])];
   if (wants("ipc")) {
@@ -238,8 +248,10 @@ function extraChecks() {
   }
 
   if (wants("versions")) {
+    jobs.push(nodeCheck("check:release", [join("scripts", "check-release.mjs")]));
     jobs.push(nodeCheck("check:tauri-versions", [join("scripts", "check-tauri-versions.mjs")]));
   } else {
+    skip("check:release", "no version-file changes");
     skip("check:tauri-versions", "no version-file changes");
   }
 

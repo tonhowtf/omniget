@@ -46,6 +46,7 @@ const has = (name) => args.includes(name);
 
 const target = flag("--target") ?? "aarch64-apple-darwin";
 const dryRun = has("--dry-run");
+const offlineSigning = process.env.OMNIGET_UPDATER_SIGNING === "offline";
 const base = flag("--base") ?? "https://getomniget.com/dl";
 
 function fail(message) {
@@ -272,8 +273,8 @@ function installSignedInstallers() {
   for (const f of readdirSync(unsigned)) {
     const dest = join(bundleDir, f.endsWith(".msi") ? "msi" : "nsis", f);
     copyFileSync(signedFile(signed, f, join(unsigned, f)), dest);
-    if (existsSync(`${dest}.sig`)) {
-      rmSync(`${dest}.sig`);
+    rmSync(`${dest}.sig`, { force: true });
+    if (!offlineSigning) {
       run("pnpm", ["tauri", "signer", "sign", dest], { env });
       if (!existsSync(`${dest}.sig`)) fail(`no updater signature written for ${f}`);
     }
@@ -319,7 +320,7 @@ const copied = [];
 function collect(dir, match, rename) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir)) {
-    if (!match(f)) continue;
+    if (!match(f) || (offlineSigning && f.endsWith(".sig"))) continue;
     const name = rename(f);
     copyFileSync(join(dir, f), join(outDir, name));
     copied.push(name);
@@ -364,7 +365,7 @@ if (isMac) {
     }
   }
 }
-if (!copied.some((f) => f.endsWith(".sig"))) fail(`no signed updater bundle in ${bundleDir}`);
+if (!offlineSigning && !copied.some((f) => f.endsWith(".sig"))) fail(`no signed updater bundle in ${bundleDir}`);
 
 if (has("--cli")) {
   if (stage === "all") buildCli();
@@ -388,6 +389,14 @@ const sums = readdirSync(outDir)
   .sort()
   .map((f) => `${createHash("sha256").update(readFileSync(join(outDir, f))).digest("hex")}  ${f}`);
 writeFileSync(join(outDir, "SHA256SUMS"), sums.join("\n") + "\n");
+
+if (offlineSigning) {
+  if (readdirSync(outDir).some((file) => file.endsWith(".sig") || file === "latest.json")) {
+    fail("Offline signing requires a clean staging directory");
+  }
+  console.log("Staged for offline updater signing. No manifest was generated.");
+  process.exit(0);
+}
 
 const latestArgs = [join(root, "scripts", "make-latest-json.mjs"), outDir, "--base", base];
 if (notes) latestArgs.push("--notes", notes);
