@@ -21,17 +21,6 @@ dependencies = [
 
 [[package]]
 name = "aes"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
-dependencies = [
- "cfg-if",
- "cipher 0.4.4",
- "cpufeatures 0.2.17",
-]
-
-[[package]]
-name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
@@ -48,7 +37,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
 dependencies = [
  "aead",
- "aes 0.9.4",
+ "aes",
  "cipher 0.5.2",
  "ctr",
  "ctutils",
@@ -61,7 +50,7 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41ac571010bd60765c56085a4f1d412012a9be2663b1a2f2b19b49318653fd0d"
 dependencies = [
- "aes 0.9.4",
+ "aes",
  "const-oid",
 ]
 
@@ -2421,7 +2410,7 @@ dependencies = [
 name = "omniget-mobile-core"
 version = "1.0.4"
 dependencies = [
- "aes 0.8.4",
+ "aes",
  "anyhow",
  "axum",
  "base64 0.22.1",
@@ -2587,7 +2576,7 @@ version = "0.22.1"
 source = "git+https://github.com/rpgp/rpgp?rev=a7455381b482479075062794969032d2480b917e#a7455381b482479075062794969032d2480b917e"
 dependencies = [
  "aead",
- "aes 0.9.4",
+ "aes",
  "aes-gcm",
  "aes-kw",
  "argon2",
