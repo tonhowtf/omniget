@@ -14,6 +14,7 @@ const GEN_TICKET_URL: &str =
     "https://api.bilibili.com/bapis/bilibili.api.ticket.v1.Ticket/GenWebTicket";
 const EXCLIMB_URL: &str = "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi";
 const ANONYMOUS_SLUG: &str = "_anonymous";
+// WHY: Public client constant for the anonymous ticket timestamp, never a user credential.
 const HMAC_KEY: &[u8] = b"XgwSnGZ1p";
 const TICKET_TTL_SECS: u64 = 3 * 24 * 60 * 60;
 
@@ -66,7 +67,7 @@ pub fn save_state(state: &AnonymousCookieState) -> std::io::Result<()> {
     }
     let serialized = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-    std::fs::write(path, serialized)
+    crate::core::secrets::write_private(&path, serialized.as_bytes()).map_err(std::io::Error::other)
 }
 
 pub async fn ensure_fresh() -> Result<AnonymousCookieState> {
@@ -229,7 +230,7 @@ fn write_netscape_for_anonymous(state: &AnonymousCookieState) -> std::io::Result
             expires, name, value
         ));
     }
-    std::fs::write(path, content)
+    crate::core::secrets::write_private(&path, content.as_bytes()).map_err(std::io::Error::other)
 }
 
 fn gen_uuid_b_lsid() -> String {

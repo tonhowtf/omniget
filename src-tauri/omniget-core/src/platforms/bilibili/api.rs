@@ -68,6 +68,15 @@ pub struct ApiClient {
     account_slug: Option<String>,
 }
 
+fn cookie_origin(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.port().is_none()
+            && u.host_str()
+                .is_some_and(|host| host == "bilibili.com" || host.ends_with(".bilibili.com"))
+    })
+}
+
 impl ApiClient {
     pub fn new() -> Result<Self> {
         let inner = crate::core::http_client::apply_global_proxy(
@@ -122,7 +131,7 @@ impl ApiClient {
         self.cookie_header.as_deref()
     }
 
-    fn build_headers(&self) -> HeaderMap {
+    fn build_headers(&self, url: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
         if let Ok(v) = HeaderValue::from_str(&self.referer) {
             h.insert(REFERER, v);
@@ -130,8 +139,9 @@ impl ApiClient {
         if let Ok(v) = HeaderValue::from_str(&self.user_agent) {
             h.insert(USER_AGENT, v);
         }
-        if let Some(c) = self.cookie_header.as_ref() {
-            if let Ok(v) = HeaderValue::from_str(c) {
+        if let Some(c) = self.cookie_header.as_ref().filter(|_| cookie_origin(url)) {
+            if let Ok(mut v) = HeaderValue::from_str(c) {
+                v.set_sensitive(true);
                 h.insert(COOKIE, v);
             }
         }
@@ -144,7 +154,7 @@ impl ApiClient {
             match self
                 .inner
                 .get(url)
-                .headers(self.build_headers())
+                .headers(self.build_headers(url))
                 .send()
                 .await
             {
@@ -177,7 +187,7 @@ impl ApiClient {
         let resp = self
             .inner
             .post(url)
-            .headers(self.build_headers())
+            .headers(self.build_headers(url))
             .json(body)
             .send()
             .await
@@ -194,7 +204,7 @@ impl ApiClient {
         let resp = self
             .inner
             .post(url)
-            .headers(self.build_headers())
+            .headers(self.build_headers(url))
             .form(form)
             .send()
             .await
@@ -211,7 +221,7 @@ impl ApiClient {
         let resp = self
             .inner
             .get(url)
-            .headers(self.build_headers())
+            .headers(self.build_headers(url))
             .send()
             .await
             .map_err(BilibiliError::Network)?;
@@ -227,7 +237,7 @@ impl ApiClient {
         let resp = self
             .inner
             .head(url)
-            .headers(self.build_headers())
+            .headers(self.build_headers(url))
             .send()
             .await
             .map_err(BilibiliError::Network)?;
@@ -252,7 +262,7 @@ impl ApiClient {
         .map_err(BilibiliError::Network)?;
         let resp = no_follow
             .get(url)
-            .headers(self.build_headers())
+            .headers(self.build_headers(url))
             .send()
             .await
             .map_err(BilibiliError::Network)?;
@@ -338,6 +348,23 @@ fn cookie_header_from_netscape(content: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cookies_only_go_to_bilibili_over_https() {
+        for url in ["https://bilibili.com", "https://api.bilibili.com/path"] {
+            assert!(cookie_origin(url));
+        }
+        for url in [
+            "http://api.bilibili.com/",
+            "https://bilibili.com.example.org/",
+            "https://notbilibili.com/",
+            "https://bilibili.com@example.org/",
+            "https://api.bilibili.com:444/",
+            "invalid",
+        ] {
+            assert!(!cookie_origin(url));
+        }
+    }
 
     #[test]
     fn cookie_header_keeps_httponly_netscape_cookies() {
