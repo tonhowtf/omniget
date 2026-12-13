@@ -1262,7 +1262,7 @@ pub(crate) mod bn5 {
             },
         };
         let base = serve(router(g)).await;
-        let http = reqwest::Client::new();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
         let mut slowest_ms: u128 = 0;
         let mut cases = 0;
         let mut failed = Vec::new();

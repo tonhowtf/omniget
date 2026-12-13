@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 pub const MIN_N: u32 = 1;
 pub const MAX_N: u32 = 16;
@@ -243,4 +246,202 @@ pub fn global() -> &'static tokio::sync::Mutex<ConcurrencyTuner> {
             store.map_or_else(ConcurrencyTuner::default, ConcurrencyTuner::with_store),
         )
     })
+}
+
+pub const HOST_LIMIT_DECAY: Duration = Duration::from_secs(10 * 60);
+const HOST_LIMIT_REFUSALS_NEEDED: u32 = 2;
+
+#[derive(Debug, Default)]
+pub struct HostConnectionLimits {
+    hosts: Mutex<HashMap<String, LearnedHostCap>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LearnedHostCap {
+    cap: u32,
+    seen: u32,
+    at: Instant,
+    most: u32,
+}
+
+impl LearnedHostCap {
+    fn fresh() -> Self {
+        Self {
+            cap: 0,
+            seen: 0,
+            at: Instant::now(),
+            most: 0,
+        }
+    }
+}
+
+impl HostConnectionLimits {
+    pub fn cap(&self, host: &str) -> Option<u32> {
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        match hosts.get(host) {
+            Some(l) if l.at.elapsed() >= HOST_LIMIT_DECAY => {
+                hosts.remove(host);
+                None
+            }
+            Some(l) if l.seen >= HOST_LIMIT_REFUSALS_NEEDED => Some(l.cap),
+            _ => None,
+        }
+    }
+
+    pub fn refused(&self, host: &str, working: u32) -> Option<u32> {
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        let l = hosts
+            .entry(host.to_owned())
+            .or_insert_with(LearnedHostCap::fresh);
+        if l.at.elapsed() >= HOST_LIMIT_DECAY {
+            *l = LearnedHostCap::fresh();
+        }
+        l.cap = l.cap.max(working.max(1)).max(l.most);
+        l.seen = l.seen.saturating_add(1);
+        l.at = Instant::now();
+        (l.seen >= HOST_LIMIT_REFUSALS_NEEDED).then_some(l.cap)
+    }
+
+    pub fn working(&self, host: &str, working: u32) {
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        let l = hosts
+            .entry(host.to_owned())
+            .or_insert_with(LearnedHostCap::fresh);
+        if l.at.elapsed() >= HOST_LIMIT_DECAY {
+            *l = LearnedHostCap::fresh();
+        }
+        if working > l.most {
+            l.most = working;
+            l.at = Instant::now();
+        }
+        l.cap = l.cap.max(working);
+    }
+
+    pub fn learned(&self) -> Vec<(String, u32)> {
+        let hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        let mut v: Vec<(String, u32)> = hosts
+            .iter()
+            .filter(|(_, l)| {
+                l.seen >= HOST_LIMIT_REFUSALS_NEEDED && l.at.elapsed() < HOST_LIMIT_DECAY
+            })
+            .map(|(h, l)| (h.clone(), l.cap))
+            .collect();
+        v.sort();
+        v
+    }
+
+    pub fn forget(&self, host: &str) {
+        self.hosts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(host);
+    }
+}
+
+static HOST_CONNECTION_LIMITS: LazyLock<Arc<HostConnectionLimits>> =
+    LazyLock::new(|| Arc::new(HostConnectionLimits::default()));
+
+pub fn host_limits() -> Arc<HostConnectionLimits> {
+    Arc::clone(&HOST_CONNECTION_LIMITS)
+}
+
+static OWN_CONNECTIONS: LazyLock<Mutex<HashMap<String, Arc<OwnServerState>>>> =
+    LazyLock::new(Default::default);
+
+#[derive(Debug, Default)]
+struct OwnServerState {
+    open: AtomicU32,
+    ended: Notify,
+}
+
+fn own_server_state(server: &str) -> Arc<OwnServerState> {
+    OWN_CONNECTIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(server.to_owned())
+        .or_default()
+        .clone()
+}
+
+pub fn server_of(url: &url::Url) -> String {
+    format!(
+        "{}:{}",
+        url.host_str().unwrap_or(""),
+        url.port_or_known_default().unwrap_or(0)
+    )
+}
+
+#[derive(Debug)]
+pub struct OwnConnection(Arc<OwnServerState>);
+
+impl OwnConnection {
+    pub fn open(server: &str) -> Self {
+        let o = own_server_state(server);
+        o.open.fetch_add(1, Ordering::SeqCst);
+        Self(o)
+    }
+}
+
+impl Drop for OwnConnection {
+    fn drop(&mut self) {
+        self.0.open.fetch_sub(1, Ordering::SeqCst);
+        self.0.ended.notify_one();
+    }
+}
+
+pub fn own_open(server: &str) -> u32 {
+    OWN_CONNECTIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(server)
+        .map_or(0, |o| o.open.load(Ordering::SeqCst))
+}
+
+pub async fn own_connection_ends(server: &str, most: Duration) -> bool {
+    let o = own_server_state(server);
+    tokio::time::timeout(most, o.ended.notified()).await.is_ok()
+}
+
+#[cfg(test)]
+mod host_limit_tests {
+    use super::*;
+
+    #[test]
+    fn refusals_learn_floor_and_never_underestimate_working() {
+        let h = HostConnectionLimits::default();
+        assert_eq!(h.refused("example.org", 1), None);
+        assert_eq!(h.cap("example.org"), None);
+        assert_eq!(h.refused("example.org", 2), Some(2));
+        assert_eq!(h.refused("example.org", 1), Some(2));
+        assert_eq!(h.cap("example.org"), Some(2));
+
+        h.working("example.org", 3);
+        h.working("example.org", 1);
+        assert_eq!(h.cap("example.org"), Some(3));
+        assert_eq!(h.learned(), vec![("example.org".to_owned(), 3)]);
+    }
+
+    #[test]
+    fn working_before_first_refusal_holds_floor() {
+        let h = HostConnectionLimits::default();
+        h.working("a.test", 1);
+        h.working("a.test", 2);
+        assert_eq!(h.cap("a.test"), None);
+        assert_eq!(h.refused("a.test", 1), None);
+        assert_eq!(h.refused("a.test", 1), Some(2));
+        assert_eq!(h.cap("a.test"), Some(2));
+    }
+
+    #[tokio::test]
+    async fn own_connection_notifies_waiters_on_drop() {
+        let server = "own-notify.test:443";
+        let guard = OwnConnection::open(server);
+        assert_eq!(own_open(server), 1);
+        let waiter =
+            tokio::spawn(async move { own_connection_ends(server, Duration::from_secs(2)).await });
+        tokio::task::yield_now().await;
+        drop(guard);
+        assert_eq!(own_open(server), 0);
+        assert!(waiter.await.unwrap());
+    }
 }

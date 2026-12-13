@@ -1,16 +1,22 @@
+use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::anyhow;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::core::bandwidth_limiter;
+use crate::core::adaptive_concurrency::{
+    self, own_connection_ends, own_open, server_of, HostConnectionLimits, OwnConnection,
+};
+use crate::core::bandwidth_limiter::{self, Limiter};
+use crate::core::segment_planner::{Claim, SavedSegment, SegmentPlanner, WorkerId};
 use crate::models::progress::{ProgressUpdate, SegmentProgress};
 
 #[derive(Debug, Clone, Copy)]
@@ -28,21 +34,48 @@ pub fn is_paused_error(err: &anyhow::Error) -> bool {
     err.downcast_ref::<DownloadPaused>().is_some()
 }
 
-const SEG_PENDING: u8 = 0;
-const SEG_RUNNING: u8 = 1;
-const SEG_DONE: u8 = 2;
-const SEG_FAILED: u8 = 3;
+#[derive(Debug, Clone, Copy)]
+pub struct FileChanged;
 
-const DEFAULT_MIN_SIZE_FOR_CHUNKED: u64 = 4 * 1024 * 1024;
+impl std::fmt::Display for FileChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Remote file changed since previous attempt")
+    }
+}
+
+impl std::error::Error for FileChanged {}
+
+const DEFAULT_MIN_SIZE_FOR_CHUNKED: u64 = 256 * 1024;
 const DEFAULT_SEGMENT_SIZE_HINT: u64 = 4 * 1024 * 1024;
 const DEFAULT_CONCURRENT_SEGMENTS: usize = 8;
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_READ_TIMEOUT_SECS: u64 = 30;
-const DEFAULT_MAX_RETRIES_PER_SEGMENT: u32 = 3;
+const DEFAULT_MAX_RETRIES_PER_SEGMENT: u32 = 5;
 const DEFAULT_STEAL_THRESHOLD_SECS: u64 = 2;
 const DEFAULT_STEAL_MIN_CHUNK_SIZE: u64 = 512 * 1024;
+const DEFAULT_MIN_SPLIT: u64 = 12 * 1024;
+const DEFAULT_VERIFY_OVERLAP: u64 = 64;
 const DEFAULT_RESUME_SAVE_INTERVAL_SECS: u64 = 2;
 const WRITE_BUFFER_BYTES: usize = 256 * 1024;
+const WRITE_MAX_BYTES: usize = 4 * 1024 * 1024;
+const HOLD_STEADY_BYTES: u64 = 32 * 1024 * 1024;
+const HOLD_MIN_BYTES: u64 = 4 * 1024 * 1024;
+const INITIAL_PIECE_BYTES: u64 = 64 * 1024;
+const FLUSH_EVERY: Duration = Duration::from_secs(1);
+const STALL_AFTER: Duration = Duration::from_secs(2);
+const LOOK_UP_EVERY: Duration = Duration::from_millis(250);
+const IDLE_LOOK: Duration = Duration::from_millis(200);
+const PREEMPT_MIN: Duration = Duration::from_millis(20);
+const SHED_GRACE: Duration = Duration::from_secs(2);
+const SHED_RATIO: f64 = 4.0;
+const SHED_LEFT_SECS: f64 = 2.0;
+const BEST_AFTER: Duration = Duration::from_millis(100);
+const BEST_MIN_BYTES: u64 = 256 * 1024;
+const DISK_HELD_THRESHOLD: Duration = Duration::from_millis(50);
+const MAX_SHEDS_PER_WORKER: u32 = 4;
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(60);
+const BUSY_GIVE_UP: Duration = Duration::from_secs(5 * 60);
+const MAX_EXPECTED_HTML_SIZE: u64 = 256 * 1024;
 
 static GLOBAL_MAX_CONCURRENT_SEGMENTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -59,6 +92,97 @@ pub fn get_global_max_concurrent_segments() -> Option<usize> {
     }
 }
 
+#[derive(Debug)]
+pub struct DirectDownloadControl {
+    pub limiter: Arc<Limiter>,
+    pub sequential: Arc<AtomicBool>,
+    pub keep_stream: Arc<AtomicBool>,
+    pub max_connections: AtomicU32,
+    pub request_cap_bytes: AtomicU64,
+    pub ignore_mtime: AtomicBool,
+    pub browser_final: StdMutex<Option<String>>,
+    pub expected_type: StdMutex<Option<String>>,
+    pub expected_size: AtomicU64,
+    pub post_body: StdMutex<Option<Vec<u8>>>,
+    pub post_type: StdMutex<Option<String>>,
+}
+
+impl Default for DirectDownloadControl {
+    fn default() -> Self {
+        Self {
+            limiter: Arc::new(Limiter::new(None)),
+            sequential: Arc::new(AtomicBool::new(false)),
+            keep_stream: Arc::new(AtomicBool::new(false)),
+            max_connections: AtomicU32::new(0),
+            request_cap_bytes: AtomicU64::new(0),
+            ignore_mtime: AtomicBool::new(false),
+            browser_final: StdMutex::new(None),
+            expected_type: StdMutex::new(None),
+            expected_size: AtomicU64::new(0),
+            post_body: StdMutex::new(None),
+            post_type: StdMutex::new(None),
+        }
+    }
+}
+
+static DIRECT_CONTROLS: LazyLock<StdMutex<HashMap<u64, Arc<DirectDownloadControl>>>> =
+    LazyLock::new(Default::default);
+
+pub fn control_for(download_id: u64) -> Arc<DirectDownloadControl> {
+    DIRECT_CONTROLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(download_id)
+        .or_default()
+        .clone()
+}
+
+pub fn get_control(download_id: u64) -> Option<Arc<DirectDownloadControl>> {
+    DIRECT_CONTROLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&download_id)
+        .cloned()
+}
+
+pub fn clear_control(download_id: u64) {
+    DIRECT_CONTROLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&download_id);
+}
+
+pub fn set_download_speed_limit(download_id: u64, bytes_per_sec: Option<u64>) {
+    control_for(download_id)
+        .limiter
+        .set(bytes_per_sec.filter(|v| *v > 0));
+}
+
+pub fn set_download_sequential(download_id: u64, sequential: bool) {
+    control_for(download_id)
+        .sequential
+        .store(sequential, Ordering::Relaxed);
+}
+
+pub fn request_keep_stream(download_id: u64) {
+    control_for(download_id)
+        .keep_stream
+        .store(true, Ordering::Relaxed);
+}
+
+fn hold_budget_bytes() -> u64 {
+    static BUDGET: LazyLock<u64> = LazyLock::new(|| {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        let avail = sys.available_memory();
+        if avail == 0 {
+            return HOLD_STEADY_BYTES;
+        }
+        (avail / 8).clamp(HOLD_MIN_BYTES, HOLD_STEADY_BYTES)
+    });
+    *BUDGET
+}
+
 #[derive(Clone)]
 pub struct HttpFetcherConfig {
     pub concurrent_segments: usize,
@@ -73,6 +197,21 @@ pub struct HttpFetcherConfig {
     pub use_sidecar_resume: bool,
     pub resume_save_interval: Duration,
     pub write_buffer_bytes: usize,
+    pub min_split: u64,
+    pub shed_slow: bool,
+    pub verify_overlap: u64,
+    pub request_cap: Option<u64>,
+    pub ignore_mtime: bool,
+    pub zero_rtt_probe: bool,
+    pub host_limits: Option<Arc<HostConnectionLimits>>,
+    pub per_download_limiter: Option<Arc<Limiter>>,
+    pub sequential_flag: Option<Arc<AtomicBool>>,
+    pub keep_stream_flag: Option<Arc<AtomicBool>>,
+    pub post_body: Option<Vec<u8>>,
+    pub post_type: Option<String>,
+    pub browser_final: Option<String>,
+    pub expected_type: Option<String>,
+    pub expected_size: Option<u64>,
 }
 
 impl Default for HttpFetcherConfig {
@@ -90,6 +229,21 @@ impl Default for HttpFetcherConfig {
             use_sidecar_resume: true,
             resume_save_interval: Duration::from_secs(DEFAULT_RESUME_SAVE_INTERVAL_SECS),
             write_buffer_bytes: WRITE_BUFFER_BYTES,
+            min_split: DEFAULT_MIN_SPLIT,
+            shed_slow: true,
+            verify_overlap: DEFAULT_VERIFY_OVERLAP,
+            request_cap: None,
+            ignore_mtime: false,
+            zero_rtt_probe: true,
+            host_limits: Some(adaptive_concurrency::host_limits()),
+            per_download_limiter: None,
+            sequential_flag: None,
+            keep_stream_flag: None,
+            post_body: None,
+            post_type: None,
+            browser_final: None,
+            expected_type: None,
+            expected_size: None,
         }
     }
 }
@@ -107,6 +261,12 @@ pub struct ResumeState {
     pub url_hash: String,
     pub total_bytes: u64,
     pub segments: Vec<ResumeSegment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,66 +274,302 @@ pub struct HttpFetcherResult {
     pub bytes_written: u64,
 }
 
-#[derive(Debug)]
-struct Segment {
-    id: usize,
-    begin: u64,
-    end_ceiling: AtomicU64,
-    downloaded: AtomicU64,
-    state: AtomicU8,
-    last_progress_unix_nanos: AtomicU64,
-    speed_baseline_unix_nanos: AtomicU64,
-    speed_baseline_downloaded: AtomicU64,
-}
-
-impl Segment {
-    fn new(id: usize, begin: u64, end: u64, downloaded: u64) -> Self {
-        Self {
-            id,
-            begin,
-            end_ceiling: AtomicU64::new(end),
-            downloaded: AtomicU64::new(downloaded),
-            state: AtomicU8::new(SEG_PENDING),
-            last_progress_unix_nanos: AtomicU64::new(now_unix_nanos()),
-            speed_baseline_unix_nanos: AtomicU64::new(now_unix_nanos()),
-            speed_baseline_downloaded: AtomicU64::new(downloaded),
-        }
-    }
-
-    fn remaining(&self) -> u64 {
-        let end = self.end_ceiling.load(Ordering::Relaxed);
-        let dl = self.downloaded.load(Ordering::Relaxed);
-        let total = end.saturating_sub(self.begin) + 1;
-        total.saturating_sub(dl)
-    }
-
-    fn estimated_seconds_remaining(&self, fallback_large: bool) -> u64 {
-        let now = now_unix_nanos();
-        let baseline_t = self.speed_baseline_unix_nanos.load(Ordering::Relaxed);
-        let baseline_d = self.speed_baseline_downloaded.load(Ordering::Relaxed);
-        let cur_d = self.downloaded.load(Ordering::Relaxed);
-        let elapsed_ns = now.saturating_sub(baseline_t);
-        if elapsed_ns < 1_000_000_000 || cur_d <= baseline_d {
-            if fallback_large {
-                u64::MAX / 2
-            } else {
-                0
-            }
-        } else {
-            let bytes_per_sec =
-                (cur_d - baseline_d) as u128 * 1_000_000_000u128 / elapsed_ns as u128;
-            (self.remaining() as u128)
-                .checked_div(bytes_per_sec)
-                .map_or(u64::MAX / 2, |v| v as u64)
-        }
-    }
-}
-
+#[cfg(test)]
 fn now_unix_nanos() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Default)]
+struct Validators {
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
+
+impl Validators {
+    fn if_range(&self, ignore_mtime: bool) -> Option<&str> {
+        if let Some(ref etag) = self.etag {
+            let t = etag.trim();
+            if !t.is_empty() && !t.starts_with("W/") && !t.starts_with("w/") {
+                return Some(t);
+            }
+        }
+        if !ignore_mtime {
+            if let Some(ref lm) = self.last_modified {
+                let t = lm.trim();
+                if !t.is_empty() {
+                    return Some(t);
+                }
+            }
+        }
+        None
+    }
+}
+
+struct SpeedTracker {
+    best_conn_bps: AtomicU64,
+    disk_held_until_ms: AtomicU64,
+    window_bytes: AtomicU64,
+    window_started: StdMutex<Instant>,
+    link_bps: AtomicU64,
+}
+
+impl SpeedTracker {
+    fn new() -> Self {
+        Self {
+            best_conn_bps: AtomicU64::new(0),
+            disk_held_until_ms: AtomicU64::new(0),
+            window_bytes: AtomicU64::new(0),
+            window_started: StdMutex::new(Instant::now()),
+            link_bps: AtomicU64::new(0),
+        }
+    }
+
+    fn note_bytes(&self, n: u64) {
+        let total = self.window_bytes.fetch_add(n, Ordering::Relaxed) + n;
+        let mut started = self
+            .window_started
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_secs(1) {
+            let bps = (total as f64 / elapsed.as_secs_f64()) as u64;
+            self.link_bps.fetch_max(bps, Ordering::Relaxed);
+            self.window_bytes.store(0, Ordering::Relaxed);
+            *started = Instant::now();
+        }
+    }
+
+    fn note_conn_speed(&self, bps: u64) {
+        self.best_conn_bps.fetch_max(bps, Ordering::Relaxed);
+    }
+
+    fn mark_disk_held(&self) {
+        let now_ms = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        self.disk_held_until_ms
+            .store(now_ms.saturating_add(1500), Ordering::Relaxed);
+    }
+
+    fn is_disk_held(&self) -> bool {
+        let now_ms = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        now_ms < self.disk_held_until_ms.load(Ordering::Relaxed)
+    }
+
+    fn shed_bar(&self, receiving: usize) -> Option<f64> {
+        if self.is_disk_held() {
+            return None;
+        }
+        let best = self.best_conn_bps.load(Ordering::Relaxed) as f64;
+        if best <= 0.0 {
+            return None;
+        }
+        let link = self.link_bps.load(Ordering::Relaxed) as f64;
+        let expected_per_conn = if link > 0.0 && receiving > 0 {
+            best.min(link / receiving as f64)
+        } else {
+            best
+        };
+        let bar = expected_per_conn / SHED_RATIO;
+        (bar > 1024.0).then_some(bar)
+    }
+}
+
+type InFlightWrite = (
+    u64,
+    usize,
+    crate::core::blocking::BlockingHandle<io::Result<(Vec<u8>, u64)>>,
+);
+
+struct WorkerWriter {
+    file: Arc<std::fs::File>,
+    in_flight_global: Arc<AtomicU64>,
+    hold_budget: u64,
+    batch_size: usize,
+    pending_offset: u64,
+    pending_upto: u64,
+    pending: Vec<u8>,
+    spare: Vec<u8>,
+    in_flight: Option<InFlightWrite>,
+}
+
+impl WorkerWriter {
+    fn new(
+        file: Arc<std::fs::File>,
+        in_flight_global: Arc<AtomicU64>,
+        hold_budget: u64,
+        batch_size: usize,
+    ) -> Self {
+        let batch = batch_size.clamp(64 * 1024, WRITE_MAX_BYTES);
+        Self {
+            file,
+            in_flight_global,
+            hold_budget,
+            batch_size: batch,
+            pending_offset: 0,
+            pending_upto: 0,
+            pending: Vec::with_capacity(batch),
+            spare: Vec::with_capacity(batch),
+            in_flight: None,
+        }
+    }
+
+    fn poll_finished(
+        &mut self,
+        planner: &StdMutex<SegmentPlanner>,
+        worker_id: WorkerId,
+    ) -> anyhow::Result<Option<u64>> {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::task::{Context, Poll, Waker};
+
+        let Some((_, len, ref mut handle)) = self.in_flight else {
+            return Ok(None);
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        match Pin::new(handle).poll(&mut cx) {
+            Poll::Pending => Ok(None),
+            Poll::Ready(joined) => {
+                let written_len = len as u64;
+                self.in_flight = None;
+                self.in_flight_global
+                    .fetch_sub(written_len, Ordering::Relaxed);
+                match joined {
+                    Ok(Ok((mut buf, upto))) => {
+                        buf.clear();
+                        self.spare = buf;
+                        let done_end = planner
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .commit(worker_id, upto);
+                        Ok(done_end)
+                    }
+                    Ok(Err(e)) => Err(anyhow!("disk write failed: {}", e)),
+                    Err(e) => Err(anyhow!("write task failed: {}", e)),
+                }
+            }
+        }
+    }
+
+    async fn await_in_flight(
+        &mut self,
+        planner: &StdMutex<SegmentPlanner>,
+        worker_id: WorkerId,
+        speed: &SpeedTracker,
+    ) -> anyhow::Result<Option<u64>> {
+        let Some((_, len, handle)) = self.in_flight.take() else {
+            return Ok(None);
+        };
+        planner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .disk_wait(worker_id, true);
+        let started = Instant::now();
+        let joined = handle.await;
+        let waited = started.elapsed();
+        planner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .disk_wait(worker_id, false);
+        self.in_flight_global
+            .fetch_sub(len as u64, Ordering::Relaxed);
+        if waited >= DISK_HELD_THRESHOLD {
+            speed.mark_disk_held();
+        }
+        let (mut buf, upto) = joined.map_err(|e| anyhow!("write task failed: {}", e))??;
+        buf.clear();
+        self.spare = buf;
+        let done_end = planner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .commit(worker_id, upto);
+        Ok(done_end)
+    }
+
+    fn dispatch_pending(&mut self) {
+        if self.pending.is_empty() || self.in_flight.is_some() {
+            return;
+        }
+        let mut buf = std::mem::take(&mut self.spare);
+        buf.clear();
+        std::mem::swap(&mut buf, &mut self.pending);
+        let offset = self.pending_offset;
+        let upto = self.pending_upto;
+        let len = buf.len();
+        self.in_flight_global
+            .fetch_add(len as u64, Ordering::Relaxed);
+        let file = Arc::clone(&self.file);
+        let handle =
+            crate::core::blocking::spawn_blocking(move || -> io::Result<(Vec<u8>, u64)> {
+                pwrite_all(&file, offset, &buf)?;
+                Ok((buf, upto))
+            });
+        self.in_flight = Some((upto, len, handle));
+    }
+
+    async fn push(
+        &mut self,
+        offset: u64,
+        data: &[u8],
+        planner: &StdMutex<SegmentPlanner>,
+        worker_id: WorkerId,
+        speed: &SpeedTracker,
+    ) -> anyhow::Result<Option<u64>> {
+        if data.is_empty() {
+            return Ok(None);
+        }
+        let mut done_end = self.poll_finished(planner, worker_id)?;
+        if !self.pending.is_empty() && self.pending_upto != offset {
+            if let Some(d) = self.flush(planner, worker_id, speed).await? {
+                done_end = Some(d);
+            }
+        }
+        if self.pending.is_empty() {
+            self.pending_offset = offset;
+            self.pending_upto = offset;
+        }
+        self.pending.extend_from_slice(data);
+        self.pending_upto += data.len() as u64;
+
+        let over_budget = self.pending.len() >= WRITE_MAX_BYTES
+            || self.in_flight_global.load(Ordering::Relaxed) >= self.hold_budget;
+        if over_budget && self.in_flight.is_some() {
+            if let Some(d) = self.await_in_flight(planner, worker_id, speed).await? {
+                done_end = Some(d);
+            }
+        }
+        if self.pending.len() >= self.batch_size && self.in_flight.is_none() {
+            self.dispatch_pending();
+        }
+        Ok(done_end)
+    }
+
+    async fn flush(
+        &mut self,
+        planner: &StdMutex<SegmentPlanner>,
+        worker_id: WorkerId,
+        speed: &SpeedTracker,
+    ) -> anyhow::Result<Option<u64>> {
+        let mut done_end = self.await_in_flight(planner, worker_id, speed).await?;
+        if !self.pending.is_empty() {
+            self.dispatch_pending();
+            if let Some(d) = self.await_in_flight(planner, worker_id, speed).await? {
+                done_end = Some(d);
+            }
+        }
+        Ok(done_end)
+    }
+
+    fn has_buffered(&self) -> bool {
+        !self.pending.is_empty() || self.in_flight.is_some()
+    }
 }
 
 pub struct HttpFetcher {
@@ -185,6 +581,7 @@ pub struct HttpFetcher {
     pause_flag: Option<Arc<AtomicBool>>,
     pre_probe: Option<RemoteProbe>,
     preserve_last_modified: bool,
+    download_id: Option<u64>,
     config: HttpFetcherConfig,
 }
 
@@ -199,6 +596,7 @@ impl HttpFetcher {
             pause_flag: None,
             pre_probe: None,
             preserve_last_modified: false,
+            download_id: None,
             config: HttpFetcherConfig::default(),
         }
     }
@@ -228,6 +626,16 @@ impl HttpFetcher {
         self
     }
 
+    pub fn with_download_id(mut self, id: u64) -> Self {
+        self.download_id = Some(id);
+        self
+    }
+
+    pub fn with_host_limits(mut self, limits: Arc<HostConnectionLimits>) -> Self {
+        self.config.host_limits = Some(limits);
+        self
+    }
+
     pub fn with_config(mut self, config: HttpFetcherConfig) -> Self {
         self.config = config;
         self
@@ -239,108 +647,565 @@ impl HttpFetcher {
             .is_some_and(|f| f.load(Ordering::Relaxed))
     }
 
+    fn effective_config(&self) -> HttpFetcherConfig {
+        let mut cfg = self.config.clone();
+        let active_id = self.download_id.or_else(|| {
+            crate::core::log_hook::CURRENT_DOWNLOAD_ID
+                .try_with(|id| *id)
+                .ok()
+        });
+        if let Some(id) = active_id {
+            if let Some(ctrl) = get_control(id) {
+                if cfg.per_download_limiter.is_none() {
+                    cfg.per_download_limiter = Some(Arc::clone(&ctrl.limiter));
+                }
+                if cfg.sequential_flag.is_none() {
+                    cfg.sequential_flag = Some(Arc::clone(&ctrl.sequential));
+                }
+                if cfg.keep_stream_flag.is_none() {
+                    cfg.keep_stream_flag = Some(Arc::clone(&ctrl.keep_stream));
+                }
+                let mc = ctrl.max_connections.load(Ordering::Relaxed);
+                if mc > 0 {
+                    cfg.concurrent_segments = mc.clamp(1, 32) as usize;
+                }
+                let rcap = ctrl.request_cap_bytes.load(Ordering::Relaxed);
+                if rcap > 0 && cfg.request_cap.is_none() {
+                    cfg.request_cap = Some(rcap);
+                }
+                if ctrl.ignore_mtime.load(Ordering::Relaxed) {
+                    cfg.ignore_mtime = true;
+                }
+                if cfg.browser_final.is_none() {
+                    cfg.browser_final = ctrl
+                        .browser_final
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                }
+                if cfg.expected_type.is_none() {
+                    cfg.expected_type = ctrl
+                        .expected_type
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                }
+                let esize = ctrl.expected_size.load(Ordering::Relaxed);
+                if esize > 0 && cfg.expected_size.is_none() {
+                    cfg.expected_size = Some(esize);
+                }
+                if cfg.post_body.is_none() {
+                    cfg.post_body = ctrl
+                        .post_body
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                }
+                if cfg.post_type.is_none() {
+                    cfg.post_type = ctrl
+                        .post_type
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                }
+            }
+        }
+        cfg
+    }
+
     pub async fn download(
         &self,
         progress_tx: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<HttpFetcherResult> {
-        let remote = match &self.pre_probe {
-            Some(p) => p.clone(),
-            None => self.probe().await?,
-        };
-        let effective_url = remote.final_url.as_deref().unwrap_or(&self.url);
-
+        let cfg = self.effective_config();
         let part_path = part_path_for(&self.output_path);
         if let Some(parent) = self.output_path.parent() {
             tokio::fs::create_dir_all(parent).await.ok();
         }
+        let resume_path = sidecar_path_for(&part_path);
+        let url_hash_val = url_hash(&self.url);
 
-        let total = match remote.content_length {
-            Some(t) if t > 0 => t,
-            _ => {
-                return self
-                    .download_streaming(
-                        effective_url,
-                        &part_path,
-                        remote.last_modified.as_deref(),
-                        &progress_tx,
-                    )
-                    .await;
+        if cfg.use_sidecar_resume {
+            if let Some(saved) = load_resume_state(&resume_path) {
+                if saved.url_hash == url_hash_val {
+                    if saved.r#type == "http_segmented" && saved.total_bytes > 0 {
+                        let part_matches = tokio::fs::metadata(&part_path)
+                            .await
+                            .is_ok_and(|m| m.len() == saved.total_bytes);
+                        let saved_segs = resume_segments_to_saved(&saved.segments);
+                        if part_matches {
+                            if let Ok(planner) = SegmentPlanner::resume(
+                                saved.total_bytes,
+                                cfg.min_split,
+                                &saved_segs,
+                            ) {
+                                let eff_url =
+                                    saved.final_url.as_deref().unwrap_or(&self.url).to_string();
+                                let validators = Validators {
+                                    etag: saved.etag.clone(),
+                                    last_modified: saved.last_modified.clone(),
+                                };
+                                match self
+                                    .run_chunked_planner(
+                                        &eff_url,
+                                        &part_path,
+                                        saved.total_bytes,
+                                        planner,
+                                        None,
+                                        validators.clone(),
+                                        &resume_path,
+                                        &url_hash_val,
+                                        &cfg,
+                                        &progress_tx,
+                                    )
+                                    .await
+                                {
+                                    Ok(()) => {
+                                        return self
+                                            .finalize_chunked(
+                                                &part_path,
+                                                &resume_path,
+                                                saved.total_bytes,
+                                                validators.last_modified.as_deref(),
+                                                &cfg,
+                                                &progress_tx,
+                                            )
+                                            .await;
+                                    }
+                                    Err(e) if e.downcast_ref::<FileChanged>().is_some() => {
+                                        tracing::warn!(
+                                            "[http_fetcher] remote file changed on resume; restarting fresh"
+                                        );
+                                        let _ = tokio::fs::remove_file(&part_path).await;
+                                        let _ = tokio::fs::remove_file(&resume_path).await;
+                                    }
+                                    Err(e) => return Err(e),
+                                }
+                            }
+                        }
+                    } else if saved.r#type == "http_streaming" {
+                        let existing_len = tokio::fs::metadata(&part_path)
+                            .await
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        if existing_len > 0 {
+                            let eff_url = saved.final_url.as_deref().unwrap_or(&self.url);
+                            let validators = Validators {
+                                etag: saved.etag.clone(),
+                                last_modified: saved.last_modified.clone(),
+                            };
+                            return self
+                                .download_streaming_resumable(
+                                    eff_url,
+                                    &part_path,
+                                    &resume_path,
+                                    &url_hash_val,
+                                    existing_len,
+                                    &validators,
+                                    &cfg,
+                                    &progress_tx,
+                                )
+                                .await;
+                        }
+                    }
+                }
             }
-        };
+        }
 
-        if !remote.accept_ranges || total < self.config.min_size_for_chunked {
+        if let Some(remote) = &self.pre_probe {
             return self
-                .download_streaming(
-                    effective_url,
+                .download_with_probe(
+                    remote,
                     &part_path,
-                    remote.last_modified.as_deref(),
+                    &resume_path,
+                    &url_hash_val,
+                    &cfg,
                     &progress_tx,
                 )
                 .await;
         }
 
-        let resume_path = sidecar_path_for(&part_path);
-        let url_hash = url_hash(&self.url);
+        if cfg.zero_rtt_probe {
+            return self
+                .download_zero_rtt(&part_path, &resume_path, &url_hash_val, &cfg, &progress_tx)
+                .await;
+        }
 
-        let initial_segments = if self.config.use_sidecar_resume {
-            load_resume_state(&resume_path)
-                .filter(|st| {
-                    st.r#type == "http_segmented"
-                        && st.total_bytes == total
-                        && st.url_hash == url_hash
-                })
-                .map(|st| st.segments)
-        } else {
-            None
+        let remote = self.probe().await?;
+        self.download_with_probe(
+            &remote,
+            &part_path,
+            &resume_path,
+            &url_hash_val,
+            &cfg,
+            &progress_tx,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn download_with_probe(
+        &self,
+        remote: &RemoteProbe,
+        part_path: &Path,
+        resume_path: &Path,
+        url_hash_val: &str,
+        cfg: &HttpFetcherConfig,
+        progress_tx: &mpsc::Sender<ProgressUpdate>,
+    ) -> anyhow::Result<HttpFetcherResult> {
+        let effective_url = remote.final_url.as_deref().unwrap_or(&self.url);
+        let validators = Validators {
+            etag: remote.etag.clone(),
+            last_modified: remote.last_modified.clone(),
         };
 
-        let segments = match initial_segments {
-            Some(segs) if !segs.is_empty() => segs,
-            _ => plan_segments(
-                total,
-                self.config.segment_size_hint,
-                self.config.concurrent_segments,
-            ),
+        let total = match remote.content_length {
+            Some(t) if t > 0 => t,
+            _ => {
+                return self
+                    .download_streaming_resumable(
+                        effective_url,
+                        part_path,
+                        resume_path,
+                        url_hash_val,
+                        0,
+                        &validators,
+                        cfg,
+                        progress_tx,
+                    )
+                    .await;
+            }
         };
 
-        ensure_part_file(&part_path, total).await?;
+        if !remote.accept_ranges || total < cfg.min_size_for_chunked || cfg.concurrent_segments <= 1
+        {
+            return self
+                .download_streaming_resumable(
+                    effective_url,
+                    part_path,
+                    resume_path,
+                    url_hash_val,
+                    0,
+                    &validators,
+                    cfg,
+                    progress_tx,
+                )
+                .await;
+        }
 
-        let result = self
-            .download_chunked(
-                effective_url,
-                &part_path,
-                total,
-                segments,
-                &resume_path,
-                &url_hash,
-                &progress_tx,
-            )
-            .await;
+        ensure_part_file(part_path, total).await?;
+        let mut planner = SegmentPlanner::new(total, cfg.min_split);
+        planner.set_preempt_after(PREEMPT_MIN);
+        planner.set_stall_after(STALL_AFTER);
+        let initial_conns = compute_initial_workers(total, cfg, effective_url);
+        planner.spread(initial_conns);
 
-        match result {
-            Ok(()) => {
-                tokio::fs::rename(&part_path, &self.output_path)
-                    .await
-                    .map_err(|e| anyhow!("rename .part to final failed: {}", e))?;
-                if self.config.use_sidecar_resume {
-                    let _ = tokio::fs::remove_file(&resume_path).await;
+        self.run_chunked_planner(
+            effective_url,
+            part_path,
+            total,
+            planner,
+            None,
+            validators.clone(),
+            resume_path,
+            url_hash_val,
+            cfg,
+            progress_tx,
+        )
+        .await?;
+
+        self.finalize_chunked(
+            part_path,
+            resume_path,
+            total,
+            validators.last_modified.as_deref(),
+            cfg,
+            progress_tx,
+        )
+        .await
+    }
+
+    async fn download_zero_rtt(
+        &self,
+        part_path: &Path,
+        resume_path: &Path,
+        url_hash_val: &str,
+        cfg: &HttpFetcherConfig,
+        progress_tx: &mpsc::Sender<ProgressUpdate>,
+    ) -> anyhow::Result<HttpFetcherResult> {
+        let mut target_url = self.url.clone();
+        let mut use_post = cfg.post_body.is_some();
+        let mut tried_browser_final = false;
+        let cap = cfg.request_cap.filter(|c| *c > 0 && !use_post);
+
+        let (resp, ttfb) = loop {
+            if self.is_paused() {
+                return Err(DownloadPaused.into());
+            }
+            if self
+                .cancel
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                return Err(anyhow!("Download cancelled"));
+            }
+
+            let req = self.build_request(
+                &target_url,
+                if use_post {
+                    cfg.post_body.clone()
+                } else {
+                    None
+                },
+                if use_post {
+                    cfg.post_type.as_deref()
+                } else {
+                    None
+                },
+                cap.map(|c| (0, c.saturating_sub(1))),
+                None,
+                tried_browser_final,
+            );
+            let started = Instant::now();
+            let resp = match tokio::time::timeout(cfg.connect_timeout, req.send()).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => {
+                    if !tried_browser_final {
+                        if let Some(ref bf) = cfg.browser_final {
+                            if bf != &target_url {
+                                tried_browser_final = true;
+                                target_url = bf.clone();
+                                use_post = false;
+                                continue;
+                            }
+                        }
+                    }
+                    return Err(anyhow!("connect failed: {}", e));
                 }
-                if self.preserve_last_modified {
-                    if let Some(ref lm) = remote.last_modified {
-                        apply_last_modified(&self.output_path, lm);
+                Err(_) => {
+                    return Err(anyhow!(
+                        "unreachable: connect timed out after {:?}",
+                        cfg.connect_timeout
+                    ));
+                }
+            };
+            let ttfb = started.elapsed();
+
+            if resp.headers().contains_key("cf-mitigated") {
+                return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+            }
+
+            let status = resp.status();
+            let looks_like_wrong_page = expects_other_file(
+                resp.headers(),
+                cfg.expected_type.as_deref(),
+                cfg.expected_size,
+            );
+
+            if (!status.is_success() || looks_like_wrong_page)
+                && !tried_browser_final
+                && (matches!(status.as_u16(), 401 | 403 | 404 | 410) || looks_like_wrong_page)
+            {
+                if let Some(ref bf) = cfg.browser_final {
+                    if bf != &target_url {
+                        tried_browser_final = true;
+                        target_url = bf.clone();
+                        use_post = false;
+                        continue;
                     }
                 }
-                let _ = progress_tx.send(ProgressUpdate::percent(100.0)).await;
-                let bytes = tokio::fs::metadata(&self.output_path)
-                    .await
-                    .map(|m| m.len())
-                    .unwrap_or(total);
-                Ok(HttpFetcherResult {
-                    bytes_written: bytes,
-                })
             }
-            Err(e) => Err(e),
+
+            if looks_like_wrong_page {
+                return Err(anyhow!("Server returned HTML instead of media"));
+            }
+
+            if is_busy_status(status) {
+                return Err(ServerBusy {
+                    status: status.as_u16(),
+                    retry_after: resp
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok())
+                        .map(|v| v.chars().take(64).collect()),
+                }
+                .into());
+            }
+
+            if !status.is_success() {
+                return Err(anyhow!("HTTP {} downloading {}", status, self.url));
+            }
+
+            break (resp, ttfb);
+        };
+
+        let final_url = resp.url().to_string();
+        let headers = resp.headers().clone();
+        let total = if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            content_range_total(&headers).or_else(|| header_content_length(&headers))
+        } else {
+            header_content_length(&headers).or_else(|| resp.content_length().filter(|n| *n > 0))
+        };
+        let accept_ranges_hdr = headers
+            .get(reqwest::header::ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_ascii_lowercase());
+        let explicit_no_ranges = accept_ranges_hdr
+            .as_deref()
+            .is_some_and(|v| v.contains("none"));
+        let confirmed_ranges = resp.status() == reqwest::StatusCode::PARTIAL_CONTENT
+            || accept_ranges_hdr
+                .as_deref()
+                .is_some_and(|v| v.contains("bytes"));
+        let validators = Validators {
+            etag: strong_etag(&headers),
+            last_modified: headers
+                .get(reqwest::header::LAST_MODIFIED)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string),
+        };
+
+        let can_parallel = total.is_some_and(|t| t >= cfg.min_size_for_chunked)
+            && cfg.concurrent_segments > 1
+            && !explicit_no_ranges
+            && (!use_post || confirmed_ranges);
+
+        if !can_parallel {
+            return self
+                .stream_from_response(
+                    resp,
+                    &final_url,
+                    part_path,
+                    resume_path,
+                    url_hash_val,
+                    0,
+                    total,
+                    &validators,
+                    cfg,
+                    progress_tx,
+                )
+                .await;
         }
+
+        let total = total.unwrap();
+        ensure_part_file(part_path, total).await?;
+
+        let mut planner = SegmentPlanner::new(total, cfg.min_split);
+        let preempt = (ttfb.saturating_mul(2)).max(PREEMPT_MIN);
+        planner.set_preempt_after(preempt);
+        planner.set_stall_after(STALL_AFTER);
+        if cfg
+            .sequential_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+        {
+            planner.set_sequential(true);
+        }
+        let _ = planner.assign(0, None);
+        let initial_conns = compute_initial_workers(total, cfg, &final_url);
+        planner.spread(initial_conns);
+
+        let initial_conn0 = InitialConnection0 {
+            resp,
+            is_open_ended_get: cap.is_none(),
+        };
+
+        self.run_chunked_planner(
+            &final_url,
+            part_path,
+            total,
+            planner,
+            Some(initial_conn0),
+            validators.clone(),
+            resume_path,
+            url_hash_val,
+            cfg,
+            progress_tx,
+        )
+        .await?;
+
+        self.finalize_chunked(
+            part_path,
+            resume_path,
+            total,
+            validators.last_modified.as_deref(),
+            cfg,
+            progress_tx,
+        )
+        .await
+    }
+
+    async fn finalize_chunked(
+        &self,
+        part_path: &Path,
+        resume_path: &Path,
+        total: u64,
+        last_modified: Option<&str>,
+        cfg: &HttpFetcherConfig,
+        progress_tx: &mpsc::Sender<ProgressUpdate>,
+    ) -> anyhow::Result<HttpFetcherResult> {
+        tokio::fs::rename(part_path, &self.output_path)
+            .await
+            .map_err(|e| anyhow!("rename .part to final failed: {}", e))?;
+        if cfg.use_sidecar_resume {
+            let _ = tokio::fs::remove_file(resume_path).await;
+        }
+        if self.preserve_last_modified {
+            if let Some(lm) = last_modified {
+                apply_last_modified(&self.output_path, lm);
+            }
+        }
+        let _ = progress_tx.send(ProgressUpdate::percent(100.0)).await;
+        let bytes = tokio::fs::metadata(&self.output_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(total);
+        Ok(HttpFetcherResult {
+            bytes_written: bytes,
+        })
+    }
+
+    fn build_request(
+        &self,
+        target_url: &str,
+        post_body: Option<Vec<u8>>,
+        post_type: Option<&str>,
+        range: Option<(u64, u64)>,
+        if_range: Option<&str>,
+        cross_site_scoped: bool,
+    ) -> reqwest::RequestBuilder {
+        let mut req = if let Some(body) = post_body {
+            let mut r = self.client.post(target_url).body(body);
+            if let Some(ct) = post_type {
+                r = r.header(reqwest::header::CONTENT_TYPE, ct);
+            }
+            r
+        } else {
+            self.client.get(target_url)
+        };
+        if let Some(h) = &self.headers {
+            let mut cleaned = headers_without_range(h);
+            if cross_site_scoped {
+                let orig_host = url::Url::parse(&self.url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+                let dest_host = url::Url::parse(target_url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+                if orig_host != dest_host {
+                    cleaned.remove(reqwest::header::AUTHORIZATION);
+                    cleaned.remove(reqwest::header::COOKIE);
+                }
+            }
+            req = req.headers(cleaned);
+        }
+        if let Some((start, end)) = range {
+            req = req.header(reqwest::header::RANGE, format!("bytes={}-{}", start, end));
+        }
+        if let Some(ir) = if_range {
+            req = req.header(reqwest::header::IF_RANGE, ir);
+        }
+        req.header(reqwest::header::ACCEPT_ENCODING, "identity")
     }
 
     async fn probe(&self) -> anyhow::Result<RemoteProbe> {
@@ -360,65 +1225,225 @@ impl HttpFetcher {
         Ok(remote)
     }
 
-    async fn download_streaming(
+    #[allow(clippy::too_many_arguments)]
+    async fn download_streaming_resumable(
         &self,
         effective_url: &str,
         part_path: &Path,
-        last_modified: Option<&str>,
+        resume_path: &Path,
+        url_hash_val: &str,
+        resume_offset: u64,
+        validators: &Validators,
+        cfg: &HttpFetcherConfig,
         progress_tx: &mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<HttpFetcherResult> {
-        let _ = tokio::fs::remove_file(part_path).await;
-
         let mut req = self.client.get(effective_url);
         if let Some(h) = &self.headers {
-            req = req.headers(h.clone());
+            req = req.headers(headers_without_range(h));
         }
-        let mut identity = reqwest::header::HeaderMap::new();
-        identity.insert(
-            reqwest::header::ACCEPT_ENCODING,
-            reqwest::header::HeaderValue::from_static("identity"),
-        );
-        let resp = req.headers(identity).send().await?;
+        if resume_offset > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={}-", resume_offset));
+            if let Some(ir) = validators.if_range(cfg.ignore_mtime) {
+                req = req.header(reqwest::header::IF_RANGE, ir);
+            }
+        }
+        req = req.header(reqwest::header::ACCEPT_ENCODING, "identity");
+
+        let resp = tokio::time::timeout(cfg.connect_timeout, req.send())
+            .await
+            .map_err(|_| anyhow!("connect timeout"))??;
+
         if resp.headers().contains_key("cf-mitigated") {
             return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+        }
+        if is_busy_status(resp.status()) {
+            return Err(ServerBusy {
+                status: resp.status().as_u16(),
+                retry_after: resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|v| v.chars().take(64).collect()),
+            }
+            .into());
         }
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {} downloading {}", resp.status(), self.url));
         }
-        let resp_lm = resp
-            .headers()
-            .get(reqwest::header::LAST_MODIFIED)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let total = header_content_length(resp.headers()).or_else(|| resp.content_length());
 
+        let (start_offset, total) =
+            if resume_offset > 0 && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+                let total = content_range_total(resp.headers())
+                    .or_else(|| header_content_length(resp.headers()).map(|l| l + resume_offset));
+                (resume_offset, total)
+            } else {
+                let total = header_content_length(resp.headers())
+                    .or_else(|| resp.content_length().filter(|n| *n > 0));
+                (0, total)
+            };
+
+        let merged_validators = Validators {
+            etag: strong_etag(resp.headers()).or_else(|| validators.etag.clone()),
+            last_modified: resp
+                .headers()
+                .get(reqwest::header::LAST_MODIFIED)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+                .or_else(|| validators.last_modified.clone()),
+        };
+        let final_url = resp.url().to_string();
+
+        self.stream_from_response(
+            resp,
+            &final_url,
+            part_path,
+            resume_path,
+            url_hash_val,
+            start_offset,
+            total,
+            &merged_validators,
+            cfg,
+            progress_tx,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn stream_from_response(
+        &self,
+        resp: reqwest::Response,
+        final_url: &str,
+        part_path: &Path,
+        resume_path: &Path,
+        url_hash_val: &str,
+        start_offset: u64,
+        total: Option<u64>,
+        validators: &Validators,
+        cfg: &HttpFetcherConfig,
+        progress_tx: &mpsc::Sender<ProgressUpdate>,
+    ) -> anyhow::Result<HttpFetcherResult> {
         let write_buf_bytes = if cfg!(test) {
-            self.config.write_buffer_bytes
+            cfg.write_buffer_bytes
         } else {
             crate::core::hardware_profile::write_buffer_bytes_for_path(part_path)
         };
-        let raw_file = tokio::fs::File::create(part_path).await?;
+        let raw_file = if start_offset > 0 {
+            let mut f = tokio::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(part_path)
+                .await?;
+            tokio::io::AsyncSeekExt::seek(&mut f, std::io::SeekFrom::Start(start_offset)).await?;
+            f.set_len(start_offset).await?;
+            f
+        } else {
+            tokio::fs::File::create(part_path).await?
+        };
         let mut file = tokio::io::BufWriter::with_capacity(write_buf_bytes, raw_file);
-        let mut downloaded: u64 = 0;
+        let mut downloaded: u64 = start_offset;
         let mut stream = resp.bytes_stream();
 
-        let mut last_emit = std::time::Instant::now();
-        let mut anchor_bytes = 0u64;
-        let mut anchor_time = std::time::Instant::now();
+        let mut last_emit = Instant::now();
+        let mut anchor_bytes = downloaded;
+        let mut anchor_time = Instant::now();
         let mut speed_ema: f64 = 0.0;
+        let mut kept_early = false;
 
         loop {
+            if cfg
+                .keep_stream_flag
+                .as_ref()
+                .is_some_and(|f| f.load(Ordering::Relaxed))
+            {
+                kept_early = true;
+                break;
+            }
             if self.is_paused() {
                 file.flush().await?;
+                drop(file);
+                if cfg.use_sidecar_resume && downloaded > 0 {
+                    let state = ResumeState {
+                        r#type: "http_streaming".to_string(),
+                        url_hash: url_hash_val.to_string(),
+                        total_bytes: total.unwrap_or(0),
+                        segments: vec![ResumeSegment {
+                            begin: 0,
+                            end: total.unwrap_or(downloaded).saturating_sub(1),
+                            downloaded,
+                        }],
+                        etag: validators.etag.clone(),
+                        last_modified: validators.last_modified.clone(),
+                        final_url: Some(final_url.to_string()),
+                    };
+                    let _ = save_resume_state(resume_path, &state).await;
+                }
                 return Err(DownloadPaused.into());
             }
-            if let Some(token) = &self.cancel {
-                if token.is_cancelled() {
+            if self
+                .cancel
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                return Err(anyhow!("Download cancelled"));
+            }
+
+            let step_timeout = cfg.read_timeout.min(LOOK_UP_EVERY);
+            let mut silent_for = Duration::ZERO;
+            let next_item = loop {
+                if cfg
+                    .keep_stream_flag
+                    .as_ref()
+                    .is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    kept_early = true;
+                    break Ok(None);
+                }
+                if self.is_paused() {
+                    file.flush().await?;
+                    drop(file);
+                    if cfg.use_sidecar_resume && downloaded > 0 {
+                        let state = ResumeState {
+                            r#type: "http_streaming".to_string(),
+                            url_hash: url_hash_val.to_string(),
+                            total_bytes: total.unwrap_or(0),
+                            segments: vec![ResumeSegment {
+                                begin: 0,
+                                end: total.unwrap_or(downloaded).saturating_sub(1),
+                                downloaded,
+                            }],
+                            etag: validators.etag.clone(),
+                            last_modified: validators.last_modified.clone(),
+                            final_url: Some(final_url.to_string()),
+                        };
+                        let _ = save_resume_state(resume_path, &state).await;
+                    }
+                    return Err(DownloadPaused.into());
+                }
+                if self
+                    .cancel
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled)
+                {
                     return Err(anyhow!("Download cancelled"));
                 }
-            }
-            match tokio::time::timeout(self.config.read_timeout, stream.next()).await {
+                match tokio::time::timeout(step_timeout, stream.next()).await {
+                    Ok(item) => break Ok(item),
+                    Err(_) => {
+                        silent_for += step_timeout;
+                        if silent_for >= cfg.read_timeout {
+                            break Err(anyhow!("read timed out after {:?}", cfg.read_timeout));
+                        }
+                    }
+                }
+            };
+
+            match next_item {
                 Ok(Some(Ok(chunk))) => {
+                    if let Some(ref lim) = cfg.per_download_limiter {
+                        lim.acquire_cancellable(chunk.len() as u64, self.cancel.as_ref())
+                            .await;
+                    }
                     bandwidth_limiter::throttle(chunk.len(), self.cancel.as_ref()).await;
                     file.write_all(&chunk).await?;
                     downloaded += chunk.len() as u64;
@@ -433,7 +1458,7 @@ impl HttpFetcher {
                                 instant
                             };
                             anchor_bytes = downloaded;
-                            anchor_time = std::time::Instant::now();
+                            anchor_time = Instant::now();
                         }
                         let speed = (speed_ema > 0.0).then_some(speed_ema);
                         let (pct, eta) = match total.filter(|t| *t > 0) {
@@ -460,25 +1485,42 @@ impl HttpFetcher {
                                 eta,
                             ))
                             .await;
-                        last_emit = std::time::Instant::now();
+                        last_emit = Instant::now();
                     }
                 }
-                Ok(Some(Err(e))) => return Err(anyhow!("stream error: {}", e)),
+                Ok(Some(Err(e))) => {
+                    let _ = file.flush().await;
+                    return Err(anyhow!("stream error: {}", e));
+                }
                 Ok(None) => break,
-                Err(_) => {
-                    return Err(anyhow!(
-                        "read timed out after {:?}",
-                        self.config.read_timeout
-                    ))
+                Err(e) => {
+                    let _ = file.flush().await;
+                    return Err(e);
                 }
             }
         }
 
         file.flush().await?;
         drop(file);
+
+        if !kept_early {
+            if let Some(expected) = total {
+                if expected > 0 && downloaded < expected {
+                    return Err(anyhow!(
+                        "incomplete stream: {} of {} bytes",
+                        downloaded,
+                        expected
+                    ));
+                }
+            }
+        }
+
         tokio::fs::rename(part_path, &self.output_path).await?;
+        if cfg.use_sidecar_resume {
+            let _ = tokio::fs::remove_file(resume_path).await;
+        }
         if self.preserve_last_modified {
-            if let Some(lm) = resp_lm.as_deref().or(last_modified) {
+            if let Some(lm) = validators.last_modified.as_deref() {
                 apply_last_modified(&self.output_path, lm);
             }
         }
@@ -489,24 +1531,20 @@ impl HttpFetcher {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn download_chunked(
+    async fn run_chunked_planner(
         &self,
         effective_url: &str,
         part_path: &Path,
         total: u64,
-        seg_specs: Vec<ResumeSegment>,
+        planner: SegmentPlanner,
+        initial_conn0: Option<InitialConnection0>,
+        validators: Validators,
         resume_path: &Path,
-        url_hash: &str,
+        url_hash_val: &str,
+        cfg: &HttpFetcherConfig,
         progress_tx: &mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<()> {
-        let segments: Arc<Mutex<Vec<Arc<Segment>>>> = Arc::new(Mutex::new(
-            seg_specs
-                .into_iter()
-                .enumerate()
-                .map(|(i, s)| Arc::new(Segment::new(i, s.begin, s.end, s.downloaded)))
-                .collect(),
-        ));
-
+        let planner = Arc::new(StdMutex::new(planner));
         let shared_file = Arc::new(
             std::fs::OpenOptions::new()
                 .read(true)
@@ -515,50 +1553,45 @@ impl HttpFetcher {
         );
 
         let cancel = self.cancel.clone().unwrap_or_default().child_token();
-        let progress_done = Arc::new(AtomicU64::new(0));
-        for seg in segments.lock().await.iter() {
-            progress_done.fetch_add(seg.downloaded.load(Ordering::Relaxed), Ordering::Relaxed);
-        }
+        let speed_tracker = Arc::new(SpeedTracker::new());
+        let in_flight_global = Arc::new(AtomicU64::new(0));
+        let hold_budget = hold_budget_bytes();
 
         let progress_pump = {
-            let segments = segments.clone();
+            let planner = Arc::clone(&planner);
             let progress_tx = progress_tx.clone();
             let cancel = cancel.clone();
             tokio::spawn(async move {
-                let mut last_emit = std::time::Instant::now() - Duration::from_secs(1);
+                let mut last_emit = Instant::now() - Duration::from_secs(1);
                 let mut anchor_bytes = 0u64;
-                let mut anchor_time = std::time::Instant::now();
+                let mut anchor_time = Instant::now();
                 let mut speed_ema: f64 = 0.0;
                 let mut anchor_init = false;
                 loop {
                     if cancel.is_cancelled() {
                         break;
                     }
-                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                     let (dl, seg_progress): (u64, Vec<SegmentProgress>) = {
-                        let segs = segments.lock().await;
-                        let mut sum = 0u64;
-                        let mut spans = Vec::with_capacity(segs.len());
-                        for s in segs.iter() {
-                            let d = s.downloaded.load(Ordering::Relaxed);
-                            let end = s.end_ceiling.load(Ordering::Relaxed);
-                            sum += d;
+                        let p = planner.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut spans = Vec::with_capacity(p.segments().len());
+                        for s in p.segments() {
                             spans.push(SegmentProgress {
-                                begin: s.begin,
-                                downloaded: d,
-                                end,
+                                begin: s.start,
+                                downloaded: s.cursor.saturating_sub(s.start),
+                                end: s.end.saturating_sub(1),
                             });
                         }
-                        (sum, spans)
+                        (p.downloaded(), spans)
                     };
                     if !anchor_init {
                         anchor_bytes = dl;
-                        anchor_time = std::time::Instant::now();
+                        anchor_time = Instant::now();
                         anchor_init = true;
                     }
                     if last_emit.elapsed() >= Duration::from_millis(200) {
                         let elapsed = anchor_time.elapsed().as_secs_f64();
-                        if elapsed >= 0.4 {
+                        if elapsed >= 0.35 {
                             let instant = (dl.saturating_sub(anchor_bytes)) as f64 / elapsed;
                             speed_ema = if speed_ema > 0.0 {
                                 speed_ema * 0.6 + instant * 0.4
@@ -566,7 +1599,7 @@ impl HttpFetcher {
                                 instant
                             };
                             anchor_bytes = dl;
-                            anchor_time = std::time::Instant::now();
+                            anchor_time = Instant::now();
                         }
                         let speed = (speed_ema > 0.0).then_some(speed_ema);
                         let pct = ((dl as f64 / total as f64) * 100.0).min(99.9);
@@ -577,30 +1610,38 @@ impl HttpFetcher {
                             ProgressUpdate::rich(pct, Some(dl), Some(total), speed, eta);
                         update.segments = Some(seg_progress);
                         let _ = progress_tx.send(update).await;
-                        last_emit = std::time::Instant::now();
+                        last_emit = Instant::now();
                     }
                 }
             })
         };
 
-        let resume_pump = if self.config.use_sidecar_resume {
-            let segments = segments.clone();
+        let resume_pump = if cfg.use_sidecar_resume {
+            let planner = Arc::clone(&planner);
             let resume_path = resume_path.to_path_buf();
-            let url_hash = url_hash.to_string();
+            let url_hash_s = url_hash_val.to_string();
+            let final_url_s = effective_url.to_string();
+            let validators = validators.clone();
             let cancel = cancel.clone();
-            let interval = self.config.resume_save_interval;
+            let interval = cfg.resume_save_interval;
             Some(tokio::spawn(async move {
                 loop {
                     if cancel.is_cancelled() {
                         break;
                     }
                     tokio::time::sleep(interval).await;
-                    let snapshot = snapshot_segments(&segments).await;
+                    let saved = {
+                        let p = planner.lock().unwrap_or_else(|e| e.into_inner());
+                        saved_to_resume_segments(&p.save())
+                    };
                     let state = ResumeState {
                         r#type: "http_segmented".to_string(),
-                        url_hash: url_hash.clone(),
+                        url_hash: url_hash_s.clone(),
                         total_bytes: total,
-                        segments: snapshot,
+                        segments: saved,
+                        etag: validators.etag.clone(),
+                        last_modified: validators.last_modified.clone(),
+                        final_url: Some(final_url_s.clone()),
                     };
                     if let Err(e) = save_resume_state(&resume_path, &state).await {
                         tracing::trace!("[http_fetcher] resume save failed: {}", e);
@@ -611,30 +1652,47 @@ impl HttpFetcher {
             None
         };
 
-        let worker_count = self.config.concurrent_segments.max(1);
-        let mut tasks = Vec::with_capacity(worker_count);
-        let url = Arc::new(effective_url.to_string());
-        let headers = self.headers.clone();
-        let mut effective_cfg = self.config.clone();
+        let worker_count = compute_initial_workers(total, cfg, effective_url) as usize;
+        let url_arc = Arc::new(effective_url.to_string());
+        let parsed_url = url::Url::parse(effective_url).ok();
+        let host_key = parsed_url
+            .as_ref()
+            .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+            .unwrap_or_default();
+        let server_key = parsed_url
+            .as_ref()
+            .map(server_of)
+            .unwrap_or_else(|| host_key.clone());
+
+        let mut effective_cfg = cfg.clone();
         if !cfg!(test) {
             effective_cfg.write_buffer_bytes =
                 crate::core::hardware_profile::write_buffer_bytes_for_path(part_path);
         }
-        for _ in 0..worker_count {
-            let segments = segments.clone();
-            let cancel = cancel.clone();
-            let pause_flag = self.pause_flag.clone();
-            let client = self.client.clone();
-            let url = url.clone();
-            let headers = headers.clone();
-            let file = shared_file.clone();
-            let cfg = effective_cfg.clone();
-            tasks.push(tokio::spawn(async move {
-                worker_loop(
-                    client, url, headers, file, segments, cancel, pause_flag, cfg,
-                )
-                .await
-            }));
+
+        let mut conn0_slot = initial_conn0;
+        let mut tasks = Vec::with_capacity(worker_count);
+        for idx in 0..worker_count {
+            let worker_id = idx as WorkerId;
+            let ctx = WorkerCtx {
+                worker_id,
+                client: self.client.clone(),
+                url: Arc::clone(&url_arc),
+                host_key: host_key.clone(),
+                server_key: server_key.clone(),
+                headers: self.headers.clone(),
+                shared_file: Arc::clone(&shared_file),
+                planner: Arc::clone(&planner),
+                validators: validators.clone(),
+                cancel: cancel.clone(),
+                pause_flag: self.pause_flag.clone(),
+                cfg: effective_cfg.clone(),
+                speed: Arc::clone(&speed_tracker),
+                in_flight_global: Arc::clone(&in_flight_global),
+                hold_budget,
+                initial_conn0: if idx == 0 { conn0_slot.take() } else { None },
+            };
+            tasks.push(tokio::spawn(async move { chunked_worker_loop(ctx).await }));
         }
 
         let mut first_err: Option<anyhow::Error> = None;
@@ -662,16 +1720,23 @@ impl HttpFetcher {
         }
         let _ = progress_pump.await;
 
-        let _ = shared_file.sync_data();
+        let sync_file = Arc::clone(&shared_file);
+        let _ = crate::core::blocking::spawn_blocking(move || sync_file.sync_data()).await;
 
         if self.is_paused() || first_err.as_ref().is_some_and(is_paused_error) {
-            if self.config.use_sidecar_resume {
-                let snapshot = snapshot_segments(&segments).await;
+            if cfg.use_sidecar_resume {
+                let saved = {
+                    let p = planner.lock().unwrap_or_else(|e| e.into_inner());
+                    saved_to_resume_segments(&p.save())
+                };
                 let state = ResumeState {
                     r#type: "http_segmented".to_string(),
-                    url_hash: url_hash.to_string(),
+                    url_hash: url_hash_val.to_string(),
                     total_bytes: total,
-                    segments: snapshot,
+                    segments: saved,
+                    etag: validators.etag.clone(),
+                    last_modified: validators.last_modified.clone(),
+                    final_url: Some(effective_url.to_string()),
                 };
                 let _ = save_resume_state(resume_path, &state).await;
             }
@@ -682,11 +1747,11 @@ impl HttpFetcher {
             return Err(e);
         }
 
-        let segs = segments.lock().await;
-        let all_done = segs
-            .iter()
-            .all(|s| s.state.load(Ordering::Relaxed) == SEG_DONE);
-        if !all_done {
+        let complete = planner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_complete();
+        if !complete {
             return Err(anyhow!("not all segments completed"));
         }
         let actual = tokio::fs::metadata(part_path).await?.len();
@@ -702,13 +1767,929 @@ impl HttpFetcher {
     }
 }
 
-async fn snapshot_segments(segments: &Arc<Mutex<Vec<Arc<Segment>>>>) -> Vec<ResumeSegment> {
-    let segs = segments.lock().await;
+struct InitialConnection0 {
+    resp: reqwest::Response,
+    is_open_ended_get: bool,
+}
+
+struct WorkerCtx {
+    worker_id: WorkerId,
+    client: reqwest::Client,
+    url: Arc<String>,
+    host_key: String,
+    server_key: String,
+    headers: Option<reqwest::header::HeaderMap>,
+    shared_file: Arc<std::fs::File>,
+    planner: Arc<StdMutex<SegmentPlanner>>,
+    validators: Validators,
+    cancel: CancellationToken,
+    pause_flag: Option<Arc<AtomicBool>>,
+    cfg: HttpFetcherConfig,
+    speed: Arc<SpeedTracker>,
+    in_flight_global: Arc<AtomicU64>,
+    hold_budget: u64,
+    initial_conn0: Option<InitialConnection0>,
+}
+
+fn compute_initial_workers(total: u64, cfg: &HttpFetcherConfig, url: &str) -> u32 {
+    let mut cap = cfg.concurrent_segments.clamp(1, 32) as u32;
+    if let Some(ref limits) = cfg.host_limits {
+        if let Ok(u) = url::Url::parse(url) {
+            if let Some(h) = u.host_str() {
+                if let Some(learned) = limits.cap(&h.to_ascii_lowercase()) {
+                    cap = cap.min(learned.max(1));
+                }
+            }
+        }
+    }
+    let by_size = (total / INITIAL_PIECE_BYTES).max(1).min(u32::MAX as u64) as u32;
+    cap.min(by_size).max(1)
+}
+
+enum SegmentOutcome {
+    Finished(u64),
+    Lost,
+    Reconnect,
+    Retire,
+    FileChanged,
+    NoRangesSingle,
+    Busy(u16, Option<Duration>),
+    Retryable(anyhow::Error),
+    Fatal(anyhow::Error),
+}
+
+async fn chunked_worker_loop(mut ctx: WorkerCtx) -> anyhow::Result<()> {
+    let mut writer = WorkerWriter::new(
+        Arc::clone(&ctx.shared_file),
+        Arc::clone(&ctx.in_flight_global),
+        ctx.hold_budget,
+        ctx.cfg.write_buffer_bytes,
+    );
+    let mut after: Option<u64> = None;
+    let mut consecutive_failures: u32 = 0;
+    let mut sheds: u32 = 0;
+    let mut busy_tries: u32 = 0;
+    let mut busy_alone_since: Option<Instant> = None;
+
+    if let Some(init0) = ctx.initial_conn0.take() {
+        let end = {
+            ctx.planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .end_of(ctx.worker_id)
+                .unwrap_or(0)
+        };
+        let outcome = stream_into_planner(
+            &ctx,
+            &mut writer,
+            init0.resp,
+            0,
+            end,
+            0,
+            init0.is_open_ended_get,
+            &mut sheds,
+        )
+        .await;
+        match outcome {
+            SegmentOutcome::Finished(done_end) => {
+                after = Some(done_end);
+                consecutive_failures = 0;
+            }
+            SegmentOutcome::Lost | SegmentOutcome::Reconnect => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+            }
+            SegmentOutcome::Retire => return Ok(()),
+            SegmentOutcome::FileChanged => return Err(FileChanged.into()),
+            SegmentOutcome::Fatal(e) => return Err(e),
+            SegmentOutcome::Retryable(_)
+            | SegmentOutcome::Busy(..)
+            | SegmentOutcome::NoRangesSingle => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                consecutive_failures += 1;
+            }
+        }
+    }
+
+    loop {
+        if ctx
+            .pause_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+        {
+            let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+            ctx.planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .release(ctx.worker_id);
+            return Err(DownloadPaused.into());
+        }
+        if ctx.cancel.is_cancelled() {
+            ctx.planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .release(ctx.worker_id);
+            return Ok(());
+        }
+
+        if let Some(ref limits) = ctx.cfg.host_limits {
+            if let Some(cap) = limits.cap(&ctx.host_key) {
+                if ctx.worker_id >= cap {
+                    ctx.planner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .release(ctx.worker_id);
+                    return Ok(());
+                }
+            }
+        }
+
+        let assignment = {
+            let mut p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref seq) = ctx.cfg.sequential_flag {
+                let want_seq = seq.load(Ordering::Relaxed);
+                if want_seq != p.is_sequential() {
+                    p.set_sequential(want_seq);
+                }
+            }
+            if p.is_complete() {
+                return Ok(());
+            }
+            p.assign(ctx.worker_id, after)
+                .or_else(|| p.take_stalled(ctx.worker_id))
+        };
+
+        let Some(assignment) = assignment else {
+            let active = {
+                let p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                if p.is_complete() {
+                    return Ok(());
+                }
+                p.active_workers()
+            };
+            if active == 0 {
+                return Ok(());
+            }
+            tokio::select! {
+                () = ctx.cancel.cancelled() => return Ok(()),
+                () = tokio::time::sleep(IDLE_LOOK) => continue,
+            }
+        };
+
+        let cap = ctx
+            .cfg
+            .request_cap
+            .filter(|c| *c > 0 && ctx.cfg.post_body.is_none());
+        let overlap = if assignment.written > 0 && ctx.cfg.verify_overlap > 0 {
+            assignment.written.min(ctx.cfg.verify_overlap)
+        } else {
+            0
+        };
+        let req_start = assignment.from - overlap;
+        let req_end_excl = match cap {
+            Some(c) => (assignment.from.saturating_add(c)).min(assignment.to),
+            None => assignment.to,
+        };
+        if req_end_excl <= assignment.from {
+            after = Some(assignment.to);
+            continue;
+        }
+        let req_end_incl = req_end_excl - 1;
+
+        let outcome = fetch_and_stream_range(
+            &ctx,
+            &mut writer,
+            assignment.from,
+            req_start,
+            req_end_incl,
+            req_end_excl,
+            assignment.to,
+            overlap,
+            &mut sheds,
+        )
+        .await;
+
+        match outcome {
+            SegmentOutcome::Finished(done_end) => {
+                after = Some(done_end);
+                consecutive_failures = 0;
+                busy_tries = 0;
+                busy_alone_since = None;
+            }
+            SegmentOutcome::Lost => {
+                after = None;
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+            }
+            SegmentOutcome::Reconnect => {
+                after = None;
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+            }
+            SegmentOutcome::NoRangesSingle => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                return Ok(());
+            }
+            SegmentOutcome::Retire => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                return Ok(());
+            }
+            SegmentOutcome::FileChanged => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                return Err(FileChanged.into());
+            }
+            SegmentOutcome::Fatal(e) => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                return Err(e);
+            }
+            SegmentOutcome::Busy(status, retry_after) => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                let working = ctx
+                    .planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .receiving_workers() as u32;
+                if working > 0 {
+                    if let Some(ref limits) = ctx.cfg.host_limits {
+                        if let Some(cap) = limits.refused(&ctx.host_key, working) {
+                            if ctx.worker_id >= cap {
+                                tracing::debug!(
+                                    "[http_fetcher] host {} learned cap={}; retiring worker {}",
+                                    ctx.host_key,
+                                    cap,
+                                    ctx.worker_id
+                                );
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                let ours = own_open(&ctx.server_key);
+                if ours > 0 {
+                    busy_alone_since = None;
+                    busy_tries += 1;
+                    let wait = retry_after
+                        .map(|d| d.min(RETRY_AFTER_MAX).max(ctx.cfg.retry_backoff))
+                        .unwrap_or_else(|| busy_backoff(ctx.cfg.retry_backoff, busy_tries));
+                    tokio::select! {
+                        () = ctx.cancel.cancelled() => return Ok(()),
+                        ended = own_connection_ends(&ctx.server_key, wait) => {
+                            if ended {
+                                tokio::time::sleep(ctx.cfg.retry_backoff / 4).await;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if busy_alone_since.get_or_insert_with(Instant::now).elapsed() >= BUSY_GIVE_UP
+                    || busy_tries >= ctx.cfg.max_retries_per_segment
+                {
+                    let active = ctx
+                        .planner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .active_workers();
+                    if active > 0 {
+                        return Ok(());
+                    }
+                    return Err(anyhow!("HTTP {} server busy", status));
+                }
+                busy_tries += 1;
+                let wait = retry_after
+                    .map(|d| d.min(RETRY_AFTER_MAX).max(ctx.cfg.retry_backoff))
+                    .unwrap_or_else(|| busy_backoff(ctx.cfg.retry_backoff, busy_tries));
+                tokio::select! {
+                    () = ctx.cancel.cancelled() => return Ok(()),
+                    () = tokio::time::sleep(wait) => {}
+                }
+            }
+            SegmentOutcome::Retryable(err) => {
+                ctx.planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .release(ctx.worker_id);
+                if ctx
+                    .pause_flag
+                    .as_ref()
+                    .is_some_and(|f| f.load(Ordering::Relaxed))
+                {
+                    return Err(DownloadPaused.into());
+                }
+                if ctx.cancel.is_cancelled() {
+                    return Ok(());
+                }
+                consecutive_failures += 1;
+                let working = ctx
+                    .planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .receiving_workers() as u32;
+                if consecutive_failures > ctx.cfg.max_retries_per_segment {
+                    if working > 0 {
+                        if let Some(ref limits) = ctx.cfg.host_limits {
+                            limits.refused(&ctx.host_key, working);
+                        }
+                        tracing::debug!(
+                            "[http_fetcher] worker {} retiring after retries while {} workers active",
+                            ctx.worker_id,
+                            working
+                        );
+                        return Ok(());
+                    }
+                    return Err(err);
+                }
+                if consecutive_failures > 1 {
+                    let mult = 1u32 << (consecutive_failures - 2).min(5);
+                    let delay = ctx
+                        .cfg
+                        .retry_backoff
+                        .saturating_mul(mult)
+                        .min(Duration::from_secs(30));
+                    tokio::select! {
+                        () = ctx.cancel.cancelled() => return Ok(()),
+                        () = tokio::time::sleep(delay) => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn fetch_and_stream_range(
+    ctx: &WorkerCtx,
+    writer: &mut WorkerWriter,
+    from: u64,
+    req_start: u64,
+    req_end_incl: u64,
+    req_end_excl: u64,
+    seg_end: u64,
+    overlap: u64,
+    sheds: &mut u32,
+) -> SegmentOutcome {
+    let mut req = if let Some(ref body) = ctx.cfg.post_body {
+        let mut r = ctx.client.post(ctx.url.as_str()).body(body.clone());
+        if let Some(ref ct) = ctx.cfg.post_type {
+            r = r.header(reqwest::header::CONTENT_TYPE, ct);
+        }
+        r
+    } else {
+        ctx.client.get(ctx.url.as_str())
+    };
+    if let Some(ref h) = ctx.headers {
+        req = req.headers(headers_without_range(h));
+    }
+    req = req
+        .header(
+            reqwest::header::RANGE,
+            format!("bytes={}-{}", req_start, req_end_incl),
+        )
+        .header(reqwest::header::ACCEPT_ENCODING, "identity");
+    if let Some(ir) = ctx.validators.if_range(ctx.cfg.ignore_mtime) {
+        req = req.header(reqwest::header::IF_RANGE, ir);
+    }
+
+    let resp = match tokio::select! {
+        () = ctx.cancel.cancelled() => return SegmentOutcome::Retire,
+        r = tokio::time::timeout(ctx.cfg.connect_timeout, req.send()) => r,
+    } {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => {
+            if e.is_connect() {
+                let working = ctx
+                    .planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .receiving_workers() as u32;
+                if working > 0 {
+                    if let Some(ref limits) = ctx.cfg.host_limits {
+                        if let Some(cap) = limits.refused(&ctx.host_key, working) {
+                            if ctx.worker_id >= cap {
+                                return SegmentOutcome::Retire;
+                            }
+                        }
+                    }
+                }
+            }
+            return SegmentOutcome::Retryable(anyhow!("request error: {}", e));
+        }
+        Err(_) => return SegmentOutcome::Retryable(anyhow!("connect timeout")),
+    };
+
+    if resp.headers().contains_key("cf-mitigated") {
+        return SegmentOutcome::Fatal(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
+    }
+
+    let status = resp.status();
+    if is_busy_status(status) {
+        let ra = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_retry_after_duration);
+        return SegmentOutcome::Busy(status.as_u16(), ra);
+    }
+
+    if status != reqwest::StatusCode::PARTIAL_CONTENT {
+        if status.is_success() {
+            if overlap > 0 || ctx.validators.if_range(ctx.cfg.ignore_mtime).is_some() {
+                let single_ok = ctx
+                    .planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .make_single(0);
+                if single_ok && ctx.worker_id != 0 {
+                    return SegmentOutcome::NoRangesSingle;
+                }
+                return SegmentOutcome::FileChanged;
+            }
+            let single_ok = ctx
+                .planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .make_single(0);
+            if single_ok && ctx.worker_id != 0 {
+                return SegmentOutcome::NoRangesSingle;
+            }
+            return SegmentOutcome::Fatal(anyhow!("server did not honor Range (HTTP 200)"));
+        }
+        if status.as_u16() == 403 {
+            let working = ctx
+                .planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .receiving_workers() as u32;
+            if working > 0 {
+                if let Some(ref limits) = ctx.cfg.host_limits {
+                    if let Some(cap) = limits.refused(&ctx.host_key, working) {
+                        if ctx.worker_id >= cap {
+                            return SegmentOutcome::Retire;
+                        }
+                    }
+                }
+                return SegmentOutcome::Busy(403, None);
+            }
+        }
+        let err = anyhow!("HTTP {}", status);
+        if is_fatal(&err) {
+            return SegmentOutcome::Fatal(err);
+        }
+        return SegmentOutcome::Retryable(err);
+    }
+
+    if let Some(start) = content_range_start(resp.headers()) {
+        if start != req_start {
+            return SegmentOutcome::Fatal(anyhow!(
+                "server answered range at byte {} but {} was requested",
+                start,
+                req_start
+            ));
+        }
+    }
+
+    if let Some(ct) = resp.headers().get(reqwest::header::CONTENT_TYPE) {
+        if let Ok(s) = ct.to_str() {
+            if s.contains("text/html") {
+                return SegmentOutcome::Fatal(anyhow!("server returned HTML instead of media"));
+            }
+        }
+    }
+
+    let _ = seg_end;
+    stream_into_planner(ctx, writer, resp, from, req_end_excl, overlap, false, sheds).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stream_into_planner(
+    ctx: &WorkerCtx,
+    writer: &mut WorkerWriter,
+    resp: reqwest::Response,
+    mut pos: u64,
+    mut req_limit: u64,
+    overlap: u64,
+    is_open_ended_get: bool,
+    sheds: &mut u32,
+) -> SegmentOutcome {
+    let _own_guard = OwnConnection::open(&ctx.server_key);
+    let mut stream = resp.bytes_stream();
+    let mut overlap_rem = overlap as usize;
+    let mut overlap_buf = if overlap_rem > 0 {
+        Vec::with_capacity(overlap_rem)
+    } else {
+        Vec::new()
+    };
+    let overlap_disk_offset = pos.saturating_sub(overlap);
+
+    let resp_started = Instant::now();
+    let mut resp_bytes: u64 = 0;
+    let mut last_flush = Instant::now();
+    let mut silent_for = Duration::ZERO;
+    let mut last_working_note: u32 = 0;
+
+    loop {
+        if ctx
+            .pause_flag
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+        {
+            let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+            return SegmentOutcome::Fatal(DownloadPaused.into());
+        }
+        if ctx.cancel.is_cancelled() {
+            return SegmentOutcome::Retire;
+        }
+
+        let current_end = {
+            ctx.planner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .end_of(ctx.worker_id)
+        };
+        let Some(mut seg_end) = current_end else {
+            let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+            return SegmentOutcome::Lost;
+        };
+
+        if pos >= seg_end {
+            if is_open_ended_get {
+                let absorbed = {
+                    let mut p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                    let can_absorb = p
+                        .segments()
+                        .iter()
+                        .position(|s| s.worker == Some(ctx.worker_id))
+                        .is_some_and(|i| {
+                            p.segments().get(i + 1).is_some_and(|next| {
+                                next.reserved == next.start
+                                    && (next.worker.is_none()
+                                        || (!next.receiving
+                                            && next
+                                                .given_at
+                                                .is_some_and(|t| t.elapsed() >= PREEMPT_MIN)))
+                            })
+                        });
+                    if can_absorb && p.absorb_next(ctx.worker_id) {
+                        seg_end = p.end_of(ctx.worker_id).unwrap_or(seg_end);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if absorbed {
+                    req_limit = seg_end;
+                }
+            }
+            if pos >= seg_end {
+                match writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await {
+                    Ok(Some(done_end)) => return SegmentOutcome::Finished(done_end),
+                    Ok(None) => return SegmentOutcome::Finished(seg_end),
+                    Err(e) => return SegmentOutcome::Fatal(e),
+                }
+            }
+        }
+
+        if pos >= req_limit {
+            match writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await {
+                Ok(Some(done_end)) => return SegmentOutcome::Finished(done_end),
+                Ok(None) => return SegmentOutcome::Reconnect,
+                Err(e) => return SegmentOutcome::Fatal(e),
+            }
+        }
+
+        let step = ctx.cfg.read_timeout.min(LOOK_UP_EVERY);
+        let item = tokio::select! {
+            () = ctx.cancel.cancelled() => return SegmentOutcome::Retire,
+            r = tokio::time::timeout(step, stream.next()) => r,
+        };
+
+        match item {
+            Ok(Some(Ok(chunk))) => {
+                silent_for = Duration::ZERO;
+                if chunk.is_empty() {
+                    continue;
+                }
+                let mut slice: &[u8] = &chunk;
+                if overlap_rem > 0 {
+                    let take = slice.len().min(overlap_rem);
+                    overlap_buf.extend_from_slice(&slice[..take]);
+                    overlap_rem -= take;
+                    slice = &slice[take..];
+                    if overlap_rem == 0 {
+                        let file_c = Arc::clone(&ctx.shared_file);
+                        let expected_len = overlap_buf.len();
+                        let disk_bytes = crate::core::blocking::spawn_blocking(move || {
+                            pread_exact(&file_c, overlap_disk_offset, expected_len)
+                        })
+                        .await;
+                        match disk_bytes {
+                            Ok(Ok(on_disk)) if on_disk == overlap_buf => {}
+                            Ok(Ok(_)) => return SegmentOutcome::FileChanged,
+                            Ok(Err(e)) => {
+                                return SegmentOutcome::Fatal(anyhow!("overlap read failed: {}", e))
+                            }
+                            Err(e) => {
+                                return SegmentOutcome::Fatal(anyhow!("overlap task failed: {}", e))
+                            }
+                        }
+                    }
+                    if slice.is_empty() {
+                        continue;
+                    }
+                }
+
+                let cap_left = if is_open_ended_get {
+                    u64::MAX
+                } else {
+                    req_limit.saturating_sub(pos)
+                };
+                let want = (slice.len() as u64).min(cap_left);
+                if want == 0 {
+                    continue;
+                }
+
+                let (granted, receiving_now) = {
+                    let mut p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                    let g = p.claim(ctx.worker_id, pos, want);
+                    (g, p.receiving_workers() as u32)
+                };
+                let take = match granted {
+                    Claim::Lost => {
+                        let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+                        return SegmentOutcome::Lost;
+                    }
+                    Claim::Granted(0) => {
+                        if is_open_ended_get {
+                            let absorbed = {
+                                let mut p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                                let can_absorb = p
+                                    .segments()
+                                    .iter()
+                                    .position(|s| s.worker == Some(ctx.worker_id))
+                                    .is_some_and(|i| {
+                                        p.segments().get(i + 1).is_some_and(|next| {
+                                            next.reserved == next.start
+                                                && (next.worker.is_none()
+                                                    || (!next.receiving
+                                                        && next.given_at.is_some_and(|t| {
+                                                            t.elapsed() >= PREEMPT_MIN
+                                                        })))
+                                        })
+                                    });
+                                can_absorb && p.absorb_next(ctx.worker_id)
+                            };
+                            if absorbed {
+                                continue;
+                            }
+                        }
+                        match writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await {
+                            Ok(Some(done_end)) => return SegmentOutcome::Finished(done_end),
+                            Ok(None) => return SegmentOutcome::Finished(pos),
+                            Err(e) => return SegmentOutcome::Fatal(e),
+                        }
+                    }
+                    Claim::Granted(n) => n as usize,
+                };
+
+                if receiving_now > last_working_note {
+                    last_working_note = receiving_now;
+                    if let Some(ref limits) = ctx.cfg.host_limits {
+                        limits.working(&ctx.host_key, receiving_now);
+                    }
+                }
+
+                if let Some(ref lim) = ctx.cfg.per_download_limiter {
+                    lim.acquire_cancellable(take as u64, Some(&ctx.cancel))
+                        .await;
+                }
+                bandwidth_limiter::throttle(take, Some(&ctx.cancel)).await;
+
+                let write_res = writer
+                    .push(pos, &slice[..take], &ctx.planner, ctx.worker_id, &ctx.speed)
+                    .await;
+                let done_end = match write_res {
+                    Ok(d) => d,
+                    Err(e) => return SegmentOutcome::Fatal(e),
+                };
+                pos += take as u64;
+                resp_bytes += take as u64;
+                ctx.speed.note_bytes(take as u64);
+
+                let elapsed = resp_started.elapsed();
+                if elapsed >= BEST_AFTER && resp_bytes >= BEST_MIN_BYTES {
+                    let conn_bps = (resp_bytes as f64 / elapsed.as_secs_f64()) as u64;
+                    ctx.speed.note_conn_speed(conn_bps);
+                }
+
+                if let Some(d) = done_end {
+                    return SegmentOutcome::Finished(d);
+                }
+
+                if last_flush.elapsed() >= FLUSH_EVERY && writer.has_buffered() {
+                    if let Ok(Some(d)) = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await
+                    {
+                        return SegmentOutcome::Finished(d);
+                    }
+                    last_flush = Instant::now();
+                }
+
+                if ctx.cfg.shed_slow
+                    && *sheds < MAX_SHEDS_PER_WORKER
+                    && elapsed >= SHED_GRACE
+                    && resp_bytes > 0
+                {
+                    let (receiving, room) = {
+                        let p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                        (
+                            p.receiving_workers(),
+                            p.room(ctx.worker_id, pos).unwrap_or(0),
+                        )
+                    };
+                    if receiving >= 2 {
+                        if let Some(bar) = ctx.speed.shed_bar(receiving) {
+                            let my_bps = resp_bytes as f64 / elapsed.as_secs_f64();
+                            if my_bps < bar
+                                && my_bps > 0.0
+                                && (room as f64 / my_bps) > SHED_LEFT_SECS
+                            {
+                                *sheds += 1;
+                                tracing::debug!(
+                                    "[http_fetcher] shedding slow worker {} ({:.0} B/s < {:.0} B/s)",
+                                    ctx.worker_id,
+                                    my_bps,
+                                    bar
+                                );
+                                let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+                                return SegmentOutcome::Reconnect;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Some(Err(e))) => {
+                let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+                return SegmentOutcome::Retryable(anyhow!("stream error: {}", e));
+            }
+            Ok(None) => match writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await {
+                Ok(Some(done_end)) => return SegmentOutcome::Finished(done_end),
+                Ok(None) => {
+                    let done = {
+                        let p = ctx.planner.lock().unwrap_or_else(|e| e.into_inner());
+                        p.end_of(ctx.worker_id).is_none_or(|e| pos >= e)
+                    };
+                    if done {
+                        return SegmentOutcome::Finished(pos);
+                    }
+                    if !is_open_ended_get && pos >= req_limit {
+                        return SegmentOutcome::Reconnect;
+                    }
+                    return SegmentOutcome::Retryable(anyhow!(
+                        "incomplete segment: stream ended at {}",
+                        pos
+                    ));
+                }
+                Err(e) => return SegmentOutcome::Fatal(e),
+            },
+            Err(_) => {
+                silent_for += step;
+                if last_flush.elapsed() >= FLUSH_EVERY && writer.has_buffered() {
+                    if let Ok(Some(d)) = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await
+                    {
+                        return SegmentOutcome::Finished(d);
+                    }
+                    last_flush = Instant::now();
+                }
+                let is_stalled = ctx
+                    .planner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stalled(ctx.worker_id);
+                if is_stalled {
+                    tracing::debug!(
+                        "[http_fetcher] worker {} stalled after {:?}; reconnecting",
+                        ctx.worker_id,
+                        silent_for
+                    );
+                    let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+                    return SegmentOutcome::Reconnect;
+                }
+                if silent_for >= ctx.cfg.read_timeout {
+                    let _ = writer.flush(&ctx.planner, ctx.worker_id, &ctx.speed).await;
+                    return SegmentOutcome::Retryable(anyhow!(
+                        "read timed out after {:?}",
+                        ctx.cfg.read_timeout
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn busy_backoff(base: Duration, tries: u32) -> Duration {
+    match tries {
+        0 | 1 => base,
+        2 => base.saturating_mul(2),
+        3 => base.saturating_mul(4),
+        4 => base.saturating_mul(8),
+        5 => base.saturating_mul(15),
+        _ => base.saturating_mul(15).min(Duration::from_secs(30)),
+    }
+}
+
+fn parse_retry_after_duration(raw: &str) -> Option<Duration> {
+    let trimmed = raw.trim();
+    if let Ok(secs) = trimmed.parse::<u64>() {
+        return Some(Duration::from_secs(secs));
+    }
+    let dt = chrono::DateTime::parse_from_rfc2822(trimmed).ok()?;
+    let delta = dt.signed_duration_since(chrono::Utc::now()).num_seconds();
+    Some(Duration::from_secs(delta.max(0) as u64))
+}
+
+fn strong_etag(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let raw = headers.get(reqwest::header::ETAG)?.to_str().ok()?.trim();
+    if raw.is_empty() || raw.starts_with("W/") || raw.starts_with("w/") {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+fn expects_other_file(
+    headers: &reqwest::header::HeaderMap,
+    expected_type: Option<&str>,
+    expected_size: Option<u64>,
+) -> bool {
+    let got_ct = headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_ascii_lowercase());
+    let is_html = got_ct
+        .as_deref()
+        .is_some_and(|ct| ct.starts_with("text/html") || ct.starts_with("application/xhtml"));
+    if !is_html {
+        return false;
+    }
+    if let Some(exp) = expected_type {
+        let lower = exp.to_ascii_lowercase();
+        if !lower.is_empty()
+            && !lower.starts_with("text/html")
+            && !lower.starts_with("application/xhtml")
+        {
+            return true;
+        }
+    }
+    if let Some(exp_size) = expected_size {
+        let got_len = header_content_length(headers).unwrap_or(0);
+        if exp_size > MAX_EXPECTED_HTML_SIZE && got_len < MAX_EXPECTED_HTML_SIZE {
+            return true;
+        }
+    }
+    false
+}
+
+fn resume_segments_to_saved(segs: &[ResumeSegment]) -> Vec<SavedSegment> {
     segs.iter()
+        .map(|s| SavedSegment {
+            start: s.begin,
+            cursor: s
+                .begin
+                .saturating_add(s.downloaded)
+                .min(s.end.saturating_add(1)),
+            end: s.end.saturating_add(1),
+        })
+        .collect()
+}
+
+fn saved_to_resume_segments(segs: &[SavedSegment]) -> Vec<ResumeSegment> {
+    segs.iter()
+        .filter(|s| s.end > s.start)
         .map(|s| ResumeSegment {
-            begin: s.begin,
-            end: s.end_ceiling.load(Ordering::Relaxed),
-            downloaded: s.downloaded.load(Ordering::Relaxed),
+            begin: s.start,
+            end: s.end - 1,
+            downloaded: s.cursor.saturating_sub(s.start),
         })
         .collect()
 }
@@ -738,6 +2719,7 @@ pub struct RemoteProbe {
     pub content_type: Option<String>,
     pub filename: Option<String>,
     pub last_modified: Option<String>,
+    pub etag: Option<String>,
     pub final_url: Option<String>,
     pub method: &'static str,
 }
@@ -898,6 +2880,7 @@ pub async fn probe_remote(
                     .get(reqwest::header::LAST_MODIFIED)
                     .and_then(|v| v.to_str().ok())
                     .map(|s| s.to_string()),
+                etag: strong_etag(h),
                 final_url: Some(final_url),
                 method: "HEAD",
             });
@@ -960,6 +2943,7 @@ async fn send_range_probe(
                 .get(reqwest::header::LAST_MODIFIED)
                 .and_then(|v| v.to_str().ok())
                 .map(|s| s.to_string()),
+            etag: strong_etag(&h),
             final_url: Some(final_url),
             method: "GET range",
         });
@@ -976,6 +2960,7 @@ async fn send_range_probe(
         .get(reqwest::header::LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
+    let etag = strong_etag(&h);
     let probe = if status == reqwest::StatusCode::PARTIAL_CONTENT {
         RemoteProbe {
             content_length: content_range_total(&h),
@@ -983,6 +2968,7 @@ async fn send_range_probe(
             content_type,
             filename,
             last_modified,
+            etag,
             final_url: Some(final_url),
             method: "GET range",
         }
@@ -993,6 +2979,7 @@ async fn send_range_probe(
             content_type,
             filename,
             last_modified,
+            etag,
             final_url: Some(final_url),
             method: "GET range",
         }
@@ -1001,6 +2988,7 @@ async fn send_range_probe(
     Ok(probe)
 }
 
+#[cfg(test)]
 fn plan_segments(total: u64, hint: u64, max_segments: usize) -> Vec<ResumeSegment> {
     if total == 0 {
         return Vec::new();
@@ -1031,459 +3019,21 @@ fn plan_segments(total: u64, hint: u64, max_segments: usize) -> Vec<ResumeSegmen
     segments
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn worker_loop(
-    client: reqwest::Client,
-    url: Arc<String>,
-    headers: Option<reqwest::header::HeaderMap>,
-    shared_file: Arc<std::fs::File>,
-    segments: Arc<Mutex<Vec<Arc<Segment>>>>,
-    cancel: CancellationToken,
-    pause_flag: Option<Arc<AtomicBool>>,
-    cfg: HttpFetcherConfig,
-) -> anyhow::Result<()> {
-    loop {
-        if pause_flag
-            .as_ref()
-            .is_some_and(|f| f.load(Ordering::Relaxed))
-        {
-            return Err(DownloadPaused.into());
-        }
-        if cancel.is_cancelled() {
-            return Ok(());
-        }
-
-        let claimed = claim_pending_or_steal(&segments, &cfg).await;
-        let seg = match claimed {
-            Some(s) => s,
-            None => return Ok(()),
-        };
-
-        let mut attempt: u32 = 0;
-        loop {
-            if pause_flag
-                .as_ref()
-                .is_some_and(|f| f.load(Ordering::Relaxed))
-            {
-                seg.state.store(SEG_PENDING, Ordering::Relaxed);
-                return Err(DownloadPaused.into());
-            }
-            if cancel.is_cancelled() {
-                return Ok(());
-            }
-            match download_segment(
-                &client,
-                &url,
-                headers.as_ref(),
-                &shared_file,
-                &seg,
-                &cancel,
-                pause_flag.as_deref(),
-                &cfg,
-            )
-            .await
-            {
-                Ok(()) => {
-                    seg.state.store(SEG_DONE, Ordering::Relaxed);
-                    break;
-                }
-                Err(e) => {
-                    if is_paused_error(&e)
-                        || pause_flag
-                            .as_ref()
-                            .is_some_and(|f| f.load(Ordering::Relaxed))
-                    {
-                        seg.state.store(SEG_PENDING, Ordering::Relaxed);
-                        return Err(DownloadPaused.into());
-                    }
-                    if cancel.is_cancelled() {
-                        return Ok(());
-                    }
-                    if is_fatal(&e) {
-                        seg.state.store(SEG_FAILED, Ordering::Relaxed);
-                        return Err(e);
-                    }
-                    attempt += 1;
-                    if attempt >= cfg.max_retries_per_segment {
-                        seg.state.store(SEG_FAILED, Ordering::Relaxed);
-                        return Err(e);
-                    }
-                    let delay = cfg.retry_backoff * attempt.min(5);
-                    tracing::warn!(
-                        "[http_fetcher] segment {}: attempt {}/{} failed: {}",
-                        seg.id,
-                        attempt,
-                        cfg.max_retries_per_segment,
-                        e
-                    );
-                    tokio::time::sleep(delay).await;
-                }
-            }
-        }
-    }
-}
-
-async fn claim_pending_or_steal(
-    segments: &Arc<Mutex<Vec<Arc<Segment>>>>,
-    cfg: &HttpFetcherConfig,
-) -> Option<Arc<Segment>> {
-    {
-        let mut segs = segments.lock().await;
-        for s in segs.iter() {
-            if s.state.load(Ordering::Relaxed) == SEG_PENDING {
-                s.state.store(SEG_RUNNING, Ordering::Relaxed);
-                s.last_progress_unix_nanos
-                    .store(now_unix_nanos(), Ordering::Relaxed);
-                s.speed_baseline_unix_nanos
-                    .store(now_unix_nanos(), Ordering::Relaxed);
-                s.speed_baseline_downloaded
-                    .store(s.downloaded.load(Ordering::Relaxed), Ordering::Relaxed);
-                return Some(s.clone());
-            }
-        }
-        if let Some(stolen) = try_steal(&mut segs, cfg) {
-            return Some(stolen);
-        }
-    }
-    None
-}
-
-fn try_steal(segs: &mut Vec<Arc<Segment>>, cfg: &HttpFetcherConfig) -> Option<Arc<Segment>> {
-    let mut victim: Option<Arc<Segment>> = None;
-    let mut victim_score: u64 = 0;
-    for s in segs.iter() {
-        if s.state.load(Ordering::Relaxed) != SEG_RUNNING {
-            continue;
-        }
-        let remain = s.remaining();
-        if remain < cfg.steal_min_chunk_size {
-            continue;
-        }
-        let est = s.estimated_seconds_remaining(true);
-        if est <= cfg.steal_threshold.as_secs() {
-            continue;
-        }
-        if est > victim_score {
-            victim_score = est;
-            victim = Some(s.clone());
-        }
-    }
-    let victim = victim?;
-    let remain = victim.remaining();
-    if remain < cfg.steal_min_chunk_size {
-        return None;
-    }
-    let half = remain / 2;
-    if half < cfg.steal_min_chunk_size {
-        return None;
-    }
-    let old_end = victim.end_ceiling.load(Ordering::Relaxed);
-    let new_begin_for_helper = old_end - half + 1;
-    let new_end_for_victim = new_begin_for_helper - 1;
-    if new_begin_for_helper <= victim.begin + victim.downloaded.load(Ordering::Relaxed) {
-        return None;
-    }
-    victim
-        .end_ceiling
-        .store(new_end_for_victim, Ordering::Relaxed);
-
-    let next_id = segs.iter().map(|s| s.id).max().unwrap_or(0) + 1;
-    let helper = Arc::new(Segment::new(next_id, new_begin_for_helper, old_end, 0));
-    helper.state.store(SEG_RUNNING, Ordering::Relaxed);
-    helper
-        .last_progress_unix_nanos
-        .store(now_unix_nanos(), Ordering::Relaxed);
-    helper
-        .speed_baseline_unix_nanos
-        .store(now_unix_nanos(), Ordering::Relaxed);
-    segs.push(helper.clone());
-    tracing::debug!(
-        "[http_fetcher] stole {} bytes from segment {} → helper segment {}",
-        half,
-        victim.id,
-        helper.id
-    );
-    Some(helper)
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn download_segment(
-    client: &reqwest::Client,
-    url: &str,
-    headers: Option<&reqwest::header::HeaderMap>,
-    shared_file: &Arc<std::fs::File>,
-    seg: &Arc<Segment>,
-    cancel: &CancellationToken,
-    pause_flag: Option<&AtomicBool>,
-    cfg: &HttpFetcherConfig,
-) -> anyhow::Result<()> {
-    let begin = seg.begin;
-    let end = seg.end_ceiling.load(Ordering::Relaxed);
-    let already = seg.downloaded.load(Ordering::Relaxed);
-    if begin + already > end {
-        return Ok(());
-    }
-    let range_start = begin + already;
-
-    let mut req = client.get(url);
-    if let Some(h) = headers {
-        req = req.headers(headers_without_range(h));
-    }
-    req = req.header(
-        reqwest::header::RANGE,
-        format!("bytes={}-{}", range_start, end),
-    );
-    let mut identity = reqwest::header::HeaderMap::new();
-    identity.insert(
-        reqwest::header::ACCEPT_ENCODING,
-        reqwest::header::HeaderValue::from_static("identity"),
-    );
-    req = req.headers(identity);
-
-    let resp = tokio::time::timeout(cfg.connect_timeout, req.send())
-        .await
-        .map_err(|_| anyhow!("connect timeout"))??;
-
-    if resp.headers().contains_key("cf-mitigated") {
-        return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
-    }
-
-    let status = resp.status();
-    if status != reqwest::StatusCode::PARTIAL_CONTENT {
-        if status.is_success() {
-            return Err(anyhow!("server did not honor Range (HTTP 200)"));
-        }
-        return Err(anyhow!("HTTP {}", status));
-    }
-
-    if let Some(start) = content_range_start(resp.headers()) {
-        if start != range_start {
-            return Err(anyhow!(
-                "server answered range at byte {} but {} was requested",
-                start,
-                range_start
-            ));
-        }
-    }
-
-    if let Some(ct) = resp.headers().get(reqwest::header::CONTENT_TYPE) {
-        if let Ok(s) = ct.to_str() {
-            if s.contains("text/html") {
-                return Err(anyhow!("server returned HTML instead of media"));
-            }
-        }
-    }
-
-    let buf_cap = cfg.write_buffer_bytes.max(64 * 1024);
-    let mut stream = resp.bytes_stream();
-    let mut written: u64 = 0;
-    let mut write_buf: Vec<u8> = Vec::with_capacity(buf_cap);
-    let started = std::time::Instant::now();
-    tracing::debug!(
-        "[http_fetcher] segment {}: GET bytes={}-{} ({} bytes)",
-        seg.id,
-        range_start,
-        end,
-        (end - range_start) + 1
-    );
-    let mut stop_reason = "eof";
-    loop {
-        if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
-            if !write_buf.is_empty() {
-                let flush_offset = range_start + written;
-                let flush_len = write_buf.len() as u64;
-                let file_clone = shared_file.clone();
-                let payload = std::mem::take(&mut write_buf);
-                crate::core::blocking::spawn_blocking(move || {
-                    pwrite_all(&file_clone, flush_offset, &payload)
-                })
-                .await
-                .map_err(|e| anyhow!("write task failed: {}", e))??;
-                seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-            }
-            return Err(DownloadPaused.into());
-        }
-        if cancel.is_cancelled() {
-            return Err(anyhow!("Download cancelled"));
-        }
-        let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
-        let target = (cur_end + 1).saturating_sub(range_start);
-        if written + write_buf.len() as u64 >= target {
-            let needed = target.saturating_sub(written) as usize;
-            if needed > 0 && !write_buf.is_empty() {
-                write_buf.truncate(needed);
-                let flush_offset = range_start + written;
-                let flush_len = write_buf.len() as u64;
-                let file_clone = shared_file.clone();
-                let payload = std::mem::take(&mut write_buf);
-                crate::core::blocking::spawn_blocking(move || {
-                    pwrite_all(&file_clone, flush_offset, &payload)
-                })
-                .await
-                .map_err(|e| anyhow!("write task failed: {}", e))??;
-                written += flush_len;
-                seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-                seg.last_progress_unix_nanos
-                    .store(now_unix_nanos(), Ordering::Relaxed);
-            }
-            stop_reason = if cur_end < end {
-                "ceiling shrank"
-            } else {
-                "done"
-            };
-            break;
-        }
-        let res = tokio::time::timeout(cfg.read_timeout, stream.next()).await;
-        match res {
-            Ok(Some(Ok(chunk))) => {
-                if chunk.is_empty() {
-                    continue;
-                }
-                let buffered_total = written + write_buf.len() as u64;
-                let mut take = chunk.len() as u64;
-                let max_allowed = target.saturating_sub(buffered_total);
-                if take > max_allowed {
-                    take = max_allowed;
-                }
-                if take == 0 {
-                    continue;
-                }
-                bandwidth_limiter::throttle(take as usize, Some(cancel)).await;
-                write_buf.extend_from_slice(&chunk[..take as usize]);
-                let hit_target = written + write_buf.len() as u64 >= target;
-                if write_buf.len() >= buf_cap
-                    || hit_target
-                    || pause_flag.is_some_and(|f| f.load(Ordering::Relaxed))
-                {
-                    let flush_offset = range_start + written;
-                    let flush_len = write_buf.len() as u64;
-                    let file_clone = shared_file.clone();
-                    let payload = std::mem::replace(
-                        &mut write_buf,
-                        if hit_target {
-                            Vec::new()
-                        } else {
-                            Vec::with_capacity(buf_cap)
-                        },
-                    );
-                    crate::core::blocking::spawn_blocking(move || {
-                        pwrite_all(&file_clone, flush_offset, &payload)
-                    })
-                    .await
-                    .map_err(|e| anyhow!("write task failed: {}", e))??;
-                    written += flush_len;
-                    seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-                    seg.last_progress_unix_nanos
-                        .store(now_unix_nanos(), Ordering::Relaxed);
-                    if pause_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
-                        return Err(DownloadPaused.into());
-                    }
-                }
-            }
-            Ok(Some(Err(e))) => {
-                if !write_buf.is_empty() {
-                    let flush_offset = range_start + written;
-                    let flush_len = write_buf.len() as u64;
-                    let file_clone = shared_file.clone();
-                    let payload = std::mem::take(&mut write_buf);
-                    if let Ok(Ok(())) = crate::core::blocking::spawn_blocking(move || {
-                        pwrite_all(&file_clone, flush_offset, &payload)
-                    })
-                    .await
-                    {
-                        written += flush_len;
-                        seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-                    }
-                }
-                tracing::debug!(
-                    "[http_fetcher] segment {}: stream error after {} bytes: {}",
-                    seg.id,
-                    written,
-                    e
-                );
-                return Err(anyhow!("stream error: {}", e));
-            }
-            Ok(None) => break,
-            Err(_) => {
-                if !write_buf.is_empty() {
-                    let flush_offset = range_start + written;
-                    let flush_len = write_buf.len() as u64;
-                    let file_clone = shared_file.clone();
-                    let payload = std::mem::take(&mut write_buf);
-                    if let Ok(Ok(())) = crate::core::blocking::spawn_blocking(move || {
-                        pwrite_all(&file_clone, flush_offset, &payload)
-                    })
-                    .await
-                    {
-                        written += flush_len;
-                        seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-                    }
-                }
-                tracing::debug!(
-                    "[http_fetcher] segment {}: read timeout after {} bytes",
-                    seg.id,
-                    written
-                );
-                return Err(anyhow!("read timed out after {:?}", cfg.read_timeout));
-            }
-        }
-    }
-    if !write_buf.is_empty() {
-        let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
-        let target = (cur_end + 1).saturating_sub(range_start);
-        let needed = target.saturating_sub(written) as usize;
-        write_buf.truncate(needed);
-        if !write_buf.is_empty() {
-            let flush_offset = range_start + written;
-            let flush_len = write_buf.len() as u64;
-            let file_clone = shared_file.clone();
-            let payload = std::mem::take(&mut write_buf);
-            crate::core::blocking::spawn_blocking(move || {
-                pwrite_all(&file_clone, flush_offset, &payload)
-            })
-            .await
-            .map_err(|e| anyhow!("write task failed: {}", e))??;
-            written += flush_len;
-            seg.downloaded.fetch_add(flush_len, Ordering::Relaxed);
-            seg.last_progress_unix_nanos
-                .store(now_unix_nanos(), Ordering::Relaxed);
-        }
-    }
-    let cur_end = seg.end_ceiling.load(Ordering::Relaxed);
-    let cur_target = (cur_end - begin) + 1;
-    let cur_dl = seg.downloaded.load(Ordering::Relaxed);
-    tracing::debug!(
-        "[http_fetcher] segment {}: {} bytes in {:.2}s ({})",
-        seg.id,
-        written,
-        started.elapsed().as_secs_f64(),
-        stop_reason
-    );
-    if cur_dl < cur_target {
-        return Err(anyhow!(
-            "incomplete segment: {} of {} bytes",
-            cur_dl,
-            cur_target
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(unix)]
-fn pwrite_all(file: &std::fs::File, offset: u64, data: &[u8]) -> std::io::Result<()> {
+fn pwrite_all(file: &std::fs::File, offset: u64, data: &[u8]) -> io::Result<()> {
     use std::os::unix::fs::FileExt;
     file.write_all_at(data, offset)
 }
 
 #[cfg(windows)]
-fn pwrite_all(file: &std::fs::File, offset: u64, mut data: &[u8]) -> std::io::Result<()> {
+fn pwrite_all(file: &std::fs::File, offset: u64, mut data: &[u8]) -> io::Result<()> {
     use std::os::windows::fs::FileExt;
     let mut cur = offset;
     while !data.is_empty() {
         let n = file.seek_write(data, cur)?;
         if n == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::WriteZero,
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
                 "failed to write whole buffer",
             ));
         }
@@ -1491,6 +3041,32 @@ fn pwrite_all(file: &std::fs::File, offset: u64, mut data: &[u8]) -> std::io::Re
         data = &data[n..];
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn pread_exact(file: &std::fs::File, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let mut buf = vec![0u8; len];
+    file.read_exact_at(&mut buf, offset)?;
+    Ok(buf)
+}
+
+#[cfg(windows)]
+fn pread_exact(file: &std::fs::File, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+    use std::os::windows::fs::FileExt;
+    let mut buf = vec![0u8; len];
+    let mut read = 0usize;
+    while read < len {
+        let n = file.seek_read(&mut buf[read..], offset + read as u64)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "unexpected eof during overlap read",
+            ));
+        }
+        read += n;
+    }
+    Ok(buf)
 }
 
 #[cfg(windows)]
@@ -1534,6 +3110,7 @@ pub fn relink_resume_sidecar(
         ));
     }
     state.url_hash = url_hash(new_url);
+    state.final_url = Some(new_url.to_string());
     let mut tmp = sidecar.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp_path = PathBuf::from(tmp);
@@ -1569,7 +3146,7 @@ async fn ensure_part_file(part_path: &Path, total: u64) -> anyhow::Result<()> {
     if needs_create {
         let _ = tokio::fs::remove_file(part_path).await;
         let path = part_path.to_path_buf();
-        crate::core::blocking::spawn_blocking(move || -> std::io::Result<()> {
+        crate::core::blocking::spawn_blocking(move || -> io::Result<()> {
             let f = std::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
@@ -1622,6 +3199,19 @@ async fn save_resume_state(path: &Path, state: &ResumeState) -> anyhow::Result<(
     tokio::fs::write(&tmp_path, json).await?;
     tokio::fs::rename(&tmp_path, path).await?;
     Ok(())
+}
+
+fn headers_without_range(headers: &reqwest::header::HeaderMap) -> reqwest::header::HeaderMap {
+    let mut out = headers.clone();
+    out.remove(reqwest::header::RANGE);
+    out
+}
+
+fn content_range_start(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let value = headers.get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
+    let spec = value.trim().strip_prefix("bytes")?.trim_start();
+    let start = spec.split('-').next()?.trim();
+    start.parse::<u64>().ok()
 }
 
 #[cfg(test)]
@@ -1754,18 +3344,6 @@ mod tests {
     }
 
     #[test]
-    fn segment_remaining_zero_when_done() {
-        let seg = Segment::new(0, 0, 99, 100);
-        assert_eq!(seg.remaining(), 0);
-    }
-
-    #[test]
-    fn segment_remaining_partial() {
-        let seg = Segment::new(0, 0, 99, 40);
-        assert_eq!(seg.remaining(), 60);
-    }
-
-    #[test]
     fn fatal_classification_403() {
         assert!(is_fatal(&anyhow!("HTTP 403 Forbidden")));
     }
@@ -1831,7 +3409,7 @@ mod tests {
             }
         });
 
-        let client = reqwest::Client::builder().build().unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let output = temp_dir.join("file.bin");
         let url = format!("http://{}/file.bin", addr);
         let fetcher = HttpFetcher::new(client, url, output.clone());
@@ -1946,7 +3524,7 @@ mod tests {
             }
         });
 
-        let client = reqwest::Client::builder().build().unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let output = temp_dir.join("file.bin");
         let url = format!("http://{}/file.bin", addr);
         let cfg = HttpFetcherConfig {
@@ -1956,6 +3534,7 @@ mod tests {
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(15),
             use_sidecar_resume: false,
+            host_limits: None,
             ..Default::default()
         };
         let fetcher = HttpFetcher::new(client, url, output.clone()).with_config(cfg);
@@ -2030,6 +3609,9 @@ mod tests {
                     downloaded: 0,
                 },
             ],
+            etag: Some("\"v1\"".to_string()),
+            last_modified: None,
+            final_url: None,
         };
         save_resume_state(&resume_path, &state).await.unwrap();
 
@@ -2038,6 +3620,7 @@ mod tests {
         assert_eq!(loaded.segments[0].downloaded, half as u64);
         assert_eq!(loaded.segments[1].downloaded, 0);
         assert_eq!(loaded.total_bytes, total as u64);
+        assert_eq!(loaded.etag.as_deref(), Some("\"v1\""));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
@@ -2064,6 +3647,9 @@ mod tests {
                     downloaded: 0,
                 },
             ],
+            etag: None,
+            last_modified: None,
+            final_url: None,
         };
         save_resume_state(&path, &state).await.unwrap();
         let loaded = load_resume_state(&path).unwrap();
@@ -2072,19 +3658,146 @@ mod tests {
         assert_eq!(loaded.segments[0].downloaded, 100);
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
-}
 
-fn headers_without_range(headers: &reqwest::header::HeaderMap) -> reqwest::header::HeaderMap {
-    let mut out = headers.clone();
-    out.remove(reqwest::header::RANGE);
-    out
-}
+    #[tokio::test]
+    async fn zero_rtt_retires_excess_workers_under_host_cap_without_restarting() {
+        let body: Vec<u8> = (0u8..=250).cycle().take(1024 * 1024).collect();
+        let srv_body = body.clone();
+        let active = Arc::new(AtomicU32::new(0));
+        let active_c = Arc::clone(&active);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let b = srv_body.clone();
+                let act = Arc::clone(&active_c);
+                tokio::spawn(async move {
+                    let cur = act.fetch_add(1, Ordering::SeqCst) + 1;
+                    let mut buf = vec![0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    if cur > 2 {
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy")
+                            .await;
+                        act.fetch_sub(1, Ordering::SeqCst);
+                        return;
+                    }
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let range = req
+                        .lines()
+                        .find_map(|l| {
+                            l.strip_prefix("range: ")
+                                .or_else(|| l.strip_prefix("Range: "))
+                        })
+                        .and_then(|v| v.trim().strip_prefix("bytes="))
+                        .and_then(|r| {
+                            let (s, e) = r.split_once('-')?;
+                            Some((s.parse::<usize>().ok()?, e.parse::<usize>().ok()?))
+                        });
+                    if let Some((s, e)) = range {
+                        let e = e.min(b.len() - 1);
+                        let slice = &b[s..=e];
+                        let head = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            slice.len(), s, e, b.len()
+                        );
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        for chunk in slice.chunks(32 * 1024) {
+                            let _ = stream.write_all(chunk).await;
+                            tokio::time::sleep(Duration::from_millis(2)).await;
+                        }
+                    } else {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            b.len()
+                        );
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        for chunk in b.chunks(32 * 1024) {
+                            if stream.write_all(chunk).await.is_err() {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(2)).await;
+                        }
+                    }
+                    act.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
 
-fn content_range_start(headers: &reqwest::header::HeaderMap) -> Option<u64> {
-    let value = headers.get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
-    let spec = value.trim().strip_prefix("bytes")?.trim_start();
-    let start = spec.split('-').next()?.trim();
-    start.parse::<u64>().ok()
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("capped.bin");
+        let limits = Arc::new(HostConnectionLimits::default());
+        let cfg = HttpFetcherConfig {
+            concurrent_segments: 6,
+            min_size_for_chunked: 128 * 1024,
+            retry_backoff: Duration::from_millis(20),
+            use_sidecar_resume: false,
+            host_limits: Some(limits),
+            ..Default::default()
+        };
+        let fetcher = HttpFetcher::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            format!("http://{}/capped.bin", addr),
+            out.clone(),
+        )
+        .with_config(cfg);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        fetcher.download(tx).await.unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn overlap_mismatch_restarts_cleanly_instead_of_corrupting() {
+        let new_body: Vec<u8> = (10u8..=240).cycle().take(512 * 1024).collect();
+        let srv_body = new_body.clone();
+        let (base, _log) =
+            test_server::spawn(move |_, req| test_server::serve_bytes(&srv_body, req)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("changed.bin");
+        let part = part_path_for(&out);
+        let sidecar = sidecar_path_for(&part);
+        let url = format!("{}/changed.bin", base);
+
+        let mut stale_part = vec![0xAAu8; new_body.len()];
+        stale_part[..256 * 1024].fill(0x55);
+        std::fs::write(&part, &stale_part).unwrap();
+        let state = ResumeState {
+            r#type: "http_segmented".into(),
+            url_hash: url_hash(&url),
+            total_bytes: new_body.len() as u64,
+            segments: vec![ResumeSegment {
+                begin: 0,
+                end: (new_body.len() - 1) as u64,
+                downloaded: 128 * 1024,
+            }],
+            etag: None,
+            last_modified: None,
+            final_url: None,
+        };
+        save_resume_state(&sidecar, &state).await.unwrap();
+
+        let cfg = HttpFetcherConfig {
+            concurrent_segments: 4,
+            min_size_for_chunked: 128 * 1024,
+            host_limits: None,
+            ..Default::default()
+        };
+        let fetcher = HttpFetcher::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            url,
+            out.clone(),
+        )
+        .with_config(cfg);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        fetcher.download(tx).await.unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), new_body);
+    }
 }
 
 #[cfg(test)]
@@ -2306,10 +4019,11 @@ mod identity_tests {
             segment_size_hint: 128 * 1024,
             concurrent_segments: 3,
             use_sidecar_resume: false,
+            host_limits: None,
             ..Default::default()
         };
         let fetcher = HttpFetcher::new(
-            reqwest::Client::new(),
+            reqwest::Client::builder().no_proxy().build().unwrap(),
             format!("{}/f.bin", base),
             output.clone(),
         )
@@ -2346,6 +4060,9 @@ mod identity_tests {
                 end: 9999,
                 downloaded: 4000,
             }],
+            etag: None,
+            last_modified: None,
+            final_url: None,
         };
         save_resume_state(&sidecar, &state).await.unwrap();
 

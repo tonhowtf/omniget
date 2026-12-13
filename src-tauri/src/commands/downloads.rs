@@ -62,6 +62,18 @@ pub async fn detect_platform(url: String) -> Result<PlatformInfo, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let _timer_start = std::time::Instant::now();
+    if !crate::external_url::is_direct_media_or_stream_url(&url) {
+        if let Some(course) = omniget_core::core::global_dl::course_domains::detect_course_url(&url)
+        {
+            tracing::debug!("[perf] detect_platform took {:?}", _timer_start.elapsed());
+            return Ok(PlatformInfo {
+                platform: format!("course:{}", course.id),
+                supported: true,
+                content_id: Some(course.id),
+                content_type: Some("course".to_string()),
+            });
+        }
+    }
     match Platform::from_url(&url) {
         Some(platform) => {
             let parsed = url_parser::parse_url(&url);
@@ -538,6 +550,12 @@ pub async fn download_from_url_with_args(
 ) -> Result<DownloadStarted, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    if engine.is_none() && !crate::external_url::is_direct_media_or_stream_url(&url) {
+        if let Some(course) = omniget_core::core::global_dl::course_domains::detect_course_url(&url)
+        {
+            return Err(format!("COURSE_USE_COURSES_PAGE|{}", course.id));
+        }
+    }
     let _timer_start = std::time::Instant::now();
     let custom_ytdlp_args = match time_range.as_deref().map(str::trim) {
         Some(r) if !r.is_empty() && is_valid_time_range(r) => {
@@ -626,6 +644,11 @@ pub async fn download_from_url_with_args(
         matched_rule.and_then(|r| r.then.header_preset.as_deref()),
         None,
     );
+    let rule_user_agent = matched_rule
+        .and_then(|r| r.then.user_agent.clone())
+        .filter(|s| !s.trim().is_empty());
+    let rule_max_connections = matched_rule.and_then(|r| r.then.max_connections);
+    let rule_request_cap_bytes = matched_rule.and_then(|r| r.then.request_cap_bytes);
     let title = crate::core::flight_recorder::redact_url(&url);
     let ytdlp_path = ytdlp::find_ytdlp_cached().await;
 
@@ -679,7 +702,7 @@ pub async fn download_from_url_with_args(
             referer,
             preset_headers,
             None,
-            None,
+            rule_user_agent,
             cached_info,
             None,
             None,
@@ -692,6 +715,17 @@ pub async fn download_from_url_with_args(
             scheduled_at,
             stop_at,
         );
+        if rule_max_connections.is_some() || rule_request_cap_bytes.is_some() {
+            let ctrl = omniget_core::core::http_fetcher::control_for(download_id);
+            if let Some(mc) = rule_max_connections {
+                ctrl.max_connections
+                    .store(mc.clamp(1, 32), std::sync::atomic::Ordering::Relaxed);
+            }
+            if let Some(rcap) = rule_request_cap_bytes {
+                ctrl.request_cap_bytes
+                    .store(rcap, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         q.get_state()
     };
     emit_queue_state_from_state(&app, state_to_emit);
@@ -2174,6 +2208,45 @@ pub async fn edit_download_task(
         relinked_partial,
         requeued: want_requeue,
     })
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_set_speed_limit(id: u64, bytes_per_sec: Option<u64>) -> Result<(), String> {
+    omniget_core::core::http_fetcher::set_download_speed_limit(id, bytes_per_sec);
+    Ok(())
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_set_sequential(id: u64, sequential: bool) -> Result<(), String> {
+    omniget_core::core::http_fetcher::set_download_sequential(id, sequential);
+    Ok(())
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn download_keep_stream(id: u64) -> Result<(), String> {
+    omniget_core::core::http_fetcher::request_keep_stream(id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod course_guard_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn detect_platform_identifies_course_urls_and_exempts_direct_media() {
+        let info = detect_platform("https://www.udemy.com/course/rust-programming/".into())
+            .await
+            .unwrap();
+        assert_eq!(info.platform, "course:udemy");
+        assert!(info.supported);
+        assert_eq!(info.content_id.as_deref(), Some("udemy"));
+        assert_eq!(info.content_type.as_deref(), Some("course"));
+
+        let direct = detect_platform("https://cdn.hotmart.com/files/slides.pdf".into())
+            .await
+            .unwrap();
+        assert_eq!(direct.platform, "direct_file");
+    }
 }
 
 #[cfg(test)]

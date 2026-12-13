@@ -489,7 +489,7 @@ pub async fn update_ffmpeg() -> anyhow::Result<PathBuf> {
             "FFmpeg is provided by the Flatpak runtime and cannot be updated from inside the app"
         ));
     }
-    let path = download_ffmpeg().await?;
+    let path = download_ffmpeg(true).await?;
     crate::core::ytdlp::reset_ffmpeg_location_cache();
     Ok(path)
 }
@@ -515,7 +515,7 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
             return Ok(path);
         }
     }
-    match download_ffmpeg().await {
+    match download_ffmpeg(false).await {
         Ok(path) => {
             crate::core::ytdlp::reset_ffmpeg_location_cache();
             Ok(path)
@@ -524,9 +524,9 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
     }
 }
 
-async fn download_ffmpeg() -> anyhow::Result<PathBuf> {
+async fn download_ffmpeg(force: bool) -> anyhow::Result<PathBuf> {
     let bin_dir = managed_bin_dir().ok_or_else(|| anyhow!("Could not determine data directory"))?;
-    install_ffmpeg_into(&bin_dir).await
+    install_ffmpeg_into(&bin_dir, force).await
 }
 
 fn staged_ffmpeg(bin_dir: &std::path::Path, name: &str) -> PathBuf {
@@ -696,9 +696,9 @@ where
     Ok(())
 }
 
-async fn install_ffmpeg_into(bin_dir: &std::path::Path) -> anyhow::Result<PathBuf> {
+async fn install_ffmpeg_into(bin_dir: &std::path::Path, force: bool) -> anyhow::Result<PathBuf> {
     if cfg!(windows) {
-        return windows_ffmpeg::install_into(bin_dir).await;
+        return windows_ffmpeg::install_into(bin_dir, force).await;
     }
     std::fs::create_dir_all(bin_dir)?;
     let ffmpeg_name = bin_name("ffmpeg");
@@ -1510,7 +1510,7 @@ mod install_tests {
     #[ignore = "downloads FFmpeg from the network"]
     async fn ffmpeg_installs_and_runs_on_this_machine() {
         let dir = tempfile::tempdir().unwrap();
-        let installed = install_ffmpeg_into(dir.path()).await.unwrap();
+        let installed = install_ffmpeg_into(dir.path(), true).await.unwrap();
         let out = std::process::Command::new(&installed)
             .arg("-version")
             .output()

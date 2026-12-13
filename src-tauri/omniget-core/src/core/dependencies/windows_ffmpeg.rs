@@ -1,10 +1,18 @@
 use std::fs::{self, File};
+use std::future::Future;
 use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
 use anyhow::Context;
 
 pub(super) const DIR_NAME: &str = "ffmpeg-shutter";
+
+// Serialize concurrent in-process FFmpeg installations cleanly before acquiring
+// the cross-process lock file, avoiding tokio blocking-pool starvation and OS
+// file-lock quirks across platforms.
+static INSTALL_MUTEX: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 // Keep this version and hash together. The archive pins the exact signed
 // executables and DLLs verified for the Windows Application Control fix (#468).
@@ -26,28 +34,70 @@ const FILES: [&str; 9] = [
     "swscale-10.dll",
 ];
 
-pub(super) async fn install_into(bin_dir: &Path) -> anyhow::Result<PathBuf> {
+fn has_complete_bundle(target: &Path) -> bool {
+    FILES.iter().all(|file| target.join(file).is_file())
+}
+
+async fn acquire_install_lock(lock_path: PathBuf) -> anyhow::Result<File> {
+    crate::core::blocking::spawn_blocking(move || {
+        let lock_file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .with_context(|| format!("Could not open {}", lock_path.display()))?;
+        // Wait for any concurrent FFmpeg installation instead of failing immediately.
+        lock_file
+            .lock()
+            .context("Could not lock the managed FFmpeg installation")?;
+        Ok(lock_file)
+    })
+    .await?
+}
+
+pub(super) async fn install_into(bin_dir: &Path, force: bool) -> anyhow::Result<PathBuf> {
+    install_into_with(bin_dir, force, |bin_dir, target, install_lock| async move {
+        download_and_publish(&bin_dir, &target, install_lock).await
+    })
+    .await
+}
+
+async fn install_into_with<F, Fut>(
+    bin_dir: &Path,
+    force: bool,
+    installer: F,
+) -> anyhow::Result<PathBuf>
+where
+    F: FnOnce(PathBuf, PathBuf, Arc<File>) -> Fut,
+    Fut: Future<Output = anyhow::Result<PathBuf>>,
+{
     tokio::fs::create_dir_all(bin_dir).await?;
-    let install_lock = tokio::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(bin_dir.join(".ffmpeg-install.lock"))
-        .await?
-        .into_std()
-        .await;
-    match install_lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => {
-            anyhow::bail!("Another FFmpeg installation is in progress");
-        }
-        Err(error) => return Err(error).context("Could not lock the managed FFmpeg installation"),
-    }
+    let _in_process = INSTALL_MUTEX.lock().await;
+    let install_lock = Arc::new(acquire_install_lock(bin_dir.join(".ffmpeg-install.lock")).await?);
 
     let target = bin_dir.join(DIR_NAME);
     restore_interrupted_install(&target)?;
 
+    if !force && has_complete_bundle(&target) {
+        let executable = target.join(FFMPEG);
+        tracing::debug!(
+            path = %executable.display(),
+            "Reusing managed Windows FFmpeg bundle after waiting for install lock"
+        );
+        return Ok(executable);
+    }
+
+    let result = installer(bin_dir.to_path_buf(), target, Arc::clone(&install_lock)).await;
+    drop(install_lock);
+    result
+}
+
+async fn download_and_publish(
+    bin_dir: &Path,
+    target: &Path,
+    install_lock: Arc<File>,
+) -> anyhow::Result<PathBuf> {
     let workspace = tempfile::Builder::new()
         .prefix(".ffmpeg-staging-")
         .tempdir_in(bin_dir)?;
@@ -63,7 +113,9 @@ pub(super) async fn install_into(bin_dir: &Path) -> anyhow::Result<PathBuf> {
     .await
     .context("Could not download the Shutter Encoder FFmpeg package")?;
 
+    let target = target.to_path_buf();
     crate::core::blocking::spawn_blocking(move || {
+        // Keep the lock alive until the blocking publish completes, even if the outer future cancels.
         let _install_lock = install_lock;
         let staged = workspace.path().join(DIR_NAME);
         stage_archive(&archive_path, &staged)?;
@@ -146,6 +198,8 @@ fn publish_bundle(staged: &Path, target: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use super::*;
 
@@ -241,6 +295,150 @@ mod tests {
         restore_interrupted_install(&target).unwrap();
 
         assert_eq!(fs::read(target.join(FFMPEG)).unwrap(), b"working");
+        assert!(!previous.exists());
+    }
+
+    #[tokio::test]
+    async fn concurrent_installs_serialize_and_reuse_the_completed_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(tokio::sync::Notify::new());
+
+        let bin_dir_1 = dir.path().to_path_buf();
+        let calls_1 = Arc::clone(&calls);
+        let active_1 = Arc::clone(&active);
+        let max_active_1 = Arc::clone(&max_active);
+        let entered_1 = Arc::clone(&entered);
+
+        let first = install_into_with(
+            &bin_dir_1,
+            false,
+            move |bin_dir, target, _lock| async move {
+                calls_1.fetch_add(1, Ordering::SeqCst);
+                let now = active_1.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active_1.fetch_max(now, Ordering::SeqCst);
+                // Verify the cross-process lock file is held throughout the install.
+                let probe = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(bin_dir.join(".ffmpeg-install.lock"))
+                    .unwrap();
+                assert!(matches!(
+                    probe.try_lock(),
+                    Err(fs::TryLockError::WouldBlock)
+                ));
+                entered_1.notify_one();
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                extract_bundle(archive_with(&FILES), &target)?;
+                active_1.fetch_sub(1, Ordering::SeqCst);
+                Ok(target.join(FFMPEG))
+            },
+        );
+
+        let bin_dir_2 = dir.path().to_path_buf();
+        let calls_2 = Arc::clone(&calls);
+        let active_2 = Arc::clone(&active);
+        let max_active_2 = Arc::clone(&max_active);
+        let entered_2 = Arc::clone(&entered);
+
+        let second = async move {
+            entered_2.notified().await;
+            install_into_with(&bin_dir_2, false, move |_, target, _lock| async move {
+                calls_2.fetch_add(1, Ordering::SeqCst);
+                let now = active_2.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active_2.fetch_max(now, Ordering::SeqCst);
+                extract_bundle(archive_with(&FILES), &target)?;
+                active_2.fetch_sub(1, Ordering::SeqCst);
+                Ok(target.join(FFMPEG))
+            })
+            .await
+        };
+
+        let (res1, res2) = tokio::join!(first, second);
+        let expected = dir.path().join(DIR_NAME).join(FFMPEG);
+
+        assert_eq!(res1.unwrap(), expected);
+        assert_eq!(res2.unwrap(), expected);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+        assert!(has_complete_bundle(&dir.path().join(DIR_NAME)));
+    }
+
+    #[tokio::test]
+    async fn forced_concurrent_installs_serialize_without_overlapping() {
+        let dir = tempfile::tempdir().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(tokio::sync::Notify::new());
+
+        let bin_dir_1 = dir.path().to_path_buf();
+        let calls_1 = Arc::clone(&calls);
+        let active_1 = Arc::clone(&active);
+        let max_active_1 = Arc::clone(&max_active);
+        let entered_1 = Arc::clone(&entered);
+
+        let first = install_into_with(&bin_dir_1, true, move |_, target, _lock| async move {
+            calls_1.fetch_add(1, Ordering::SeqCst);
+            let now = active_1.fetch_add(1, Ordering::SeqCst) + 1;
+            max_active_1.fetch_max(now, Ordering::SeqCst);
+            entered_1.notify_one();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            extract_bundle(archive_with(&FILES), &target)?;
+            active_1.fetch_sub(1, Ordering::SeqCst);
+            Ok(target.join(FFMPEG))
+        });
+
+        let bin_dir_2 = dir.path().to_path_buf();
+        let calls_2 = Arc::clone(&calls);
+        let active_2 = Arc::clone(&active);
+        let max_active_2 = Arc::clone(&max_active);
+        let entered_2 = Arc::clone(&entered);
+
+        let second = async move {
+            entered_2.notified().await;
+            install_into_with(&bin_dir_2, true, move |_, target, _lock| async move {
+                calls_2.fetch_add(1, Ordering::SeqCst);
+                let now = active_2.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active_2.fetch_max(now, Ordering::SeqCst);
+                extract_bundle(archive_with(&FILES), &target)?;
+                active_2.fetch_sub(1, Ordering::SeqCst);
+                Ok(target.join(FFMPEG))
+            })
+            .await
+        };
+
+        let (res1, res2) = tokio::join!(first, second);
+        let expected = dir.path().join(DIR_NAME).join(FFMPEG);
+
+        assert_eq!(res1.unwrap(), expected);
+        assert_eq!(res2.unwrap(), expected);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn non_forced_install_reuses_restored_interrupted_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(DIR_NAME);
+        let previous = target.with_extension("previous");
+        extract_bundle(archive_with(&FILES), &previous).unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_inner = Arc::clone(&calls);
+
+        let result = install_into_with(dir.path(), false, move |_, _, _| async move {
+            calls_inner.fetch_add(1, Ordering::SeqCst);
+            anyhow::bail!("installer should not run when restored bundle is complete")
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(result, target.join(FFMPEG));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(has_complete_bundle(&target));
         assert!(!previous.exists());
     }
 

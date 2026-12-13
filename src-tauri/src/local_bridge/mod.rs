@@ -274,6 +274,14 @@ pub async fn spawn(app: AppHandle) {
     let router = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/pair", get(pair))
+        .route("/v1/pair/request", post(pair_request))
+        .route("/v1/extension/rules", get(extension_rules))
+        .route("/v1/video/lookup", post(video_lookup_start))
+        .route("/v1/video/lookup/{token}", get(video_lookup_poll))
+        .route(
+            "/v1/course",
+            post(course_open).layer(DefaultBodyLimit::max(ENQUEUE_BODY_LIMIT)),
+        )
         .route(
             "/v1/enqueue",
             post(enqueue).layer(DefaultBodyLimit::max(ENQUEUE_BODY_LIMIT)),
@@ -490,8 +498,10 @@ async fn health() -> Json<HealthResponse> {
 }
 
 pub const PAIR_WINDOW_SECS: i64 = 120;
+const PAIR_REQUEST_COOLDOWN_SECS: i64 = 15;
 
 static PAIR_OPEN_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
+static PAIR_REQUEST_LAST_MS: AtomicI64 = AtomicI64::new(0);
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -503,6 +513,733 @@ fn now_ms() -> i64 {
 pub fn open_pairing_window() -> i64 {
     PAIR_OPEN_UNTIL_MS.store(now_ms() + PAIR_WINDOW_SECS * 1000, Ordering::SeqCst);
     PAIR_WINDOW_SECS
+}
+
+fn remaining_pair_window_secs(now: i64) -> Option<i64> {
+    let until = PAIR_OPEN_UNTIL_MS.load(Ordering::SeqCst);
+    (until > now).then(|| ((until - now) + 999) / 1000)
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PairRequestBody {
+    #[serde(default)]
+    browser: Option<String>,
+    #[serde(default)]
+    extension_version: Option<String>,
+}
+
+async fn pair_request(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if !pair_request_allowed(&headers) {
+        tracing::warn!("[bridge] pair/request rejected (bad Host or non-extension Origin)");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "code": "FORBIDDEN" })),
+        )
+            .into_response();
+    }
+
+    let now = now_ms();
+    if let Some(remaining) = remaining_pair_window_secs(now) {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "alreadyOpen": true,
+                "pending": false,
+                "windowSecs": remaining,
+            })),
+        )
+            .into_response();
+    }
+
+    let last = PAIR_REQUEST_LAST_MS.load(Ordering::SeqCst);
+    let cooldown_ms = PAIR_REQUEST_COOLDOWN_SECS * 1000;
+    if last > 0 && now.saturating_sub(last) < cooldown_ms {
+        let remaining_secs = ((cooldown_ms - now.saturating_sub(last)) + 999) / 1000;
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "ok": false,
+                "code": "PAIR_COOLDOWN",
+                "pending": true,
+                "cooldownSecs": remaining_secs.max(1),
+            })),
+        )
+            .into_response();
+    }
+    PAIR_REQUEST_LAST_MS.store(now, Ordering::SeqCst);
+
+    let parsed: PairRequestBody = if body.is_empty() {
+        PairRequestBody::default()
+    } else {
+        serde_json::from_slice(&body).unwrap_or_default()
+    };
+    let user_agent = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let browser_label = parsed
+        .browser
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Browser")
+        .to_string();
+
+    let _ = state.app.emit(
+        "bridge-pair-request",
+        serde_json::json!({
+            "browser": parsed.browser,
+            "extensionVersion": parsed.extension_version,
+            "userAgent": user_agent,
+        }),
+    );
+    crate::tray::show_window(&state.app);
+
+    let app_for_dialog = state.app.clone();
+    let prompt = format!("Allow the {browser_label} OmniGet extension to connect to this app?");
+    {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+        app_for_dialog
+            .dialog()
+            .message(prompt)
+            .title("Pair Browser Extension")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Allow".to_string(),
+                "Cancel".to_string(),
+            ))
+            .show(move |allowed| {
+                if allowed {
+                    open_pairing_window();
+                    let _ = app_for_dialog.emit("bridge-pair-approved", serde_json::json!({}));
+                }
+            });
+    }
+
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "ok": true,
+            "pending": true,
+            "windowSecs": PAIR_WINDOW_SECS,
+            "pollMs": 500,
+            "cooldownSecs": PAIR_REQUEST_COOLDOWN_SECS,
+        })),
+    )
+        .into_response()
+}
+
+const DEFAULT_EXTENSION_CAPTURE_TYPES: &[&str] = &[
+    "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "dmg", "pkg", "exe", "msi", "deb", "rpm",
+    "appimage", "iso", "img", "apk", "ipa", "pdf", "epub", "mp4", "mkv", "webm", "mov", "avi",
+    "mp3", "flac", "m4a", "wav", "ogg", "opus", "bin", "torrent",
+];
+
+async fn extension_rules(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    let settings = config::load_settings(&state.app);
+    let header_preset_hosts: Vec<String> = settings
+        .download
+        .header_presets
+        .iter()
+        .map(|p| p.host_pattern.trim().to_string())
+        .filter(|h| !h.is_empty())
+        .collect();
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "version": 1,
+            "capture": true,
+            "minKb": 1024,
+            "excludedSites": ["localhost", "127.0.0.1"],
+            "excludedAddresses": [],
+            "types": DEFAULT_EXTENSION_CAPTURE_TYPES,
+            "headerPresetHosts": header_preset_hosts,
+        })),
+    )
+        .into_response()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoLookupChoice {
+    id: String,
+    label: String,
+    ext: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vcodec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    acodec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
+    approx: bool,
+    audio: bool,
+    silent: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoLookupSubtitle {
+    lang: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    auto: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoLookupSnapshot {
+    ok: bool,
+    token: String,
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumbnail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extractor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    choices: Vec<VideoLookupChoice>,
+    subtitles: Vec<VideoLookupSubtitle>,
+}
+
+struct VideoLookupEntry {
+    url: String,
+    created_at: std::time::Instant,
+    snapshot: std::sync::Mutex<VideoLookupSnapshot>,
+    notify: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct VideoLookupCache {
+    by_token: std::collections::HashMap<String, Arc<VideoLookupEntry>>,
+    by_url: std::collections::HashMap<String, String>,
+}
+
+static VIDEO_LOOKUPS: std::sync::LazyLock<std::sync::Mutex<VideoLookupCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+const VIDEO_LOOKUP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+const VIDEO_LOOKUP_MAX_ENTRIES: usize = 64;
+
+fn prune_video_lookups(cache: &mut VideoLookupCache) {
+    let expired: Vec<String> = cache
+        .by_token
+        .iter()
+        .filter(|(_, e)| e.created_at.elapsed() > VIDEO_LOOKUP_CACHE_TTL * 2)
+        .map(|(k, _)| k.clone())
+        .collect();
+    for tok in expired {
+        if let Some(entry) = cache.by_token.remove(&tok) {
+            if cache.by_url.get(&entry.url).is_some_and(|t| t == &tok) {
+                cache.by_url.remove(&entry.url);
+            }
+        }
+    }
+    while cache.by_token.len() > VIDEO_LOOKUP_MAX_ENTRIES {
+        let oldest = cache
+            .by_token
+            .iter()
+            .max_by_key(|(_, e)| e.created_at.elapsed())
+            .map(|(k, _)| k.clone());
+        let Some(tok) = oldest else { break };
+        if let Some(entry) = cache.by_token.remove(&tok) {
+            if cache.by_url.get(&entry.url).is_some_and(|t| t == &tok) {
+                cache.by_url.remove(&entry.url);
+            }
+        }
+    }
+}
+
+fn parse_video_lookup_json(token: String, info: &serde_json::Value) -> VideoLookupSnapshot {
+    let title = info
+        .get("title")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let duration = info.get("duration").and_then(|v| v.as_f64());
+    let thumbnail = info
+        .get("thumbnail")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let extractor = info
+        .get("extractor_key")
+        .or_else(|| info.get("extractor"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let mut choices: Vec<VideoLookupChoice> = Vec::new();
+    let mut best_audio_id: Option<(String, u64)> = None;
+
+    if let Some(formats) = info.get("formats").and_then(|f| f.as_array()) {
+        for fmt in formats {
+            let Some(id) = fmt.get("format_id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let ext = fmt
+                .get("ext")
+                .and_then(|v| v.as_str())
+                .unwrap_or("mp4")
+                .to_string();
+            let vcodec = fmt
+                .get("vcodec")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty() && *s != "none")
+                .map(str::to_string);
+            let acodec = fmt
+                .get("acodec")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty() && *s != "none")
+                .map(str::to_string);
+            if vcodec.is_none() && acodec.is_none() {
+                continue;
+            }
+            let exact_size = fmt.get("filesize").and_then(|v| v.as_u64());
+            let approx_size = fmt.get("filesize_approx").and_then(|v| v.as_u64());
+            let size = exact_size.or(approx_size);
+            let approx = exact_size.is_none() && approx_size.is_some();
+            let width = fmt.get("width").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let height = fmt.get("height").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let fps = fmt.get("fps").and_then(|v| v.as_f64());
+            let is_audio_only = vcodec.is_none() && acodec.is_some();
+            let is_silent = vcodec.is_some() && acodec.is_none();
+
+            if is_audio_only {
+                let abr = fmt.get("abr").and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+                if best_audio_id.as_ref().is_none_or(|(_, best)| abr > *best) {
+                    best_audio_id = Some((id.to_string(), abr));
+                }
+            }
+
+            let label = if is_audio_only {
+                let abr = fmt
+                    .get("abr")
+                    .and_then(|v| v.as_f64())
+                    .map(|b| format!(" {:.0}kbps", b))
+                    .unwrap_or_default();
+                format!(
+                    "Audio {} ({}){}",
+                    ext.to_uppercase(),
+                    acodec.as_deref().unwrap_or("audio"),
+                    abr
+                )
+            } else if let Some(h) = height {
+                let fps_str = fps
+                    .filter(|f| *f >= 45.0)
+                    .map(|f| format!("{:.0}", f))
+                    .unwrap_or_default();
+                format!("{h}p{fps_str} {}", ext.to_uppercase())
+            } else {
+                fmt.get("format_note")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|n| format!("{n} {}", ext.to_uppercase()))
+                    .unwrap_or_else(|| format!("{id} {}", ext.to_uppercase()))
+            };
+
+            choices.push(VideoLookupChoice {
+                id: id.to_string(),
+                label,
+                ext,
+                width,
+                height,
+                fps,
+                vcodec,
+                acodec,
+                size,
+                approx,
+                audio: is_audio_only,
+                silent: is_silent,
+            });
+        }
+    }
+
+    if let Some((ref best_audio, _)) = best_audio_id {
+        for c in &mut choices {
+            if c.silent {
+                c.id = format!("{}+{}", c.id, best_audio);
+                c.silent = false;
+            }
+        }
+    }
+
+    choices.sort_by(|a, b| {
+        a.audio
+            .cmp(&b.audio)
+            .then_with(|| b.height.unwrap_or(0).cmp(&a.height.unwrap_or(0)))
+            .then_with(|| b.size.unwrap_or(0).cmp(&a.size.unwrap_or(0)))
+    });
+    choices.truncate(32);
+
+    let mut subtitles: Vec<VideoLookupSubtitle> = Vec::new();
+    for (field, is_auto) in [("subtitles", false), ("automatic_captions", true)] {
+        if let Some(map) = info.get(field).and_then(|v| v.as_object()) {
+            for (lang, entries) in map {
+                if lang == "live_chat" {
+                    continue;
+                }
+                let name = entries
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(|e| e.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(str::to_string);
+                subtitles.push(VideoLookupSubtitle {
+                    lang: lang.clone(),
+                    name,
+                    auto: is_auto,
+                });
+            }
+        }
+    }
+    subtitles.sort_by(|a, b| a.auto.cmp(&b.auto).then_with(|| a.lang.cmp(&b.lang)));
+    subtitles.truncate(40);
+
+    VideoLookupSnapshot {
+        ok: true,
+        token,
+        state: "ready",
+        title,
+        duration,
+        thumbnail,
+        extractor,
+        error: None,
+        choices,
+        subtitles,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoLookupRequest {
+    url: String,
+    #[serde(default)]
+    referer: Option<String>,
+    #[serde(default)]
+    headers: Option<std::collections::HashMap<String, String>>,
+    #[serde(default)]
+    cookies: Option<Vec<ExtensionCookie>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoLookupQuery {
+    #[serde(default)]
+    wait_ms: Option<u64>,
+}
+
+async fn video_lookup_start(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(req): Json<VideoLookupRequest>,
+) -> Response {
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    let normalized = crate::core::url_resolver::normalize_input_url(&req.url);
+    if !crate::external_url::is_external_url(&normalized) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "INVALID_URL",
+            "The requested URL is invalid".to_string(),
+        );
+    }
+    if omniget_core::core::platform_optout::is_opted_out(&normalized) {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "PLATFORM_OPTED_OUT",
+            omniget_core::core::platform_optout::OPTED_OUT_ERROR.to_string(),
+        );
+    }
+    if let Some(ref cookies) = req.cookies {
+        if cookies.len() > cookie_limit() {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "TOO_MANY_COOKIES",
+                format!(
+                    "Request contains {} cookies; max allowed is {}",
+                    cookies.len(),
+                    cookie_limit()
+                ),
+            );
+        }
+        if !cookies.is_empty() {
+            let _ = crate::cookies::ingest_batch(
+                cookies,
+                crate::cookies::IngestSource {
+                    source_url: req.referer.clone().or_else(|| Some(normalized.clone())),
+                    source_label: "Browser extension (video lookup)".to_string(),
+                    alias_hint: None,
+                },
+            );
+        }
+    }
+
+    let existing = {
+        let mut cache = VIDEO_LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
+        prune_video_lookups(&mut cache);
+        cache
+            .by_url
+            .get(&normalized)
+            .and_then(|tok| cache.by_token.get(tok))
+            .filter(|e| e.created_at.elapsed() < VIDEO_LOOKUP_CACHE_TTL)
+            .cloned()
+    };
+    if let Some(entry) = existing {
+        let snap = entry
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let status = if snap.state == "pending" {
+            StatusCode::ACCEPTED
+        } else {
+            StatusCode::OK
+        };
+        return (status, Json(snap)).into_response();
+    }
+
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let pending = VideoLookupSnapshot {
+        ok: true,
+        token: token.clone(),
+        state: "pending",
+        title: None,
+        duration: None,
+        thumbnail: None,
+        extractor: None,
+        error: None,
+        choices: Vec::new(),
+        subtitles: Vec::new(),
+    };
+    let entry = Arc::new(VideoLookupEntry {
+        url: normalized.clone(),
+        created_at: std::time::Instant::now(),
+        snapshot: std::sync::Mutex::new(pending.clone()),
+        notify: tokio::sync::Notify::new(),
+    });
+    {
+        let mut cache = VIDEO_LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
+        cache.by_url.insert(normalized.clone(), token.clone());
+        cache.by_token.insert(token.clone(), Arc::clone(&entry));
+    }
+
+    let referer = req.referer.clone();
+    let req_headers = req.headers.clone();
+    let entry_bg = Arc::clone(&entry);
+    let tok_bg = token.clone();
+    tokio::spawn(async move {
+        let mut extra_flags: Vec<String> = Vec::new();
+        if let Some(ref r) = referer {
+            if !r.trim().is_empty() {
+                extra_flags.push("--referer".to_string());
+                extra_flags.push(r.clone());
+            }
+        }
+        if let Some(ref hdrs) = req_headers {
+            for (k, v) in hdrs {
+                if k.eq_ignore_ascii_case("user-agent") && !v.trim().is_empty() {
+                    extra_flags.push("--user-agent".to_string());
+                    extra_flags.push(v.clone());
+                }
+            }
+        }
+        let result = match crate::core::ytdlp::ensure_ytdlp().await {
+            Ok(ytdlp_path) => {
+                omniget_core::core::ytdlp::get_video_info(&ytdlp_path, &normalized, &extra_flags)
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        let next_snap = match result {
+            Ok(info) => parse_video_lookup_json(tok_bg, &info),
+            Err(e) => VideoLookupSnapshot {
+                ok: true,
+                token: tok_bg,
+                state: "failed",
+                title: None,
+                duration: None,
+                thumbnail: None,
+                extractor: None,
+                error: Some(e.to_string()),
+                choices: Vec::new(),
+                subtitles: Vec::new(),
+            },
+        };
+        *entry_bg.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = next_snap;
+        entry_bg.notify.notify_waiters();
+    });
+
+    (StatusCode::ACCEPTED, Json(pending)).into_response()
+}
+
+async fn video_lookup_poll(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    axum::extract::Path(token): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<VideoLookupQuery>,
+) -> Response {
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    let entry = {
+        let mut cache = VIDEO_LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
+        prune_video_lookups(&mut cache);
+        cache.by_token.get(&token).cloned()
+    };
+    let Some(entry) = entry else {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            "Video lookup token not found or expired".to_string(),
+        );
+    };
+
+    let wait_ms = query.wait_ms.unwrap_or(1500).min(5000);
+    if wait_ms > 0 {
+        let notified = entry.notify.notified();
+        let is_pending = entry
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .state
+            == "pending";
+        if is_pending {
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(wait_ms), notified).await;
+        }
+    }
+
+    let snap = entry
+        .snapshot
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    (StatusCode::OK, Json(snap)).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CourseOpenRequest {
+    url: String,
+    #[serde(default)]
+    cookies: Option<Vec<ExtensionCookie>>,
+    #[serde(default)]
+    page_url: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    open_app: Option<bool>,
+}
+
+async fn course_open(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(req): Json<CourseOpenRequest>,
+) -> Response {
+    if !bridge_or_cli_authorized(&state, &headers) {
+        return unauthorized();
+    }
+    if !crate::external_url::is_external_url(&req.url) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "INVALID_URL",
+            "The requested URL is invalid".to_string(),
+        );
+    }
+    if omniget_core::core::platform_optout::is_opted_out(&req.url) {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "PLATFORM_OPTED_OUT",
+            omniget_core::core::platform_optout::OPTED_OUT_ERROR.to_string(),
+        );
+    }
+    if let Some(ref cookies) = req.cookies {
+        if cookies.len() > cookie_limit() {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "TOO_MANY_COOKIES",
+                format!(
+                    "Request contains {} cookies; max allowed is {}",
+                    cookies.len(),
+                    cookie_limit()
+                ),
+            );
+        }
+        if !cookies.is_empty() {
+            if let Err(error) = crate::cookies::ingest_batch(
+                cookies,
+                crate::cookies::IngestSource {
+                    source_url: req.page_url.clone().or_else(|| Some(req.url.clone())),
+                    source_label: "Browser extension (course)".to_string(),
+                    alias_hint: req.title.clone(),
+                },
+            ) {
+                tracing::warn!("failed to ingest course cookies: {error}");
+            }
+        }
+    }
+
+    let payload = ExtensionPayload {
+        url: req.url.clone(),
+        cookies: None,
+        referer: None,
+        headers: None,
+        media_type: None,
+        content_type: None,
+        title: req.title,
+        thumbnail: None,
+        open_app: req.open_app.or(Some(true)),
+        page_url: req.page_url,
+        user_agent: None,
+        manifest_text: None,
+        audio_url: None,
+        audio_headers: None,
+        draft: None,
+        filename: None,
+        size: None,
+        decryption_keys: None,
+        final_url: None,
+        expected_mime: None,
+        expected_size: None,
+        post_body: None,
+        post_type: None,
+        subtitles: None,
+        start_seconds: None,
+        format_id: None,
+        action: Some("course".to_string()),
+    };
+    let _ = write_extension_metadata(&payload);
+
+    match crate::external_url::handle_external_url_with_receipt(&state.app, req.url, "bridge", None)
+        .await
+    {
+        Ok((action, _)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "action": action.as_str() })),
+        )
+            .into_response(),
+        Err(message) => error_response(StatusCode::UNPROCESSABLE_ENTITY, "COURSE_FAILED", message),
+    }
 }
 
 fn claim_pairing_window_at(window: &AtomicI64, now: i64) -> bool {
@@ -730,6 +1467,15 @@ async fn enqueue(
         || payload.filename.is_some()
         || payload.size.is_some()
         || payload.decryption_keys.is_some()
+        || payload.final_url.is_some()
+        || payload.expected_mime.is_some()
+        || payload.expected_size.is_some()
+        || payload.post_body.is_some()
+        || payload.post_type.is_some()
+        || payload.subtitles.is_some()
+        || payload.start_seconds.is_some()
+        || payload.format_id.is_some()
+        || payload.action.is_some()
     {
         if let Err(error) = write_extension_metadata(&payload) {
             tracing::warn!("failed to write extension metadata: {error}");
@@ -1270,5 +2016,36 @@ mod tests {
             .count();
         assert_eq!(winners, 1);
         assert_eq!(window.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn video_lookup_parser_builds_merged_choices_and_subtitles() {
+        let sample = serde_json::json!({
+            "title": "Sample Video",
+            "duration": 90.5,
+            "thumbnail": "https://cdn.example/thumb.jpg",
+            "extractor_key": "Youtube",
+            "formats": [
+                { "format_id": "137", "ext": "mp4", "width": 1920, "height": 1080, "fps": 60.0, "vcodec": "avc1", "acodec": "none", "filesize": 50000000 },
+                { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "abr": 128.0, "filesize_approx": 1500000 }
+            ],
+            "subtitles": {
+                "en": [{ "name": "English" }]
+            },
+            "automatic_captions": {
+                "pt": [{ "name": "Portuguese" }]
+            }
+        });
+        let snap = parse_video_lookup_json("tok123".to_string(), &sample);
+        assert_eq!(snap.state, "ready");
+        assert_eq!(snap.title.as_deref(), Some("Sample Video"));
+        assert_eq!(snap.choices.len(), 2);
+        assert_eq!(snap.choices[0].id, "137+140");
+        assert!(!snap.choices[0].silent);
+        assert!(snap.choices[1].audio);
+        assert!(snap.choices[1].approx);
+        assert_eq!(snap.subtitles.len(), 2);
+        assert!(!snap.subtitles[0].auto);
+        assert!(snap.subtitles[1].auto);
     }
 }

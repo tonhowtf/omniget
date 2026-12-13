@@ -110,7 +110,7 @@ fn base_catalog() -> &'static BaseCatalog {
             ("downloads_wait","Wait at most 25 seconds for up to 20 owned downloads to finish or change state.",json!({"download_ids":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"integer","minimum":1}},"timeoutMs":{"type":"integer","minimum":0,"maximum":25000}}),json!(["download_ids"])),
             ("download_archive","Inspect entries inside a remote ZIP over HTTP Range (op=inspect) or extract selected entry indices (op=extract, requires enqueue scope).",json!({"op":{"type":"string","enum":["inspect","extract"]},"url":{"type":"string","maxLength":4096},"indices":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"integer","minimum":0}}}),json!(["op","url"])),
             ("download_checksum","Compute or verify the cryptographic hash (md5, sha1, sha256, sha512, blake3) of an owned completed download.",json!({"download_id":{"type":"integer","minimum":1},"algorithm":{"type":"string","enum":["md5","sha1","sha256","sha512","blake3"]},"expected":{"type":"string","minLength":32,"maxLength":256}}),json!(["download_id"])),
-            ("download_edit","Update torrent file selection or relink URL on a paused or failed download.",json!({"download_id":{"type":"integer","minimum":1},"url":{"type":"string","maxLength":4096},"torrentFiles":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"integer","minimum":0}},"requeue":{"type":"boolean"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","idempotencyKey"])),
+            ("download_edit","Update torrent file selection, relink URL, or adjust live speed limit / sequential preview / keep-stream on a download.",json!({"download_id":{"type":"integer","minimum":1},"url":{"type":"string","maxLength":4096},"torrentFiles":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"integer","minimum":0}},"requeue":{"type":"boolean"},"speedLimitBps":{"type":"integer","minimum":0},"sequential":{"type":"boolean"},"keepStream":{"type":"boolean"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","idempotencyKey"])),
             ("download_presets","List configured header preset names, host patterns, and header key names (never header values).",json!({}),json!([])),
             ("download_artifacts","Metadata for owned completed artifacts; authorized recipients receive expiring access grants.",json!({"download_id":{"type":"integer","minimum":1}}),json!(["download_id"])),
             ("download_history","History belonging to this client.",json!({"limit":{"type":"integer","minimum":1,"maximum":100}}),json!([])),
@@ -748,6 +748,18 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                     .await?;
                     relinked = res.relinked_partial;
                     requeued = res.requeued;
+                }
+                if let Some(bps) = a["speedLimitBps"].as_u64() {
+                    omniget_core::core::http_fetcher::set_download_speed_limit(
+                        id,
+                        (bps > 0).then_some(bps),
+                    );
+                }
+                if let Some(seq) = a["sequential"].as_bool() {
+                    omniget_core::core::http_fetcher::set_download_sequential(id, seq);
+                }
+                if a["keepStream"].as_bool() == Some(true) {
+                    omniget_core::core::http_fetcher::request_keep_stream(id);
                 }
                 Ok(json!({
                     "downloadId": id,

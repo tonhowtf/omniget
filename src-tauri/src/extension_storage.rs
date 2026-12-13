@@ -32,7 +32,7 @@ pub struct ExtensionCookie {
     pub same_site: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ExtensionPayload {
     pub url: String,
     #[serde(default)]
@@ -69,6 +69,24 @@ pub struct ExtensionPayload {
     pub size: Option<u64>,
     #[serde(default, rename = "decryptionKeys")]
     pub decryption_keys: Option<Vec<String>>,
+    #[serde(default, rename = "finalUrl")]
+    pub final_url: Option<String>,
+    #[serde(default, rename = "expectedMime")]
+    pub expected_mime: Option<String>,
+    #[serde(default, rename = "expectedSize")]
+    pub expected_size: Option<u64>,
+    #[serde(default, rename = "postBody")]
+    pub post_body: Option<String>,
+    #[serde(default, rename = "postType")]
+    pub post_type: Option<String>,
+    #[serde(default)]
+    pub subtitles: Option<Vec<String>>,
+    #[serde(default, rename = "startSeconds")]
+    pub start_seconds: Option<f64>,
+    #[serde(default, rename = "formatId")]
+    pub format_id: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
 }
 
 pub fn cookie_limit() -> usize {
@@ -176,6 +194,15 @@ fn write_extension_metadata_at(
         "filename": payload.filename,
         "size": payload.size,
         "decryptionKeys": payload.decryption_keys,
+        "finalUrl": payload.final_url,
+        "expectedMime": payload.expected_mime,
+        "expectedSize": payload.expected_size,
+        "postBody": payload.post_body,
+        "postType": payload.post_type,
+        "subtitles": payload.subtitles,
+        "startSeconds": payload.start_seconds,
+        "formatId": payload.format_id,
+        "action": payload.action,
         "timestamp": now,
     });
 
@@ -200,6 +227,15 @@ pub struct ExtensionMetadata {
     pub filename: Option<String>,
     pub size: Option<u64>,
     pub decryption_keys: Option<Vec<String>>,
+    pub final_url: Option<String>,
+    pub expected_mime: Option<String>,
+    pub expected_size: Option<u64>,
+    pub post_body: Option<String>,
+    pub post_type: Option<String>,
+    pub subtitles: Option<Vec<String>>,
+    pub start_seconds: Option<f64>,
+    pub format_id: Option<String>,
+    pub action: Option<String>,
 }
 
 fn parse_metadata_entry(meta: &serde_json::Value) -> ExtensionMetadata {
@@ -271,6 +307,47 @@ fn parse_metadata_entry(meta: &serde_json::Value) -> ExtensionMetadata {
             .map(String::from),
         size: meta.get("size").and_then(|v| v.as_u64()),
         decryption_keys,
+        final_url: meta
+            .get("finalUrl")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        expected_mime: meta
+            .get("expectedMime")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        expected_size: meta.get("expectedSize").and_then(|v| v.as_u64()),
+        post_body: meta
+            .get("postBody")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        post_type: meta
+            .get("postType")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        subtitles: meta
+            .get("subtitles")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| !v.is_empty()),
+        start_seconds: meta.get("startSeconds").and_then(|v| v.as_f64()),
+        format_id: meta
+            .get("formatId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        action: meta
+            .get("action")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
     }
 }
 
@@ -373,6 +450,25 @@ pub fn peek_extension_draft(url: &str) -> Option<bool> {
     peek_bool_field(url, "draft")
 }
 
+pub fn peek_extension_action(url: &str) -> Option<String> {
+    let path = extension_metadata_path();
+    let now = current_unix_timestamp();
+    let _guard = lock_metadata();
+    let mut map = load_metadata_map(&path);
+    prune_expired_metadata(&mut map, now);
+
+    let entry = map.get(url)?;
+    let timestamp = entry.get("timestamp").and_then(|v| v.as_u64())?;
+    if now.saturating_sub(timestamp) > METADATA_TTL_SECS {
+        return None;
+    }
+    entry
+        .get("action")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
 fn peek_bool_field(url: &str, key: &str) -> Option<bool> {
     let path = extension_metadata_path();
     let now = current_unix_timestamp();
@@ -412,6 +508,15 @@ mod tests {
             filename: None,
             size: None,
             decryption_keys: None,
+            final_url: None,
+            expected_mime: None,
+            expected_size: None,
+            post_body: None,
+            post_type: None,
+            subtitles: None,
+            start_seconds: None,
+            format_id: None,
+            action: None,
         }
     }
 

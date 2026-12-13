@@ -90,6 +90,7 @@ impl Bridge {
             base,
             token,
             http: reqwest::Client::builder()
+                .no_proxy()
                 .timeout(Duration::from_secs(150))
                 .build()?,
             job,

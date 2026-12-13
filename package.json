@@ -62,6 +62,7 @@
     "check:dead": "pnpm dlx knip@6.44.1 --no-progress --include files,dependencies,unlisted,binaries",
     "gen:mcp-catalog": "node scripts/gen-mcp-catalog.mjs",
     "test:extension": "node scripts/test-extension.mjs",
+    "bench:engine": "node scripts/bench-engine.mjs",
     "test:plugin": "python3 -m unittest discover -s claude-plugin/omniget/tests -p \"test_*.py\"",
     "canary": "node scripts/canary.mjs",
     "test": "vitest run",

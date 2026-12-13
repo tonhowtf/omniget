@@ -68,6 +68,7 @@ pub mod remote_zip;
 pub mod roadmap;
 pub mod secrets;
 pub mod secure_files;
+pub mod segment_planner;
 pub mod sessions;
 pub mod share_ai;
 pub mod shell_words;
