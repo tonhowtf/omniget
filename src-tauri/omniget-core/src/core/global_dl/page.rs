@@ -438,3 +438,109 @@ pub async fn wait_loaded(b: &Browser, tab: &str, timeout: Duration) {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLoadState {
+    pub final_url: String,
+    pub title: String,
+    pub cloudflare_blocked: bool,
+}
+
+pub fn is_cloudflare_title(title: &str) -> bool {
+    let lower = title.trim().to_ascii_lowercase();
+    lower.starts_with("just a moment")
+        || lower.contains("attention required")
+        || lower.contains("checking your browser")
+        || lower.contains("one more step")
+}
+
+const CHALLENGE_PROBE_JS: &str = r#"(() => {
+  const title = document.title || '';
+  const challenge = !!(
+    document.querySelector('#cf-browser-verification, #challenge-running, #challenge-form, .cf-browser-verification, input[name="cf-turnstile-response"]') ||
+    window._cf_chl_opt
+  );
+  return { ready: document.readyState === 'complete', url: location.href || '', title, challenge };
+})()"#;
+
+pub async fn wait_ready_and_clear_challenge(
+    b: &Browser,
+    tab: &str,
+    timeout: Duration,
+) -> PageLoadState {
+    let deadline = std::time::Instant::now() + timeout;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut challenge_seen_at: Option<std::time::Instant> = None;
+    let mut last_url = b.tab(tab).map(|t| t.url).unwrap_or_default();
+    let mut last_title = b.tab(tab).map(|t| t.title).unwrap_or_default();
+    let mut blocked = false;
+
+    while std::time::Instant::now() < deadline {
+        let probe = b
+            .eval(tab, CHALLENGE_PROBE_JS, Duration::from_secs(5))
+            .await
+            .ok();
+        let tab_info = b.tab(tab);
+        let loading = tab_info.as_ref().is_some_and(|t| t.loading);
+        if let Some(ref t) = tab_info {
+            if !t.url.is_empty() {
+                last_url = t.url.clone();
+            }
+            if !t.title.is_empty() {
+                last_title = t.title.clone();
+            }
+        }
+        let (ready, url, title, dom_challenge) = match probe {
+            Some(v) => (
+                v["ready"].as_bool().unwrap_or(false),
+                v["url"].as_str().unwrap_or("").to_string(),
+                v["title"].as_str().unwrap_or("").to_string(),
+                v["challenge"].as_bool().unwrap_or(false),
+            ),
+            None => (false, String::new(), String::new(), false),
+        };
+        if !url.is_empty() {
+            last_url = url;
+        }
+        if !title.is_empty() {
+            last_title = title;
+        }
+        blocked = dom_challenge || is_cloudflare_title(&last_title);
+        if ready && !loading && !blocked {
+            return PageLoadState {
+                final_url: last_url,
+                title: last_title,
+                cloudflare_blocked: false,
+            };
+        }
+        if blocked {
+            let started = *challenge_seen_at.get_or_insert_with(std::time::Instant::now);
+            if started.elapsed() >= Duration::from_secs(8) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+
+    PageLoadState {
+        final_url: last_url,
+        title: last_title,
+        cloudflare_blocked: blocked,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cloudflare_title;
+
+    #[test]
+    fn cloudflare_challenge_titles_are_detected() {
+        assert!(is_cloudflare_title("Just a moment..."));
+        assert!(is_cloudflare_title("Attention Required! | Cloudflare"));
+        assert!(is_cloudflare_title(
+            "Checking your browser before accessing"
+        ));
+        assert!(!is_cloudflare_title("Rust Bootcamp | Udemy"));
+        assert!(!is_cloudflare_title(""));
+    }
+}

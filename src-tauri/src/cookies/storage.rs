@@ -323,6 +323,9 @@ fn platform_display(p: PlatformKind) -> &'static str {
         PlatformKind::Reddit => "Reddit",
         PlatformKind::Pinterest => "Pinterest",
         PlatformKind::Bluesky => "Bluesky",
+        PlatformKind::Udemy => "Udemy",
+        PlatformKind::Hotmart => "Hotmart",
+        PlatformKind::Course => "Course",
         PlatformKind::Generic => "Site",
     }
 }

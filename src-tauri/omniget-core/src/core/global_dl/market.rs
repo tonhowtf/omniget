@@ -36,6 +36,122 @@ const ERR_NETWORK: &str = "network";
 const ERR_STALE: &str = "stale";
 const ERR_NOT_FOUND: &str = "not_found";
 
+struct BundledConnector {
+    id: &'static str,
+    manifest_json: &'static str,
+    connector_js: &'static str,
+}
+
+// WHY: Core course helpers are bundled so first-run setup works even when the
+// remote catalog host is unreachable or behind a regional ISP block.
+const BUNDLED_CONNECTORS: &[BundledConnector] = &[
+    BundledConnector {
+        id: "udemy",
+        manifest_json: include_str!("bundled/udemy/manifest.json"),
+        connector_js: include_str!("bundled/udemy/connector.js"),
+    },
+    BundledConnector {
+        id: "hotmart",
+        manifest_json: include_str!("bundled/hotmart/manifest.json"),
+        connector_js: include_str!("bundled/hotmart/connector.js"),
+    },
+    BundledConnector {
+        id: "courseflix",
+        manifest_json: include_str!("bundled/courseflix/manifest.json"),
+        connector_js: include_str!("bundled/courseflix/connector.js"),
+    },
+];
+
+fn bundled_by_id(id: &str) -> Option<&'static BundledConnector> {
+    BUNDLED_CONNECTORS.iter().find(|b| b.id == id)
+}
+
+fn bundled_to_entry(b: &BundledConnector) -> Option<CatalogEntry> {
+    let m: Manifest = serde_json::from_str(b.manifest_json).ok()?;
+    let login = m.login_url().map(|url| LoginInfo { url });
+    Some(CatalogEntry {
+        id: m.id,
+        name: m.name,
+        description: m.description,
+        description_i18n: BTreeMap::new(),
+        version: m.version,
+        author: m.author,
+        matches: m.matches,
+        domains: m.domains,
+        login,
+        min_omniget: m.min_omniget,
+        sha256: String::new(),
+        package: String::new(),
+        category: m.category,
+        permissions: m.permissions,
+    })
+}
+
+pub fn bundled_catalog_entries() -> Vec<CatalogEntry> {
+    BUNDLED_CONNECTORS
+        .iter()
+        .filter_map(bundled_to_entry)
+        .collect()
+}
+
+pub fn has_bundled(id: &str) -> bool {
+    bundled_by_id(id).is_some()
+}
+
+fn merge_with_bundled(entries: &[CatalogEntry]) -> Vec<CatalogEntry> {
+    let mut merged: Vec<CatalogEntry> = entries.to_vec();
+    for bundled in bundled_catalog_entries() {
+        if let Some(existing) = merged.iter_mut().find(|e| e.id == bundled.id) {
+            if connector::is_newer(&bundled.version, &existing.version) {
+                *existing = bundled;
+            }
+        } else {
+            merged.push(bundled);
+        }
+    }
+    merged.sort_by_key(|a| a.name.to_lowercase());
+    merged
+}
+
+pub fn install_bundled_into(root: &Path, id: &str) -> Result<Manifest, String> {
+    let bundled = bundled_by_id(id)
+        .ok_or_else(|| fail(ERR_NOT_FOUND, format!("{id} has no bundled helper")))?;
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let staging = hidden_dir(root, "staging");
+    let result = (|| {
+        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        std::fs::write(staging.join("manifest.json"), bundled.manifest_json)
+            .map_err(|e| e.to_string())?;
+        std::fs::write(staging.join("connector.js"), bundled.connector_js)
+            .map_err(|e| e.to_string())?;
+        let m = connector::load(&staging).map_err(|e| {
+            if e == OPTED_OUT_ERROR {
+                e
+            } else {
+                fail(ERR_PACKAGE, e)
+            }
+        })?;
+        swap_into_place(root, &staging, &m.id)?;
+        Ok(m)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+pub fn install_bundled(id: &str) -> Result<Manifest, String> {
+    connector::validate_id(id)?;
+    install_bundled_into(&connector::installed_dir(), id)
+}
+
+pub fn cached_catalog_entries() -> Vec<CatalogEntry> {
+    let cached = read_cache()
+        .map(|(c, _, _)| c.connectors)
+        .unwrap_or_default();
+    merge_with_bundled(&cached)
+}
+
 static SWAP: Mutex<()> = Mutex::new(());
 
 fn fail(code: &str, message: impl std::fmt::Display) -> String {
@@ -466,7 +582,8 @@ pub async fn auto_update_for(url: &str) {
         return;
     }
     let (catalog, _, _, _, _) = current_catalog(false).await;
-    let Some(id) = catalog.and_then(|c| auto_update_target(&c.connectors, &installed)) else {
+    let combined = merge_with_bundled(catalog.as_ref().map_or(&[][..], |c| &c.connectors));
+    let Some(id) = auto_update_target(&combined, &installed) else {
         return;
     };
     match update_from_catalog(&id).await {
@@ -635,11 +752,16 @@ async fn current_catalog(
 pub async fn view(refresh: bool) -> MarketView {
     let (catalog, rejected, source, fetched_at, error) = current_catalog(refresh).await;
     let (installed, invalid) = connector::scan();
-    let entries = catalog.as_ref().map_or(&[][..], |c| &c.connectors);
+    let entries = merge_with_bundled(catalog.as_ref().map_or(&[][..], |c| &c.connectors));
+    let effective_source = if source == "none" && !entries.is_empty() {
+        "bundled"
+    } else {
+        source
+    };
     MarketView {
-        entries: merge(entries, &installed),
+        entries: merge(&entries, &installed),
         invalid,
-        source,
+        source: effective_source,
         fetched_at,
         error,
         rejected,
@@ -659,26 +781,58 @@ fn emit_progress(id: &str, stage: &str, received: usize, total: Option<u64>) {
 pub async fn install_from_catalog(id: &str) -> Result<Manifest, String> {
     connector::validate_id(id)?;
     let (catalog, _, _, _, error) = current_catalog(false).await;
-    let catalog = catalog.ok_or_else(|| {
-        error.unwrap_or_else(|| fail(ERR_NETWORK, "the helper list is not available"))
-    })?;
-    let entry = catalog
-        .connectors
-        .iter()
-        .find(|e| e.id == id)
-        .ok_or_else(|| fail(ERR_NOT_FOUND, format!("{id} is not in the helper list")))?;
+    let remote_entry = catalog
+        .as_ref()
+        .and_then(|c| c.connectors.iter().find(|e| e.id == id))
+        .cloned();
+    let bundled_entry = bundled_by_id(id).and_then(bundled_to_entry);
+
+    let prefer_bundled = match (&remote_entry, &bundled_entry) {
+        (None, Some(_)) => true,
+        (Some(remote), Some(bundled)) => connector::is_newer(&bundled.version, &remote.version),
+        _ => false,
+    };
+    if prefer_bundled {
+        emit_progress(id, "verify", 0, None);
+        let outcome = install_bundled(id);
+        emit_progress(id, if outcome.is_ok() { "done" } else { "failed" }, 0, None);
+        return outcome;
+    }
+
+    let Some(entry) = remote_entry else {
+        if bundled_entry.is_some() {
+            return install_bundled(id);
+        }
+        return Err(
+            error.unwrap_or_else(|| fail(ERR_NOT_FOUND, format!("{id} is not in the helper list")))
+        );
+    };
     connector::check_min_omniget(&entry.min_omniget, connector::app_version())
         .map_err(|e| fail(ERR_PACKAGE, e))?;
     emit_progress(id, "download", 0, None);
     let id_owned = id.to_string();
-    let bytes = get_capped(&entry.package, MAX_PACKAGE_BYTES, |received, total| {
+    let bytes = match get_capped(&entry.package, MAX_PACKAGE_BYTES, |received, total| {
         emit_progress(&id_owned, "download", received, total);
     })
     .await
-    .inspect_err(|_| emit_progress(id, "failed", 0, None))?;
+    {
+        Ok(bytes) => bytes,
+        Err(download_err) => {
+            if bundled_entry.is_some() {
+                tracing::warn!(
+                    "[global-dl] remote package download failed for {id} ({download_err}); using bundled fallback"
+                );
+                let outcome = install_bundled(id);
+                emit_progress(id, if outcome.is_ok() { "done" } else { "failed" }, 0, None);
+                return outcome;
+            }
+            emit_progress(id, "failed", 0, None);
+            return Err(download_err);
+        }
+    };
     emit_progress(id, "verify", bytes.len(), None);
     let outcome = verify_package_hash(&bytes, &entry.sha256)
-        .and_then(|_| install_package_into(&connector::installed_dir(), &bytes, Some(entry)));
+        .and_then(|_| install_package_into(&connector::installed_dir(), &bytes, Some(&entry)));
     emit_progress(
         id,
         if outcome.is_ok() { "done" } else { "failed" },
@@ -762,9 +916,8 @@ pub async fn lookup(url: &str) -> UrlLookup {
         dev: c.dev,
     });
     let (catalog, _, _, _, _) = current_catalog(false).await;
-    let hit = catalog
-        .as_ref()
-        .and_then(|c| catalog_match(&c.connectors, &normalized));
+    let combined = merge_with_bundled(catalog.as_ref().map_or(&[][..], |c| &c.connectors));
+    let hit = catalog_match(&combined, &normalized);
     let catalog = hit.and_then(|entry| {
         let list = [entry];
         merge(&list, &connector::list())
@@ -1234,6 +1387,53 @@ mod tests {
         assert!(refuses_rollback(5, 6));
         assert!(!refuses_rollback(6, 6));
         assert!(!refuses_rollback(7, 6));
+    }
+
+    #[test]
+    fn bundled_course_helpers_install_offline_and_match_workspace_sources() {
+        let entries = bundled_catalog_entries();
+        assert!(entries.iter().any(|e| e.id == "udemy"));
+        assert!(entries.iter().any(|e| e.id == "hotmart"));
+        assert!(entries.iter().any(|e| e.id == "courseflix"));
+        assert_eq!(
+            catalog_match(&entries, "https://udemy.com/course/rust/")
+                .unwrap()
+                .id,
+            "udemy"
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        for id in ["udemy", "hotmart", "courseflix"] {
+            let m = install_bundled_into(tmp.path(), id).unwrap();
+            assert_eq!(m.id, id);
+            assert!(tmp.path().join(id).join("connector.js").is_file());
+        }
+        let stale_remote = entry_for("udemy", "0.3.0", &["udemy.com"], b"x");
+        let merged = merge_with_bundled(&[stale_remote]);
+        let udemy = merged.iter().find(|e| e.id == "udemy").unwrap();
+        assert!(connector::is_newer(&udemy.version, "0.3.0"));
+
+        let workspace_connectors =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../connectors");
+        if workspace_connectors.is_dir() {
+            for b in BUNDLED_CONNECTORS {
+                let live_manifest =
+                    std::fs::read_to_string(workspace_connectors.join(b.id).join("manifest.json"))
+                        .unwrap();
+                let live_js =
+                    std::fs::read_to_string(workspace_connectors.join(b.id).join("connector.js"))
+                        .unwrap();
+                assert_eq!(
+                    b.manifest_json, live_manifest,
+                    "bundled {}/manifest.json drifted",
+                    b.id
+                );
+                assert_eq!(
+                    b.connector_js, live_js,
+                    "bundled {}/connector.js drifted",
+                    b.id
+                );
+            }
+        }
     }
 
     #[test]

@@ -580,6 +580,57 @@ pub struct ResolveResult {
     pub items: usize,
     pub drm: usize,
     pub ms: u128,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested_connector: Option<String>,
+    #[serde(default)]
+    pub images_only: bool,
+}
+
+pub(crate) fn is_images_only_tree(tree: &Node) -> bool {
+    fn visit(node: &Node, images: &mut usize, other_media: &mut usize) {
+        if node.is_folder() {
+            for child in &node.children {
+                visit(child, images, other_media);
+            }
+            return;
+        }
+        let is_synthetic_ytdlp = node.source.as_ref().is_some_and(|s| s.format == "ytdlp");
+        if is_synthetic_ytdlp {
+            return;
+        }
+        if node.kind == "image" {
+            *images += 1;
+        } else {
+            *other_media += 1;
+        }
+    }
+    let (mut images, mut other_media) = (0usize, 0usize);
+    visit(tree, &mut images, &mut other_media);
+    images > 0 && other_media == 0
+}
+
+pub(crate) fn course_fallback_guard(
+    helper: Option<(&str, &str)>,
+    installed_ids: &[&str],
+) -> Option<(String, String, String)> {
+    let (id, name) = helper?;
+    if installed_ids.contains(&id) {
+        Some((
+            id.to_string(),
+            "url_not_matched_by_helper".to_string(),
+            format!("Open a {name} course page or My Courses to load enrolled lessons."),
+        ))
+    } else {
+        Some((
+            id.to_string(),
+            "helper_not_installed".to_string(),
+            format!(
+                "Install the {name} helper to download lessons, subtitles, and attachments instead of page thumbnails."
+            ),
+        ))
+    }
 }
 
 pub async fn resolve(
@@ -611,7 +662,7 @@ pub async fn resolve(
                 .map(|t| t.id)
         })
     });
-    let (mut tree, logs, id) = match conn {
+    let (mut tree, logs, id, fallback_reason, suggested_connector, images_only) = match conn {
         Some(c) => {
             let opts = option_values(&c.manifest, options.as_ref());
             let (out, logs) =
@@ -623,22 +674,64 @@ pub async fn resolve(
             tree.connector = Some(c.manifest.id.clone());
             tree.connector_dir = Some(c.dir.display().to_string());
             tree.origin = Some(url.to_string());
-            (tree, logs, Some(c.manifest.id))
+            (tree, logs, Some(c.manifest.id), None, None, false)
         }
         None => {
-            if let Some(t) = tab_id.as_deref() {
-                wake_media(t).await;
+            let course_hit = super::course_domains::detect_course_url(url);
+            let catalog_hit = super::market::lookup(url).await.catalog;
+            let installed_ids: Vec<String> = list().into_iter().map(|c| c.manifest.id).collect();
+            let installed_refs: Vec<&str> = installed_ids.iter().map(String::as_str).collect();
+            let installable_helper = catalog_hit
+                .as_ref()
+                .map(|e| (e.entry.id.as_str(), e.entry.name.as_str()))
+                .or_else(|| {
+                    course_hit.as_ref().and_then(|c| {
+                        let available = installed_refs.contains(&c.id.as_str())
+                            || super::market::has_bundled(&c.id);
+                        available.then_some((c.id.as_str(), c.name.as_str()))
+                    })
+                });
+            if let Some((suggested_id, reason, note)) =
+                course_fallback_guard(installable_helper, &installed_refs)
+            {
+                let title = page_title(url, tab_id.as_deref()).await;
+                let tree = Node {
+                    title,
+                    kind: "folder".into(),
+                    note: Some(note),
+                    origin: Some(url.to_string()),
+                    ..Default::default()
+                };
+                (
+                    tree,
+                    Vec::new(),
+                    None,
+                    Some(reason),
+                    Some(suggested_id),
+                    false,
+                )
+            } else {
+                if let Some(t) = tab_id.as_deref() {
+                    wake_media(t).await;
+                }
+                let title = page_title(url, tab_id.as_deref()).await;
+                let links = match tab_id.as_deref() {
+                    Some(t) => page_files(t).await,
+                    None => Vec::new(),
+                };
+                let tree = generic_tree(url, tab_id.as_deref(), &title, links);
+                let images_only = is_images_only_tree(&tree);
+                let fallback_reason = images_only.then(|| "images_only".to_string());
+                let suggested = course_hit.map(|c| c.id);
+                (
+                    tree,
+                    Vec::new(),
+                    None,
+                    fallback_reason,
+                    suggested,
+                    images_only,
+                )
             }
-            let title = page_title(url, tab_id.as_deref()).await;
-            let links = match tab_id.as_deref() {
-                Some(t) => page_files(t).await,
-                None => Vec::new(),
-            };
-            (
-                generic_tree(url, tab_id.as_deref(), &title, links),
-                Vec::new(),
-                None,
-            )
         }
     };
     tree.assign_ids("0");
@@ -650,6 +743,9 @@ pub async fn resolve(
         items,
         drm,
         ms: started.elapsed().as_millis(),
+        fallback_reason,
+        suggested_connector,
+        images_only,
     })
 }
 
@@ -1441,11 +1537,13 @@ fn run_blocking(
                     return "{}".into();
                 };
                 let cookies = h.block_on(b.cookies_for(&host)).unwrap_or_default();
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0);
                 let mut o = serde_json::Map::new();
-                for c in cookies {
-                    if let (Some(n), Some(v)) = (c["name"].as_str(), c["value"].as_str()) {
-                        o.insert(n.into(), Value::String(v.into()));
-                    }
+                for (n, v) in browser::select_effective_cookies(cookies, now_secs) {
+                    o.insert(n, Value::String(v));
                 }
                 Value::Object(o).to_string()
             })
@@ -1759,8 +1857,20 @@ mod tests {
                 "udemy",
                 "https://www.udemy.com/course/rust/learn/lecture/123#overview",
             ),
+            ("udemy", "https://udemy.com/course/rust/"),
             ("udemy", "https://acme.udemy.com/course/rust/"),
+            ("udemy", "https://www.udemy.com/home/my-courses/learning/"),
+            (
+                "udemy",
+                "https://www.udemy.com/course-dashboard-redirect/?course_id=123",
+            ),
+            ("udemy", "https://www.udemy.com/"),
+            ("udemy", "https://acme.udemy.com/organization/home/"),
             ("courseflix", "https://courseflix.net/course/rust/lesson/3"),
+            (
+                "courseflix",
+                "https://www.courseflix.net/course/rust/lesson/3",
+            ),
             ("bunkr", "https://bunkr.si/a/abcd"),
             ("branas", "https://app.branas.io/users/1/products/2/modules"),
             (
@@ -1919,5 +2029,49 @@ mod tests {
         let s = nodes[0].source.as_ref().unwrap();
         assert_eq!(s.format, "direct");
         assert_eq!(s.headers.get("Referer").map(String::as_str), Some(page));
+    }
+
+    #[test]
+    fn course_fallback_guard_blocks_silent_thumbnail_scraping() {
+        let (id, reason, note) = course_fallback_guard(Some(("udemy", "Udemy")), &[]).unwrap();
+        assert_eq!(id, "udemy");
+        assert_eq!(reason, "helper_not_installed");
+        assert!(note.contains("Install the Udemy helper"));
+
+        let (id, reason, note) =
+            course_fallback_guard(Some(("udemy", "Udemy")), &["udemy"]).unwrap();
+        assert_eq!(id, "udemy");
+        assert_eq!(reason, "url_not_matched_by_helper");
+        assert!(note.contains("Udemy"));
+
+        assert!(course_fallback_guard(None, &[]).is_none());
+    }
+
+    #[test]
+    fn images_only_tree_flags_thumbnail_only_generic_fallbacks() {
+        let thumbs = generic_tree(
+            "https://school.example/course/1",
+            None,
+            "Course Page",
+            vec![
+                file("https://cdn.example/thumb1.jpg", "Course Cover"),
+                file("https://cdn.example/thumb2.png", "Avatar"),
+            ],
+        );
+        assert!(is_images_only_tree(&thumbs));
+
+        let with_video = generic_tree(
+            "https://school.example/course/1",
+            None,
+            "Course Page",
+            vec![
+                file("https://cdn.example/thumb1.jpg", "Course Cover"),
+                file("https://cdn.example/lesson1.mp4", "Lesson 1"),
+            ],
+        );
+        assert!(!is_images_only_tree(&with_video));
+
+        let ytdlp_only = generic_tree("https://school.example/course/1", None, "Page", Vec::new());
+        assert!(!is_images_only_tree(&ytdlp_only));
     }
 }

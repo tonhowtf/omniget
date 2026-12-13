@@ -177,6 +177,12 @@ async fn head_size(client: reqwest::Client, url: String) -> Option<u64> {
 #[tauri::command(root = "omniget_ipc")]
 pub async fn scan_page_files(url: String) -> Result<PageFiles, String> {
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
+    if let Some(course) = omniget_core::core::global_dl::course_domains::detect_course_url(&url) {
+        return Err(format!(
+            "{} is a course platform. Open it in Courses to download lessons, subtitles, and attachments.",
+            course.name
+        ));
+    }
     let base = url::Url::parse(url.trim()).map_err(|_| "This is not a web address".to_string())?;
     if base.scheme() != "http" && base.scheme() != "https" {
         return Err("This is not a web address".to_string());
