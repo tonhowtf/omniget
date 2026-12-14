@@ -34,6 +34,8 @@ pub enum TransferError {
     AuthFailed { host: String, saved: bool },
     #[error("cannot reach {host}: {message}")]
     HostUnreachable { host: String, message: String },
+    #[error("{0} is on this computer or a private network")]
+    LocalNetwork(String),
     #[error("{host} now presents {got}, but {expected} was saved on first use")]
     HostKeyChanged {
         host: String,
@@ -83,6 +85,7 @@ impl TransferError {
             Self::UnknownServer(_) => "UNKNOWN_SERVER",
             Self::AuthFailed { .. } => "AUTH_FAILED",
             Self::HostUnreachable { .. } => "HOST_UNREACHABLE",
+            Self::LocalNetwork(_) => "LOCAL_NETWORK_NOT_GRANTED",
             Self::HostKeyChanged { .. } => "HOST_KEY_CHANGED",
             Self::NotFound(_) => "NOT_FOUND",
             Self::PermissionDenied(_) => "PERMISSION_DENIED",
@@ -126,6 +129,9 @@ impl TransferError {
             }
             Self::HostUnreachable { .. } => {
                 "check that the server is on, on the same network, and that host and port are right (FTP 21, SFTP 22, homebrew console servers often 5000), then retry"
+            }
+            Self::LocalNetwork(_) => {
+                "nothing was sent. This client lacks the local_network scope; use a public server, or ask the person to grant the scope"
             }
             Self::HostKeyChanged { .. } => {
                 "nothing was sent. If the person confirms the server was reinstalled, call transfer_servers with op=forget_host for this host and port, then retry; otherwise stop, someone may be intercepting the connection"
@@ -219,12 +225,34 @@ pub struct Connection {
     pub user: String,
     pub auth: Auth,
     pub saved: bool,
+    /// Refuse this computer and private networks, whatever the name resolves to.
+    pub public_only: bool,
     pub known_hosts: PathBuf,
 }
 
 impl Connection {
     pub fn place(&self) -> String {
         format!("{}:{}", self.host, self.port)
+    }
+
+    /// The addresses to connect to. Callers use these as they are, so a second DNS answer cannot
+    /// replace the ones checked here.
+    pub(crate) async fn addresses(&self) -> Result<Vec<std::net::SocketAddr>, TransferError> {
+        let found: Vec<_> = tokio::net::lookup_host((self.host.as_str(), self.port))
+            .await
+            .map_err(|e| self.unreachable(e))?
+            .collect();
+        if found.is_empty() {
+            return Err(self.unreachable("the name has no address"));
+        }
+        if self.public_only
+            && !found
+                .iter()
+                .all(|address| omniget_core::core::egress::is_public(address.ip()))
+        {
+            return Err(TransferError::LocalNetwork(self.place()));
+        }
+        Ok(found)
     }
 
     pub(crate) fn unreachable(&self, message: impl ToString) -> TransferError {

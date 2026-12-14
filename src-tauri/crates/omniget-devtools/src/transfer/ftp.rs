@@ -172,11 +172,7 @@ impl Session {
 
     async fn connect(connection: &Connection) -> Result<AsyncRustlsFtpStream, TransferError> {
         let what = "connecting";
-        let address = tokio::net::lookup_host((connection.host.as_str(), connection.port))
-            .await
-            .map_err(|e| connection.unreachable(e))?
-            .next()
-            .ok_or_else(|| connection.unreachable("the name has no address"))?;
+        let address = connection.addresses().await?[0];
         let mut stream =
             AsyncRustlsFtpStream::connect_timeout(address, Duration::from_secs(CONNECT_SECONDS))
                 .await
@@ -413,6 +409,7 @@ mod tests {
             user: String::new(),
             auth: Auth::Anonymous,
             saved,
+            public_only: false,
             known_hosts: "/nonexistent/known_hosts".into(),
         }
     }

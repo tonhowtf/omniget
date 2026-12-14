@@ -40,6 +40,9 @@ pub struct TargetInput {
     pub port: Option<u32>,
     pub user: Option<String>,
     pub key_path: Option<String>,
+    /// Set by the host from the caller's scopes, never read from the request.
+    #[serde(skip)]
+    pub public_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -105,6 +108,7 @@ pub fn resolve(
                 user: profile.user,
                 auth,
                 saved: true,
+                public_only: input.public_only,
                 known_hosts,
             },
             start_path: Some(profile.start_path).filter(|path| !path.is_empty()),
@@ -131,6 +135,7 @@ pub fn resolve(
                 None => Auth::Anonymous,
             },
             saved: false,
+            public_only: input.public_only,
             known_hosts,
         },
         start_path: None,

@@ -58,7 +58,18 @@ async fn waited(id: &str, a: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, String> {
+fn target(a: &Value, public_only: bool) -> Result<TargetInput, String> {
+    let mut target: TargetInput = parsed(a)?;
+    target.public_only = public_only;
+    Ok(target)
+}
+
+pub async fn call(
+    name: &str,
+    a: &Value,
+    can_write: bool,
+    public_only: bool,
+) -> Result<Value, String> {
     let op = a["op"].as_str().unwrap_or_default();
     match (name, op) {
         ("transfer_servers", "list") => {
@@ -94,7 +105,7 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             let path = a["path"].as_str().map(str::to_string);
             let limit = a["limit"].as_u64().map(|n| n as usize);
             shown(
-                super::list(parsed(a)?, path, limit)
+                super::list(target(a, public_only)?, path, limit)
                     .await
                     .map_err(|e| e.wire())?,
             )
@@ -106,7 +117,7 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             let path = word(a, "path")?.to_string();
             let save_to = word(a, "saveTo")?.to_string();
             let overwrite = a["overwrite"].as_bool() == Some(true);
-            let id = super::start_get(parsed(a)?, path, save_to, overwrite)
+            let id = super::start_get(target(a, public_only)?, path, save_to, overwrite)
                 .await
                 .map_err(|e| e.wire())?;
             waited(&id, a).await
@@ -118,7 +129,7 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             let local = word(a, "localPath")?.to_string();
             let path = a["path"].as_str().unwrap_or_default().to_string();
             let overwrite = a["overwrite"].as_bool() == Some(true);
-            let id = super::start_put(parsed(a)?, local, path, overwrite)
+            let id = super::start_put(target(a, public_only)?, local, path, overwrite)
                 .await
                 .map_err(|e| e.wire())?;
             waited(&id, a).await
@@ -127,7 +138,7 @@ pub async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, Strin
             let path = word(a, "path")?;
             let confirm = a["confirm"].as_bool() == Some(true);
             shown(
-                super::manage(parsed(a)?, op, path, a["to"].as_str(), confirm)
+                super::manage(target(a, public_only)?, op, path, a["to"].as_str(), confirm)
                     .await
                     .map_err(|e| e.wire())?,
             )
@@ -240,6 +251,16 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, String> {
+        super::call(name, a, can_write, false).await
+    }
+
+    #[test]
+    fn the_request_cannot_lift_the_public_only_limit() {
+        let asked = json!({"server": "x", "publicOnly": false, "public_only": false});
+        assert!(target(&asked, true).unwrap().public_only);
+    }
 
     #[test]
     fn every_tool_has_a_two_sentence_definition_and_no_secret_argument() {

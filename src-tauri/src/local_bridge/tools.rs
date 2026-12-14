@@ -69,7 +69,7 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
     match family(tool) {
         // WHY: Only the CLI token reaches this route. MCP callers get their own principal's policy.
         Some(Family::Dev) => devtools::call_scoped(tool, &input, true, NetworkAccess::LocalAllowed).await,
-        Some(Family::Transfer) => transfer::call(tool, &input, true).await,
+        Some(Family::Transfer) => transfer::call(tool, &input, true, false).await,
         Some(Family::Research) => research::call(tool, &input).await,
         Some(Family::Browser) => crate::mcp::call(app, tool, input).await,
         None => Err(format!(

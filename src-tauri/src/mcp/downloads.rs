@@ -898,7 +898,13 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if let Some(url) = crate::commands::transfer::mcp::url_of(&a) {
                 check_network(p, &url).await?;
             }
-            crate::commands::transfer::mcp::call(n, &a, transfer_write(p)).await?
+            crate::commands::transfer::mcp::call(
+                n,
+                &a,
+                transfer_write(p),
+                devtools_network(p) == NetworkAccess::PublicOnly,
+            )
+            .await?
         }
         n if crate::commands::research::mcp::TOOLS.contains(&n) => {
             if let Some(url) = crate::commands::research::mcp::url_of(n, &a) {
