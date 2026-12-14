@@ -10,7 +10,7 @@ use tauri::AppHandle;
 use crate::commands::devtools::mcp as devtools;
 use crate::commands::research::mcp as research;
 use crate::commands::transfer::mcp as transfer;
-use crate::local_bridge_telegram::authorized;
+use crate::local_bridge_telegram::cli_authorized;
 
 #[derive(Debug, PartialEq)]
 pub enum Family {
@@ -67,7 +67,7 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
         return Err("INVALID_ARGUMENTS: the input must be a JSON object".into());
     }
     match family(tool) {
-        // WHY: The bridge authenticates the local CLI. MCP callers get their own principal's policy.
+        // WHY: Only the CLI token reaches this route. MCP callers get their own principal's policy.
         Some(Family::Dev) => devtools::call_scoped(tool, &input, true, NetworkAccess::LocalAllowed).await,
         Some(Family::Transfer) => transfer::call(tool, &input, true).await,
         Some(Family::Research) => research::call(tool, &input).await,
@@ -78,11 +78,7 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
     }
 }
 
-pub fn router<S>(
-    app: AppHandle,
-    token: std::sync::Arc<String>,
-    guard: crate::bridge_tokens::Guard,
-) -> Router<S>
+pub fn router<S>(app: AppHandle, guard: crate::bridge_tokens::Guard) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
@@ -90,10 +86,10 @@ where
         "/v1/tool/{tool}",
         post(
             move |Path(tool): Path<String>, headers: HeaderMap, body: Option<Json<Value>>| async move {
-                if !authorized(&headers, &token, &guard) {
+                if !cli_authorized(&headers, &guard) {
                     return (
                         StatusCode::UNAUTHORIZED,
-                        Json(json!({ "error": "bad or missing bearer token" })),
+                        Json(json!({ "error": "this route needs the OmniGet CLI token; run `omniget tool`" })),
                     )
                         .into_response();
                 }
@@ -111,6 +107,43 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extension_token_does_not_open_this_route() {
+        use crate::bridge_tokens::{Guard, Kind, Lookup, TokenView};
+        let view = |kind| TokenView {
+            id: "id".into(),
+            kind,
+            name: String::new(),
+            scopes: vec![],
+            job_id: None,
+            expires_ms: None,
+            created_ms: 0,
+            revoked_ms: None,
+            last_used_ms: None,
+            hint: String::new(),
+        };
+        let guard = Guard {
+            extension: std::sync::Arc::new("extension-token".into()),
+            legacy_allowed: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            legacy_log: crate::bridge_tokens::legacy_log(),
+            lookup: std::sync::Arc::new(move |t: &str| match t {
+                "cli" => Lookup::Valid(view(Kind::Cli)),
+                "user" => Lookup::Valid(view(Kind::User)),
+                _ => Lookup::Unknown,
+            }),
+            now: std::sync::Arc::new(|| 0),
+        };
+        let ask = |token: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+            cli_authorized(&h, &guard)
+        };
+        assert!(ask("cli"));
+        assert!(!ask("extension-token"));
+        assert!(!ask("user"));
+        assert!(!cli_authorized(&HeaderMap::new(), &guard));
+    }
 
     #[test]
     fn only_dev_and_browser_tools_are_reachable() {

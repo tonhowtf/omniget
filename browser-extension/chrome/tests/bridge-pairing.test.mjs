@@ -43,15 +43,37 @@ test("there is no pairing that discovers its own endpoint", () => {
 test("pairing asks only the endpoint the user confirmed", async () => {
   const storage = memoryStorage();
   const calls = [];
-  const fetchImpl = async (url) => {
-    calls.push(url);
+  const fetchImpl = async (url, init) => {
+    calls.push(`${init.method} ${url}`);
     return json(200, { ok: true, token: " tok " });
   };
   const result = await bridge.pairWithEndpoint("http://127.0.0.1:47723/", { fetchImpl, storage });
-  assert.deepEqual(calls, ["http://127.0.0.1:47723/v1/pair"]);
+  assert.deepEqual(calls, ["POST http://127.0.0.1:47723/v1/pair"]);
   assert.equal(result.ok, true);
   assert.equal(storage.data.bridge_endpoint, "http://127.0.0.1:47723");
   assert.equal(storage.data.bridge_token, "tok");
+});
+
+test("pairing falls back to GET on an OmniGet that has no POST", async () => {
+  const methods = [];
+  const fetchImpl = async (_url, init) => {
+    methods.push(init.method);
+    return init.method === "POST" ? json(405, {}) : json(200, { ok: true, token: "tok" });
+  };
+  const result = await bridge.pairWithEndpoint("http://127.0.0.1:47720", { fetchImpl, storage: memoryStorage() });
+  assert.deepEqual(methods, ["POST", "GET"]);
+  assert.equal(result.ok, true);
+});
+
+test("a refused pairing is not retried with GET", async () => {
+  const methods = [];
+  const fetchImpl = async (_url, init) => {
+    methods.push(init.method);
+    return json(403, { ok: false });
+  };
+  const result = await bridge.pairWithEndpoint("http://127.0.0.1:47720", { fetchImpl, storage: memoryStorage() });
+  assert.deepEqual(methods, ["POST"]);
+  assert.equal(result.reason, "window-closed");
 });
 
 test("pairing without an endpoint asks nobody", async () => {

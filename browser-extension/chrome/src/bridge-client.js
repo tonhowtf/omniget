@@ -264,12 +264,13 @@ export async function pairWithEndpoint(
   if (!storage?.set) return { ok: false, reason: "storage-failed" };
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  // Browsers leave the extension ID out of GET requests, so OmniGet can only check it on a POST.
+  const ask = (method) =>
+    withTimeout(fetchImpl(`${endpoint}/v1/pair`, { method, signal: controller?.signal }), timeoutMs, controller);
   try {
-    const response = await withTimeout(
-      fetchImpl(`${endpoint}/v1/pair`, { method: "GET", signal: controller?.signal }),
-      timeoutMs,
-      controller
-    );
+    let response = await ask("POST");
+    // OmniGet 1.0.4 and older only answer GET here.
+    if (response.status === 405) response = await ask("GET");
     if (!response.ok) return { ok: false, reason: "window-closed" };
     const parsed = await response.json().catch(() => null);
     const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";

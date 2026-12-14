@@ -3,7 +3,7 @@
 
 use super::access;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -62,12 +62,30 @@ const HAS_TOOL: &[(&str, &str)] = &[
     ("telegram_call", "tg_status"),
 ];
 
+/// Reviewed commands, one per line. A command that is not listed here is refused, so a new one
+/// stays out of MCP until someone adds it on purpose.
+const ALLOWED: &str = include_str!("invoke_allowed.txt");
+
+fn allowed(name: &str) -> bool {
+    static NAMES: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            ALLOWED
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .contains(name)
+}
+
 fn tool_for(name: &str) -> Option<&'static str> {
     HAS_TOOL.iter().find(|(c, _)| *c == name).map(|(_, t)| *t)
 }
 
 fn denied(name: &str) -> bool {
-    DENIED.contains(&name)
+    !allowed(name)
+        || DENIED.contains(&name)
         || DENIED_PREFIXES.iter().any(|p| name.starts_with(p))
         || tool_for(name).is_some()
 }
@@ -137,15 +155,15 @@ pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
             "COMMAND_HAS_TOOL: `{name}` is the screen's side of a dedicated tool; start from `{tool}` and call the dedicated tools instead"
         ));
     }
-    if denied(name) {
-        return Err(format!(
-            "COMMAND_DENIED: `{name}` is unavailable through MCP. Use the OmniGet window instead."
-        ));
-    }
     let entry = catalog()
         .iter()
         .find(|c| c["name"] == name)
         .ok_or_else(|| format!("UNKNOWN_COMMAND: `{name}`; find it with omniget_commands"))?;
+    if denied(name) {
+        return Err(format!(
+            "COMMAND_DENIED: `{name}` is unavailable through omniget_invoke. Use its dedicated tool if there is one, or the OmniGet window."
+        ));
+    }
     let area = entry["area"].as_str().unwrap_or("");
     if RESERVED.contains(&name) {
         return Err(format!("COMMAND_RESERVED: `{name}` runs this bridge"));
@@ -224,7 +242,6 @@ mod tests {
             let found = commands(&json!({"query": name})).unwrap();
             assert_eq!(found["total"], 0);
         }
-        assert!(!denied("download_from_url"));
         assert!(!denied("retry_download"));
     }
 
@@ -250,7 +267,7 @@ mod tests {
         ] {
             assert!(denied(name), "{name}");
         }
-        for name in ["music_status", "cookies_list", "empty", ""] {
+        for name in ["music_status", "cookies_list"] {
             assert!(!denied(name), "{name}");
         }
     }
@@ -313,6 +330,61 @@ mod tests {
                 catalog().iter().any(|c| c["name"] == *name),
                 "{name} is not in command_catalog.json"
             );
+        }
+    }
+
+    #[test]
+    fn the_allowlist_names_real_commands_once() {
+        let mut seen = HashSet::new();
+        for name in ALLOWED.lines() {
+            assert!(seen.insert(name), "{name} is listed twice");
+            assert!(!denied(name), "{name} is both allowed and denied");
+            assert!(
+                catalog().iter().any(|c| c["name"] == name),
+                "{name} is not in command_catalog.json"
+            );
+        }
+        assert!(denied("a_command_added_tomorrow"));
+    }
+
+    #[test]
+    fn commands_that_run_programs_or_loosen_security_are_refused() {
+        for name in [
+            "open_path_default",
+            "llm_mcp_upsert",
+            "llm_mcp_test",
+            "components_run",
+            "run_loop_prepare",
+            "agentkit_apply",
+            "set_dependency_path",
+            "read_tool_set_path",
+            "gd_connector_install_dev",
+            "gd_connector_install_file",
+            "video_op_run",
+            "yt_templates_save",
+            "canvas_apply",
+            "canvas_chat_send",
+            "canvas_floor_hooks_set",
+            "canvas_floor_run_hook",
+            "canvas_env_set",
+            "canvas_mcp_server_test",
+            "canvas_settings_replace",
+            "settings_patch_v3",
+            "get_aria2_rpc_info",
+            "devtools_scrape_fetch",
+            "download_from_url",
+            "edit_download_task",
+            "transfer_put",
+            "peer_host_start",
+            "remote_start",
+            "vcs_commit",
+            "vcs_push",
+        ] {
+            assert!(
+                catalog().iter().any(|c| c["name"] == name),
+                "{name} is not in command_catalog.json"
+            );
+            assert!(denied(name), "{name}");
         }
     }
 

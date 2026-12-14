@@ -46,9 +46,12 @@ pub(crate) fn authorized(
     token: &str,
     guard: &crate::bridge_tokens::Guard,
 ) -> bool {
-    if check_bearer(headers, token) {
-        return true;
-    }
+    check_bearer(headers, token) || cli_authorized(headers, guard)
+}
+
+/// Accepts the CLI token only. Use it where the token handed to the browser extension must not be
+/// enough.
+pub(crate) fn cli_authorized(headers: &HeaderMap, guard: &crate::bridge_tokens::Guard) -> bool {
     let Some(bearer) = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
