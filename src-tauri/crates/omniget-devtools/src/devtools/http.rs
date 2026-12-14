@@ -585,6 +585,64 @@ mod tests {
         assert!(!allowed.permits(&url::Url::parse("file:///example").unwrap()));
     }
 
+    #[tokio::test]
+    async fn a_redirect_to_this_computer_is_refused_before_it_connects() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let reached = Arc::new(AtomicUsize::new(0));
+        let seen = reached.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0u8; 2048];
+                let read = socket.read(&mut buffer).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let answer = if request.starts_with("GET /start") {
+                    let target = if request.contains("by-name") {
+                        format!("http://internal.localhost:{}/secret", address.port())
+                    } else {
+                        format!("http://{address}/secret")
+                    };
+                    format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                } else {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret".into()
+                };
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        // The override stands in for a public site: only the redirect target is local.
+        let get = |access, query: &'static str| async move {
+            let url = checked_url(&format!(
+                "http://docs.example:{}/start?{query}",
+                address.port()
+            ))
+            .unwrap();
+            let route = Route {
+                direct: true,
+                ..Route::default()
+            };
+            route
+                .client_builder(&url, access, None)
+                .unwrap()
+                .resolve("docs.example", address)
+                .build()
+                .unwrap()
+                .get(url)
+                .send()
+                .await
+                .map_err(network_error)
+        };
+        for query in ["by-ip", "by-name"] {
+            let refused = get(NetworkAccess::PublicOnly, query).await.unwrap_err();
+            assert!(matches!(refused, DevError::Refused(_)), "{refused:?}");
+        }
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
+        let allowed = get(NetworkAccess::LocalAllowed, "by-ip").await.unwrap();
+        assert_eq!(allowed.text().await.unwrap(), "secret");
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn public_resolution_rejects_empty_private_and_mixed_results() {
         let public = std::net::SocketAddr::from(([8, 8, 8, 8], 0));
