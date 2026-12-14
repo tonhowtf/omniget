@@ -711,6 +711,8 @@
   }
 
   .module {
+    /* Without this the flex column squeezes every module to a line and cuts its lessons off. */
+    flex-shrink: 0;
     border: var(--hairline, 1px) solid var(--content-border);
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--bg) 45%, var(--surface));

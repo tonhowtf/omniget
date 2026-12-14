@@ -12,7 +12,7 @@ Comment={{comment}}
 Exec={{exec}}
 StartupWMClass={{exec}}
 Icon={{icon}}
-Name={{name}}
+Name=OmniGet
 Terminal=false
 Type=Application
 {{#if mime_type}}

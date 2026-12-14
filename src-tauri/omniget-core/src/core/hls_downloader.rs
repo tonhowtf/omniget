@@ -54,6 +54,9 @@ fn shared_hls_client() -> Client {
     build_hls_client()
 }
 
+/// The stream is copy-protected. Callers report it as protected, not as a failed download.
+pub const DRM_ERROR: &str = "HLS stream uses SAMPLE-AES (FairPlay DRM), cannot decrypt";
+
 pub struct HlsDownloadResult {
     pub path: PathBuf,
     pub file_size: u64,
@@ -568,7 +571,7 @@ impl HlsDownloader {
                         }
                     }
                     m3u8_rs::KeyMethod::SampleAES => {
-                        anyhow::bail!("HLS stream uses SAMPLE-AES (FairPlay DRM), cannot decrypt");
+                        anyhow::bail!(DRM_ERROR);
                     }
                     _ => {}
                 }

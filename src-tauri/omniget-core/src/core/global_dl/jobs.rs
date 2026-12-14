@@ -803,6 +803,10 @@ fn header_map(h: &BTreeMap<String, String>) -> reqwest::header::HeaderMap {
     m
 }
 
+fn is_protected(e: &str) -> bool {
+    e.contains(crate::core::hls_downloader::DRM_ERROR)
+}
+
 fn looks_expired(e: &str) -> bool {
     ["401", "403", "410", "Forbidden", "Gone", "expired"]
         .iter()
@@ -880,6 +884,8 @@ async fn one(
             with_browser_session(&mut src, max_height, domains).await
         };
         match fetch(job, idx, &target, src, max_height, cookies).await {
+            // Some players only reveal the protection in the playlist, after the item was listed.
+            Err(e) if is_protected(&e) => return Ok("drm"),
             Err(e)
                 if attempt == 0
                     && node.key.is_some()
@@ -1172,6 +1178,16 @@ mod ext_tests {
 mod job_tests {
     use super::*;
     use crate::core::http_fetcher::test_server;
+
+    #[test]
+    fn a_protected_stream_is_not_a_failure() {
+        let e = format!(
+            "{}",
+            anyhow::anyhow!(crate::core::hls_downloader::DRM_ERROR)
+        );
+        assert!(is_protected(&e));
+        assert!(!is_protected("HTTP 403 Forbidden"));
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
