@@ -17,7 +17,10 @@
   let spent = $state(0);
 
   function apply(status: api.KeyStatus) {
-    if (status.custom_url !== customUrl) remaining = null;
+    if (status.custom_url !== customUrl) {
+      remaining = null;
+      error = null;
+    }
     keySaved = status.key_saved;
     customUrl = status.custom_url;
     customHost = status.custom_url ? new URL(status.custom_url).host : "";
