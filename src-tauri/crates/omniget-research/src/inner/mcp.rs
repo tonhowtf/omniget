@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::{ads, catalog, client, fail, reels, tiktok};
+use super::{ads, api, catalog, client, fail, reels, tiktok};
 
 pub const TOOLS: &[&str] = &[
     "research_endpoints",
@@ -12,17 +12,21 @@ pub const TOOLS: &[&str] = &[
     "research_reels",
 ];
 
-const API: &str = "https://api.scrapecreators.com";
+fn reaches_the_api(name: &str, a: &Value) -> bool {
+    match name {
+        "research_endpoints" => false,
+        "research_usage" => a["refresh"].as_bool() == Some(true),
+        "research_meta_ads" => a["op"].as_str() != Some("list"),
+        "research_tiktok_creators" => a["queries"].as_array().is_some_and(|q| !q.is_empty()),
+        _ => true,
+    }
+}
 
-pub fn url_of(name: &str, a: &Value) -> Option<&'static str> {
-    let offline = match name {
-        "research_endpoints" => true,
-        "research_usage" => a["refresh"].as_bool() != Some(true),
-        "research_meta_ads" => a["op"].as_str() == Some("list"),
-        "research_tiktok_creators" => a["queries"].as_array().is_none_or(Vec::is_empty),
-        _ => false,
-    };
-    (!offline).then_some(API)
+pub async fn url_of(name: &str, a: &Value) -> Result<Option<String>, String> {
+    if !reaches_the_api(name, a) {
+        return Ok(None);
+    }
+    api::current().await.map(|api| Some(api.base))
 }
 
 fn endpoints(a: &Value) -> Value {
@@ -141,7 +145,7 @@ async fn usage(a: &Value) -> Result<Value, String> {
     }
     let limit = a["limit"].as_u64().unwrap_or(20).clamp(1, 200) as usize;
     let mut out = client::usage(limit);
-    out["key_configured"] = json!(client::key_configured().await?);
+    out["key_configured"] = json!(api::current().await?.key.is_some());
     if refreshed {
         out["credit_balance"] = balance;
         out["balance_source"] = json!("refreshed");
@@ -444,28 +448,37 @@ mod tests {
         );
     }
 
-    #[test]
-    fn only_tools_that_reach_the_api_expose_a_url_to_the_network_check() {
-        assert_eq!(url_of("research_endpoints", &json!({})), None);
-        assert_eq!(url_of("research_usage", &json!({})), None);
-        assert_eq!(
-            url_of("research_usage", &json!({"refresh": true})),
-            Some(API)
+    #[tokio::test]
+    async fn only_tools_that_reach_the_api_expose_a_url_to_the_network_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = omniget_app_hooks::test_env::EnvGuard::acquire();
+        env.set(
+            omniget_core::core::secrets::SECRETS_DIR_ENV,
+            dir.path().to_str(),
         );
-        assert_eq!(url_of("research_meta_ads", &json!({"op": "list"})), None);
-        assert_eq!(
-            url_of("research_meta_ads", &json!({"op": "compare"})),
-            Some(API)
-        );
-        assert_eq!(
-            url_of("research_tiktok_creators", &json!({"brief": "x"})),
-            None
-        );
-        assert_eq!(
-            url_of("research_tiktok_creators", &json!({"queries": ["x"]})),
-            Some(API)
-        );
-        assert_eq!(url_of("research_call", &json!({})), Some(API));
+        for base in ["https://api.scrapecreators.com", "https://api.example.com"] {
+            if base == "https://api.example.com" {
+                api::set_custom(base.into(), Some("own-key".into()))
+                    .await
+                    .unwrap();
+            }
+            for (tool, args, network) in [
+                ("research_endpoints", json!({}), false),
+                ("research_usage", json!({}), false),
+                ("research_usage", json!({"refresh": true}), true),
+                ("research_meta_ads", json!({"op": "list"}), false),
+                ("research_meta_ads", json!({"op": "compare"}), true),
+                ("research_tiktok_creators", json!({"brief": "x"}), false),
+                ("research_tiktok_creators", json!({"queries": ["x"]}), true),
+                ("research_call", json!({}), true),
+            ] {
+                assert_eq!(
+                    url_of(tool, &args).await.unwrap(),
+                    network.then(|| base.to_string()),
+                    "{tool} {args}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -516,6 +529,12 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_calls_are_refused_before_the_key_is_even_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = omniget_app_hooks::test_env::EnvGuard::acquire();
+        env.set(
+            omniget_core::core::secrets::SECRETS_DIR_ENV,
+            dir.path().to_str(),
+        );
         let unknown = call("research_call", &json!({"endpoint": "nope"}))
             .await
             .unwrap_err();
@@ -547,7 +566,7 @@ mod tests {
             omniget_core::core::secrets::SECRETS_DIR_ENV,
             dir.path().to_str(),
         );
-        client::set_key(key.clone()).await.unwrap();
+        api::set_key(key.clone()).await.unwrap();
 
         let profile = call(
             "research_call",
@@ -597,7 +616,7 @@ mod tests {
             dir.path().to_str(),
         );
         env.set("OMNIGET_DATA_DIR", dir.path().to_str());
-        client::set_key(key.clone()).await.unwrap();
+        api::set_key(key.clone()).await.unwrap();
         let short = |v: &Value| v.to_string().chars().take(900).collect::<String>();
 
         let creators = call(

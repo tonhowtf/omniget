@@ -47,6 +47,8 @@ const DENIED: &[&str] = &[
     "peer_kill_switch_set",
     "phone_set_enabled",
     "phone_pair_open",
+    "research_custom_api_set",
+    "research_custom_api_clear",
 ];
 const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipboard"];
 /// Screen commands with a dedicated MCP permission or input policy.
@@ -304,6 +306,16 @@ mod tests {
     fn telegram_writes_cannot_skip_the_approval_through_invoke() {
         assert!(denied("telegram_call"));
         assert_eq!(tool_for("telegram_call"), Some("tg_status"));
+    }
+
+    #[test]
+    fn the_research_api_address_cannot_be_changed_through_invoke() {
+        for name in ["research_custom_api_set", "research_custom_api_clear"] {
+            assert!(denied(name), "{name}");
+            let found = commands(&json!({"query": name})).unwrap();
+            assert_eq!(found["total"], 0, "{name}");
+        }
+        assert!(!denied("research_key_status"));
     }
 
     #[test]

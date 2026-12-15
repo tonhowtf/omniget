@@ -901,8 +901,8 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             crate::commands::transfer::mcp::call(n, &a, transfer_write(p)).await?
         }
         n if crate::commands::research::mcp::TOOLS.contains(&n) => {
-            if let Some(url) = crate::commands::research::mcp::url_of(n, &a) {
-                check_network(p, url).await?;
+            if let Some(url) = crate::commands::research::mcp::url_of(n, &a).await? {
+                check_network(p, &url).await?;
             }
             crate::commands::research::mcp::call(n, &a).await?
         }

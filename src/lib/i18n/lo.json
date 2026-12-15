@@ -14065,6 +14065,18 @@
     "usage_remaining": "ເຫຼືອ {{credits}} ເຄຣດິດ",
     "usage_session": "ໃຊ້ໄປ {{credits}} ໃນຮອບນີ້",
     "usage_check": "ກວດຍອດເຫຼືອ",
+    "advanced": "Advanced",
+    "api_title": "Custom API address",
+    "api_note": "Optional. Sends every Research request to another service that answers the same API as ScrapeCreators. Leave it empty to keep using ScrapeCreators.",
+    "api_url_label": "API base URL",
+    "api_key_label": "Key for this address",
+    "api_key_placeholder": "Paste the key of this service",
+    "api_key_keep": "Leave blank to keep the saved key",
+    "api_key_note": "This key is stored apart from your ScrapeCreators key. Neither one is sent to the other service.",
+    "api_save": "Save address",
+    "api_remove": "Use ScrapeCreators again",
+    "api_active": "Requests go to {{host}} with its own key. Your ScrapeCreators key is not used.",
+    "spends_custom": "Runs on your credits at {{host}}.",
     "wf": {
       "creators": {
         "title": "ຄົ້ນຫາຄຣີເອເຕີ TikTok",

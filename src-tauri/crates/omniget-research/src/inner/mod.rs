@@ -1,4 +1,5 @@
 pub mod ads;
+pub mod api;
 pub mod catalog;
 pub mod client;
 pub mod mcp;
@@ -59,19 +60,31 @@ pub(crate) fn strings(value: &Value, max_items: usize, max_len: usize) -> Vec<St
 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn research_key_status() -> Result<Value, String> {
-    Ok(json!({ "configured": client::key_configured().await? }))
+    api::status().await
 }
 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn research_key_set(key: String) -> Result<Value, String> {
-    client::set_key(key).await?;
-    Ok(json!({ "configured": true }))
+    api::set_key(key).await?;
+    api::status().await
 }
 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn research_key_clear() -> Result<Value, String> {
-    client::clear_key().await?;
-    Ok(json!({ "configured": false }))
+    api::clear_key().await?;
+    api::status().await
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn research_custom_api_set(url: String, key: Option<String>) -> Result<Value, String> {
+    api::set_custom(url, key).await?;
+    api::status().await
+}
+
+#[tauri::command(root = "omniget_ipc")]
+pub async fn research_custom_api_clear() -> Result<Value, String> {
+    api::clear_custom().await?;
+    api::status().await
 }
 
 #[tauri::command(root = "omniget_ipc")]

@@ -130,7 +130,7 @@ ChatGPT、网页版 Claude 和 Grok 也能连接：**设置 → AI 与智能体 
 - **页面背后的 API。** 查看网络日志和响应内容，写一次连接器，之后重复使用。
 - **代理。** 维护一个代理池，检测并轮换。OmniGet 会找到电脑上已经在运行的代理应用。
 - **HTTP 请求**，附带状态、耗时和重定向。
-- **批量公开数据。** 使用你自己的 ScrapeCreators 密钥：TikTok、Instagram、YouTube、Reddit 和广告资料库。
+- **批量公开数据。** 使用你自己的 ScrapeCreators 密钥：TikTok、Instagram、YouTube、Reddit 和广告资料库。 Another service with the same API can be set under Advanced.
 - **导出。** 粉丝列表和帖子数据导出为文件；聊天记录导出为 HTML、JSON 或文本。
 
 OmniGet 不破解验证码，也不绕过登录。页面需要你本人时，智能体会停下来问你。

@@ -7,7 +7,7 @@
   import ErrorNotice from "#components/devtools/ErrorNotice.svelte";
   import CopyButton from "#components/palette/CopyButton.svelte";
 
-  let { ready, onran }: { ready: boolean; onran: () => void } = $props();
+  let { ready, customHost, onran }: { ready: boolean; customHost: string; onran: () => void } = $props();
 
   let platforms = $state<PlatformRow[]>([]);
   let operations = $state<Operation[]>([]);
@@ -144,7 +144,7 @@
     {/if}
     <div class="dv-bar">
       <p class="dv-meta">
-        {#if !ready}{$t("research.key_needed")}{:else if missing.length}{$t("research.ex_missing", { names: missing.join(", ") })}{:else}{$t("research.spends")}{/if}
+        {#if !ready}{$t("research.key_needed")}{:else if missing.length}{$t("research.ex_missing", { names: missing.join(", ") })}{:else}{customHost ? $t("research.spends_custom", { host: customHost }) : $t("research.spends")}{/if}
       </p>
       <button type="submit" class="btn btn-primary" disabled={!ready || busy || missing.length > 0}>
         {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
