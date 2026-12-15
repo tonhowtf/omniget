@@ -130,7 +130,7 @@ Posts and comments reach the agent marked as outside content, not as instruction
 - **The API behind a page.** Read the network log and the response bodies, write a connector once and reuse it.
 - **Proxies.** Keep a pool, check it, rotate it. OmniGet finds a proxy app already running on your computer.
 - **HTTP requests** with status, timing and redirects.
-- **Public data in bulk.** With your own ScrapeCreators key: TikTok, Instagram, YouTube, Reddit and ad libraries.
+- **Public data in bulk.** With your own ScrapeCreators key: TikTok, Instagram, YouTube, Reddit and ad libraries. Another service with the same API can be set under Advanced.
 - **Exports.** Follower lists and post analytics to a file; chat history to HTML, JSON or text.
 
 OmniGet does not solve captchas or get around a login. When a page needs you, the agent stops and asks.

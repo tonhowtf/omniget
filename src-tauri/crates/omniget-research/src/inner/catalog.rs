@@ -168,7 +168,7 @@ fn typed(param: &Param, text: String) -> Value {
     }
 }
 
-pub fn request(op: &Operation, params: &Value) -> Result<Request, String> {
+pub fn request(op: &Operation, params: &Value, base: &str) -> Result<Request, String> {
     let empty = Map::new();
     let given = match params {
         Value::Null => &empty,
@@ -193,7 +193,7 @@ pub fn request(op: &Operation, params: &Value) -> Result<Request, String> {
             json!({ "allowed": names }),
         ));
     }
-    let mut url = url::Url::parse(&format!("{}{}", catalog().base, op.path))
+    let mut url = url::Url::parse(&format!("{base}{}", op.path))
         .map_err(|e| fail("INVALID_PARAMS", &e.to_string(), false, "", Value::Null))?;
     let mut body = Map::new();
     for param in &op.params {
@@ -228,6 +228,10 @@ pub fn request(op: &Operation, params: &Value) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(op: &Operation, params: &Value) -> Result<Request, String> {
+        super::request(op, params, &catalog().base)
+    }
 
     fn code(error: &str) -> (String, Value) {
         let (code, detail) = error.split_once(": ").unwrap();
@@ -416,5 +420,23 @@ mod tests {
         assert!(request(op, &json!({"query": ["a"]})).is_err());
         assert!(request(op, &json!("query=a")).is_err());
         assert_eq!(detail["retryable"], false);
+    }
+
+    #[test]
+    fn a_custom_base_keeps_the_path_and_the_parameters_of_the_operation() {
+        let op = find("tiktok_profile").unwrap();
+        let params = json!({"handle": "nike"});
+        for (base, url) in [
+            (
+                "https://api.example.com",
+                "https://api.example.com/v1/tiktok/profile?handle=nike",
+            ),
+            (
+                "https://example.com/social",
+                "https://example.com/social/v1/tiktok/profile?handle=nike",
+            ),
+        ] {
+            assert_eq!(super::request(op, &params, base).unwrap().url, url);
+        }
     }
 }

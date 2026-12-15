@@ -654,6 +654,8 @@ pub(crate) fn invoke_handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + '
         commands::research::research_key_status,
         commands::research::research_key_set,
         commands::research::research_key_clear,
+        commands::research::research_custom_api_set,
+        commands::research::research_custom_api_clear,
         commands::research::research_tool,
         commands::diagnostics::diagnose_download_error,
         commands::downloads::detect_platform,

@@ -6,7 +6,8 @@ function fail(code: string, message: string, nextStep: string, retryable = false
   throw `${code}: ${JSON.stringify({ message, retryable, next_step: nextStep })}`;
 }
 
-let configured = false;
+let keySaved = false;
+let customUrl: string | null = null;
 let remaining = 4821;
 let spent = 0;
 let baselines: Result[] = [{ name: "Nike", page_id: "15087023444", company: null, country: "ALL", status: "ACTIVE", complete: true, created_ms: Date.parse("2026-11-03T12:00:00Z"), updated_ms: Date.parse("2026-11-03T12:00:00Z"), ads: 42 }];
@@ -72,8 +73,12 @@ function charge(credits: number): number {
   return credits;
 }
 
+function keyStatus() {
+  return { configured: keySaved || customUrl !== null, key_saved: keySaved, custom_url: customUrl };
+}
+
 function needKey() {
-  if (!configured) fail("NO_API_KEY", "no ScrapeCreators API key is saved in OmniGet", "ask the person to open OmniGet, go to Research and paste their ScrapeCreators API key; it cannot be passed through a tool");
+  if (!keyStatus().configured) fail("NO_API_KEY", "no ScrapeCreators API key is saved in OmniGet", "ask the person to open OmniGet, go to Research and paste their ScrapeCreators API key; it cannot be passed through a tool");
 }
 
 function ad(id: string, text: string, cta: string, days: number): Result {
@@ -204,7 +209,7 @@ function call(args: Args): Result {
 }
 
 function usage(args: Args): Result {
-  const out: Result = { credits_remaining: spent ? remaining : null, session_credits_used: spent, total: 0, returned: 0, truncated: false, calls: [], key_configured: configured, balance_source: spent ? "last_response" : null };
+  const out: Result = { credits_remaining: spent ? remaining : null, session_credits_used: spent, total: 0, returned: 0, truncated: false, calls: [], key_configured: keyStatus().configured, balance_source: spent ? "last_response" : null };
   if (args.refresh === true) {
     needKey();
     return { ...out, credits_remaining: remaining, session_credits_used: spent, credit_balance: remaining, balance_source: "refreshed" };
@@ -224,15 +229,26 @@ function tool(name: string, args: Args): Result {
 }
 
 export const researchFixtures: Record<string, (args: Args) => unknown> = {
-  research_key_status: () => ({ configured }),
+  research_key_status: keyStatus,
   research_key_set: ({ key }) => {
     if (!String(key ?? "").trim()) fail("INVALID_API_KEY", "the key is empty or has spaces", "paste the key exactly as shown in the ScrapeCreators dashboard");
-    configured = true;
-    return { configured };
+    keySaved = true;
+    return keyStatus();
   },
   research_key_clear: () => {
-    configured = false;
-    return { configured };
+    keySaved = false;
+    return keyStatus();
+  },
+  research_custom_api_set: ({ url, key }) => {
+    const next = String(url ?? "").trim().replace(/\/+$/, "");
+    if (!next.startsWith("https://")) fail("INVALID_API_URL", "the API address must start with https://", "use an address such as https://api.example.com");
+    if (!String(key ?? "").trim() && (!customUrl || new URL(next).origin !== new URL(customUrl).origin)) fail("INVALID_API_KEY", "a new address needs its own key", "paste the key of the custom API; the ScrapeCreators key is never sent to another host");
+    customUrl = next;
+    return keyStatus();
+  },
+  research_custom_api_clear: () => {
+    customUrl = null;
+    return keyStatus();
   },
   research_tool: ({ name, args }) => tool(String(name), (args ?? {}) as Args),
 };

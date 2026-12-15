@@ -8,7 +8,7 @@
   import CopyButton from "#components/palette/CopyButton.svelte";
   import EvidenceTable from "./EvidenceTable.svelte";
 
-  let { ready, onran }: { ready: boolean; onran: () => void } = $props();
+  let { ready, customHost, onran }: { ready: boolean; customHost: string; onran: () => void } = $props();
 
   let active = $state<WorkflowId>("creators");
   let values = $state<Record<WorkflowId, Record<string, string>>>({
@@ -124,7 +124,7 @@
       {/each}
     </div>
     <div class="dv-bar">
-      <p class="dv-meta">{ready ? $t("research.spends") : $t("research.key_needed")}</p>
+      <p class="dv-meta">{ready ? (customHost ? $t("research.spends_custom", { host: customHost }) : $t("research.spends")) : $t("research.key_needed")}</p>
       <button type="submit" class="btn btn-primary" disabled={!ready || busy !== null}>
         {#if busy === active}<span class="spinner" aria-hidden="true"></span>{/if}
         {busy === active ? $t("research.running") : $t("research.run")}

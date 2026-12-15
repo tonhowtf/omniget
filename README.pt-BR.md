@@ -130,7 +130,7 @@ Posts e comentários chegam ao agente marcados como conteúdo de fora, não como
 - **A API por trás de uma página.** Leia o registro de rede e o corpo das respostas, escreva um conector uma vez e reutilize.
 - **Proxies.** Mantenha uma lista, teste, alterne. O OmniGet encontra um app de proxy que já esteja rodando no computador.
 - **Requisições HTTP** com status, tempo e redirecionamentos.
-- **Dados públicos em volume.** Com a sua chave da ScrapeCreators: TikTok, Instagram, YouTube, Reddit e bibliotecas de anúncios.
+- **Dados públicos em volume.** Com a sua chave da ScrapeCreators: TikTok, Instagram, YouTube, Reddit e bibliotecas de anúncios. Another service with the same API can be set under Advanced.
 - **Exportações.** Listas de seguidores e números dos posts em arquivo; histórico de conversa em HTML, JSON ou texto.
 
 O OmniGet não resolve captcha nem contorna login. Quando a página precisa de você, o agente para e pede.

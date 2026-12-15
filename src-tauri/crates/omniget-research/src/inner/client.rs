@@ -6,13 +6,13 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
 use super::catalog::{self, Operation, Request};
-use super::fail;
+use super::{api, fail};
 
-const ACCOUNT: &str = "scrapecreators_api_key";
 const TIMEOUT: Duration = Duration::from_secs(60);
 const BACKOFF: Duration = Duration::from_millis(1500);
 const CONCURRENCY: usize = 4;
 const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 10;
 const LOG_LIMIT: usize = 200;
 pub const DEFAULT_PREVIEW_CHARS: usize = 8000;
 pub const MAX_PREVIEW_CHARS: usize = 100_000;
@@ -42,6 +42,23 @@ fn gate() -> &'static Semaphore {
     GATE.get_or_init(|| Semaphore::new(CONCURRENCY))
 }
 
+// WHY: reqwest drops Authorization when a redirect changes host, but not x-api-key, so the key would follow it.
+fn same_host_only() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let from = attempt.previous();
+        if from.len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if from
+            .first()
+            .is_some_and(|first| api::same_origin(first, attempt.url()))
+        {
+            attempt.follow()
+        } else {
+            attempt.error("redirect to another host")
+        }
+    })
+}
+
 fn http() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     CLIENT
@@ -49,6 +66,7 @@ fn http() -> Result<&'static reqwest::Client, String> {
             reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .connect_timeout(Duration::from_secs(15))
+                .redirect(same_host_only())
                 .build()
                 .ok()
         })
@@ -64,58 +82,12 @@ fn http() -> Result<&'static reqwest::Client, String> {
         })
 }
 
-async fn stored<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    omniget_core::core::blocking::spawn_blocking(work)
-        .await
-        .map_err(|e| {
-            fail(
-                "STORE_FAILED",
-                &e.to_string(),
-                true,
-                "try again",
-                Value::Null,
-            )
-        })?
-        .map_err(|e| fail("STORE_FAILED", &e, true, "try again", Value::Null))
-}
-
-pub async fn key_configured() -> Result<bool, String> {
-    Ok(load_key().await?.is_some())
-}
-
-async fn load_key() -> Result<Option<String>, String> {
-    stored(|| omniget_core::core::secrets::get("research", ACCOUNT))
-        .await
-        .map(|key| key.filter(|k| !k.trim().is_empty()))
-}
-
-pub async fn set_key(key: String) -> Result<(), String> {
-    let key = key.trim().to_string();
-    if key.is_empty() || key.len() > 512 || key.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(fail(
-            "INVALID_API_KEY",
-            "the key is empty or has spaces",
-            false,
-            "paste the key exactly as shown in the ScrapeCreators dashboard",
-            Value::Null,
-        ));
-    }
-    stored(move || omniget_core::core::secrets::set("research", ACCOUNT, &key)).await
-}
-
-pub async fn clear_key() -> Result<(), String> {
-    stored(|| omniget_core::core::secrets::delete("research", ACCOUNT)).await
-}
-
-pub fn no_key() -> String {
+pub fn no_key(name: &str) -> String {
     fail(
         "NO_API_KEY",
-        "no ScrapeCreators API key is saved in OmniGet",
+        &format!("no {name} API key is saved in OmniGet"),
         false,
-        "ask the person to open OmniGet, go to Research and paste their ScrapeCreators API key; it cannot be passed through a tool",
+        &format!("ask the person to open OmniGet, go to Research and paste their {name} API key; it cannot be passed through a tool"),
         Value::Null,
     )
 }
@@ -128,7 +100,7 @@ fn upstream_message(body: &Value, raw: &str) -> String {
     found.chars().take(300).collect()
 }
 
-pub fn classify(status: u16, raw: &str) -> Result<Value, String> {
+pub fn classify(status: u16, raw: &str, name: &str) -> Result<Value, String> {
     let parsed: Option<Value> = serde_json::from_str(raw).ok();
     let body = parsed.clone().unwrap_or(Value::Null);
     let message = upstream_message(&body, raw);
@@ -167,16 +139,16 @@ pub fn classify(status: u16, raw: &str) -> Result<Value, String> {
         )),
         401 => Err(fail(
             "INVALID_API_KEY",
-            "ScrapeCreators refused the saved API key",
+            &format!("{name} refused the saved API key"),
             false,
             "ask the person to paste a valid key in OmniGet, Research",
             extra,
         )),
         402 => Err(fail(
             "OUT_OF_CREDITS",
-            &said("the ScrapeCreators account has no credits left"),
+            &said(&format!("the {name} account has no credits left")),
             false,
-            "ask the person to add credits to their ScrapeCreators account; nothing else will work until then",
+            &format!("ask the person to add credits to their {name} account; nothing else will work until then"),
             extra,
         )),
         403 => Err(fail(
@@ -227,7 +199,7 @@ pub fn reply(body: Value) -> Reply {
     }
 }
 
-async fn once(request: &Request, key: &str) -> Result<Value, String> {
+async fn once(request: &Request, key: &str, api: &api::Api) -> Result<Value, String> {
     let client = http()?;
     let mut builder = if request.post {
         client.post(&request.url)
@@ -246,10 +218,18 @@ async fn once(request: &Request, key: &str) -> Result<Value, String> {
                 "try again; some sources are slow",
                 Value::Null,
             )
+        } else if e.is_redirect() {
+            fail(
+                "REDIRECT_REFUSED",
+                &format!("{} answered with a redirect that was not followed", api.host()),
+                false,
+                "the API key is never sent to another host; tell the person, who can check the API address in OmniGet, Research",
+                Value::Null,
+            )
         } else {
             fail(
                 "NETWORK_ERROR",
-                "the request could not reach api.scrapecreators.com",
+                &format!("the request could not reach {}", api.host()),
                 true,
                 "check the internet connection and try again",
                 Value::Null,
@@ -273,7 +253,7 @@ async fn once(request: &Request, key: &str) -> Result<Value, String> {
             Value::Null,
         ));
     }
-    classify(status, &String::from_utf8_lossy(&bytes))
+    classify(status, &String::from_utf8_lossy(&bytes), &api.name)
 }
 
 fn record(op: &Operation, started: Instant, outcome: &Result<Reply, String>) {
@@ -308,8 +288,9 @@ fn record(op: &Operation, started: Instant, outcome: &Result<Reply, String>) {
 }
 
 pub async fn send(op: &Operation, params: &Value) -> Result<Reply, String> {
-    let request = catalog::request(op, params)?;
-    let key = load_key().await?.ok_or_else(no_key)?;
+    let api = api::current().await?;
+    let request = catalog::request(op, params, &api.base)?;
+    let key = api.key.as_deref().ok_or_else(|| no_key(&api.name))?;
     let _permit = gate().acquire().await.map_err(|_| {
         fail(
             "UNAVAILABLE",
@@ -320,10 +301,10 @@ pub async fn send(op: &Operation, params: &Value) -> Result<Reply, String> {
         )
     })?;
     let started = Instant::now();
-    let mut outcome = once(&request, &key).await;
+    let mut outcome = once(&request, key, &api).await;
     if outcome.as_ref().is_err_and(|e| retry_worthy(e)) {
         tokio::time::sleep(BACKOFF).await;
-        outcome = once(&request, &key).await;
+        outcome = once(&request, key, &api).await;
     }
     let outcome = outcome.map(reply);
     record(op, started, &outcome);
@@ -349,6 +330,12 @@ pub fn usage(limit: usize) -> Value {
         "truncated": (session.total_calls as usize) > recent.len(),
         "calls": recent,
     })
+}
+
+pub fn forget_balance() {
+    if let Ok(mut session) = session().lock() {
+        session.credits_remaining = None;
+    }
 }
 
 pub fn credits_spent() -> f64 {
@@ -442,6 +429,14 @@ mod tests {
     fn parts(error: &str) -> (&str, Value) {
         let (code, detail) = error.split_once(": ").unwrap();
         (code, serde_json::from_str(detail).unwrap())
+    }
+
+    fn classify(status: u16, raw: &str) -> Result<Value, String> {
+        super::classify(status, raw, "ScrapeCreators")
+    }
+
+    async fn configured() -> bool {
+        api::current().await.unwrap().key.is_some()
     }
 
     #[test]
@@ -562,7 +557,7 @@ mod tests {
 
     #[test]
     fn the_missing_key_error_tells_the_agent_what_the_person_must_do() {
-        let error = no_key();
+        let error = no_key("ScrapeCreators");
         let (code, detail) = parts(&error);
         assert_eq!(code, "NO_API_KEY");
         assert!(detail["next_step"].as_str().unwrap().contains("Research"));
@@ -576,16 +571,16 @@ mod tests {
             omniget_core::core::secrets::SECRETS_DIR_ENV,
             dir.path().to_str(),
         );
-        assert!(!key_configured().await.unwrap());
-        assert!(set_key("  ".into())
+        assert!(!configured().await);
+        assert!(api::set_key("  ".into())
             .await
             .unwrap_err()
             .starts_with("INVALID_API_KEY"));
-        assert!(set_key("has space".into()).await.is_err());
-        set_key(" abc123 ".into()).await.unwrap();
-        assert!(key_configured().await.unwrap());
-        clear_key().await.unwrap();
-        assert!(!key_configured().await.unwrap());
+        assert!(api::set_key("has space".into()).await.is_err());
+        api::set_key(" abc123 ".into()).await.unwrap();
+        assert!(configured().await);
+        api::clear_key().await.unwrap();
+        assert!(!configured().await);
         let error = send(
             catalog::find("account_credit_balance").unwrap(),
             &Value::Null,
@@ -593,5 +588,97 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.starts_with("NO_API_KEY"));
+    }
+
+    #[test]
+    fn errors_name_the_host_of_a_custom_address() {
+        for status in [401, 402] {
+            let error = super::classify(status, "", "api.example.com").unwrap_err();
+            assert!(error.contains("api.example.com"), "{error}");
+            assert!(!error.contains("ScrapeCreators"), "{error}");
+        }
+        assert!(!no_key("api.example.com").contains("ScrapeCreators"));
+    }
+
+    type Seen = std::sync::Arc<Mutex<Vec<String>>>;
+
+    /// Answers every request with the same response and keeps what it was asked.
+    async fn serve(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Seen) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Seen::default();
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut text = String::new();
+                let mut part = [0u8; 4096];
+                while !text.contains("\r\n\r\n") {
+                    match socket.read(&mut part).await {
+                        Ok(n) if n > 0 => text.push_str(&String::from_utf8_lossy(&part[..n])),
+                        _ => break,
+                    }
+                }
+                let reply = answer(&text);
+                log.lock().unwrap().push(text);
+                let _ = socket.write_all(reply.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+        (base, seen)
+    }
+
+    fn ok() -> String {
+        let body = r#"{"success":true}"#;
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn moved(to: &str) -> String {
+        format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {to}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+    }
+
+    async fn ask(base: &str) -> Result<Value, String> {
+        let api = api::Api {
+            base: base.into(),
+            name: "test".into(),
+            key: None,
+        };
+        let op = catalog::find("account_credit_balance").unwrap();
+        let request = catalog::request(op, &Value::Null, base).unwrap();
+        once(&request, "the-key", &api).await
+    }
+
+    #[tokio::test]
+    async fn a_redirect_to_another_host_is_refused_and_never_gets_the_key() {
+        let (other, reached) = serve(|_| ok()).await;
+        let (base, asked) = serve(move |_| moved(&format!("{other}/v1/x"))).await;
+        let error = ask(&base).await.unwrap_err();
+        assert!(error.starts_with("REDIRECT_REFUSED"), "{error}");
+        assert!(asked.lock().unwrap()[0].contains("x-api-key: the-key"));
+        assert!(reached.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_redirect_on_the_same_host_is_followed() {
+        let (base, asked) = serve(|request| {
+            if request.starts_with("GET /moved ") {
+                ok()
+            } else {
+                moved("/moved")
+            }
+        })
+        .await;
+        assert_eq!(ask(&base).await.unwrap()["success"], true);
+        assert_eq!(asked.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_endless_redirect_stops() {
+        let (base, asked) = serve(|_| moved("/again")).await;
+        assert!(ask(&base).await.is_err());
+        assert_eq!(asked.lock().unwrap().len(), MAX_REDIRECTS + 1);
     }
 }

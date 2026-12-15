@@ -3,9 +3,12 @@
   import * as api from "$lib/research/api";
   import type { DevtoolsError } from "$lib/devtools/types";
   import ErrorNotice from "#components/devtools/ErrorNotice.svelte";
+  import CustomApi from "./CustomApi.svelte";
 
-  let { configured = $bindable(null), usageTick = 0 }: { configured?: boolean | null; usageTick?: number } = $props();
+  let { configured = $bindable(null), customHost = $bindable(""), usageTick = 0 }: { configured?: boolean | null; customHost?: string; usageTick?: number } = $props();
 
+  let keySaved = $state(false);
+  let customUrl = $state<string | null>(null);
   let key = $state("");
   let editing = $state(false);
   let busy = $state(false);
@@ -13,9 +16,20 @@
   let remaining = $state<number | null>(null);
   let spent = $state(0);
 
+  function apply(status: api.KeyStatus) {
+    if (status.custom_url !== customUrl) {
+      remaining = null;
+      error = null;
+    }
+    keySaved = status.key_saved;
+    customUrl = status.custom_url;
+    customHost = status.custom_url ? new URL(status.custom_url).host : "";
+    configured = status.configured;
+  }
+
   async function load() {
     try {
-      configured = (await api.keyStatus()).configured;
+      apply(await api.keyStatus());
     } catch (e) {
       error = api.parseError(e);
       configured = false;
@@ -41,7 +55,7 @@
     if (!key.trim() || busy) return;
     busy = true;
     try {
-      configured = (await api.keySet(key)).configured;
+      apply(await api.keySet(key));
       key = "";
       editing = false;
       error = null;
@@ -55,8 +69,8 @@
   async function remove() {
     busy = true;
     try {
-      configured = (await api.keyClear()).configured;
-      remaining = null;
+      apply(await api.keyClear());
+      if (!customUrl) remaining = null;
       error = null;
     } catch (e) {
       error = api.parseError(e);
@@ -81,7 +95,7 @@
       <h2 class="dv-title">{$t("research.key_title")}</h2>
       {#if configured === null}
         <span class="spinner" aria-hidden="true"></span>
-      {:else if configured}
+      {:else if keySaved}
         <span class="tag tag-success">{$t("research.key_saved")}</span>
       {:else}
         <span class="tag tag-warning">{$t("research.key_missing")}</span>
@@ -94,8 +108,10 @@
           · {$t("research.usage_session", { credits: spent.toLocaleString() })}
         </span>
         <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => void usage(true)}>{$t("research.usage_check")}</button>
-        <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (editing = !editing)}>{$t("research.key_replace")}</button>
-        <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => void remove()}>{$t("research.key_remove")}</button>
+        {#if keySaved}
+          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (editing = !editing)}>{$t("research.key_replace")}</button>
+          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => void remove()}>{$t("research.key_remove")}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -119,4 +135,6 @@
     <p class="dv-meta">{$t("research.key_note")}</p>
   {/if}
   {#if error}<ErrorNotice {error} />{/if}
+  {#if customHost}<p class="dv-meta">{$t("research.api_active", { host: customHost })}</p>{/if}
+  <CustomApi {customUrl} onchanged={apply} />
 </section>
