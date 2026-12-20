@@ -39,7 +39,7 @@ kamadak-exif = "0.6.1"
 md-5 = "0.11"
 omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-27"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-27"] }
 pdfcraft-cos = "=0.18.1"
 pdfcraft-filters = "=0.18.1"
 pdfcraft-organize = "=0.18.1"
