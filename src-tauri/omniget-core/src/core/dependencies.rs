@@ -188,32 +188,67 @@ pub fn bin_name(tool: &str) -> String {
     }
 }
 
+pub(super) fn is_executable_file(path: &std::path::Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    metadata.is_file()
+}
+
 pub fn has_ffmpeg_and_ffprobe(dir: &std::path::Path) -> bool {
-    dir.join(bin_name("ffmpeg")).is_file() && dir.join(bin_name("ffprobe")).is_file()
+    is_executable_file(&dir.join(bin_name("ffmpeg")))
+        && is_executable_file(&dir.join(bin_name("ffprobe")))
 }
 
 pub fn ffmpeg_location(candidates: &[PathBuf]) -> Option<&std::path::Path> {
     candidates
         .iter()
         .find(|dir| has_ffmpeg_and_ffprobe(dir))
-        .or_else(|| candidates.first())
+        .or_else(|| {
+            candidates
+                .iter()
+                .find(|dir| is_executable_file(&dir.join(bin_name("ffmpeg"))))
+        })
         .map(PathBuf::as_path)
 }
 
-fn ffprobe_next_to(ffmpeg: &std::path::Path) -> Option<PathBuf> {
-    let probe = ffmpeg.with_file_name(bin_name("ffprobe"));
-    let metadata = probe.metadata().ok()?;
-    if !metadata.is_file() {
-        return None;
+pub fn selected_ffmpeg_location(path: &std::path::Path) -> anyhow::Result<&str> {
+    if !path.is_absolute() || !is_executable_file(path) {
+        return Err(anyhow!(
+            "Select an executable FFmpeg file or switch back to the managed version."
+        ));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o111 == 0 {
-            return None;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    // WHY: yt-dlp treats this name as a probe and runs a different FFmpeg from the folder.
+    if name.contains("ffprobe") && !name.contains("ffmpeg") {
+        return Err(anyhow!("yt-dlp would treat this file as ffprobe. Rename the FFmpeg executable to {} and select it again.", bin_name("ffmpeg")));
+    }
+    path.to_str()
+        .ok_or_else(|| anyhow!("The selected FFmpeg path is not valid UTF-8."))
+}
+
+fn ffprobe_next_to(ffmpeg: &std::path::Path) -> Option<PathBuf> {
+    // WHY: yt-dlp prefers a matching, versioned sibling when given the exact FFmpeg path.
+    if let Some(name) = ffmpeg.file_name().and_then(|n| n.to_str()) {
+        if name.contains("ffmpeg") && name != bin_name("ffmpeg") {
+            let matching = ffmpeg.with_file_name(name.replace("ffmpeg", "ffprobe"));
+            if is_executable_file(&matching) {
+                return Some(matching);
+            }
         }
     }
-    Some(probe)
+    let probe = ffmpeg.with_file_name(bin_name("ffprobe"));
+    is_executable_file(&probe).then_some(probe)
 }
 
 pub(super) fn custom_tool(tool: &str) -> Option<PathBuf> {
@@ -365,6 +400,9 @@ fn version_flag_for(tool: &str) -> &'static str {
 }
 
 pub async fn check_version_at_path(path: &std::path::Path, tool: &str) -> Option<String> {
+    if matches!(tool, "ffmpeg" | "ffprobe") && path.is_absolute() && !is_executable_file(path) {
+        return None;
+    }
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     let key = (path.to_path_buf(), mtime, tool.to_owned());
     if let Ok(cache) = version_cache().lock() {
@@ -392,8 +430,14 @@ async fn check_version_at_path_uncached(path: &std::path::Path, tool: &str) -> O
     let version_flag = version_flag_for(tool);
     let path = path.to_path_buf();
     let vf = version_flag.to_string();
+    let is_ytdlp = tool == "yt-dlp";
     let output = crate::core::blocking::spawn_blocking(move || {
-        crate::core::ytdlp::ytdlp_std_command(&path)
+        let mut command = if is_ytdlp {
+            crate::core::ytdlp::ytdlp_std_command(&path)
+        } else {
+            crate::core::process::std_command(&path)
+        };
+        command
             .arg(&vf)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -500,6 +544,7 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
             .ok_or_else(|| anyhow::anyhow!("WORKER_DEPENDENCY_UNAVAILABLE"));
     }
     if let Some(path) = crate::core::binary_overrides::get("FFmpeg") {
+        selected_ffmpeg_location(&path)?;
         return Ok(path);
     }
     if is_flatpak() {
@@ -1237,6 +1282,22 @@ mod install_tests {
     }
 
     #[cfg(unix)]
+    #[tokio::test]
+    async fn a_renamed_ffmpeg_checks_the_selected_executable_even_if_the_version_was_cached() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("video cutter");
+        script(&path, "echo ffmpeg version 8.0");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            check_version_at_path(&path, "ffmpeg").await.as_deref(),
+            Some("8.0")
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(check_version_at_path(&path, "ffmpeg").await.is_none());
+    }
+
+    #[cfg(unix)]
     fn script(path: &std::path::Path, body: &str) {
         std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
     }
@@ -1270,9 +1331,65 @@ mod install_tests {
         let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
         for tool in tools {
-            std::fs::write(dir.join(bin_name(tool)), b"x").unwrap();
+            let path = dir.join(bin_name(tool));
+            std::fs::write(&path, b"x").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         dir
+    }
+
+    #[test]
+    fn renamed_ffmpeg_uses_the_matching_probe_then_the_standard_sibling() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = folder_with(
+            root.path(),
+            "tools",
+            &["my ffmpeg-8", "my ffprobe-8", "ffprobe"],
+        );
+        let selected = dir.join(bin_name("my ffmpeg-8"));
+        let matching = dir.join(bin_name("my ffprobe-8"));
+        assert_eq!(ffprobe_next_to(&selected), Some(matching.clone()));
+        std::fs::remove_file(matching).unwrap();
+        assert_eq!(
+            ffprobe_next_to(&selected),
+            Some(dir.join(bin_name("ffprobe")))
+        );
+    }
+
+    #[test]
+    fn the_selected_ffmpeg_must_not_be_interpreted_as_ffprobe_by_ytdlp() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = folder_with(root.path(), "tools", &["ffmpeg", "my-ffprobe-8"]);
+        let selected = dir.join(bin_name("my-ffprobe-8"));
+        assert!(selected_ffmpeg_location(&selected)
+            .unwrap_err()
+            .to_string()
+            .contains("ffprobe"));
+        assert!(selected_ffmpeg_location(&dir).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_complete_ffmpeg_folder_needs_execute_permission_on_both_tools() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = folder_with(root.path(), "tools", &["ffmpeg", "ffprobe"]);
+        let ffmpeg = dir.join("ffmpeg");
+        for name in ["ffmpeg", "ffprobe"] {
+            let path = dir.join(name);
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(!has_ffmpeg_and_ffprobe(&dir));
+            if name == "ffmpeg" {
+                assert!(selected_ffmpeg_location(&ffmpeg).is_err());
+                assert!(ffmpeg_location(std::slice::from_ref(&dir)).is_none());
+            }
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(has_ffmpeg_and_ffprobe(&dir));
+        }
     }
 
     #[test]

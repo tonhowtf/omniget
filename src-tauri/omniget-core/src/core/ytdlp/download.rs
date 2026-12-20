@@ -560,9 +560,9 @@ pub async fn download_video(
         append_cookie_header(&mut base_args, cookie_header);
     }
 
-    if let Some(ref loc) = ffmpeg_location {
+    if let Some(loc) = ffmpeg_location? {
         base_args.push("--ffmpeg-location".to_string());
-        base_args.push(loc.clone());
+        base_args.push(loc);
     }
 
     let requested_fragments = if concurrent_fragments == 0 {
@@ -1647,7 +1647,7 @@ pub(super) async fn run_override_command(
     std::fs::create_dir_all(output_dir)?;
     let mut args = prepare_override_args(argv, url, output_dir);
     let mut managed = js_runtime_args();
-    if let Some(location) = find_ffmpeg_location_cached().await {
+    if let Some(location) = find_ffmpeg_location_cached().await? {
         managed.extend(["--ffmpeg-location".to_string(), location]);
     }
     args.splice(0..0, managed);

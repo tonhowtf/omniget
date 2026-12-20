@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 static FFMPEG_AVAILABLE_CACHE: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
 fn cached_ffmpeg_available(path: Option<&Path>) -> bool {
-    path.is_some_and(Path::is_file)
+    path.is_some_and(crate::core::dependencies::is_executable_file)
 }
 
 pub async fn is_ffmpeg_available() -> bool {
@@ -18,6 +18,9 @@ pub async fn is_ffmpeg_available() -> bool {
     let Some(path) = crate::core::dependencies::find_tool("ffmpeg").await else {
         return false;
     };
+    if path.is_absolute() && !cached_ffmpeg_available(Some(&path)) {
+        return false;
+    }
     if let Ok(mut cache) = FFMPEG_AVAILABLE_CACHE.write() {
         *cache = Some(path);
     }
@@ -500,6 +503,12 @@ mod tests {
         assert!(!cached_ffmpeg_available(None));
         assert!(!cached_ffmpeg_available(Some(&path)));
         std::fs::write(&path, b"ffmpeg").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert!(!cached_ffmpeg_available(Some(&path)));
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         assert!(cached_ffmpeg_available(Some(&path)));
         std::fs::remove_file(&path).unwrap();
         assert!(!cached_ffmpeg_available(Some(&path)));
