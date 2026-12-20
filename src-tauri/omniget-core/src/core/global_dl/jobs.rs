@@ -574,7 +574,7 @@ impl reqwest::cookie::CookieStore for ScopedCookies {
 }
 
 enum JobCredentials {
-    Direct(bool),
+    Anonymous,
     Hls(crate::core::hls_downloader::RequestHeaders),
 }
 
@@ -584,7 +584,7 @@ impl JobCredentials {
             return false;
         }
         match self {
-            Self::Direct(sensitive) => *sensitive,
+            Self::Anonymous => false,
             Self::Hls(headers) => !headers(start.as_str()).is_empty(),
         }
     }
@@ -627,53 +627,6 @@ fn job_client(
         .cookie_provider(cookies)
         .build()
         .map_err(|e| e.to_string())
-}
-
-async fn resolve_confined_direct(
-    url: &str,
-    headers: reqwest::header::HeaderMap,
-    domains: Option<&[String]>,
-    cookies: Arc<ScopedCookies>,
-    cancel: &CancellationToken,
-) -> Result<(String, reqwest::header::HeaderMap), String> {
-    if !crate::core::redirect::has_sensitive_headers(&headers) {
-        return Ok((url.to_string(), headers));
-    }
-    let probe_client = reqwest::Client::builder()
-        .use_rustls_tls()
-        .redirect(reqwest::redirect::Policy::none())
-        .cookie_provider(cookies)
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let start = url::Url::parse(url).map_err(|_| "this item has an invalid link".to_string())?;
-    let probe = crate::core::redirect::send_confined(
-        &probe_client,
-        reqwest::Method::HEAD,
-        url,
-        headers.clone(),
-        None,
-        10,
-        |hop| reach_for(hop.as_str(), domains).map(|_| ()),
-    );
-    match cancel.run_until_cancelled(probe).await.ok_or("cancelled")? {
-        Ok(resp) => {
-            let final_url = resp.url().clone();
-            if !crate::core::redirect::same_origin(&start, &final_url) {
-                Ok((
-                    final_url.to_string(),
-                    crate::core::redirect::filter_cross_origin_headers(&headers),
-                ))
-            } else {
-                Ok((final_url.to_string(), headers))
-            }
-        }
-        Err(
-            crate::core::redirect::RedirectError::Downgrade(e)
-            | crate::core::redirect::RedirectError::DisallowedHost(e),
-        ) => Err(e),
-        Err(_) => Ok((url.to_string(), headers)),
-    }
 }
 
 fn connector_domains(tree: &Node, id: &str) -> Result<Vec<String>, String> {
@@ -1000,12 +953,49 @@ async fn one(
 async fn download_track(
     job: &Arc<Job>,
     idx: usize,
-    client: &reqwest::Client,
+    cookies: Arc<ScopedCookies>,
     url: &str,
     target: &Path,
-    headers: reqwest::header::HeaderMap,
+    mut headers: reqwest::header::HeaderMap,
     before: u64,
 ) -> Result<u64, String> {
+    let domains = job.origin.as_ref().map(|o| o.domains.as_slice());
+    let start = url::Url::parse(url).map_err(|_| "this item has an invalid link".to_string())?;
+    if !start.username().is_empty() || start.password().is_some() {
+        return Err("this item has an invalid link".into());
+    }
+    if let Some(cookie) = reqwest::cookie::CookieStore::cookies(cookies.as_ref(), &start) {
+        headers.insert(reqwest::header::COOKIE, cookie);
+    }
+    let mut guard: Option<crate::core::http_fetcher::RedirectGuard> = None;
+    let client = if crate::core::redirect::has_sensitive_headers(&headers) {
+        // WHY: HEAD may fail or follow a different route. Scope each actual GET, including ranges.
+        let domains = domains.map(<[String]>::to_vec);
+        guard = Some(Arc::new(move |hop| {
+            if start.scheme() == "https" && hop.scheme() == "http" {
+                return Err("https downgrade rejected".into());
+            }
+            reach_for(hop.as_str(), domains.as_deref()).map(|_| ())
+        }));
+        let mut defaults = reqwest::header::HeaderMap::new();
+        defaults.insert(
+            reqwest::header::ACCEPT_ENCODING,
+            reqwest::header::HeaderValue::from_static("identity"),
+        );
+        reqwest::Client::builder()
+            .use_rustls_tls()
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(defaults)
+            .build()
+            .map_err(|e| e.to_string())?
+    } else {
+        job_client(
+            reqwest::Client::builder(),
+            domains,
+            cookies,
+            JobCredentials::Anonymous,
+        )?
+    };
     let (tx, mut rx) = tokio::sync::mpsc::channel(64);
     let j = job.clone();
     let counter = tokio::spawn(async move {
@@ -1018,13 +1008,16 @@ async fn download_track(
         }
     });
     let r = stop_on_cancel(job, async {
-        crate::core::direct_downloader::download_direct_with_headers(
-            client,
+        crate::core::direct_downloader::download_direct_with_redirect_guard(
+            &client,
             url,
             target,
             tx,
             Some(headers),
             Some(&job.cancel),
+            None,
+            false,
+            guard,
         )
         .await
         .map_err(|e| e.to_string())
@@ -1158,20 +1151,7 @@ async fn fetch(
         }
         _ => {
             let url = src.url_for(max_height).ok_or("item has no url")?;
-            let (url, headers) = resolve_confined_direct(
-                &url,
-                header_map(&src.headers),
-                domains,
-                cookies.clone(),
-                &job.cancel,
-            )
-            .await?;
-            let client = job_client(
-                reqwest::Client::builder(),
-                domains,
-                cookies.clone(),
-                JobCredentials::Direct(crate::core::redirect::has_sensitive_headers(&headers)),
-            )?;
+            let headers = header_map(&src.headers);
             if let Some(audio) = src.audio.as_deref() {
                 if !crate::core::media_processor::check_ffmpeg() {
                     return Err(crate::core::hls_downloader::FFMPEG_NEEDED_TO_JOIN.into());
@@ -1183,30 +1163,15 @@ async fn fetch(
                 let video_tmp = PathBuf::from(format!("{}.video.mp4", path.display()));
                 let audio_tmp = PathBuf::from(format!("{}.audio.m4a", path.display()));
                 let joined = async {
-                    let v = download_track(job, idx, &client, &url, &video_tmp, headers, 0).await?;
-                    let (audio, audio_headers) = resolve_confined_direct(
-                        audio,
-                        header_map(&audio_headers),
-                        domains,
-                        cookies.clone(),
-                        &job.cancel,
-                    )
-                    .await?;
-                    let audio_client = job_client(
-                        reqwest::Client::builder(),
-                        domains,
-                        cookies,
-                        JobCredentials::Direct(crate::core::redirect::has_sensitive_headers(
-                            &audio_headers,
-                        )),
-                    )?;
+                    let v = download_track(job, idx, cookies.clone(), &url, &video_tmp, headers, 0)
+                        .await?;
                     let a = download_track(
                         job,
                         idx,
-                        &audio_client,
-                        &audio,
+                        cookies,
+                        audio,
                         &audio_tmp,
-                        audio_headers,
+                        header_map(&audio_headers),
                         v,
                     )
                     .await?;
@@ -1229,7 +1194,7 @@ async fn fetch(
             } else {
                 path.to_path_buf()
             };
-            let n = download_track(job, idx, &client, &url, &target, headers, 0).await?;
+            let n = download_track(job, idx, cookies, &url, &target, headers, 0).await?;
             if srt {
                 let vtt = std::fs::read_to_string(&target).map_err(|e| e.to_string())?;
                 std::fs::write(path, vtt_to_srt(&vtt)).map_err(|e| e.to_string())?;
@@ -1835,7 +1800,7 @@ mod job_tests {
             reqwest::Client::builder(),
             None,
             Arc::default(),
-            JobCredentials::Direct(false),
+            JobCredentials::Anonymous,
         )
         .unwrap();
         let err = client
@@ -1947,7 +1912,7 @@ mod job_tests {
             reqwest::Client::builder(),
             Some(&domains),
             Arc::new(store),
-            JobCredentials::Direct(false),
+            JobCredentials::Anonymous,
         )
         .unwrap();
         let out = dir.join("o.ts");
@@ -2047,24 +2012,27 @@ mod job_tests {
         assert!(!credentials.blocks_redirect(&playlist, &playlist.join("/next").unwrap()));
     }
 
+    fn direct_job() -> Arc<Job> {
+        Arc::new(Job {
+            state: Mutex::new(state(0, 0, 0, 0)),
+            cancel: CancellationToken::new(),
+            last_emit: Mutex::new(Instant::now()),
+            origin: None,
+        })
+    }
+
     #[tokio::test]
-    async fn a_cancelled_direct_probe_does_not_start_a_request_or_fall_back() {
-        let cancel = CancellationToken::new();
-        cancel.cancel();
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::AUTHORIZATION,
-            reqwest::header::HeaderValue::from_static("test"),
-        );
-        let result = resolve_confined_direct(
-            "http://localhost/track",
-            headers,
-            Some(&[]),
-            Arc::default(),
-            &cancel,
-        )
-        .await;
-        assert_eq!(result.unwrap_err(), "cancelled");
+    async fn a_cancelled_direct_download_does_not_start_a_request_or_fall_back() {
+        let (site, log) = test_server::spawn(|_, r| test_server::serve_bytes(b"body", r)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let job = direct_job();
+        job.cancel.cancel();
+        let mut src = item("a", &site).source.unwrap();
+        src.headers
+            .insert("Authorization".into(), "Bearer test".into());
+        let result = fetch(&job, 0, &dir.path().join("file"), src, None, Arc::default()).await;
+        assert!(result.unwrap_err().contains("cancelled"));
+        assert!(log.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -2104,7 +2072,7 @@ mod job_tests {
             reqwest::Client::builder(),
             Some(&domains),
             store,
-            JobCredentials::Direct(false),
+            JobCredentials::Anonymous,
         )
         .unwrap();
         client
@@ -2127,7 +2095,7 @@ mod job_tests {
     }
 
     #[tokio::test]
-    async fn a_late_redirect_cannot_forward_custom_credentials() {
+    async fn an_hls_redirect_cannot_forward_custom_credentials() {
         let (cdn, log) = test_server::spawn(|_, _| test_server::Reply::new(200, Vec::new())).await;
         let (site, _) = test_server::spawn(move |_, _| {
             test_server::Reply::new(302, Vec::new()).header("Location", &cdn)
@@ -2137,7 +2105,11 @@ mod job_tests {
             reqwest::Client::builder(),
             None,
             Arc::default(),
-            JobCredentials::Direct(true),
+            JobCredentials::Hls(hls_credentials(
+                &BTreeMap::from([("x-udemy-authorization".into(), "test".into())]),
+                &site,
+                None,
+            )),
         )
         .unwrap();
         assert!(client
@@ -2150,41 +2122,49 @@ mod job_tests {
     }
 
     #[tokio::test]
-    async fn resolve_confined_direct_strips_custom_auth_across_origin_redirect() {
+    async fn authenticated_get_follows_a_cdn_redirect_when_head_is_unsupported() {
         let (cdn, cdn_log) =
-            test_server::spawn(|_, _| test_server::Reply::new(200, Vec::new())).await;
-        let cdn_host = cdn.replace("127.0.0.1", "localhost");
-        let target = format!("{cdn_host}/video.mp4");
-        let (site, _) = test_server::spawn(move |_, _| {
-            test_server::Reply::new(302, Vec::new()).header("Location", &target)
+            test_server::spawn(|_, req| test_server::serve_bytes(b"fixture", req)).await;
+        let (site, site_log) = test_server::spawn(move |_, req| {
+            if req.method == "HEAD" {
+                return test_server::Reply::new(405, Vec::new());
+            }
+            test_server::Reply::new(302, Vec::new()).header("Location", &cdn)
         })
         .await;
-        let mut hdrs = reqwest::header::HeaderMap::new();
-        hdrs.insert(
-            reqwest::header::HeaderName::from_static("x-udemy-authorization"),
-            reqwest::header::HeaderValue::from_static("Bearer secret"),
-        );
-        hdrs.insert(
-            reqwest::header::REFERER,
-            reqwest::header::HeaderValue::from_static("https://udemy.com/"),
-        );
-        let (resolved_url, resolved_hdrs) = resolve_confined_direct(
-            &format!("{site}/asset"),
-            hdrs,
-            None,
-            Arc::default(),
-            &CancellationToken::new(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(resolved_url, format!("{cdn_host}/video.mp4"));
-        assert!(!resolved_hdrs.contains_key("x-udemy-authorization"));
+        let mut src = item("a", &format!("{site}/asset")).source.unwrap();
+        src.headers
+            .insert("x-udemy-authorization".into(), "Bearer secret".into());
+        src.headers
+            .insert("Authorization".into(), "Bearer test".into());
+        let cookies = ScopedCookies {
+            fixed: Some(("127.0.0.1".into(), "s=secret".into())),
+            ..Default::default()
+        };
+        src.headers
+            .insert("Referer".into(), "https://udemy.com/".into());
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("file.pdf");
+        fetch(&direct_job(), 0, &target, src, None, Arc::new(cookies))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"fixture");
+        let site_requests = site_log.lock().unwrap();
+        assert_eq!(site_requests.len(), 1);
+        assert_eq!(site_requests[0].method, "GET");
+        assert_eq!(site_requests[0].header("cookie"), Some("s=secret"));
         assert_eq!(
-            resolved_hdrs.get(reqwest::header::REFERER).unwrap(),
-            "https://udemy.com/"
+            site_requests[0].header("x-udemy-authorization"),
+            Some("Bearer secret")
         );
-        let reqs = cdn_log.lock().unwrap().clone();
-        assert_eq!(reqs.len(), 1);
-        assert_eq!(reqs[0].header("x-udemy-authorization"), None);
+        let cdn_requests = cdn_log.lock().unwrap();
+        assert_eq!(cdn_requests.len(), 1);
+        let req = &cdn_requests[0];
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.header("x-udemy-authorization"), None);
+        assert_eq!(req.header("authorization"), None);
+        assert_eq!(req.header("cookie"), None);
+        assert_eq!(req.header("referer"), Some("https://udemy.com/"));
+        assert_eq!(req.header("accept-encoding"), Some("identity"));
     }
 }
