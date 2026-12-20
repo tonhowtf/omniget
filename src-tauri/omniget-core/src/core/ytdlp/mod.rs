@@ -582,13 +582,14 @@ pub(crate) fn prepare_override_args(
             args.remove(0);
         }
     }
+    let end = keep_download_warnings(&mut args);
+    let positional = args.split_off(end);
     let has = |flag: &str, args: &[String]| {
         args.iter()
             .any(|a| a == flag || a.starts_with(&format!("{flag}=")))
     };
     if !has("--ignore-config", &args) {
-        let index = args.iter().position(|a| a == "--").unwrap_or(args.len());
-        args.insert(index, "--ignore-config".to_string());
+        args.push("--ignore-config".to_string());
     }
     if !has("--newline", &args) {
         args.push("--newline".to_string());
@@ -622,6 +623,7 @@ pub(crate) fn prepare_override_args(
                 .to_string(),
         );
     }
+    args.extend(positional);
     if !args.iter().any(|a| a == url) {
         args.push(url.to_string());
     }
@@ -1564,6 +1566,7 @@ mod size;
 pub use audio_language::*;
 pub use binaries::*;
 pub use channel_list::*;
+use custom_flags::keep_download_warnings;
 pub use custom_flags::{retry_args, validate_custom_flags};
 pub use download::*;
 pub use info::*;

@@ -1639,7 +1639,6 @@ pub(super) async fn run_override_command(
     let timer_start = std::time::Instant::now();
     std::fs::create_dir_all(output_dir)?;
     let mut args = prepare_override_args(argv, url, output_dir);
-    keep_download_warnings(&mut args);
     let thumbnails_only = args.iter().any(|arg| arg == "--skip-download");
     let mut managed = js_runtime_args();
     if let Some(location) = find_ffmpeg_location_cached().await? {
@@ -1978,15 +1977,6 @@ fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
     }
 }
 
-fn keep_download_warnings(args: &mut Vec<String>) {
-    // WHY: Older saved commands hide the only sign that yt-dlp left the tracks unmerged.
-    let mut options = true;
-    args.retain(|arg| {
-        options &= arg != "--";
-        !options || arg != "--no-warnings"
-    });
-}
-
 fn append_download_diagnostic(buf: &mut String, line: &str) {
     // WHY: Optional subtitle and metadata warnings belong in the log, not the retry classifier.
     if line.trim_start().starts_with("WARNING:") && !skipped_audio_merge(line) {
@@ -2023,6 +2013,36 @@ fn missing_postprocessor(stderr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn retry_preserves_warning_like_option_values_and_positional_arguments() {
+        for option in [
+            vec!["--output", "--no-warnings"],
+            vec!["-P", "--no-warnings"],
+            vec!["-qo", "--no-warnings"],
+            vec!["--output=--no-warnings"],
+            vec!["--progress"],
+            vec!["--print", "title"],
+            vec!["--print-to-file=title", "--no-warnings"],
+            vec!["--replace-in-metadata", "title", "pattern", "--no-warnings"],
+            vec!["--print-to-file", "title", "--no-warnings"],
+            vec!["--output", "--"],
+        ] {
+            let mut old = option.iter().copied().map(String::from).collect::<Vec<_>>();
+            old.extend(["--no-warnings", "--", "--no-warnings"].map(String::from));
+            let url = "https://example.invalid/media";
+            let args = super::prepare_override_args(
+                super::retry_args(old).unwrap(),
+                url,
+                std::path::Path::new("out"),
+            );
+            assert_eq!(&args[..option.len()], option);
+            let managed = &args[option.len()..args.len() - 3];
+            assert!(managed.iter().any(|arg| arg == "--ignore-config"));
+            assert!(!managed.iter().any(|arg| arg == "--no-warnings"));
+            assert_eq!(&args[args.len() - 3..], ["--", "--no-warnings", url]);
+        }
+    }
+
+    #[test]
     fn replaying_an_old_download_keeps_merge_warnings_visible() {
         let old = [
             "-f",
@@ -2032,12 +2052,11 @@ mod tests {
             "--write-subs",
         ];
         let argv = super::retry_args(old.map(String::from).to_vec()).unwrap();
-        let mut args = super::prepare_override_args(
+        let args = super::prepare_override_args(
             argv,
             "https://example.invalid/video",
             std::path::Path::new("out"),
         );
-        super::keep_download_warnings(&mut args);
         for flag in ["137+140", "--embed-metadata", "--write-subs"] {
             assert!(args.iter().any(|arg| arg == flag));
         }
