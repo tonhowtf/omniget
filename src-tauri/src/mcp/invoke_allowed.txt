@@ -135,7 +135,6 @@ cutout_release
 cutout_run
 cutout_status
 debug_report
-deduplicate_files
 dependency_archived_versions
 dependency_custom_path
 dependency_install_dir
@@ -163,7 +162,6 @@ download_keep_stream
 download_set_sequential
 download_set_speed_limit
 expand_url_pattern
-export_link_list
 failed_download_leftovers
 flight_recorder_dump
 fonts_cancel
@@ -340,12 +338,10 @@ mark_legal_acknowledged
 mark_onboarding_complete
 motion_image_open
 motion_lottie_open
-motion_png_save
 motion_recent_list
 motion_recent_remove
 motion_recent_save
 motion_timeline_load
-motion_timeline_save
 music_analysis_cancel
 music_analyze
 music_convert
@@ -468,11 +464,8 @@ photos_index_cancel
 photos_index_start
 photos_index_status
 photos_list
-photos_move
 photos_preview
 photos_release
-photos_remove
-photos_set_folders
 playlist_entries
 prefetch_media_info
 preflight_batch
@@ -622,7 +615,6 @@ studio_cancel
 studio_probe
 studio_read_text
 studio_render
-studio_save_text
 studio_tools
 studio_transcribe
 subtitle_translate_file

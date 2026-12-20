@@ -77,6 +77,10 @@ fn allowed(name: &str) -> bool {
 }
 
 const DESTINATIONS: &[&str] = &[
+    "dest",
+    "destination",
+    "destinationdir",
+    "destinationpath",
     "dir",
     "librarydir",
     "outdir",
@@ -468,9 +472,33 @@ mod tests {
     }
 
     #[test]
+    fn direct_file_mutations_are_unavailable_even_with_generic_path_arguments() {
+        for name in [
+            "deduplicate_files",
+            "export_link_list",
+            "motion_png_save",
+            "motion_timeline_save",
+            "photos_move",
+            "photos_remove",
+            "photos_set_folders",
+            "studio_save_text",
+        ] {
+            assert!(catalog().iter().any(|c| c["name"] == name), "{name}");
+            assert!(denied(name), "{name}");
+            let result = commands(&json!({"query": name})).unwrap();
+            assert_eq!(result["total"], 0, "{name}");
+        }
+        for name in ["motion_timeline_load", "studio_read_text", "photos_preview"] {
+            assert!(!denied(name), "{name}");
+        }
+    }
+
+    #[test]
     fn a_chosen_destination_is_found_at_any_depth() {
         for args in [
             json!({"outDir": "/tmp"}),
+            json!({"dest": "/tmp"}),
+            json!({"request": {"destination_path": "/tmp/item"}}),
             json!({"request": {"out_dir": "/tmp"}}),
             json!({"items": [{"options": {"outputPath": "/tmp/a"}}]}),
             json!({"dir": "~/Library/LaunchAgents"}),
