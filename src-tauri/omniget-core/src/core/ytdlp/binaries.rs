@@ -966,55 +966,64 @@ pub(super) async fn check_ytdlp_freshness(path: &Path) {
         .ok();
 }
 
-pub(super) async fn find_ffmpeg_location() -> Option<String> {
-    let _timer_start = std::time::Instant::now();
-    let result = match crate::core::dependencies::find_tool("ffmpeg").await {
-        Some(ffmpeg) => {
-            let mut candidates: Vec<PathBuf> =
-                ffmpeg.parent().map(Path::to_path_buf).into_iter().collect();
-            let complete = candidates
-                .iter()
-                .any(|dir| crate::core::dependencies::has_ffmpeg_and_ffprobe(dir));
-            if !complete {
-                if let Some(ffprobe) = crate::core::dependencies::find_tool("ffprobe").await {
-                    candidates.extend(ffprobe.parent().map(Path::to_path_buf));
-                }
-            }
-            let chosen = crate::core::dependencies::ffmpeg_location(&candidates);
-            if !complete {
-                tracing::warn!(
-                    "[ffmpeg] no ffprobe next to {}; using {:?} for yt-dlp",
-                    ffmpeg.display(),
-                    chosen
-                );
-            }
-            chosen
-                .and_then(|dir| dir.to_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-        }
-        None => None,
-    };
-    tracing::debug!(
-        "[perf] find_ffmpeg_location took {:?}",
-        _timer_start.elapsed()
-    );
-    result
+fn preferred_ffmpeg_location(
+    selected: Option<&Path>,
+    cached_dir: Option<&str>,
+) -> anyhow::Result<Option<String>> {
+    use crate::core::dependencies::{has_ffmpeg_and_ffprobe, selected_ffmpeg_location};
+    if let Some(path) = selected {
+        // WHY: A directory lets yt-dlp pick a different binary when the selected file was renamed.
+        return Ok(Some(selected_ffmpeg_location(path)?.to_owned()));
+    }
+    Ok(cached_dir
+        .filter(|dir| has_ffmpeg_and_ffprobe(Path::new(dir)))
+        .map(str::to_owned))
 }
 
-pub(super) async fn find_ffmpeg_location_cached() -> Option<String> {
-    if let Ok(cache) = FFMPEG_LOCATION_CACHE.read() {
-        if let Some(dir) = cache.as_ref() {
-            if crate::core::dependencies::has_ffmpeg_and_ffprobe(Path::new(dir)) {
-                return Some(dir.clone());
-            }
+pub(super) async fn find_ffmpeg_location_cached() -> anyhow::Result<Option<String>> {
+    use crate::core::dependencies;
+    if dependencies::worker_mode() {
+        return preferred_ffmpeg_location(dependencies::worker_tool("ffmpeg").as_deref(), None);
+    }
+    let selected = dependencies::custom_tool("ffmpeg");
+    let cached = FFMPEG_LOCATION_CACHE
+        .read()
+        .ok()
+        .and_then(|cache| cache.clone());
+    if let Some(location) = preferred_ffmpeg_location(selected.as_deref(), cached.as_deref())? {
+        return Ok(Some(location));
+    }
+    let Some((ffmpeg, source)) = dependencies::find_tool_with_source("ffmpeg").await else {
+        return Ok(None);
+    };
+    if source == "custom" || source == "worker-pinned" {
+        return preferred_ffmpeg_location(Some(&ffmpeg), None);
+    }
+    let mut candidates: Vec<PathBuf> = ffmpeg.parent().map(Path::to_path_buf).into_iter().collect();
+    let complete = candidates
+        .iter()
+        .any(|dir| dependencies::has_ffmpeg_and_ffprobe(dir));
+    if !complete {
+        if let Some(ffprobe) = dependencies::find_tool("ffprobe").await {
+            candidates.extend(ffprobe.parent().map(Path::to_path_buf));
         }
     }
-    let result = find_ffmpeg_location().await?;
-    if let Ok(mut cache) = FFMPEG_LOCATION_CACHE.write() {
-        *cache = Some(result.clone());
+    let chosen = dependencies::ffmpeg_location(&candidates);
+    if !complete {
+        tracing::warn!(
+            "[ffmpeg] no ffprobe next to {}; using {:?} for yt-dlp",
+            ffmpeg.display(),
+            chosen
+        );
     }
-    Some(result)
+    let result = chosen
+        .and_then(Path::to_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Ok(mut cache) = FFMPEG_LOCATION_CACHE.write() {
+        *cache = result.clone();
+    }
+    Ok(result)
 }
 
 pub(super) fn per_domain_cookie_file(url: &str) -> Option<std::path::PathBuf> {
@@ -1197,6 +1206,37 @@ pub(super) fn is_standalone_ytdlp_build(path: &Path) -> bool {
 #[cfg(test)]
 mod cached_path_tests {
     use super::*;
+
+    #[test]
+    fn a_manually_selected_ffmpeg_beats_the_cached_folder_and_its_other_binary() {
+        use crate::core::dependencies::bin_name;
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["ffmpeg", "ffprobe", "video cutter", "my ffmpeg-8"] {
+            let path = dir.path().join(bin_name(name));
+            std::fs::write(&path, b"fixture").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let cached = dir.path().to_str();
+        assert_eq!(
+            preferred_ffmpeg_location(None, cached).unwrap().as_deref(),
+            cached
+        );
+        for name in ["video cutter", "my ffmpeg-8"] {
+            let chosen = dir.path().join(bin_name(name));
+            assert_eq!(
+                preferred_ffmpeg_location(Some(&chosen), cached)
+                    .unwrap()
+                    .as_deref(),
+                chosen.to_str()
+            );
+            std::fs::remove_file(&chosen).unwrap();
+            assert!(preferred_ffmpeg_location(Some(&chosen), cached).is_err());
+        }
+    }
 
     #[test]
     fn repair_matches_only_the_selected_managed_layout() {

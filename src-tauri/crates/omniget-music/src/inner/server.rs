@@ -1,16 +1,17 @@
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Router,
 };
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -314,6 +315,83 @@ fn normalize_radio_mime(raw: Option<&str>) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RadioEnd {
+    Eof,
+    ReadError,
+    Cancelled,
+}
+
+struct RadioTap<F: FnMut(RadioEnd, u64, Duration)> {
+    started: Instant,
+    end: RadioEnd,
+    audio_bytes: u64,
+    report: F,
+}
+
+impl<F: FnMut(RadioEnd, u64, Duration)> RadioTap<F> {
+    fn record_audio(&mut self, audio: Vec<u8>) -> Option<std::io::Result<Bytes>> {
+        if audio.is_empty() {
+            return None;
+        }
+        self.audio_bytes += audio.len() as u64;
+        Some(Ok(Bytes::from(audio)))
+    }
+}
+
+impl<F: FnMut(RadioEnd, u64, Duration)> Drop for RadioTap<F> {
+    fn drop(&mut self) {
+        (self.report)(self.end, self.audio_bytes, self.started.elapsed());
+    }
+}
+
+fn radio_audio_stream<E>(
+    upstream: impl Stream<Item = Result<Bytes, E>>,
+    metaint: usize,
+    mut on_title: impl FnMut(String),
+    report: impl FnMut(RadioEnd, u64, Duration),
+) -> impl Stream<Item = std::io::Result<Bytes>> {
+    let mut tap = RadioTap {
+        started: Instant::now(),
+        end: RadioEnd::Cancelled,
+        audio_bytes: 0,
+        report,
+    };
+    let mut demux = IcyDemuxer::new(metaint);
+    let mut last_title = String::new();
+    // WHY: Only a fully consumed upstream reaches the EOF marker. Dropping earlier is cancellation.
+    upstream
+        .map(Some)
+        .chain(futures::stream::iter([None]))
+        .filter_map(move |chunk| {
+            let out = match chunk {
+                None => {
+                    if tap.end != RadioEnd::ReadError {
+                        tap.end = RadioEnd::Eof;
+                    }
+                    None
+                }
+                Some(Err(_)) => {
+                    tap.end = RadioEnd::ReadError;
+                    Some(Err(std::io::Error::other("radio stream read failed")))
+                }
+                Some(Ok(bytes)) => {
+                    let mut audio = Vec::with_capacity(bytes.len());
+                    for m in demux.push(&bytes, &mut audio) {
+                        if let Some(t) = m.stream_title {
+                            if t != last_title {
+                                last_title = t.clone();
+                                on_title(t);
+                            }
+                        }
+                    }
+                    tap.record_audio(audio)
+                }
+            };
+            std::future::ready(out)
+        })
+}
+
 async fn radio(State(ctx): State<Ctx>, Query(q): Query<HashMap<String, String>>) -> Response {
     if !authorized(&ctx, &q) {
         return status(StatusCode::FORBIDDEN);
@@ -348,44 +426,31 @@ async fn radio(State(ctx): State<Ctx>, Query(q): Query<HashMap<String, String>>)
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok()),
     );
-    tracing::info!("[music] radio connected: {mime}, metaint {metaint}");
     let app = ctx.app.clone();
-    let mut demux = IcyDemuxer::new(metaint);
-    let mut last_title = String::new();
-    let stream = upstream.bytes_stream().filter_map(move |chunk| {
-        let out = match chunk {
-            Err(e) => {
-                tracing::warn!("[music] radio upstream dropped: {e}");
-                Some(Err(std::io::Error::other(e)))
-            }
-            Ok(bytes) => {
-                let mut audio = Vec::with_capacity(bytes.len());
-                for m in demux.push(&bytes, &mut audio) {
-                    if let Some(t) = m.stream_title {
-                        if t != last_title {
-                            last_title = t.clone();
-                            let (artist, title) = icy::split_title(&t);
-                            let _ = app.emit(
-                                "music-radio-meta",
-                                RadioMeta {
-                                    session: session.clone(),
-                                    title,
-                                    artist,
-                                    raw: t,
-                                },
-                            );
-                        }
-                    }
-                }
-                if audio.is_empty() {
-                    None
-                } else {
-                    Some(Ok::<_, std::io::Error>(axum::body::Bytes::from(audio)))
-                }
-            }
-        };
-        std::future::ready(out)
-    });
+    let stream = radio_audio_stream(
+        upstream.bytes_stream(),
+        metaint,
+        move |raw| {
+            let (artist, title) = icy::split_title(&raw);
+            let _ = app.emit(
+                "music-radio-meta",
+                RadioMeta {
+                    session: session.clone(),
+                    title,
+                    artist,
+                    raw,
+                },
+            );
+        },
+        |end, audio_bytes, elapsed| {
+            tracing::info!(
+                ?end,
+                audio_bytes,
+                elapsed_ms = elapsed.as_millis() as u64,
+                "[music] radio closed"
+            );
+        },
+    );
     let mut resp = Response::new(Body::from_stream(stream));
     let h = resp.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&mime) {
@@ -472,8 +537,66 @@ async fn passthrough(
 }
 
 #[cfg(test)]
-mod radio_mime_tests {
+mod radio_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn radio_eof_counts_only_audio_and_filters_empty_chunks() {
+        let chunks = [
+            Ok::<_, ()>(Bytes::from_static(b"ab")),
+            Ok(Bytes::new()),
+            Ok(Bytes::from_static(b"\x01StreamTitle='X';")),
+            Ok(Bytes::from_static(b"cd")),
+        ];
+        let mut titles = Vec::new();
+        let mut reports = Vec::new();
+        let audio = radio_audio_stream(
+            futures::stream::iter(chunks),
+            2,
+            |title| titles.push(title),
+            |end, bytes, _| reports.push((end, bytes)),
+        )
+        .collect::<Vec<_>>()
+        .await;
+        assert_eq!(titles, ["X"]);
+        assert_eq!(reports, [(RadioEnd::Eof, 4)]);
+        assert_eq!(audio.len(), 2);
+        assert_eq!(audio[0].as_deref().unwrap(), b"ab");
+        assert_eq!(audio[1].as_deref().unwrap(), b"cd");
+    }
+
+    #[tokio::test]
+    async fn radio_read_error_is_generic_and_not_overwritten_by_eof() {
+        let mut reports = Vec::new();
+        let audio = radio_audio_stream(
+            futures::stream::iter([Err("private upstream detail")]),
+            0,
+            |_| {},
+            |end, bytes, _| reports.push((end, bytes)),
+        )
+        .collect::<Vec<_>>()
+        .await;
+        assert_eq!(reports, [(RadioEnd::ReadError, 0)]);
+        assert_eq!(audio.len(), 1);
+        assert_eq!(
+            audio[0].as_ref().unwrap_err().to_string(),
+            "radio stream read failed"
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_radio_before_eof_reports_cancellation() {
+        let mut reports = Vec::new();
+        let stream = radio_audio_stream(
+            futures::stream::iter([Ok::<_, ()>(Bytes::from_static(b"abc"))])
+                .chain(futures::stream::pending()),
+            0,
+            |_| {},
+            |end, bytes, _| reports.push((end, bytes)),
+        );
+        stream.take(1).collect::<Vec<_>>().await;
+        assert_eq!(reports, [(RadioEnd::Cancelled, 3)]);
+    }
 
     #[test]
     fn normalizes_icecast_and_shoutcast_mimes_for_webview2() {

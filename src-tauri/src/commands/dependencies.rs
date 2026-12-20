@@ -260,7 +260,12 @@ pub fn dependency_install_dir(name: String) -> Result<String, String> {
 pub async fn set_dependency_path(name: String, source_path: String) -> Result<String, String> {
     let src = PathBuf::from(&source_path);
     omniget_core::core::binary_overrides::validar(&name, &src).map_err(|e| e.mensagem(&name))?;
-    let tool = if name == "FFmpeg" { "ffmpeg" } else { &name };
+    let tool = if name == "FFmpeg" {
+        dependencies::selected_ffmpeg_location(&src).map_err(|e| e.to_string())?;
+        "ffmpeg"
+    } else {
+        &name
+    };
     let version = within_check_limit(dependencies::check_version_at_path(&src, tool))
         .await
         .ok_or_else(|| format!("Could not verify the version of the selected {name} file"))?;

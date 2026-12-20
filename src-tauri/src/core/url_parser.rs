@@ -19,13 +19,14 @@ pub enum ParsedContentType {
     Clip,
     Reel,
     Story,
+    Unsupported,
     Short,
     Unknown,
 }
 
 impl ParsedContentType {
     pub fn is_supported(&self) -> bool {
-        !matches!(self, Self::Story)
+        !matches!(self, Self::Story | Self::Unsupported)
     }
 }
 
@@ -43,7 +44,7 @@ pub fn parse_url(url_str: &str) -> Option<ParsedUrl> {
 
     let (content_id, content_type) = match platform {
         Platform::YouTube => parse_youtube(&parsed, &segments),
-        Platform::Instagram => parse_instagram(&segments),
+        Platform::Instagram => parse_instagram(&parsed),
         Platform::Threads => parse_threads(&segments),
         Platform::TikTok => parse_tiktok(&segments),
         Platform::Twitter => parse_twitter(&segments),
@@ -130,21 +131,15 @@ fn parse_youtube(parsed: &url::Url, segments: &[&str]) -> (Option<String>, Parse
     (None, ParsedContentType::Unknown)
 }
 
-fn parse_instagram(segments: &[&str]) -> (Option<String>, ParsedContentType) {
-    match segments.first() {
-        Some(&"p") => {
-            let id = segments.get(1).map(|s| s.to_string());
-            (id, ParsedContentType::Post)
-        }
-        Some(&"reel") => {
-            let id = segments.get(1).map(|s| s.to_string());
-            (id, ParsedContentType::Reel)
-        }
-        Some(path) if path.eq_ignore_ascii_case("stories") => (None, ParsedContentType::Story),
-        Some(username) if !["explore", "accounts", "direct"].contains(username) => {
-            (Some(username.to_string()), ParsedContentType::Profile)
-        }
-        _ => (None, ParsedContentType::Unknown),
+fn parse_instagram(url: &url::Url) -> (Option<String>, ParsedContentType) {
+    use omniget_core::platforms::instagram::{parse_link, InstagramLink};
+    match parse_link(url) {
+        InstagramLink::Post(id) => (Some(id.to_owned()), ParsedContentType::Post),
+        InstagramLink::Reel(id) => (Some(id.to_owned()), ParsedContentType::Reel),
+        InstagramLink::Video(id) => (Some(id.to_owned()), ParsedContentType::Video),
+        InstagramLink::Share(_) => (None, ParsedContentType::Unknown),
+        InstagramLink::Story => (None, ParsedContentType::Story),
+        InstagramLink::Unsupported => (None, ParsedContentType::Unsupported),
     }
 }
 
@@ -395,6 +390,58 @@ mod link_shape_tests {
             assert_eq!(parsed.content_type, expected);
             assert!(parsed.content_type.is_supported());
             assert_eq!(parsed.content_id.as_deref(), Some("ABC123"));
+        }
+    }
+
+    #[test]
+    fn instagram_media_keeps_the_shortcode_with_or_without_a_profile_prefix() {
+        for (path, kind) in [
+            ("sample.name/p/aB_9-c/?img_index=2", ParsedContentType::Post),
+            ("p/aB_9-c/embed/", ParsedContentType::Post),
+            ("p/aB_9-c/embed/captioned/?v=1", ParsedContentType::Post),
+            ("sample.name/reel/aB_9-c/embed/", ParsedContentType::Reel),
+            ("sample_name/reel/aB_9-c/", ParsedContentType::Reel),
+            ("REEL/aB_9-c", ParsedContentType::Reel),
+            ("reels/aB_9-c/", ParsedContentType::Reel),
+            ("tv/aB_9-c/", ParsedContentType::Video),
+        ] {
+            let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
+            assert_eq!(parsed.content_type, kind, "{path}");
+            assert!(parsed.content_type.is_supported());
+            assert_eq!(parsed.content_id.as_deref(), Some("aB_9-c"));
+        }
+    }
+
+    #[test]
+    fn instagram_shares_require_resolution_and_non_media_links_are_not_queued() {
+        for path in ["share/AbC/", "share/reel/AbC/"] {
+            let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
+            assert!(parsed.content_type.is_supported());
+            assert_eq!(parsed.content_id, None);
+        }
+        for path in [
+            "",
+            "some.profile/",
+            "some.profile/reels/",
+            "explore/",
+            "accounts/login/",
+            "p/",
+            "reels/audio/123",
+            "reel/a%2Fb",
+            "p/ABC/more",
+            "p/ABC/embed/more",
+            "p/ABC/extra/embed",
+            "share/",
+            "share/reel/",
+            "share/ABC/embed/",
+            "share/reel/ABC/embed/captioned/",
+            "stories/reel/ABC",
+            "share/stories/ABC",
+            "direct/p/ABC",
+        ] {
+            let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
+            assert!(!parsed.content_type.is_supported(), "{path}");
+            assert_eq!(parsed.content_id, None, "{path}");
         }
     }
 

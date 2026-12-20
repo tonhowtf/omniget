@@ -43,6 +43,7 @@
     type HomeArt,
     failedBatchUrls,
     inputFromPrefill,
+    instagramLinkHint,
     selectionBlocked,
     isUrl,
   } from "$lib/home/omnibox-controller";
@@ -554,7 +555,7 @@
       } else {
         omniState = {
           kind: "unsupported",
-          instagramStory: result.platform === "instagram" && result.content_type === "story",
+          instagramHint: instagramLinkHint(result),
         };
       }
     } catch {
@@ -1725,9 +1726,9 @@
         </div>
       {:else if omniState.kind === "unsupported"}
         <div class="state-block" role="status">
-          <p class="state-title">{omniState.instagramStory ? $t("omnibox.instagram_story_unsupported") : $t("omnibox.unsupported")}</p>
+          <p class="state-title">{$t(omniState.instagramHint ?? "omnibox.unsupported")}</p>
           <div class="error-actions">
-            {#if !omniState.instagramStory}
+            {#if !omniState.instagramHint}
               <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
             {/if}
             <button type="button" class="secondary-btn" onclick={openSupportedSites}>{$t("omnibox.see_all")}</button>

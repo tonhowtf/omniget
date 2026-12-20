@@ -47,7 +47,8 @@ fn save(map: &BTreeMap<String, String>) -> std::io::Result<()> {
 pub fn get(name: &str) -> Option<PathBuf> {
     let raw = load().get(name)?.clone();
     let path = PathBuf::from(raw);
-    if path.exists() {
+    // WHY: Keep an unavailable FFmpeg selected until the user clears it. A fallback would run another binary.
+    if name == "FFmpeg" || path.exists() {
         Some(path)
     } else {
         tracing::warn!(

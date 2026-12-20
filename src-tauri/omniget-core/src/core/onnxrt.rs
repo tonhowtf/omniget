@@ -1,8 +1,9 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use anyhow::{anyhow, Context};
+use once_cell::sync::OnceCell;
+use ort::environment::Environment;
 use serde::Serialize;
 
 pub const RUNTIME_VERSION: &str = "1.27.1";
@@ -268,19 +269,16 @@ fn missing_runtime_error() -> anyhow::Error {
     }
 }
 
-static READY: OnceLock<PathBuf> = OnceLock::new();
-
-pub fn init() -> anyhow::Result<PathBuf> {
-    if let Some(p) = READY.get() {
-        return Ok(p.clone());
-    }
-    let path = resolve_path().ok_or_else(missing_runtime_error)?;
-    ort::init_from(&path)
-        .map_err(|e| anyhow!("could not load {}: {}", path.display(), e))?
-        .with_name("omniget")
-        .commit();
-    let _ = READY.set(path.clone());
-    Ok(path)
+pub fn init() -> anyhow::Result<&'static Environment> {
+    static RUNTIME: OnceCell<Environment> = OnceCell::new();
+    RUNTIME.get_or_try_init(|| {
+        let path = resolve_path().ok_or_else(missing_runtime_error)?;
+        ort::init_from(&path)
+            .map_err(|e| anyhow!("could not load {}: {}", path.display(), e))?
+            .with_name("omniget")
+            .build()
+            .map_err(|e| anyhow!("could not initialize ONNX Runtime: {e}"))
+    })
 }
 
 fn sha256_of(path: &Path) -> anyhow::Result<String> {
@@ -528,6 +526,31 @@ async fn strip_quarantine(_path: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires ORT_DYLIB_PATH pointing at the app's ONNX Runtime"]
+    fn concurrent_sessions_share_one_runtime_and_run_an_identity_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("identity.onnx");
+        let graph = hex::decode(concat!(
+            "08083a3a0a100a017812017922084964656e74697479120474657374",
+            "5a0f0a0178120a0a08080112040a020801620f0a0179120a0a08080112040a0208014202100d"
+        ))
+        .unwrap();
+        std::fs::write(&model, graph).unwrap();
+        std::thread::scope(|scope| {
+            let run = |value: f32| {
+                let mut session = crate::core::tools::onnx::session_from_file(&model).unwrap();
+                let input = ort::value::Tensor::from_array(([1usize], vec![value])).unwrap();
+                let output = session.run(ort::inputs![input]).unwrap();
+                assert_eq!(output[0].try_extract_tensor::<f32>().unwrap().1, &[value]);
+                init().unwrap()
+            };
+            let first = scope.spawn(move || run(1.0));
+            let second = scope.spawn(move || run(2.0));
+            assert!(std::ptr::eq(first.join().unwrap(), second.join().unwrap()));
+        });
+    }
 
     #[test]
     fn sources_try_project_mirror_before_github() {
