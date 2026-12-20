@@ -1,6 +1,7 @@
 import {
   loadBridgeConfig,
   saveBridgeConfig,
+  isLoopbackEndpoint,
   checkBridgeHealth,
   discoverBridgeEndpoint,
   trimEndpoint,
@@ -261,6 +262,10 @@ if (typeof document !== "undefined") {
     const token = tokenInput.value.trim();
     if (!token) {
       setStatus("Paste the pairing token first.", "error");
+      return;
+    }
+    if (!isLoopbackEndpoint(endpoint)) {
+      setStatus("Use a local address such as http://127.0.0.1:47720.", "error");
       return;
     }
     const saved = await saveBridgeConfig({ endpoint, token }).catch(() => false);

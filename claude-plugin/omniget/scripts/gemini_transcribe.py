@@ -17,6 +17,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -70,14 +71,20 @@ def normalize_srt_timestamps(text):
 
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirects disabled", headers, fp)
+
+
 def request(method, url, body=None, headers=None, raw=False, timeout=900):
     data = body if raw else (json.dumps(body).encode() if body is not None else None)
     hdrs = {"Content-Type": "application/json"}
     hdrs.update(headers or {})
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    opener = urllib.request.build_opener(_NoRedirectHandler)
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 return resp.headers, resp.read()
         except urllib.error.HTTPError as err:
             detail = err.read().decode(errors="replace")[:500]
@@ -90,6 +97,20 @@ def request(method, url, body=None, headers=None, raw=False, timeout=900):
                 time.sleep(5 * (attempt + 1))
                 continue
             sys.exit("gemini: %s" % err)
+
+
+def is_valid_upload_url(url):
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and (parsed.hostname or "").lower() == "generativelanguage.googleapis.com"
+        and parsed.username is None
+        and port in (None, 443)
+    )
 
 
 def upload_file(path, mime, key):
@@ -107,8 +128,8 @@ def upload_file(path, mime, key):
         },
     )
     upload_url = headers.get("X-Goog-Upload-URL")
-    if not upload_url:
-        sys.exit("gemini: upload session did not return an upload URL")
+    if not upload_url or not is_valid_upload_url(upload_url):
+        sys.exit("gemini: upload session did not return a valid Google upload URL")
     with open(path, "rb") as fh:
         payload = fh.read()
     _, body = request(

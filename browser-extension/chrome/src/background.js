@@ -1631,7 +1631,7 @@ async function syncOpenTabsOnStartup() {
         continue;
       }
       const platform = platformForDomain(host);
-      if (!platform || seen.has(platform)) continue;
+      if (!platform || isStoreExcludedPlatform(platform) || seen.has(platform)) continue;
       seen.add(platform);
       void capturePlatformCookies(platform, false);
     }
@@ -1645,7 +1645,7 @@ if (chrome.cookies?.onChanged) {
     if (!TRACKED_COOKIE_NAMES.has(cookie.name)) return;
     if (!shouldTrackCookieDomain(cookie.domain)) return;
     const platform = platformForDomain(cookie.domain);
-    if (!platform) return;
+    if (!platform || isStoreExcludedPlatform(platform)) return;
     debounceCookieCapture(platform);
   });
 }
@@ -1662,7 +1662,7 @@ if (chrome.tabs?.onUpdated) {
     }
     if (!shouldTrackCookieDomain(host)) return;
     const platform = platformForDomain(host);
-    if (!platform) return;
+    if (!platform || isStoreExcludedPlatform(platform)) return;
     debounceCookieCapture(platform);
   });
 }

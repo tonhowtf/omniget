@@ -65,8 +65,14 @@ for part in "$tmp"/part*; do
   dest="$tmp/$(basename "${part%.*}").$ext"
   transcribe_one "$part" "$dest"
   parts+=("$dest:$offset")
-  dur="$("$ffprobe" -v error -show_entries format=duration -of csv=p=0 "$part")"
-  offset="$(python3 -c "print($offset + $dur)")"
+  dur="$("$ffprobe" -v error -show_entries format=duration -of csv=p=0 "$part" || true)"
+  offset="$(python3 -c 'import sys
+base = float(sys.argv[1])
+try:
+    inc = float(sys.argv[2])
+except ValueError:
+    inc = 0.0
+print(base + inc)' "$offset" "${dur:-0}")"
 done
 
 if [ "$ext" = srt ]; then
