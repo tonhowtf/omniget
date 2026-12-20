@@ -376,7 +376,7 @@ pub async fn download_video(
             argv,
             progress,
             cancel_token,
-            is_audio_only,
+            mode,
             download_started_at,
             download_subtitles,
         )
@@ -635,7 +635,6 @@ pub async fn download_video(
     }
     base_args.extend(insecure_tls_args());
     base_args.extend([
-        "--no-warnings".to_string(),
         "--no-mtime".to_string(),
         "--socket-timeout".to_string(),
         "30".to_string(),
@@ -664,6 +663,7 @@ pub async fn download_video(
 
     base_args.extend(proxy_args());
     base_args.extend(extra_flags.iter().cloned());
+    keep_download_warnings(&mut base_args);
 
     let caller_sponsorblock = extra_flags
         .iter()
@@ -955,8 +955,7 @@ pub async fn download_video(
                 if let Some(id) = stderr_log_id {
                     log_hook::emit_log(id, &line);
                 }
-                buf.push_str(&line);
-                buf.push('\n');
+                append_download_diagnostic(&mut buf, &line);
             }
             buf
         });
@@ -1012,13 +1011,7 @@ pub async fn download_video(
         let _ = line_reader.await;
         let stderr_content = stderr_reader.await.unwrap_or_default();
 
-        if (!status.success() && missing_postprocessor(&stderr_content))
-            || (!thumbnails_only && mode != "mute" && skipped_audio_merge(&stderr_content))
-        {
-            return Err(anyhow!(
-                "FFmpeg not found. Install FFmpeg to download this format."
-            ));
-        }
+        check_download_ffmpeg(&stderr_content, status.success(), mode, thumbnails_only)?;
         if status.success() {
             let _ = progress.send(ProgressUpdate::percent(100.0)).await;
 
@@ -1639,13 +1632,15 @@ pub(super) async fn run_override_command(
     argv: Vec<String>,
     progress: mpsc::Sender<ProgressUpdate>,
     cancel_token: CancellationToken,
-    is_audio_only: bool,
+    mode: &str,
     download_started_at: std::time::SystemTime,
     download_subtitles: bool,
 ) -> anyhow::Result<DownloadResult> {
     let timer_start = std::time::Instant::now();
     std::fs::create_dir_all(output_dir)?;
     let mut args = prepare_override_args(argv, url, output_dir);
+    keep_download_warnings(&mut args);
+    let thumbnails_only = args.iter().any(|arg| arg == "--skip-download");
     let mut managed = js_runtime_args();
     if let Some(location) = find_ffmpeg_location_cached().await? {
         managed.extend(["--ffmpeg-location".to_string(), location]);
@@ -1682,7 +1677,7 @@ pub(super) async fn run_override_command(
         destinations.clone(),
         Arc::new(Mutex::new(None)),
         registered_download_id,
-        is_audio_only,
+        mode == "audio",
         timer_start,
         Some(boot_slot.clone()),
         None,
@@ -1700,8 +1695,7 @@ pub(super) async fn run_override_command(
             if let Some(id) = registered_download_id {
                 log_hook::emit_log(id, &line);
             }
-            buf.push_str(&line);
-            buf.push('\n');
+            append_download_diagnostic(&mut buf, &line);
         }
         buf
     });
@@ -1727,6 +1721,7 @@ pub(super) async fn run_override_command(
     let _ = line_reader.await;
     let stderr_content = stderr_reader.await.unwrap_or_default();
 
+    check_download_ffmpeg(&stderr_content, status.success(), mode, thumbnails_only)?;
     if !status.success() {
         return Err(translate_ytdlp_error(&stderr_content));
     }
@@ -1983,6 +1978,40 @@ fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
     }
 }
 
+fn keep_download_warnings(args: &mut Vec<String>) {
+    // WHY: Older saved commands hide the only sign that yt-dlp left the tracks unmerged.
+    let mut options = true;
+    args.retain(|arg| {
+        options &= arg != "--";
+        !options || arg != "--no-warnings"
+    });
+}
+
+fn append_download_diagnostic(buf: &mut String, line: &str) {
+    // WHY: Optional subtitle and metadata warnings belong in the log, not the retry classifier.
+    if line.trim_start().starts_with("WARNING:") && !skipped_audio_merge(line) {
+        return;
+    }
+    buf.push_str(line);
+    buf.push('\n');
+}
+
+fn check_download_ffmpeg(
+    stderr: &str,
+    success: bool,
+    mode: &str,
+    thumbnails_only: bool,
+) -> anyhow::Result<()> {
+    if (!success && missing_postprocessor(stderr))
+        || (!thumbnails_only && mode != "mute" && skipped_audio_merge(stderr))
+    {
+        return Err(anyhow!(
+            "FFmpeg not found. Install FFmpeg to download this format."
+        ));
+    }
+    Ok(())
+}
+
 fn missing_postprocessor(stderr: &str) -> bool {
     stderr.lines().any(|line| {
         let line = line.to_ascii_lowercase();
@@ -1993,6 +2022,54 @@ fn missing_postprocessor(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replaying_an_old_download_keeps_merge_warnings_visible() {
+        let old = [
+            "-f",
+            "137+140",
+            "--no-warnings",
+            "--embed-metadata",
+            "--write-subs",
+        ];
+        let argv = super::retry_args(old.map(String::from).to_vec()).unwrap();
+        let mut args = super::prepare_override_args(
+            argv,
+            "https://example.invalid/video",
+            std::path::Path::new("out"),
+        );
+        super::keep_download_warnings(&mut args);
+        for flag in ["137+140", "--embed-metadata", "--write-subs"] {
+            assert!(args.iter().any(|arg| arg == flag));
+        }
+        assert!(!args
+            .iter()
+            .any(|arg| arg == "--no-warnings" || arg == "--abort-on-error"));
+    }
+
+    #[test]
+    fn skipped_audio_merge_fails_before_success_even_with_a_zero_exit_status() {
+        let warning = "WARNING: You have requested merging of multiple formats but ffmpeg is not installed. The formats won't be merged";
+        let mut stderr = String::new();
+        super::append_download_diagnostic(
+            &mut stderr,
+            "WARNING: Unable to download subtitles: HTTP Error 404",
+        );
+        super::append_download_diagnostic(&mut stderr, "WARNING: Unable to embed metadata");
+        assert!(super::check_download_ffmpeg(&stderr, true, "auto", false).is_ok());
+        assert!(!super::is_terminal_ytdlp_error(&stderr.to_lowercase()));
+        super::append_download_diagnostic(&mut stderr, warning);
+        for success in [true, false] {
+            let err = super::check_download_ffmpeg(&stderr, success, "auto", false).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "FFmpeg not found. Install FFmpeg to download this format."
+            );
+        }
+        assert!(super::check_download_ffmpeg(&stderr, true, "mute", false).is_ok());
+        assert!(super::check_download_ffmpeg(&stderr, true, "auto", true).is_ok());
+        assert!(super::check_download_ffmpeg("", true, "auto", false).is_ok());
+    }
+
     #[test]
     fn missing_ffmpeg_keeps_original_media_and_required_format_options() {
         let mut args = vec!["-f".into(), "best".into()];
