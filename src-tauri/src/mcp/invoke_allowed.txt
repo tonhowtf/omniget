@@ -1,5 +1,4 @@
 after_downloads_get
-after_downloads_set
 agentkit_parse_preview
 agentkit_plan
 agentkit_targets
@@ -124,14 +123,8 @@ converter_inspect
 converter_run
 converter_tools
 cookies_accounts_for_url
-cookies_add_account
-cookies_clear
-cookies_clear_batch
 cookies_health
-cookies_import
-cookies_import_file
 cookies_list
-cookies_rename
 cookies_test
 curl_command_inspect
 cutout_cancel
@@ -171,7 +164,6 @@ download_set_sequential
 download_set_speed_limit
 expand_url_pattern
 export_link_list
-export_ytdlp_archive
 failed_download_leftovers
 flight_recorder_dump
 fonts_cancel
@@ -181,7 +173,6 @@ fonts_install
 fonts_installed
 fonts_user_dir
 force_exit_app
-gallery_grab
 gallery_grab_cancel
 gd_browser_hide
 gd_browser_show
@@ -217,17 +208,13 @@ guildchat_ack
 guildchat_browser_login
 guildchat_cancel
 guildchat_connect
-guildchat_delete
 guildchat_disconnect
 guildchat_download_channel
 guildchat_download_message
-guildchat_edit
 guildchat_export
-guildchat_logout
 guildchat_messages
 guildchat_qr_cancel
 guildchat_qr_start
-guildchat_send
 guildchat_snapshot
 guildchat_status
 guildchat_switch_account
@@ -336,7 +323,6 @@ limits_strip_state
 list_channel_videos
 list_rules
 list_stream_links
-live_record_start
 live_record_stop
 llm_accounts_detect
 llm_accounts_list
@@ -349,7 +335,6 @@ login_handoff_begin
 login_handoff_cancel
 login_handoff_status
 manifest_tracks_cancel
-manifest_tracks_download
 manifest_tracks_list
 mark_legal_acknowledged
 mark_onboarding_complete
@@ -368,7 +353,6 @@ music_convert_cancel
 music_convert_clear
 music_convert_jobs
 music_duplicates
-music_export_m3u
 music_history
 music_history_clear
 music_import_paths
@@ -380,7 +364,6 @@ music_peaks
 music_playlist_add
 music_playlist_create
 music_playlist_delete
-music_playlist_export
 music_playlist_import
 music_playlist_set_items
 music_playlist_tracks
@@ -433,12 +416,9 @@ pause_all_downloads
 pause_download
 pdf_bytes
 pdf_cancel
-pdf_compress
 pdf_expand_images
-pdf_from_images
 pdf_image_thumb
 pdf_inspect
-pdf_save
 peer_desktop_permissions
 peer_discover
 peer_host_status
@@ -463,18 +443,13 @@ phonechat_download_chat_media
 phonechat_download_media
 phonechat_draft
 phonechat_draft_clear
-phonechat_export
 phonechat_export_name
 phonechat_field
 phonechat_find
-phonechat_logout
 phonechat_mark_read
 phonechat_media_stats
 phonechat_messages
-phonechat_opt_in
-phonechat_pair_phone
 phonechat_request_older
-phonechat_rule_delete
 phonechat_rule_runs
 phonechat_rule_test
 phonechat_rules
@@ -509,7 +484,6 @@ profile_set_skin
 profile_sync_add
 profile_sync_list
 profile_sync_remove
-profile_sync_run
 proxy_pool_check
 proxy_pool_detect
 proxy_pool_status
@@ -528,8 +502,6 @@ read_ai
 read_annotation_delete
 read_annotation_save
 read_annotations
-read_annotations_export
-read_backup_export
 read_book
 read_books
 read_browse
@@ -549,7 +521,6 @@ read_chapters_download
 read_chapters_mark
 read_chapters_mark_previous
 read_comic_pages
-read_convert
 read_convert_clear
 read_convert_jobs
 read_devices
@@ -590,7 +561,6 @@ read_series_open
 read_series_refresh
 read_series_update
 read_set_cover
-read_set_download_dir
 read_set_goal
 read_shelf_add
 read_shelf_delete
@@ -615,14 +585,12 @@ read_updates_check
 read_updates_feed
 read_vocab_add
 read_vocab_delete
-read_vocab_export
 read_vocab_list
 read_webnovel
 record_media_snapshot
 reencode_video
 register_external_frontend
 remote_access_log
-remote_clip_download
 remote_clip_probe
 remote_devices
 remote_status
@@ -639,7 +607,6 @@ roadmap_get
 route_links
 rpc_set_idle_stats
 rpc_test_connection
-save_post_text
 scan_page_files
 search_sites
 search_videos
@@ -692,7 +659,6 @@ tube_comments
 tube_continuation
 tube_dearrow
 tube_download
-tube_export_subs
 tube_history
 tube_home
 tube_import
@@ -738,7 +704,6 @@ tube_subscriptions_feed
 tube_suggest
 tube_watch
 tv_library_cancel
-tv_library_sync
 update_max_concurrent
 usage_tray_close_panel
 usage_tray_open_app
@@ -765,7 +730,6 @@ video_anilist_list
 video_anilist_media
 video_anilist_progress
 video_anilist_search
-video_anilist_set_token
 video_anilist_viewer
 video_anki_export
 video_ask

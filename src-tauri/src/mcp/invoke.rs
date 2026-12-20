@@ -1,6 +1,3 @@
-//! Reaches every command of the app. The call runs in the main window, so it behaves exactly as
-//! if the interface had made it.
-
 use super::access;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -77,6 +74,36 @@ fn allowed(name: &str) -> bool {
                 .collect()
         })
         .contains(name)
+}
+
+const DESTINATIONS: &[&str] = &[
+    "dir",
+    "librarydir",
+    "outdir",
+    "outpath",
+    "outputdir",
+    "outputpath",
+];
+const CHECKS_A_DESTINATION: &[&str] = &["preflight_batch", "validate_output_path"];
+
+fn is_destination(key: &str) -> bool {
+    let key = key.replace('_', "").to_lowercase();
+    DESTINATIONS.contains(&key.as_str())
+}
+
+fn chosen_destination(args: &Value) -> Option<&str> {
+    match args {
+        Value::Object(map) => map.iter().find_map(|(key, value)| {
+            let empty = value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty());
+            if is_destination(key) && !empty {
+                Some(key.as_str())
+            } else {
+                chosen_destination(value)
+            }
+        }),
+        Value::Array(items) => items.iter().find_map(chosen_destination),
+        _ => None,
+    }
 }
 
 fn tool_for(name: &str) -> Option<&'static str> {
@@ -181,6 +208,11 @@ pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
         v @ Value::Object(_) => v.clone(),
         _ => return Err("INVALID_ARGUMENT: args must be an object".into()),
     };
+    if let Some(key) = chosen_destination(&args).filter(|_| !CHECKS_A_DESTINATION.contains(&name)) {
+        return Err(format!(
+            "DESTINATION_DENIED: leave `{key}` out; `{name}` saves to the folder chosen in OmniGet"
+        ));
+    }
     let seconds = a["timeoutSeconds"]
         .as_u64()
         .unwrap_or(DEFAULT_TIMEOUT_S)
@@ -350,6 +382,22 @@ mod tests {
     #[test]
     fn commands_that_run_programs_or_loosen_security_are_refused() {
         for name in [
+            "cookies_clear",
+            "cookies_clear_batch",
+            "cookies_import",
+            "cookies_import_file",
+            "cookies_add_account",
+            "cookies_rename",
+            "guildchat_send",
+            "guildchat_edit",
+            "guildchat_delete",
+            "guildchat_logout",
+            "phonechat_rule_delete",
+            "phonechat_logout",
+            "phonechat_pair_phone",
+            "phonechat_opt_in",
+            "after_downloads_set",
+            "video_anilist_set_token",
             "open_path_default",
             "llm_mcp_upsert",
             "llm_mcp_test",
@@ -385,6 +433,56 @@ mod tests {
                 "{name} is not in command_catalog.json"
             );
             assert!(denied(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn no_allowed_command_needs_the_caller_to_choose_where_to_write() {
+        for c in catalog() {
+            let name = c["name"].as_str().unwrap();
+            if denied(name) || CHECKS_A_DESTINATION.contains(&name) {
+                continue;
+            }
+            for arg in c["args"].as_array().into_iter().flatten() {
+                let (key, kind) = (arg["name"].as_str().unwrap(), arg["type"].as_str().unwrap());
+                assert!(
+                    !is_destination(key) || kind.starts_with("Option<"),
+                    "{name} cannot run without {key}"
+                );
+            }
+        }
+        for name in [
+            "export_ytdlp_archive",
+            "music_export_m3u",
+            "music_playlist_export",
+            "pdf_save",
+            "phonechat_export",
+            "read_annotations_export",
+            "read_backup_export",
+            "read_convert",
+            "read_vocab_export",
+            "tube_export_subs",
+        ] {
+            assert!(denied(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_destination_is_found_at_any_depth() {
+        for args in [
+            json!({"outDir": "/tmp"}),
+            json!({"request": {"out_dir": "/tmp"}}),
+            json!({"items": [{"options": {"outputPath": "/tmp/a"}}]}),
+            json!({"dir": "~/Library/LaunchAgents"}),
+        ] {
+            assert!(chosen_destination(&args).is_some(), "{args}");
+        }
+        for args in [
+            json!({}),
+            json!({"outDir": null, "path": "/tmp/a"}),
+            json!({"request": {"outDir": " "}}),
+        ] {
+            assert_eq!(chosen_destination(&args), None, "{args}");
         }
     }
 

@@ -93,7 +93,10 @@ impl WorkerDownloader {
         }
         let helper = match helper {
             Some(path) => path,
-            None => default_helper()?,
+            None => {
+                require_isolation().map_err(|e| anyhow!(e))?;
+                default_helper()?
+            }
         };
         if !helper.is_absolute() || !helper.is_file() {
             return Err(anyhow!("WORKER_UNAVAILABLE"));
@@ -456,6 +459,20 @@ fn default_helper() -> Result<PathBuf> {
 pub fn isolation_available() -> bool {
     cfg!(target_os = "macos") && default_helper().is_ok_and(|path| path.is_file())
 }
+pub(super) fn require_isolation() -> Result<(), &'static str> {
+    if isolation_available() {
+        Ok(())
+    } else {
+        Err("EXECUTION_ISOLATION_REQUIRED")
+    }
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[test]
+fn unsupported_platforms_reject_downloads_before_queuing() {
+    assert_eq!(require_isolation(), Err("EXECUTION_ISOLATION_REQUIRED"));
+}
+
 struct RuntimeDir(PathBuf);
 impl RuntimeDir {
     fn create() -> Result<Self> {
