@@ -17,6 +17,85 @@ const MOBILE_UA: &str = "Instagram 275.0.0.27.98 Android (33/13; 280dpi; 720x142
 const SHORTCODE_ALPHABET: &[u8] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum InstagramLink<'a> {
+    Post(&'a str),
+    Reel(&'a str),
+    Video(&'a str),
+    Share(&'a str),
+    Story,
+    Unsupported,
+}
+
+fn is_instagram_host(url: &url::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host == "instagram.com"
+            || host.ends_with(".instagram.com")
+            || host == "ddinstagram.com"
+            || host.ends_with(".ddinstagram.com")
+    })
+}
+
+fn valid_shortcode(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| SHORTCODE_ALPHABET.contains(&b))
+}
+
+fn media_link<'a>(kind: &str, code: &'a str) -> InstagramLink<'a> {
+    let code = code
+        .strip_suffix("/embed/captioned")
+        .or_else(|| code.strip_suffix("/embed"))
+        .unwrap_or(code);
+    if !valid_shortcode(code) {
+        return InstagramLink::Unsupported;
+    }
+    match kind.to_ascii_lowercase().as_str() {
+        "p" => InstagramLink::Post(code),
+        "reel" | "reels" => InstagramLink::Reel(code),
+        "tv" => InstagramLink::Video(code),
+        _ => InstagramLink::Unsupported,
+    }
+}
+
+pub fn parse_link(url: &url::Url) -> InstagramLink<'_> {
+    use InstagramLink::*;
+    if !matches!(url.scheme(), "https" | "http") || !is_instagram_host(url) {
+        return Unsupported;
+    }
+    let path = url.path().trim_matches('/');
+    let (first, rest) = path.split_once('/').unwrap_or((path, ""));
+    let root = first.to_ascii_lowercase();
+    match root.as_str() {
+        "stories" => Story,
+        "p" | "reel" | "reels" | "tv" => media_link(first, rest),
+        "share" => match rest.split_once('/') {
+            Some((kind, token))
+                if !token.contains('/') && media_link(kind, token) != Unsupported =>
+            {
+                Share(rest)
+            }
+            None if valid_shortcode(rest)
+                && !matches!(
+                    rest.to_ascii_lowercase().as_str(),
+                    "p" | "reel" | "reels" | "tv" | "stories"
+                ) =>
+            {
+                Share(rest)
+            }
+            _ => Unsupported,
+        },
+        "explore" | "accounts" | "direct" | "highlights" => Unsupported,
+        _ if first.len() <= 30
+            && first
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.')) =>
+        {
+            rest.split_once('/')
+                .map_or(Unsupported, |(kind, code)| media_link(kind, code))
+        }
+        _ => Unsupported,
+    }
+}
+
 pub struct InstagramDownloader {
     client: reqwest::Client,
     redirect_client: reqwest::Client,
@@ -120,56 +199,10 @@ impl InstagramDownloader {
         Some(n)
     }
 
-    fn extract_post_id(url: &str) -> Option<String> {
-        let parsed = url::Url::parse(url).ok()?;
-        let segments: Vec<&str> = parsed.path().split('/').filter(|s| !s.is_empty()).collect();
-
-        match segments.first() {
-            Some(&"p") | Some(&"reel") | Some(&"reels") | Some(&"tv") => {
-                segments.get(1).map(|s| s.to_string())
-            }
-            _ => None,
-        }
-    }
-
-    fn extract_share_id(url: &str) -> Option<String> {
-        let parsed = url::Url::parse(url).ok()?;
-        let segments: Vec<&str> = parsed.path().split('/').filter(|s| !s.is_empty()).collect();
-
-        if segments.first() == Some(&"share") {
-            return segments.get(1).map(|s| s.to_string());
-        }
-
-        None
-    }
-
-    fn is_story_url(url: &str) -> bool {
-        if let Ok(parsed) = url::Url::parse(url) {
-            let path = parsed.path().to_lowercase();
-            return path.starts_with("/stories/");
-        }
-        false
-    }
-
-    fn is_reel_url(url: &str) -> bool {
-        if let Ok(parsed) = url::Url::parse(url) {
-            let path = parsed.path().to_lowercase();
-            return path.starts_with("/reel/") || path.starts_with("/reels/");
-        }
-        false
-    }
-
-    async fn resolve_share_link(&self, share_id: &str) -> anyhow::Result<String> {
+    async fn resolve_share_link(&self, share_id: &str) -> anyhow::Result<url::Url> {
         let url = format!("https://www.instagram.com/share/{}/", share_id);
-
         let response = self.redirect_client.get(&url).send().await?;
-        let final_url = response.url().to_string();
-
-        if final_url.contains("/share/") || final_url == url {
-            return Err(anyhow!("Could not resolve share link"));
-        }
-
-        Ok(final_url)
+        Ok(response.url().clone())
     }
 
     fn regex_extract(pattern: &str, text: &str) -> Option<String> {
@@ -785,7 +818,7 @@ impl InstagramDownloader {
 
     fn post_url_from_title(title: &str) -> Option<String> {
         let post_id = title.strip_prefix("instagram_")?;
-        if post_id.is_empty() {
+        if !valid_shortcode(post_id) {
             return None;
         }
         Some(format!("https://www.instagram.com/p/{}/", post_id))
@@ -804,11 +837,14 @@ impl InstagramDownloader {
             {
                 return None;
             }
-            if Self::extract_post_id(page_url).is_some() {
-                return Some(page_url.to_string());
-            }
-            if let Some(share_id) = Self::extract_share_id(page_url) {
-                return Some(format!("https://www.instagram.com/share/{}/", share_id));
+            match parse_link(&page) {
+                InstagramLink::Post(_) | InstagramLink::Reel(_) | InstagramLink::Video(_) => {
+                    return Some(page_url.to_string());
+                }
+                InstagramLink::Share(id) => {
+                    return Some(format!("https://www.instagram.com/share/{id}/"))
+                }
+                InstagramLink::Story | InstagramLink::Unsupported => {}
             }
         }
         None
@@ -974,35 +1010,30 @@ impl PlatformDownloader for InstagramDownloader {
     }
 
     fn can_handle(&self, url: &str) -> bool {
-        if let Ok(parsed) = url::Url::parse(url) {
-            if let Some(host) = parsed.host_str() {
-                let host = host.to_lowercase();
-                return host == "instagram.com"
-                    || host.ends_with(".instagram.com")
-                    || host == "ddinstagram.com"
-                    || host.ends_with(".ddinstagram.com");
-            }
-        }
-        false
+        url::Url::parse(url).is_ok_and(|parsed| is_instagram_host(&parsed))
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
-        if Self::is_story_url(url) {
-            return Err(anyhow!(
-                "Instagram Stories are not supported. Only public posts, reels and carousels."
-            ));
+        let mut page = url::Url::parse(url)?;
+        if let InstagramLink::Share(id) = parse_link(&page) {
+            page = self.resolve_share_link(id).await?;
         }
-
-        let post_id = if let Some(share_id) = Self::extract_share_id(url) {
-            let resolved = self.resolve_share_link(&share_id).await?;
-            Self::extract_post_id(&resolved).ok_or_else(|| anyhow!("Could not extract post ID"))?
-        } else {
-            Self::extract_post_id(url).ok_or_else(|| anyhow!("Could not extract post ID"))?
+        let (post_id, is_reel) = match parse_link(&page) {
+            InstagramLink::Post(id) => (id, false),
+            InstagramLink::Reel(id) | InstagramLink::Video(id) => (id, true),
+            InstagramLink::Story => {
+                return Err(anyhow!(
+                    "Instagram Stories are not supported. Only public posts, reels and carousels."
+                ))
+            }
+            InstagramLink::Share(_) => return Err(anyhow!("Could not resolve share link")),
+            InstagramLink::Unsupported => {
+                return Err(anyhow!("Unsupported URL. Check that the link is correct."))
+            }
         };
 
         let filename_base = format!("instagram_{}", post_id);
 
-        let is_reel = Self::is_reel_url(url);
         let usable = |m: &InstagramMedia| {
             !(is_reel
                 && matches!(
@@ -1017,7 +1048,7 @@ impl PlatformDownloader for InstagramDownloader {
         let mut media: Option<InstagramMedia> = None;
 
         if self.has_session {
-            match Self::media_id_from_shortcode(&post_id) {
+            match Self::media_id_from_shortcode(post_id) {
                 Some(media_id) => match self.request_mobile_api(media_id).await {
                     Ok(json) => match Self::extract_media_from_mobile(&json) {
                         Ok(m) if usable(&m) => media = Some(m),
@@ -1032,7 +1063,7 @@ impl PlatformDownloader for InstagramDownloader {
 
         let mut embed_broken = false;
         if media.is_none() {
-            match self.request_embed(&post_id).await {
+            match self.request_embed(post_id).await {
                 Ok(EmbedOutcome::Data(data)) => match Self::extract_media_from_embed(&data) {
                     Ok(m) if usable(&m) => media = Some(m),
                     Ok(_) => attempts.push("embed: reel cover only".into()),
@@ -1052,23 +1083,22 @@ impl PlatformDownloader for InstagramDownloader {
         let mut gql_empty = false;
         let mut page_video: Option<String> = None;
         if media.is_none() {
-            let reel_hint = is_reel || url.to_ascii_lowercase().contains("/tv/");
-            match self.fetch_post_page(&post_id).await {
+            match self.fetch_post_page(post_id).await {
                 Ok((path, html)) => {
-                    let verdict = Self::post_page_verdict(&path, &html, reel_hint);
+                    let verdict = Self::post_page_verdict(&path, &html, is_reel);
                     if Self::hidden_without_login(embed_broken, &verdict, self.has_session) {
                         tracing::warn!(
                             "[instagram] {} hidden from anonymous visitors: {}; post page is the error page",
                             post_id,
                             attempts.join("; ")
                         );
-                        return Err(Self::login_locked_error(&post_id));
+                        return Err(Self::login_locked_error(post_id));
                     }
                     if let PostPage::Video(v) = verdict {
                         page_video = Some(v);
                     }
                     match Self::gql_params_from_page(&path, &html) {
-                        Ok(params) => match self.request_gql_with(&post_id, &params).await {
+                        Ok(params) => match self.request_gql_with(post_id, &params).await {
                             Ok(Some(data)) => match Self::extract_media_from_gql(&data) {
                                 Ok(m) if usable(&m) => media = Some(m),
                                 Ok(_) => attempts.push("gql: reel cover only".into()),
@@ -1106,9 +1136,9 @@ impl PlatformDownloader for InstagramDownloader {
                     attempts.join("; ")
                 );
                 if embed_broken && gql_empty && !self.has_session {
-                    return Err(Self::login_locked_error(&post_id));
+                    return Err(Self::login_locked_error(post_id));
                 }
-                return self.fallback_ytdlp(url, &post_id).await;
+                return self.fallback_ytdlp(page.as_str(), post_id).await;
             }
         };
 
@@ -1313,27 +1343,46 @@ mod tests {
     }
 
     #[test]
-    fn is_reel_url_accepts_reel_paths() {
-        assert!(InstagramDownloader::is_reel_url(
-            "https://www.instagram.com/reel/Dbi_MeVOphM/"
-        ));
-        assert!(InstagramDownloader::is_reel_url(
-            "https://www.instagram.com/reels/Dbi_MeVOphM/"
-        ));
+    fn instagram_media_kind_ignores_case_and_preserves_shortcode_case() {
+        for path in ["reel", "reels", "REEL", "example.name/reel"] {
+            let page =
+                url::Url::parse(&format!("https://www.instagram.com/{path}/Dbi_MeVOphM/")).unwrap();
+            assert_eq!(parse_link(&page), InstagramLink::Reel("Dbi_MeVOphM"));
+        }
+        let page = url::Url::parse("https://www.instagram.com/p/Dbi_MeVOphM/").unwrap();
+        assert_eq!(parse_link(&page), InstagramLink::Post("Dbi_MeVOphM"));
     }
 
     #[test]
-    fn is_reel_url_rejects_regular_posts() {
-        assert!(!InstagramDownloader::is_reel_url(
-            "https://www.instagram.com/p/Dbi_MeVOphM/"
-        ));
+    fn instagram_redirect_targets_must_still_be_instagram_media() {
+        for target in [
+            "https://example.org/p/ABC/",
+            "https://instagram.com.example.org/reel/ABC/",
+            "ftp://instagram.com/p/ABC/",
+            "https://instagram.com/accounts/login/",
+        ] {
+            assert_eq!(
+                parse_link(&url::Url::parse(target).unwrap()),
+                InstagramLink::Unsupported
+            );
+        }
+        let story = url::Url::parse("https://www.instagram.com/stories/highlights/123/").unwrap();
+        assert_eq!(parse_link(&story), InstagramLink::Story);
     }
 
     #[test]
-    fn is_reel_url_handles_case_insensitive_paths() {
-        assert!(InstagramDownloader::is_reel_url(
-            "https://www.instagram.com/REEL/Dbi_MeVOphM/"
-        ));
+    fn instagram_embeds_are_only_valid_on_media_paths() {
+        for suffix in ["embed", "embed/captioned"] {
+            let url =
+                url::Url::parse(&format!("https://www.instagram.com/p/ABC/{suffix}/")).unwrap();
+            assert_eq!(parse_link(&url), InstagramLink::Post("ABC"));
+            for prefix in ["share", "share/reel", "share/p"] {
+                let url =
+                    url::Url::parse(&format!("https://www.instagram.com/{prefix}/ABC/{suffix}/"))
+                        .unwrap();
+                assert_eq!(parse_link(&url), InstagramLink::Unsupported);
+            }
+        }
     }
 
     #[test]
@@ -1385,6 +1434,41 @@ mod tests {
             InstagramDownloader::resolve_fallback_post_url(&info, &opts),
             Some("https://www.instagram.com/share/ABCxyz/".to_string())
         );
+    }
+
+    #[test]
+    fn typed_instagram_shares_keep_the_whole_redirect_path() {
+        let info = make_info("Video");
+        let opts = make_opts(Some(
+            "https://www.instagram.com/share/reel/AbC_9-/?igsh=foo",
+        ));
+        assert_eq!(
+            InstagramDownloader::resolve_fallback_post_url(&info, &opts).as_deref(),
+            Some("https://www.instagram.com/share/reel/AbC_9-/")
+        );
+    }
+
+    #[test]
+    fn instagram_fallback_accepts_profile_media_and_rejects_malformed_codes() {
+        let info = make_info("Video");
+        let url = "https://www.instagram.com/example.name/reel/AbC_9-/";
+        assert_eq!(
+            InstagramDownloader::resolve_fallback_post_url(&info, &make_opts(Some(url))).as_deref(),
+            Some(url)
+        );
+        for path in [
+            "p/invalid%2Fcode",
+            "p/AbC/extra",
+            "share/reel/",
+            "stories/p/AbC",
+        ] {
+            let source = format!("https://www.instagram.com/{path}");
+            assert!(InstagramDownloader::resolve_fallback_post_url(
+                &info,
+                &make_opts(Some(&source))
+            )
+            .is_none());
+        }
     }
 
     #[test]

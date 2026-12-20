@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { failedBatchUrls, inputFromPrefill, isUrl, selectionBlocked } from "./omnibox-controller";
+import { failedBatchUrls, inputFromPrefill, instagramLinkHint, isUrl, selectionBlocked } from "./omnibox-controller";
+
+describe("instagramLinkHint", () => {
+  const link = { platform: "instagram", content_type: "unsupported", content_id: null, supported: false };
+
+  it("distinguishes an invalid link from Stories and unsupported sites", () => {
+    expect(instagramLinkHint(link)).toBe("errors.unsupported_url");
+    expect(instagramLinkHint({ ...link, content_type: "story" })).toBe("omnibox.instagram_story_unsupported");
+    expect(instagramLinkHint({ ...link, platform: "generic" })).toBeUndefined();
+    expect(instagramLinkHint({ ...link, content_type: "unknown", supported: true })).toBeUndefined();
+  });
+});
 
 describe("isUrl", () => {
   it("recognizes a dropped torrent even with an uppercase extension", () => {

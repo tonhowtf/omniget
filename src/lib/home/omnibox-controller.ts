@@ -4,7 +4,7 @@ export type OmniState =
   | { kind: "idle" }
   | { kind: "detecting" }
   | { kind: "detected"; info: PlatformInfo }
-  | { kind: "unsupported"; instagramStory?: boolean }
+  | { kind: "unsupported"; instagramHint?: ReturnType<typeof instagramLinkHint> }
   | { kind: "preparing"; platform: string }
   | { kind: "batch"; urls: string[] }
   | { kind: "searching" }
@@ -18,6 +18,11 @@ export type PlatformInfo = {
   content_id: string | null;
   content_type: string | null;
 };
+
+export function instagramLinkHint(info: PlatformInfo) {
+  if (info.supported || info.platform !== "instagram") return undefined;
+  return info.content_type === "story" ? "omnibox.instagram_story_unsupported" : "errors.unsupported_url";
+}
 
 export type SearchResult = {
   id: string;
