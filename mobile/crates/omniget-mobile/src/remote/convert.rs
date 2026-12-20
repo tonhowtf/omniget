@@ -304,7 +304,9 @@ mod tests {
             "from": "iPhone", "log": [[1700000000000i64, "来自 iPhone：https://example.com/a.mp4", ""]],
             "fail": {"code": "network", "message": "网络断了", "raw": "x", "action": "retry", "next": "…", "site": "哔哩哔哩"}
         });
-        let j = job(&v).unwrap();
+        let english = i18n::with_lang(i18n::Lang::En, || job(&v).unwrap());
+        assert_eq!(english.failure.unwrap().site.as_deref(), Some("Bilibili"));
+        let j = i18n::with_lang(i18n::Lang::ZhCn, || job(&v).unwrap());
         assert_eq!((j.id, j.state, j.total_bytes, j.got_bytes, j.speed), (7, MobileJobState::Running, 4_500_000, 1_250_000, 2_000_000));
         assert_eq!(j.variants[0].bytes, 120_500_000);
         assert_eq!(j.segments, vec![2, 1, 0]);
