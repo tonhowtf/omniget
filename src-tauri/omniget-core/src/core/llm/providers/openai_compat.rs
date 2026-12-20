@@ -111,8 +111,24 @@ fn data_uri(mime: &str, data_b64: &str) -> String {
     format!("data:{};base64,{}", mime, data_b64)
 }
 
-fn push_message(m: &Message, out: &mut Vec<Value>) {
+fn is_openai_reasoning_model(provider: &str, model: &str) -> bool {
+    if !matches!(provider, "openai" | "codex-cli") {
+        return false;
+    }
+    let m = model.trim().to_ascii_lowercase();
+    m.starts_with("gpt-5")
+        || m.starts_with("gpt-6")
+        || m == "o1"
+        || m.starts_with("o1-")
+        || m == "o3"
+        || m.starts_with("o3-")
+        || m == "o4"
+        || m.starts_with("o4-")
+}
+
+fn push_message(m: &Message, use_developer_role: bool, out: &mut Vec<Value>) {
     let role = match m.role {
+        Role::System if use_developer_role => "developer",
         Role::System => "system",
         Role::User => "user",
         Role::Assistant => "assistant",
@@ -229,11 +245,12 @@ fn prompt_cache_key_for(req: &TurnRequest) -> Option<String> {
 }
 
 pub fn build_body(req: &TurnRequest) -> Value {
+    let reasoning_model = is_openai_reasoning_model(req.model.provider.as_str(), &req.model.model);
     let mut body = Map::new();
     body.insert("model".into(), json!(req.model.model));
     let mut msgs: Vec<Value> = Vec::with_capacity(req.messages.len() + 2);
     for m in &req.messages {
-        push_message(m, &mut msgs);
+        push_message(m, reasoning_model, &mut msgs);
     }
     body.insert("messages".into(), Value::Array(msgs));
     body.insert("stream".into(), json!(true));
@@ -242,22 +259,35 @@ pub fn build_body(req: &TurnRequest) -> Value {
         body.insert("tools".into(), Value::Array(tools_json(&req.tools)));
     }
     let p = &req.params;
-    if let Some(v) = p.temperature {
-        body.insert("temperature".into(), f32_json(v));
-    }
-    if let Some(v) = p.top_p {
-        body.insert("top_p".into(), f32_json(v));
+    let m_lower = req.model.model.trim().to_ascii_lowercase();
+    let supports_none_effort = m_lower.starts_with("gpt-5") || m_lower.starts_with("gpt-6");
+    let allow_sampling = !reasoning_model
+        || (supports_none_effort
+            && p.reasoning_effort
+                .as_deref()
+                .is_some_and(|e| e.eq_ignore_ascii_case("none")));
+    if allow_sampling {
+        if let Some(v) = p.temperature {
+            body.insert("temperature".into(), f32_json(v));
+        }
+        if let Some(v) = p.top_p {
+            body.insert("top_p".into(), f32_json(v));
+        }
+        if !p.stop.is_empty() {
+            body.insert("stop".into(), json!(p.stop));
+        }
     }
     if let Some(v) = p.max_tokens {
-        body.insert("max_tokens".into(), json!(v));
-    }
-    if !p.stop.is_empty() {
-        body.insert("stop".into(), json!(p.stop));
+        if reasoning_model {
+            body.insert("max_completion_tokens".into(), json!(v));
+        } else {
+            body.insert("max_tokens".into(), json!(v));
+        }
     }
     if let Some(e) = &p.reasoning_effort {
         if req.model.provider.as_str() == "openrouter" {
             body.insert("reasoning".into(), json!({ "effort": e }));
-        } else {
+        } else if !reasoning_model || supports_none_effort || !e.eq_ignore_ascii_case("none") {
             body.insert("reasoning_effort".into(), json!(e));
         }
     }
@@ -993,5 +1023,58 @@ mod tests {
 
         let no_prefix = build_body(&make_req("openai", None));
         assert!(no_prefix.get("prompt_cache_key").is_none());
+    }
+    #[test]
+    fn build_body_uses_max_completion_tokens_and_omits_temperature_for_openai_reasoning_models() {
+        let req = TurnRequest {
+            model: ModelRef {
+                provider: ProviderId::new("openai"),
+                model: "gpt-5.4".into(),
+            },
+            messages: vec![
+                Message::text(Role::System, "be brief"),
+                Message::text(Role::User, "hi"),
+            ],
+            tools: vec![],
+            params: GenParams {
+                temperature: Some(0.2),
+                top_p: Some(0.9),
+                max_tokens: Some(300),
+                ..GenParams::default()
+            },
+            agent_id: None,
+            cancel: CancellationToken::new(),
+        };
+        let body = build_body(&req);
+        assert_eq!(body.get("max_tokens"), None);
+        assert_eq!(body.get("max_completion_tokens"), Some(&json!(300)));
+        assert_eq!(body.get("temperature"), None);
+        assert_eq!(body.get("top_p"), None);
+        assert_eq!(body["messages"][0]["role"], json!("developer"));
+
+        let o3_req = TurnRequest {
+            model: ModelRef {
+                provider: ProviderId::new("openai"),
+                model: "o3-mini".into(),
+            },
+            messages: vec![Message::text(Role::User, "hi")],
+            tools: vec![],
+            params: GenParams {
+                temperature: Some(0.5),
+                top_p: Some(0.8),
+                stop: vec!["END".into()],
+                reasoning_effort: Some("none".into()),
+                max_tokens: Some(128),
+                ..GenParams::default()
+            },
+            agent_id: None,
+            cancel: CancellationToken::new(),
+        };
+        let o3_body = build_body(&o3_req);
+        assert_eq!(o3_body.get("reasoning_effort"), None);
+        assert_eq!(o3_body.get("temperature"), None);
+        assert_eq!(o3_body.get("top_p"), None);
+        assert_eq!(o3_body.get("stop"), None);
+        assert_eq!(o3_body.get("max_completion_tokens"), Some(&json!(128)));
     }
 }

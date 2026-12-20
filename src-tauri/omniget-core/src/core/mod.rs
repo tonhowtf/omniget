@@ -15,6 +15,7 @@ pub mod clipboard;
 pub mod clitools;
 pub mod company;
 pub mod components;
+mod confined_path;
 pub mod conflict;
 pub mod cookie_parser;
 pub mod delta_update;

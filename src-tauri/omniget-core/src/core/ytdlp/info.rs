@@ -779,7 +779,8 @@ mod single_extraction_tests {
     #[test]
     fn grava_pelo_url_e_pelo_webpage_url_e_esquece() {
         let tmp = tempfile::tempdir().unwrap();
-        std::env::set_var("OMNIGET_INFO_JSON_DIR", tmp.path());
+        let env = crate::core::test_env::exclusive();
+        env.set("OMNIGET_INFO_JSON_DIR", Some(tmp.path().as_os_str()));
         let info = serde_json::json!({
             "id":"1","webpage_url":"https://site/v/1","formats":[{"format_id":"b"}]
         });
@@ -802,6 +803,5 @@ mod single_extraction_tests {
         forget_info_json("https://site/v/1");
         assert!(fresh_info_json("https://site/v/1").is_none());
         assert!(cached_video_info("https://site/v/1").is_none());
-        std::env::remove_var("OMNIGET_INFO_JSON_DIR");
     }
 }

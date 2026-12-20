@@ -174,12 +174,12 @@ pub fn session_for(id: &str) -> anyhow::Result<ort::session::Session> {
             path.display()
         ));
     }
-    crate::core::onnxrt::init()?;
     session_from_file(&path)
 }
 
 pub fn session_from_file(path: &std::path::Path) -> anyhow::Result<ort::session::Session> {
     use ort::session::builder::GraphOptimizationLevel;
+    crate::core::onnxrt::init()?;
     let mut builder = ort::session::Session::builder()
         .map_err(|e| anyhow!("could not create the ONNX session builder: {e}"))?
         .with_optimization_level(GraphOptimizationLevel::Level3)

@@ -1,4 +1,5 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -250,19 +251,79 @@ fn record_code(
     Ok(out)
 }
 
+enum PreRun {
+    Output(Option<String>),
+    Skip(String),
+}
+
+async fn pre_run(
+    script: Option<&str>,
+    dir: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<PreRun, String> {
+    let Some(script) = script.filter(|s| !s.trim().is_empty()) else {
+        return Ok(PreRun::Output(None));
+    };
+    match floors::run_shell(dir, script, env, PRE_RUN_TIMEOUT).await {
+        Ok((Some(0), text)) => Ok(PreRun::Output(Some(text))),
+        Ok((code, text)) => Ok(PreRun::Skip(format!(
+            "pre-run exited {}: {}",
+            code.map(|c| c.to_string()).unwrap_or("?".into()),
+            text.trim().chars().take(300).collect::<String>()
+        ))),
+        Err(e) => Err(format!("pre-run: {e}")),
+    }
+}
+
+fn pre_run_dir(s: &CanvasStore, r: &Routine, cwd: Option<&str>) -> PathBuf {
+    floors::remap_cwd(s, &r.workspace_id, &r.floor_id, cwd)
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+enum ReminderText {
+    Show(String),
+    Skip(String),
+}
+
+async fn reminder_text(
+    prompt: &str,
+    script: Option<&str>,
+    dir: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<ReminderText, String> {
+    Ok(match pre_run(script, dir, env).await? {
+        PreRun::Output(output) => {
+            ReminderText::Show(routines::fill_output(prompt.trim(), output.as_deref()))
+        }
+        PreRun::Skip(msg) => ReminderText::Skip(msg),
+    })
+}
+
 pub async fn run(r: Routine, manual: bool) -> Result<Routine, String> {
     let s = store();
     let Some(node_id) = r.node_id.clone() else {
-        notify(
-            &r.workspace_id,
-            Some(&r.floor_id),
-            None,
-            Some(&r.name),
-            r.prompt.trim(),
-            "routine",
-            true,
-        );
-        return record(&r, "reminded", None, 0, manual);
+        let dir = pre_run_dir(&s, &r, None);
+        let env = floors::floor_env(&s, &r.workspace_id, &r.floor_id);
+        return match reminder_text(&r.prompt, r.pre_run.as_deref(), &dir, &env).await {
+            Ok(ReminderText::Show(text)) => {
+                notify(
+                    &r.workspace_id,
+                    Some(&r.floor_id),
+                    None,
+                    Some(&r.name),
+                    &text,
+                    "routine",
+                    true,
+                );
+                record(&r, "reminded", None, 0, manual)
+            }
+            Ok(ReminderText::Skip(msg)) => {
+                record_code(&r, "skipped", Some("skippedByScript"), Some(msg), 0, manual)
+            }
+            Err(e) => record(&r, "failed", Some(e), 0, manual),
+        };
     };
     let node = s
         .read(&r.workspace_id, &r.floor_id, |d| d.node(&node_id).cloned())
@@ -325,26 +386,15 @@ pub async fn run(r: Routine, manual: bool) -> Result<Routine, String> {
             manual,
         );
     }
-    let mut output = None;
-    if let Some(script) = r.pre_run.as_deref().filter(|s| !s.trim().is_empty()) {
-        let dir = floors::remap_cwd(&s, &r.workspace_id, &r.floor_id, node.data_str("cwd"))
-            .map(std::path::PathBuf::from)
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(std::env::temp_dir);
-        let env = floors::floor_env(&s, &r.workspace_id, &r.floor_id);
-        match floors::run_shell(&dir, script, &env, PRE_RUN_TIMEOUT).await {
-            Ok((Some(0), text)) => output = Some(text),
-            Ok((code, text)) => {
-                let msg = format!(
-                    "pre-run exited {}: {}",
-                    code.map(|c| c.to_string()).unwrap_or("?".into()),
-                    text.trim().chars().take(300).collect::<String>()
-                );
-                return record_code(&r, "skipped", Some("skippedByScript"), Some(msg), 0, manual);
-            }
-            Err(e) => return record(&r, "failed", Some(format!("pre-run: {e}")), 0, manual),
+    let dir = pre_run_dir(&s, &r, node.data_str("cwd"));
+    let env = floors::floor_env(&s, &r.workspace_id, &r.floor_id);
+    let output = match pre_run(r.pre_run.as_deref(), &dir, &env).await {
+        Ok(PreRun::Output(output)) => output,
+        Ok(PreRun::Skip(msg)) => {
+            return record_code(&r, "skipped", Some("skippedByScript"), Some(msg), 0, manual)
         }
-    }
+        Err(e) => return record(&r, "failed", Some(e), 0, manual),
+    };
     let steps = routines::split_steps(&r.prompt);
     let n = steps.len();
     for (i, step) in steps.iter().enumerate() {
@@ -639,4 +689,34 @@ async fn routine_edit(ctx: &NodeCtx, args: Value) -> Result<Value, String> {
     )?;
     emit_routine(&r);
     Ok(json!(r))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn text_of(prompt: &str, script: Option<&str>) -> ReminderText {
+        reminder_text(prompt, script, &std::env::temp_dir(), &BTreeMap::new())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_reminder_without_a_script_shows_its_text() {
+        assert!(
+            matches!(text_of("  stretch  ", None).await, ReminderText::Show(t) if t == "stretch")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reminder_shows_what_its_script_printed() {
+        let shown = text_of("{{output}}", Some("echo turn the VPN on")).await;
+        assert!(matches!(shown, ReminderText::Show(t) if t == "turn the VPN on"));
+    }
+
+    #[tokio::test]
+    async fn a_reminder_whose_script_fails_is_skipped() {
+        let skipped = text_of("{{output}}", Some("exit 1")).await;
+        assert!(matches!(skipped, ReminderText::Skip(m) if m.starts_with("pre-run exited 1")));
+    }
 }

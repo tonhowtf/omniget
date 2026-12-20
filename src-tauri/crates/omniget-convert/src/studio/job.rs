@@ -44,12 +44,11 @@ impl Drop for JobDir {
 }
 
 fn job_dir() -> Result<JobDir, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = omniget_core::core::tools::temp_dir()
-        .join(format!("studio-{}-{stamp}", std::process::id()));
+    let dir = omniget_core::core::tools::temp_dir().join(format!(
+        "studio-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
     std::fs::create_dir_all(dir.join("fonts"))
         .map_err(|e| format!("Studio could not create its work folder: {e}."))?;
     Ok(JobDir(dir))
@@ -311,8 +310,8 @@ mod tests {
 
     #[test]
     fn smoke_render_vertical_fit_with_intro() {
-        let env = omniget_core::core::test_env::exclusive();
         let data = tempfile::tempdir().unwrap();
+        let env = omniget_core::core::test_env::exclusive();
         env.set_data_dir(data.path());
         tokio::runtime::Builder::new_current_thread()
             .enable_all()

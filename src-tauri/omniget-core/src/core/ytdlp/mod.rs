@@ -1564,7 +1564,7 @@ mod size;
 pub use audio_language::*;
 pub use binaries::*;
 pub use channel_list::*;
-pub use custom_flags::validate_custom_flags;
+pub use custom_flags::{retry_args, validate_custom_flags};
 pub use download::*;
 pub use info::*;
 pub use parse::*;

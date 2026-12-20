@@ -125,6 +125,7 @@ pub struct Recording {
 pub struct Capture {
     stop: CancellationToken,
     tail: Arc<std::sync::Mutex<Duration>>,
+    finished: Arc<std::sync::atomic::AtomicBool>,
     handle: JoinHandle<anyhow::Result<Recording>>,
 }
 
@@ -151,8 +152,10 @@ impl Capture {
         let mut stderr = child.stderr.take();
         let stop = CancellationToken::new();
         let tail = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop2 = stop.clone();
         let tail2 = tail.clone();
+        let finished2 = finished.clone();
         let handle = tokio::spawn(async move {
             let err_task = tokio::spawn(async move {
                 let mut text = Vec::new();
@@ -169,7 +172,9 @@ impl Capture {
                 }
                 String::from_utf8_lossy(&text).trim().to_string()
             });
-            let hard_deadline = tokio::time::Instant::now() + max + Duration::from_secs(3);
+            const STARTUP_GRACE: Duration = Duration::from_secs(15);
+            let mut hard_deadline = tokio::time::Instant::now() + max + STARTUP_GRACE;
+            let mut got_audio = false;
             let mut samples: Vec<i16> = Vec::new();
             let mut carry: Option<u8> = None;
             let mut buf = vec![0u8; 4096];
@@ -179,13 +184,14 @@ impl Capture {
             loop {
                 let deadline = stopping_at.unwrap_or(hard_deadline).min(hard_deadline);
                 let read = tokio::select! {
-                    r = stdout.read(&mut buf) => Some(r),
+                    biased;
                     _ = stop2.cancelled(), if stopping_at.is_none() => {
                         let t = tail2.lock().map(|t| *t).unwrap_or_default();
                         stopping_at = Some(tokio::time::Instant::now() + t);
                         continue;
                     }
                     _ = tokio::time::sleep_until(deadline) => None,
+                    r = stdout.read(&mut buf) => Some(r),
                 };
                 let n = match read {
                     None => break,
@@ -193,7 +199,14 @@ impl Capture {
                         ended_by_itself = stopping_at.is_none();
                         break;
                     }
-                    Some(Ok(n)) => n,
+                    Some(Ok(n)) => {
+                        if !got_audio {
+                            got_audio = true;
+                            hard_deadline =
+                                tokio::time::Instant::now() + max + Duration::from_secs(5);
+                        }
+                        n
+                    }
                     Some(Err(e)) => {
                         tracing::warn!("[dictation] reading ffmpeg: {e}");
                         break;
@@ -229,6 +242,7 @@ impl Capture {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_default();
+            finished2.store(true, std::sync::atomic::Ordering::Release);
             if ended_by_itself {
                 on_ended();
             }
@@ -238,7 +252,12 @@ impl Capture {
                 ended_by_itself,
             })
         });
-        Ok(Self { stop, tail, handle })
+        Ok(Self {
+            stop,
+            tail,
+            finished,
+            handle,
+        })
     }
 
     pub async fn stop(self, tail: Duration) -> anyhow::Result<Recording> {
@@ -252,7 +271,7 @@ impl Capture {
     }
 
     pub fn is_finished(&self) -> bool {
-        self.handle.is_finished()
+        self.finished.load(std::sync::atomic::Ordering::Acquire) || self.handle.is_finished()
     }
 }
 
@@ -354,7 +373,7 @@ mod tests {
     }
 
     fn ffmpeg() -> Option<PathBuf> {
-        let ok = std::process::Command::new("ffmpeg")
+        let ok = omniget_core::core::process::std_command("ffmpeg")
             .arg("-version")
             .output()
             .map(|o| o.status.success())

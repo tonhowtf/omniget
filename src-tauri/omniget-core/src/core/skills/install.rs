@@ -364,27 +364,26 @@ fn find_skill_dir(root: &Path) -> Result<PathBuf, SkillError> {
 }
 
 pub fn join_inside(base: &Path, rel: &str) -> Result<PathBuf, SkillError> {
-    let rel = rel.trim_matches('/');
-    let mut out = base.to_path_buf();
-    for part in rel.split(['/', '\\']) {
-        match part {
-            "" | "." => continue,
-            ".." => {
-                return Err(SkillError::new(
-                    ERR_SKILL_PATH,
-                    format!("`{rel}` walks out of {}", base.display()),
-                ))
-            }
-            other => out.push(other),
-        }
+    let normalized = rel.replace('\\', "/");
+    let relative = normalized.trim().trim_matches('/');
+    let invalid = || {
+        SkillError::new(
+            ERR_SKILL_PATH,
+            format!("`{rel}` walks out of {}", base.display()),
+        )
+    };
+    if relative.contains(':') {
+        return Err(invalid());
     }
-    Ok(out)
+    let root = crate::core::confined_path::ConfinedRoot::new(base).map_err(|_| invalid())?;
+    root.join(relative).map_err(|_| invalid())?;
+    Ok(base.join(relative))
 }
 
 fn is_inside(root: &Path, candidate: &Path) -> bool {
-    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let candidate = std::fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
-    candidate.starts_with(&root)
+    crate::core::confined_path::ConfinedRoot::new(root)
+        .map(|c| c.contains(candidate))
+        .unwrap_or(false)
 }
 
 fn is_full_sha(rev: &str) -> bool {
@@ -646,5 +645,22 @@ mod tests {
         let args = std::fs::read_to_string(base.join("git.body.args")).unwrap();
         assert!(args.contains("--filter=blob:limit=32m"), "{args}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn join_inside_rejects_symlink_escape_and_drive_prefixes() {
+        use std::os::unix::fs::symlink;
+        let base = tests_support::temp_dir("install-join-inside");
+        let outside = tests_support::temp_dir("install-join-outside");
+        symlink(&outside, base.join("link")).unwrap();
+
+        assert!(join_inside(&base, "link/secret.md").is_err());
+        assert!(join_inside(&base, "../escape.md").is_err());
+        assert!(join_inside(&base, "C:/Windows/System32").is_err());
+        assert!(join_inside(&base.join("nonexistent"), "C:/foo").is_err());
+        assert!(join_inside(&base, "\\nested\\ok.md").is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }

@@ -345,14 +345,22 @@ fn claim(wanted: &Path, who: &str, resumes: bool) -> PathBuf {
     }
 }
 
-fn identity(node: &Node, origin: Option<&Origin>) -> String {
+fn identity(
+    node: &Node,
+    origin: Option<&Origin>,
+    base: &str,
+    occurrences: &mut HashMap<String, usize>,
+) -> String {
     match origin {
-        Some(o) => format!(
-            "{}|{}|{}",
-            o.connector,
-            o.page,
-            node.key.as_deref().unwrap_or(&node.id)
-        ),
+        Some(o) => match node.key.as_deref().filter(|key| !key.is_empty()) {
+            Some(key) => format!("{}|{}|key:{key}", o.connector, o.page),
+            None => {
+                let name = base.to_lowercase();
+                let nth = occurrences.entry(name.clone()).or_default();
+                *nth += 1;
+                format!("{}|{}|name:{name}#{nth}", o.connector, o.page)
+            }
+        },
         None => node
             .source
             .as_ref()
@@ -366,6 +374,7 @@ fn hands_off(src: Option<&Source>) -> bool {
 }
 
 fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, out: &mut Vec<Planned>) {
+    let mut occurrences = HashMap::new();
     let mut n_folder = 0;
     let mut n_item = 0;
     for child in &node.children {
@@ -377,11 +386,12 @@ fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, out: &mut Vec<Planned>
             n_item += 1;
             let src = child.source.clone().unwrap_or_default();
             let base = file_name(n_item, &child.title, child, &src);
-            let who = identity(child, origin);
+            let wanted = dir.join(&base);
+            let who = identity(child, origin, &base, &mut occurrences);
             let path = if hands_off(Some(&src)) {
-                dir.join(&base)
+                wanted
             } else {
-                claim(&dir.join(&base), &who, origin.is_some())
+                claim(&wanted, &who, origin.is_some())
             };
             out.push(Planned {
                 node: child.clone(),
@@ -563,15 +573,48 @@ impl reqwest::cookie::CookieStore for ScopedCookies {
     }
 }
 
+enum JobCredentials {
+    Direct(bool),
+    Hls(crate::core::hls_downloader::RequestHeaders),
+}
+
+impl JobCredentials {
+    fn blocks_redirect(&self, start: &url::Url, next: &url::Url) -> bool {
+        if crate::core::redirect::same_origin(start, next) {
+            return false;
+        }
+        match self {
+            Self::Direct(sensitive) => *sensitive,
+            Self::Hls(headers) => !headers(start.as_str()).is_empty(),
+        }
+    }
+}
+
 fn job_client(
     builder: reqwest::ClientBuilder,
     domains: Option<&[String]>,
     cookies: Arc<ScopedCookies>,
+    credentials: JobCredentials,
 ) -> Result<reqwest::Client, String> {
     let domains = domains.map(<[String]>::to_vec);
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
+        }
+        if attempt
+            .previous()
+            .last()
+            .is_some_and(|prev| prev.scheme() == "https")
+            && attempt.url().scheme() == "http"
+        {
+            return attempt.error("https downgrade rejected");
+        }
+        if attempt
+            .previous()
+            .first()
+            .is_some_and(|start| credentials.blocks_redirect(start, attempt.url()))
+        {
+            return attempt.error("redirect would forward credentials to a different origin");
         }
         match reach_for(attempt.url().as_str(), domains.as_deref()) {
             Ok(_) => attempt.follow(),
@@ -584,6 +627,53 @@ fn job_client(
         .cookie_provider(cookies)
         .build()
         .map_err(|e| e.to_string())
+}
+
+async fn resolve_confined_direct(
+    url: &str,
+    headers: reqwest::header::HeaderMap,
+    domains: Option<&[String]>,
+    cookies: Arc<ScopedCookies>,
+    cancel: &CancellationToken,
+) -> Result<(String, reqwest::header::HeaderMap), String> {
+    if !crate::core::redirect::has_sensitive_headers(&headers) {
+        return Ok((url.to_string(), headers));
+    }
+    let probe_client = reqwest::Client::builder()
+        .use_rustls_tls()
+        .redirect(reqwest::redirect::Policy::none())
+        .cookie_provider(cookies)
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let start = url::Url::parse(url).map_err(|_| "this item has an invalid link".to_string())?;
+    let probe = crate::core::redirect::send_confined(
+        &probe_client,
+        reqwest::Method::HEAD,
+        url,
+        headers.clone(),
+        None,
+        10,
+        |hop| reach_for(hop.as_str(), domains).map(|_| ()),
+    );
+    match cancel.run_until_cancelled(probe).await.ok_or("cancelled")? {
+        Ok(resp) => {
+            let final_url = resp.url().clone();
+            if !crate::core::redirect::same_origin(&start, &final_url) {
+                Ok((
+                    final_url.to_string(),
+                    crate::core::redirect::filter_cross_origin_headers(&headers),
+                ))
+            } else {
+                Ok((final_url.to_string(), headers))
+            }
+        }
+        Err(
+            crate::core::redirect::RedirectError::Downgrade(e)
+            | crate::core::redirect::RedirectError::DisallowedHost(e),
+        ) => Err(e),
+        Err(_) => Ok((url.to_string(), headers)),
+    }
 }
 
 fn connector_domains(tree: &Node, id: &str) -> Result<Vec<String>, String> {
@@ -1024,6 +1114,7 @@ async fn fetch(
                     .timeout(Duration::from_secs(120)),
                 domains,
                 cookies,
+                JobCredentials::Hls(request_headers.clone()),
             )?;
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<u64>();
             let j = job.clone();
@@ -1067,8 +1158,20 @@ async fn fetch(
         }
         _ => {
             let url = src.url_for(max_height).ok_or("item has no url")?;
-            let client = job_client(reqwest::Client::builder(), domains, cookies)?;
-            let headers = header_map(&src.headers);
+            let (url, headers) = resolve_confined_direct(
+                &url,
+                header_map(&src.headers),
+                domains,
+                cookies.clone(),
+                &job.cancel,
+            )
+            .await?;
+            let client = job_client(
+                reqwest::Client::builder(),
+                domains,
+                cookies.clone(),
+                JobCredentials::Direct(crate::core::redirect::has_sensitive_headers(&headers)),
+            )?;
             if let Some(audio) = src.audio.as_deref() {
                 if !crate::core::media_processor::check_ffmpeg() {
                     return Err(crate::core::hls_downloader::FFMPEG_NEEDED_TO_JOIN.into());
@@ -1081,13 +1184,29 @@ async fn fetch(
                 let audio_tmp = PathBuf::from(format!("{}.audio.m4a", path.display()));
                 let joined = async {
                     let v = download_track(job, idx, &client, &url, &video_tmp, headers, 0).await?;
+                    let (audio, audio_headers) = resolve_confined_direct(
+                        audio,
+                        header_map(&audio_headers),
+                        domains,
+                        cookies.clone(),
+                        &job.cancel,
+                    )
+                    .await?;
+                    let audio_client = job_client(
+                        reqwest::Client::builder(),
+                        domains,
+                        cookies,
+                        JobCredentials::Direct(crate::core::redirect::has_sensitive_headers(
+                            &audio_headers,
+                        )),
+                    )?;
                     let a = download_track(
                         job,
                         idx,
-                        &client,
-                        audio,
+                        &audio_client,
+                        &audio,
                         &audio_tmp,
-                        header_map(&audio_headers),
+                        audio_headers,
                         v,
                     )
                     .await?;
@@ -1376,6 +1495,28 @@ mod job_tests {
         let mut again = Vec::new();
         plan(&t, &dir, Some(&o), &mut again);
         assert_eq!(names(&again), vec!["Notes.pdf", "Notes (2).pdf"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_item_added_before_a_saved_one_does_not_number_the_saved_one() {
+        let dir = temp_dir("insert");
+        let o = origin(&["a.test"]);
+        let before = tree(vec![
+            named(item("a", "https://a.test/1"), "A.pdf"),
+            named(item("d", "https://a.test/2"), "Description.html"),
+        ]);
+        let mut first = Vec::new();
+        plan(&before, &dir, Some(&o), &mut first);
+        std::fs::write(&first[1].path, b"saved").unwrap();
+        let after = tree(vec![
+            named(item("a", "https://a.test/1"), "A.pdf"),
+            named(item("new", "https://a.test/3"), "New.docx"),
+            named(item("d", "https://a.test/2"), "Description.html"),
+        ]);
+        let mut again = Vec::new();
+        plan(&after, &dir, Some(&o), &mut again);
+        assert_eq!(names(&again), vec!["A.pdf", "New.docx", "Description.html"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1690,7 +1831,13 @@ mod job_tests {
             test_server::Reply::new(302, Vec::new()).header("Location", "https://kiwify.com/a.mp4")
         })
         .await;
-        let client = job_client(reqwest::Client::builder(), None, Arc::default()).unwrap();
+        let client = job_client(
+            reqwest::Client::builder(),
+            None,
+            Arc::default(),
+            JobCredentials::Direct(false),
+        )
+        .unwrap();
         let err = client
             .get(format!("{base}/a.mp4"))
             .send()
@@ -1796,8 +1943,13 @@ mod job_tests {
             fixed: Some(("127.0.0.1".into(), "s=secret".into())),
         };
         let domains = vec!["127.0.0.1".to_string()];
-        let client =
-            job_client(reqwest::Client::builder(), Some(&domains), Arc::new(store)).unwrap();
+        let client = job_client(
+            reqwest::Client::builder(),
+            Some(&domains),
+            Arc::new(store),
+            JobCredentials::Direct(false),
+        )
+        .unwrap();
         let out = dir.join("o.ts");
         crate::core::hls_downloader::HlsDownloader::with_client(client)
             .download(
@@ -1853,6 +2005,7 @@ mod job_tests {
                 jar: Vec::new(),
                 fixed: None,
             }),
+            JobCredentials::Hls(request_headers.clone()),
         )
         .unwrap();
         let out = dir.join("o.ts");
@@ -1880,6 +2033,38 @@ mod job_tests {
             "{segs:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_anonymous_hls_segment_can_redirect_even_when_the_playlist_is_authenticated() {
+        let headers = BTreeMap::from([("Authorization".to_string(), "Bearer test".to_string())]);
+        let playlist = url::Url::parse("https://site.test/list.m3u8").unwrap();
+        let segment = url::Url::parse("https://cdn.test/segment.ts").unwrap();
+        let edge = url::Url::parse("https://edge.test/segment.ts").unwrap();
+        let credentials = JobCredentials::Hls(hls_credentials(&headers, playlist.as_str(), None));
+        assert!(!credentials.blocks_redirect(&segment, &edge));
+        assert!(credentials.blocks_redirect(&playlist, &edge));
+        assert!(!credentials.blocks_redirect(&playlist, &playlist.join("/next").unwrap()));
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_direct_probe_does_not_start_a_request_or_fall_back() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            reqwest::header::HeaderValue::from_static("test"),
+        );
+        let result = resolve_confined_direct(
+            "http://localhost/track",
+            headers,
+            Some(&[]),
+            Arc::default(),
+            &cancel,
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "cancelled");
     }
 
     #[test]
@@ -1915,7 +2100,13 @@ mod job_tests {
         assert!(store.fixed.is_none());
         let kept: Vec<&str> = src.headers.keys().map(String::as_str).collect();
         assert_eq!(kept, vec!["Referer"]);
-        let client = job_client(reqwest::Client::builder(), Some(&domains), store).unwrap();
+        let client = job_client(
+            reqwest::Client::builder(),
+            Some(&domains),
+            store,
+            JobCredentials::Direct(false),
+        )
+        .unwrap();
         client
             .get(format!("{cdn}/a.pdf"))
             .headers(header_map(&src.headers))
@@ -1933,5 +2124,67 @@ mod job_tests {
         let mut t = tree(vec![item("a", "https://a.test/1.pdf")]);
         t.connector = Some("not-installed-connector".into());
         assert!(start(t, None, temp_dir("gone"), None).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_late_redirect_cannot_forward_custom_credentials() {
+        let (cdn, log) = test_server::spawn(|_, _| test_server::Reply::new(200, Vec::new())).await;
+        let (site, _) = test_server::spawn(move |_, _| {
+            test_server::Reply::new(302, Vec::new()).header("Location", &cdn)
+        })
+        .await;
+        let client = job_client(
+            reqwest::Client::builder(),
+            None,
+            Arc::default(),
+            JobCredentials::Direct(true),
+        )
+        .unwrap();
+        assert!(client
+            .get(site)
+            .header("x-udemy-authorization", "test")
+            .send()
+            .await
+            .is_err());
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn resolve_confined_direct_strips_custom_auth_across_origin_redirect() {
+        let (cdn, cdn_log) =
+            test_server::spawn(|_, _| test_server::Reply::new(200, Vec::new())).await;
+        let cdn_host = cdn.replace("127.0.0.1", "localhost");
+        let target = format!("{cdn_host}/video.mp4");
+        let (site, _) = test_server::spawn(move |_, _| {
+            test_server::Reply::new(302, Vec::new()).header("Location", &target)
+        })
+        .await;
+        let mut hdrs = reqwest::header::HeaderMap::new();
+        hdrs.insert(
+            reqwest::header::HeaderName::from_static("x-udemy-authorization"),
+            reqwest::header::HeaderValue::from_static("Bearer secret"),
+        );
+        hdrs.insert(
+            reqwest::header::REFERER,
+            reqwest::header::HeaderValue::from_static("https://udemy.com/"),
+        );
+        let (resolved_url, resolved_hdrs) = resolve_confined_direct(
+            &format!("{site}/asset"),
+            hdrs,
+            None,
+            Arc::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resolved_url, format!("{cdn_host}/video.mp4"));
+        assert!(!resolved_hdrs.contains_key("x-udemy-authorization"));
+        assert_eq!(
+            resolved_hdrs.get(reqwest::header::REFERER).unwrap(),
+            "https://udemy.com/"
+        );
+        let reqs = cdn_log.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].header("x-udemy-authorization"), None);
     }
 }

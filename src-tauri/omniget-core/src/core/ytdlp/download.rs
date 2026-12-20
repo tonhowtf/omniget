@@ -368,7 +368,7 @@ pub async fn download_video(
     let tuner_host = tuner_host_key(url);
 
     if let Some(argv) = log_hook::current_argv_override() {
-        validate_custom_flags(&argv).map_err(anyhow::Error::msg)?;
+        let argv = retry_args(argv).map_err(anyhow::Error::msg)?;
         return run_override_command(
             ytdlp,
             url,
@@ -1645,7 +1645,12 @@ pub(super) async fn run_override_command(
 ) -> anyhow::Result<DownloadResult> {
     let timer_start = std::time::Instant::now();
     std::fs::create_dir_all(output_dir)?;
-    let args = prepare_override_args(argv, url, output_dir);
+    let mut args = prepare_override_args(argv, url, output_dir);
+    let mut managed = js_runtime_args();
+    if let Some(location) = find_ffmpeg_location_cached().await {
+        managed.extend(["--ffmpeg-location".to_string(), location]);
+    }
+    args.splice(0..0, managed);
     record_command(ytdlp, &args, 1, 1, None, 0, "custom", true);
 
     let boot_slot = hold_boot_slot("download (custom command)").await;
