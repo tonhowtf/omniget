@@ -2,9 +2,15 @@ use rustls::{crypto::CryptoProvider, ClientConfig, ConfigBuilder, ServerConfig, 
 use std::sync::Arc;
 
 fn provider() -> Arc<CryptoProvider> {
-    CryptoProvider::get_default()
-        .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()))
+    if let Some(provider) = CryptoProvider::get_default() {
+        return Arc::clone(provider);
+    }
+    #[expect(
+        deprecated,
+        reason = "ring is the only TLS provider enabled in this workspace"
+    )]
+    let fallback = rustls::crypto::ring::default_provider();
+    Arc::new(fallback)
 }
 
 pub fn client() -> ConfigBuilder<ClientConfig, WantsVerifier> {
