@@ -527,6 +527,24 @@ pub fn replace_managed_binary(
     }
 }
 
+pub async fn ffmpeg_bundle_version(ffmpeg: &std::path::Path) -> Option<String> {
+    let probe = ffprobe_next_to(ffmpeg)?;
+    // WHY: A cached version does not reflect a missing or broken runtime DLL.
+    let (version, probe_version) = tokio::join!(
+        check_version_at_path_uncached(ffmpeg, "ffmpeg"),
+        check_version_at_path_uncached(&probe, "ffprobe")
+    );
+    probe_version?;
+    version
+}
+
+async fn verified_ffmpeg_bundle(path: PathBuf) -> anyhow::Result<PathBuf> {
+    ffmpeg_bundle_version(&path).await.ok_or_else(|| {
+        anyhow!("FFmpeg and ffprobe must both run from the same installation. Check the files next to {}.", path.display())
+    })?;
+    Ok(path)
+}
+
 pub async fn update_ffmpeg() -> anyhow::Result<PathBuf> {
     if is_flatpak() {
         return Err(anyhow!(
@@ -535,10 +553,19 @@ pub async fn update_ffmpeg() -> anyhow::Result<PathBuf> {
     }
     let path = download_ffmpeg(true).await?;
     crate::core::ytdlp::reset_ffmpeg_location_cache();
-    Ok(path)
+    verified_ffmpeg_bundle(path).await
 }
 
 pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
+    ensure_ffmpeg_inner(false).await
+}
+
+pub async fn ensure_ffmpeg_bundle() -> anyhow::Result<PathBuf> {
+    let path = ensure_ffmpeg_inner(true).await?;
+    verified_ffmpeg_bundle(path).await
+}
+
+async fn ensure_ffmpeg_inner(require_probe: bool) -> anyhow::Result<PathBuf> {
     if worker_mode() {
         return worker_tool("ffmpeg")
             .ok_or_else(|| anyhow::anyhow!("WORKER_DEPENDENCY_UNAVAILABLE"));
@@ -557,7 +584,9 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
             || (cfg!(windows) && has_ffmpeg_and_ffprobe(&dir.join(WINDOWS_FFMPEG_DIR)))
     }) {
         if let Some(path) = find_tool("ffmpeg").await {
-            return Ok(path);
+            if !require_probe || ffmpeg_bundle_version(&path).await.is_some() {
+                return Ok(path);
+            }
         }
     }
     match download_ffmpeg(false).await {
@@ -565,7 +594,14 @@ pub async fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
             crate::core::ytdlp::reset_ffmpeg_location_cache();
             Ok(path)
         }
-        Err(error) => find_tool("ffmpeg").await.ok_or(error),
+        Err(error) => {
+            if let Some(path) = find_tool("ffmpeg").await {
+                if !require_probe || ffmpeg_bundle_version(&path).await.is_some() {
+                    return Ok(path);
+                }
+            }
+            Err(error)
+        }
     }
 }
 
@@ -1279,6 +1315,34 @@ mod install_tests {
             Some("2026.12.10.232943")
         );
         assert!(check_version_at_path(&path, "ffmpeg").await.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_ready_ffmpeg_installation_requires_a_working_sibling_probe() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("bundle");
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("ffmpeg");
+        let probe = dir.join("ffprobe");
+        let fake = |path: &std::path::Path, body: &str| {
+            script(path, body);
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        fake(&main, "echo ffmpeg version 8.0");
+        fake(&root.path().join("ffprobe"), "echo ffprobe version 8.0");
+        assert_eq!(
+            check_version_at_path(&main, "ffmpeg").await.as_deref(),
+            Some("8.0")
+        );
+        assert!(ffmpeg_bundle_version(&main).await.is_none());
+        fake(&probe, "echo ffmpeg version 8.0");
+        assert!(ffmpeg_bundle_version(&main).await.is_none());
+        fake(&probe, "echo ffprobe version 8.0");
+        assert_eq!(ffmpeg_bundle_version(&main).await.as_deref(), Some("8.0"));
+        fake(&probe, "exit 3");
+        assert!(ffmpeg_bundle_version(&main).await.is_none());
     }
 
     #[cfg(unix)]

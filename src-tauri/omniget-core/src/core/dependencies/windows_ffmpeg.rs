@@ -17,7 +17,7 @@ static INSTALL_MUTEX: LazyLock<tokio::sync::Mutex<()>> =
 // Keep this version and hash together. The archive pins the exact signed
 // executables and DLLs verified for the Windows Application Control fix (#468).
 const ARCHIVE_URL: &str =
-    "https://www.shutterencoder.com/Shutter%20Encoder%2020.5%20Windows%2064bits.zip";
+    "https://www.shutterencoder.com/old%20versions/Windows/Shutter%20Encoder%2020.5%20Windows%2064bits.zip";
 const ARCHIVE_SHA256: &str = "7045294174b215d95e4877672d6a68d1d051afa42c0c853ee47ae1bc19fc7313";
 const ARCHIVE_LIBRARY: &str = "Shutter Encoder/app/Library";
 const FFMPEG: &str = "ffmpeg.exe";
@@ -72,6 +72,26 @@ where
     F: FnOnce(PathBuf, PathBuf, Arc<File>) -> Fut,
     Fut: Future<Output = anyhow::Result<PathBuf>>,
 {
+    install_into_checked(
+        bin_dir,
+        force,
+        |exe| async move { super::ffmpeg_bundle_version(&exe).await.is_some() },
+        installer,
+    )
+    .await
+}
+
+async fn install_into_checked<F, Fut, Check>(
+    bin_dir: &Path,
+    force: bool,
+    usable: impl FnOnce(PathBuf) -> Check,
+    installer: F,
+) -> anyhow::Result<PathBuf>
+where
+    F: FnOnce(PathBuf, PathBuf, Arc<File>) -> Fut,
+    Fut: Future<Output = anyhow::Result<PathBuf>>,
+    Check: Future<Output = bool>,
+{
     tokio::fs::create_dir_all(bin_dir).await?;
     let _in_process = INSTALL_MUTEX.lock().await;
     let install_lock = Arc::new(acquire_install_lock(bin_dir.join(".ffmpeg-install.lock")).await?);
@@ -79,8 +99,8 @@ where
     let target = bin_dir.join(DIR_NAME);
     restore_interrupted_install(&target)?;
 
-    if !force && has_complete_bundle(&target) {
-        let executable = target.join(FFMPEG);
+    let executable = target.join(FFMPEG);
+    if !force && has_complete_bundle(&target) && usable(executable.clone()).await {
         tracing::debug!(
             path = %executable.display(),
             "Reusing managed Windows FFmpeg bundle after waiting for install lock"
@@ -132,11 +152,18 @@ async fn download_and_publish(
 fn stage_archive(archive_path: &Path, target: &Path) -> anyhow::Result<()> {
     let mut archive = File::open(archive_path)?;
     let (actual, _) = crate::core::checksum::sha256_reader(&mut archive)?;
-    anyhow::ensure!(
-        actual == ARCHIVE_SHA256,
-        "Shutter Encoder FFmpeg archive SHA-256 mismatch (expected {ARCHIVE_SHA256}, got {actual})"
-    );
     archive.rewind()?;
+    if actual != ARCHIVE_SHA256 {
+        let mut header = [0; 64];
+        let len = archive.read(&mut header)?;
+        let prefix = String::from_utf8_lossy(&header[..len]).to_ascii_lowercase();
+        if prefix.trim_start().starts_with("<!doctype html")
+            || prefix.trim_start().starts_with("<html")
+        {
+            anyhow::bail!("The FFmpeg download returned a web page instead of the ZIP. Use Pick file from disk to select a trusted ffmpeg.exe with ffprobe.exe beside it.");
+        }
+        anyhow::bail!("Shutter Encoder FFmpeg archive SHA-256 mismatch (expected {ARCHIVE_SHA256}, got {actual})");
+    }
     extract_bundle(archive, target)
 }
 
@@ -238,6 +265,20 @@ mod tests {
         let error = extract_bundle(archive_with(files), dir.path()).unwrap_err();
 
         assert!(error.to_string().contains("Missing swscale-10.dll"));
+    }
+
+    #[test]
+    fn a_vendor_redirect_to_html_explains_how_to_recover_without_extracting() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("redirect.zip");
+        let target = dir.path().join(DIR_NAME);
+        fs::write(&archive, b"<!DOCTYPE html>\n<html lang=\"en-US\">").unwrap();
+
+        let error = stage_archive(&archive, &target).unwrap_err().to_string();
+
+        assert!(error.contains("web page"));
+        assert!(error.contains("Pick file from disk"));
+        assert!(!target.exists());
     }
 
     #[test]
@@ -345,14 +386,19 @@ mod tests {
 
         let second = async move {
             entered_2.notified().await;
-            install_into_with(&bin_dir_2, false, move |_, target, _lock| async move {
-                calls_2.fetch_add(1, Ordering::SeqCst);
-                let now = active_2.fetch_add(1, Ordering::SeqCst) + 1;
-                max_active_2.fetch_max(now, Ordering::SeqCst);
-                extract_bundle(archive_with(&FILES), &target)?;
-                active_2.fetch_sub(1, Ordering::SeqCst);
-                Ok(target.join(FFMPEG))
-            })
+            install_into_checked(
+                &bin_dir_2,
+                false,
+                |_| std::future::ready(true),
+                move |_, target, _lock| async move {
+                    calls_2.fetch_add(1, Ordering::SeqCst);
+                    let now = active_2.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_active_2.fetch_max(now, Ordering::SeqCst);
+                    extract_bundle(archive_with(&FILES), &target)?;
+                    active_2.fetch_sub(1, Ordering::SeqCst);
+                    Ok(target.join(FFMPEG))
+                },
+            )
             .await
         };
 
@@ -420,6 +466,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn non_forced_install_repairs_a_complete_but_unusable_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(DIR_NAME);
+        extract_bundle(archive_with(&FILES), &target).unwrap();
+        assert!(has_complete_bundle(&target));
+
+        let result = install_into_with(dir.path(), false, |_, target, _| async move {
+            fs::write(target.join(FFMPEG), b"replaced")?;
+            Ok(target.join(FFMPEG))
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(fs::read(result).unwrap(), b"replaced");
+    }
+
+    #[tokio::test]
     async fn non_forced_install_reuses_restored_interrupted_bundle() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join(DIR_NAME);
@@ -429,10 +492,15 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_inner = Arc::clone(&calls);
 
-        let result = install_into_with(dir.path(), false, move |_, _, _| async move {
-            calls_inner.fetch_add(1, Ordering::SeqCst);
-            anyhow::bail!("installer should not run when restored bundle is complete")
-        })
+        let result = install_into_checked(
+            dir.path(),
+            false,
+            |_| std::future::ready(true),
+            move |_, _, _| async move {
+                calls_inner.fetch_add(1, Ordering::SeqCst);
+                anyhow::bail!("installer should not run when restored bundle is complete")
+            },
+        )
         .await
         .unwrap();
 
