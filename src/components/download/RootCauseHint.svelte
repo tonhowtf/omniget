@@ -23,6 +23,8 @@
 
   let diagnosis = $state<Diagnosis | null>(null);
   let updating = $state(false);
+  let kind = $derived(classifyError(error));
+  let workerFailure = $derived(kind.startsWith("worker_"));
 
   const RETRY_REMEDIES: Remedy[] = ["use_impersonation", "switch_player_client", "wait_and_retry"];
   const POT_GUIDE_URL = "https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide";
@@ -30,7 +32,7 @@
   $effect(() => {
     const stderr = error;
     diagnosis = null;
-    if (!stderr) return;
+    if (!stderr || workerFailure) return;
     let active = true;
     invoke<Diagnosis | null>("diagnose_download_error", { stderr })
       .then((d) => { if (active) diagnosis = d; })
@@ -38,16 +40,15 @@
     return () => { active = false; };
   });
 
-  let kind = $derived(classifyError(error));
   let translated = $derived.by(() => {
     const known = translateBackendError(error, $t, $t);
     return known !== error || kind === "generic" ? known : ($t(`omnibox.err.${kind}.title`) as string);
   });
   const NEEDS_UPDATE = /extraction failed|extractor is broken|update yt-dlp/i;
-  let wantsUpdate = $derived(diagnosis ? diagnosis.remedy === "update_ytdlp" : NEEDS_UPDATE.test(error));
+  let wantsUpdate = $derived(!!onRetry && (diagnosis ? diagnosis.remedy === "update_ytdlp" : NEEDS_UPDATE.test(error)));
   const BROWSER_HELPS = /unsupported url|login|log in|sign in|cookies|members|private|403|401|forbidden|unable to extract|no video formats|extractor is broken/i;
   let browserUrl = $derived(
-    url && /^https?:\/\//i.test(url) && (BROWSER_HELPS.test(error) || diagnosis?.remedy === "import_cookies" || diagnosis?.remedy === "use_impersonation") ? url : null,
+    !workerFailure && url && /^https?:\/\//i.test(url) && (BROWSER_HELPS.test(error) || diagnosis?.remedy === "import_cookies" || diagnosis?.remedy === "use_impersonation") ? url : null,
   );
   let showRaw = $derived(translated !== error);
   let wantsLogin = $derived(
@@ -81,7 +82,11 @@
 <div class="root-cause" role="note">
   <div class="root-cause-row">
     <span class="root-cause-text" class:root-cause-text--plain={!diagnosis}>{diagnosis ? $t(diagnosis.cause_key) : translated}</span>
-    {#if wantsLogin}
+    {#if workerFailure}
+      <a class="btn btn-secondary btn-sm" href={kind === "worker_files" ? "/settings?tab=advanced&section=dependencies" : "/"}>
+        {$t(`omnibox.err.${kind}.action`)}
+      </a>
+    {:else if wantsLogin}
       <button class="btn btn-secondary btn-sm" onclick={() => goto("/settings?tab=cookies")}>
         {$t("omnibox.err.login.action")}
       </button>

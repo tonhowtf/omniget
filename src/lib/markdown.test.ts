@@ -80,4 +80,26 @@ describe.skipIf(!hasDom)("sanitizeHtml through a real DOM", () => {
     expect(html).not.toContain("<svg");
     expect(html).not.toContain("attributeName");
   });
+
+  it("blocks control-char and whitespace obfuscated javascript hrefs", async () => {
+    for (const payload of [
+      '<a href="\u0001javascript:alert(1)">c0</a>',
+      '<a href="java\tscript:alert(1)">tab</a>',
+      '<a href="java\nscript:alert(1)">nl</a>',
+      '<a href="vbscript:msgbox(1)">vb</a>',
+    ]) {
+      const html = await render(payload);
+      expect(html).not.toContain("href=");
+    }
+  });
+
+  it("blocks data:image/svg+xml images even when images are enabled", async () => {
+    const html = await render(
+      '<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+" alt="svg">',
+      new Map(),
+      { images: true },
+    );
+    expect(html).not.toContain("svg+xml");
+    expect(html).not.toContain("src=");
+  });
 });

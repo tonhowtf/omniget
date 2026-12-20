@@ -61,4 +61,13 @@ describe('acceptAsk', () => {
     const odd = one({ ...base, agent: 'reviewer', tool: 'thing (x)' });
     expect([odd.agent, odd.tool]).toEqual(['reviewer', 'thing (x)']);
   });
+
+  it('keeps joiners in display names without accepting them in request identifiers', () => {
+    const persian = 'می\u200cخواهم';
+    const emoji = '👩\u200d💻';
+    const ask = one({ ...base, tool: persian, agent: emoji, request_id: 'run\u200d-1' });
+    expect(ask.tool).toBe(persian);
+    expect(ask.agent).toBe(emoji);
+    expect(ask.requestId).toBe(base.request_id);
+  });
 });

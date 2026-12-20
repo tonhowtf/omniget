@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { t } from "$lib/i18n";
+  import { t, locale } from "$lib/i18n";
   import { visibleInterval } from "$lib/visibility";
   import { setToolbar, type ToolbarAction } from "$lib/stores/toolbar-store.svelte";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import {
+    canRetryLocally,
     getDownloads,
     formatBytes,
     formatSpeed,
@@ -38,8 +39,6 @@
   import DownloadTools from "#components/download/tools/DownloadTools.svelte";
   import { page } from "$app/state";
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
-  import { locale as i18nLocale } from "$lib/i18n";
-  import { get } from "svelte/store";
   import timeAgo from "$lib/time-ago";
 
   const VIDEO_EXTENSIONS = new Set([
@@ -146,6 +145,10 @@
   let searchQuery = $state("");
   let sortBy = $state<SortKey>("created");
   let selectedIds = $state(new Set<number>());
+  let selectedRetryIds = $derived([...selectedIds].filter((id) => {
+    const item = downloads.get(id);
+    return item?.status === "error" && canRetryLocally(item.platform);
+  }));
   let detailId = $state<number | null>(null);
   let detailItem = $derived(
     detailId !== null ? genericList.find((d) => d.id === detailId) ?? null : null
@@ -200,6 +203,7 @@
     }
     return { active, paused, queued, finished, errored, completed };
   });
+  let retryable = $derived(grouped.errored.filter((item) => canRetryLocally(item.platform)));
 
   function toggleSelected(id: number) {
     const next = new Set(selectedIds);
@@ -217,7 +221,7 @@
   }
 
   async function bulkAction(action: "pause" | "resume" | "retry" | "remove") {
-    const ids = [...selectedIds];
+    const ids = action === "retry" ? selectedRetryIds : [...selectedIds];
     for (const id of ids) {
       if (action === "pause") await pauseDownload(id);
       else if (action === "resume") await resumeDownload(id);
@@ -393,7 +397,7 @@
       await invoke("retry_download", { downloadId: id });
     } catch (e: any) {
       const msg = typeof e === "string" ? e : e.message ?? $t("common.error");
-      showToast("error", msg.startsWith("LINK_EXPIRED") ? ($t("downloads.history_link_expired") as string) : msg);
+      showToast("error", msg.startsWith("LINK_EXPIRED") ? ($t("downloads.history_link_expired") as string) : translateBackendError(msg, $t, $t));
     }
   }
 
@@ -635,13 +639,13 @@
       if (grouped.paused.length > 0) {
         actions.push({ id: "resume-all", label: $t("downloads.resume_all") as string, icon: "M7 4l13 8-13 8z", onClick: resumeAll });
       }
-      if (grouped.errored.length > 0) {
+      if (retryable.length > 0) {
         actions.push({
           id: "retry-failed",
-          label: `${$t("downloads.retry")} (${grouped.errored.length})`,
+          label: `${$t("downloads.retry")} (${retryable.length})`,
           icon: "M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15",
           onClick: async () => {
-            for (const failed of grouped.errored) {
+            for (const failed of retryable) {
               await retryDownload(failed.id);
             }
           },
@@ -761,13 +765,6 @@
       const msg = typeof e === "string" ? e : e.message ?? $t("common.error");
       showToast("error", msg);
     }
-  }
-
-  function fmtHistoryTime(unixSec: number): string {
-    const ms = unixSec * 1000;
-    const loc = get(i18nLocale) || "en";
-    const lookup = loc.startsWith("pt") ? "pt" : "en";
-    return timeAgo(ms, lookup);
   }
 
   let dragId = $state<number | null>(null);
@@ -971,7 +968,9 @@
           <button type="button" class="btn btn-secondary btn-sm" onclick={selectAllVisible}>{$t('omnibox.playlist_all')}</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("pause")}>{$t('downloads.pause')}</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("resume")}>{$t('downloads.resume')}</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("retry")}>{$t('downloads.retry')}</button>
+          {#if selectedRetryIds.length}
+            <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("retry")}>{$t('downloads.retry')}</button>
+          {/if}
           <button type="button" class="btn btn-secondary btn-sm" onclick={() => bulkAction("remove")}>{$t('settings.rebrand.downloads.remove')}</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick={clearSelection}>{$t('omnibox.playlist_none')}</button>
         </div>
@@ -1127,14 +1126,14 @@
                     <QueueKindBadge kind={entry.kind} size={14} />
                   {/if}
                   <span class="history-title" dir={entry.title ? "auto" : "ltr"}>{entry.title || entry.url}</span>
-                  <span class="history-time">{fmtHistoryTime(entry.completed_at)}</span>
+                  <span class="history-time">{timeAgo(entry.completed_at * 1000, $locale)}</span>
                 </div>
                 <div class="history-item-meta">
                   {#if entry.success && entry.file_size_bytes}
                     <span class="history-meta-chip" dir="ltr">{formatBytes(entry.file_size_bytes)}</span>
                   {/if}
                   {#if !entry.success && entry.error}
-                    <span class="history-meta-chip history-meta-error">{entry.error}</span>
+                    <span class="history-meta-chip history-meta-error">{translateBackendError(entry.error, $t, $t)}</span>
                   {/if}
                 </div>
                 <div class="history-item-actions">
@@ -1357,16 +1356,18 @@
                 </svg>
               </button>
             {:else if item.status === "error"}
-              <button
-                class="action-icon-btn"
-                onclick={() => retryDownload(item.id)}
-                aria-label={$t('downloads.retry')}
-              >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="23 4 23 10 17 10" />
-                  <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
-                </svg>
-              </button>
+              {#if canRetryLocally(item.platform)}
+                <button
+                  class="action-icon-btn"
+                  onclick={() => retryDownload(item.id)}
+                  aria-label={$t('downloads.retry')}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 4 23 10 17 10" />
+                    <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
+                  </svg>
+                </button>
+              {/if}
               <button
                 class="action-icon-btn"
                 class:confirm-remove={pendingRemove === item.id}
@@ -1609,7 +1610,7 @@
         {/if}
 
         {#if item.status === "error" && item.error}
-          <RootCauseHint error={item.error} url={item.url} downloadId={item.id} onRetry={() => retryDownload(item.id)} />
+          <RootCauseHint error={item.error} url={item.url} downloadId={item.id} onRetry={canRetryLocally(item.platform) ? () => retryDownload(item.id) : undefined} />
         {/if}
 
         {#if item.status !== "queued" && item.status !== "complete"}

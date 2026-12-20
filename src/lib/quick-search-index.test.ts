@@ -88,6 +88,11 @@ function buildTestItems() {
 }
 
 describe("quick-search-index", () => {
+  it("matches Persian settings when entered with an Arabic keyboard", () => {
+    const item = { id: "settings", label: "تنظیمات", group: "ابزارها", action: vi.fn() };
+    expect(searchQuickItems([item], "تنظيمات")).toEqual([item]);
+  });
+
   it("returns 6 curated suggestions when query is empty", () => {
     const { items } = buildTestItems();
     const suggested = getSuggestedCommands(items);

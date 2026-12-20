@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
 
   let {
     isOpen = $bindable(false),
@@ -14,35 +14,51 @@
   } = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
-  let previousFocusEl = $state<HTMLElement | null>(null);
+  let previousFocusEl: HTMLElement | null = null;
   let closing = $state(false);
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelPendingClose() {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    closing = false;
+  }
+
+  function scheduleClose(notify: boolean) {
+    if (closeTimer !== null) return;
+    closing = true;
+    closeTimer = setTimeout(() => {
+      closeTimer = null;
+      closing = false;
+      dialogEl?.close();
+      if (notify) {
+        isOpen = false;
+        onClose?.();
+      }
+      if (previousFocusEl?.isConnected) previousFocusEl.focus();
+      previousFocusEl = null;
+    }, 150);
+  }
 
   $effect(() => {
     if (!dialogEl) return;
-    if (isOpen && !dialogEl.open) {
-      previousFocusEl = document.activeElement as HTMLElement;
-      dialogEl.showModal();
-    } else if (!isOpen && dialogEl.open && !closing) {
-      closing = true;
-      setTimeout(() => {
-        closing = false;
-        dialogEl?.close();
-        previousFocusEl?.focus();
-        previousFocusEl = null;
-      }, 150);
+    if (isOpen) {
+      cancelPendingClose();
+      if (!dialogEl.open) {
+        previousFocusEl = document.activeElement as HTMLElement;
+        dialogEl.showModal();
+      }
+    } else if (dialogEl.open) {
+      scheduleClose(false);
     }
   });
 
+  onDestroy(cancelPendingClose);
+
   function handleClose() {
-    closing = true;
-    setTimeout(() => {
-      closing = false;
-      dialogEl?.close();
-      isOpen = false;
-      onClose?.();
-      previousFocusEl?.focus();
-      previousFocusEl = null;
-    }, 150);
+    scheduleClose(true);
   }
 
   function handleBackdropClick(e: MouseEvent) {
@@ -141,6 +157,12 @@
     .dialog-container.closing,
     .dialog-container.closing::backdrop {
       animation: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .dialog-container {
+      border: 1px solid ButtonText;
     }
   }
 </style>

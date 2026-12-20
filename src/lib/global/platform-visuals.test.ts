@@ -11,6 +11,7 @@ import {
   platformLibraryUrl,
   platformName,
   platformVisual,
+  sessionPlatformId,
   summarizeCurriculum,
   type GdTreeNode,
 } from "./platform-visuals";
@@ -65,6 +66,27 @@ describe("platform-visuals", () => {
     expect(detectPlatformIdFromUrl("https://dashboard.tle-eliminators.com/")).toBe("tle-eliminators");
     expect(detectPlatformIdFromUrl("https://bunkr.si/a/abc123")).toBe("bunkr");
     expect(detectPlatformIdFromUrl("not a url")).toBeNull();
+  });
+
+  it.each([
+    ["https://i9educacao.edu.br/student-panel", "i9educacao", "i9 Educação"],
+    ["https://academy.thinkific.com/courses/1", "thinkific", "Thinkific"],
+    ["https://www.coursera.org/learn/example", "coursera", "Coursera"],
+    ["https://school.mykajabi.com/products/1", "kajabi", "Kajabi"],
+  ])("selects the pasted course's own session for %s", (url, id, name) => {
+    expect(detectPlatformIdFromUrl(url)).toBe(id);
+    expect(sessionPlatformId(url, "udemy", "hotmart")).toBe(id);
+    expect(platformName(id)).toBe(name);
+  });
+
+  it("never selects a previous site's session for an unrecognized URL", () => {
+    expect(sessionPlatformId("https://udemy.com.example.org/course/", "udemy", "hotmart")).toBe("");
+    expect(sessionPlatformId("https://example.org/lesson", "", null)).toBe("");
+    expect(sessionPlatformId("file://udemy.com/course", "", null)).toBe("");
+    expect(sessionPlatformId("", "hotmart", null)).toBe("hotmart");
+    expect(sessionPlatformId("", "hotmart", "udemy")).toBe("hotmart");
+    expect(sessionPlatformId("", "", "skool")).toBe("skool");
+    expect(sessionPlatformId("", "", null)).toBe("udemy");
   });
 
   it("identifies course platforms and library URLs", () => {

@@ -1,8 +1,11 @@
-import type { NavItem } from "$lib/nav-config";
+import { CORE_NAV_ITEMS, type NavItem } from "$lib/nav-config";
+import { SUPERPOWERS } from "./catalog";
 
 export const MAX_RAIL_PINS = 6;
 
 const SUPERPOWERS_ORDER = 30;
+const CORE_HREFS = new Set(CORE_NAV_ITEMS.map((item) => item.href));
+const CORE_POWER_IDS = new Set(SUPERPOWERS.filter((power) => CORE_HREFS.has(power.href)).map((power) => power.id));
 
 export interface Pinnable {
   id: string;
@@ -23,8 +26,12 @@ const RENAMED_IDS = new Map([
   ["github", "codehub"],
 ]);
 
+export function canPin(id: string): boolean {
+  return !CORE_POWER_IDS.has(id);
+}
+
 export function currentPins(pinned: string[]): string[] {
-  return pinned.map((id) => RENAMED_IDS.get(id) ?? id);
+  return [...new Set(pinned.map((id) => RENAMED_IDS.get(id) ?? id))].filter(canPin);
 }
 
 export function togglePin(pinned: string[], id: string): string[] {
@@ -32,16 +39,21 @@ export function togglePin(pinned: string[], id: string): string[] {
 }
 
 export function pinnedNavItems(catalog: Pinnable[], pinned: string[], enabled: Record<string, boolean>): NavItem[] {
-  return [...new Set(pinned)]
-    .map((id) => catalog.find((entry) => entry.id === id))
-    .filter((entry): entry is Pinnable => !!entry && enabled[entry.id] !== false)
-    .slice(0, MAX_RAIL_PINS)
-    .map((entry, index) => ({
+  const seen = new Set(CORE_HREFS);
+  const items: NavItem[] = [];
+  for (const id of pinned) {
+    const entry = catalog.find((power) => power.id === id);
+    if (!entry || enabled[id] === false || seen.has(entry.href)) continue;
+    seen.add(entry.href);
+    items.push({
       href: entry.href,
       ...(entry.titleKey ? { labelKey: entry.titleKey } : { label: entry.title }),
       icon: entry.icon,
-      group: "app" as const,
-      order: SUPERPOWERS_ORDER + (index + 1) / 10,
+      group: "app",
+      order: SUPERPOWERS_ORDER + (items.length + 1) / 10,
       pinned: true,
-    }));
+    });
+    if (items.length === MAX_RAIL_PINS) break;
+  }
+  return items;
 }

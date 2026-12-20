@@ -2,6 +2,10 @@ import { onFrameOrAfter } from "../frame-or-timeout";
 
 export type DownloadStatus = "queued" | "downloading" | "paused" | "complete" | "error" | "seeding";
 
+export function canRetryLocally(platform: string): boolean {
+  return platform !== "mcp_worker";
+}
+
 export type QueueKind =
   | "video"
   | "audio"

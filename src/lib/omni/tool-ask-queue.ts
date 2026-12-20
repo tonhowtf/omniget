@@ -43,11 +43,12 @@ const TOOL_NAME_MAX = 64;
 
 const ASK_QUEUE_MAX = 16;
 
-function cleanId(raw: unknown, max: number): string | null {
+function cleanId(raw: unknown, max: number, keepJoiners = false): string | null {
   if (typeof raw !== 'string') return null;
   const kept = [...raw.trim()]
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0;
+      if (keepJoiners && (code === 0x200c || code === 0x200d)) return true;
       if (code >= 0x200b && code <= 0x200f) return false;
       if (code >= 0x202a && code <= 0x202e) return false;
       if (code >= 0x2066 && code <= 0x2069) return false;
@@ -64,9 +65,9 @@ function sanitizeAsk(raw: unknown): PendingAsk | null {
   const o = raw as Record<string, unknown>;
   const requestId = cleanId(o.request_id ?? o.requestId, 128);
   const toolCallId = cleanId(o.tool_call_id ?? o.toolCallId, 128);
-  const tool = cleanId(o.tool, TOOL_NAME_MAX);
+  const tool = cleanId(o.tool, TOOL_NAME_MAX, true);
   if (!requestId || !toolCallId || !tool) return null;
-  const rawAgent = cleanId(o.agent, 64) ?? '';
+  const rawAgent = cleanId(o.agent, 64, true) ?? '';
   const labelled = rawAgent.startsWith('canvas:') ? /^(.+) \((.+)\)$/.exec(tool) : null;
   return {
     agent: labelled ? labelled[2] : rawAgent,

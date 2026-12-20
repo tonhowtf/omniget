@@ -6,6 +6,7 @@
     resumeToast,
     isNotificationCenterOpen,
     type ToastAction,
+    type ToastItem,
     type ToastType,
   } from "$lib/stores/toast-store.svelte";
   import { t } from "$lib/i18n";
@@ -25,16 +26,16 @@
   }
 </script>
 
-{#if toasts.length > 0 && !centerOpen}
-  <div class="toast-container" aria-live="polite" aria-atomic="false">
-    {#each toasts as toast (toast.id)}
+{#snippet messages(items: ToastItem[])}
+  {#if !centerOpen}
+    {#each items as toast (toast.id)}
       <div
         class="toast"
+        style:order={toast.id}
         data-type={toast.type}
         class:closing={toast.closing}
         class:paused={toast.paused}
-        role={toast.type === "error" ? "alert" : "status"}
-        aria-live={toast.type === "error" ? "assertive" : "polite"}
+        role="group"
         onmouseenter={() => pauseToast(toast.id)}
         onmouseleave={() => resumeToast(toast.id)}
         onfocusin={() => pauseToast(toast.id)}
@@ -109,8 +110,17 @@
         {/if}
       </div>
     {/each}
+  {/if}
+{/snippet}
+
+<div class="toast-container">
+  <div class="toast-live" aria-live="polite" aria-atomic="false">
+    {@render messages(toasts.filter((toast) => toast.type !== "error"))}
   </div>
-{/if}
+  <div class="toast-live" aria-live="assertive" aria-atomic="false">
+    {@render messages(toasts.filter((toast) => toast.type === "error"))}
+  </div>
+</div>
 
 <style>
   .toast-container {
@@ -123,6 +133,10 @@
     gap: var(--space-2);
     pointer-events: none;
     width: min(392px, calc(100vw - 24px));
+  }
+
+  .toast-live {
+    display: contents;
   }
 
   .toast {
@@ -403,5 +417,11 @@
   :global([data-reduce-motion="true"]) .toast,
   :global([data-reduce-motion="true"]) .toast-sticker {
     animation-duration: 0.01ms;
+  }
+
+  @media (forced-colors: active) {
+    .toast {
+      border: 1px solid ButtonText;
+    }
   }
 </style>

@@ -33,6 +33,15 @@ function item(id: number, statusType: string, error?: string) {
 }
 
 describe("download-store", () => {
+  it("keeps the MCP error for diagnostics but never offers the local retry command", () => {
+    const code = "WORKER_DEPENDENCY_FILES_UNAVAILABLE";
+    store.syncQueueState([{ ...item(1, "Error", code), platform: "mcp_worker" }, item(2, "Error", "HTTP 403")]);
+    const rows = [...store.getDownloads().values()];
+    expect(rows[0].error).toBe(code);
+    expect(store.canRetryLocally(rows[0].platform)).toBe(false);
+    expect(store.canRetryLocally(rows[1].platform)).toBe(true);
+  });
+
   it("keeps queued rows in the order reported after a keyboard move or drag", () => {
     store.syncQueueState([item(1, "Queued"), item(2, "Active"), item(3, "Queued")]);
     store.syncQueueState([item(3, "Queued"), item(2, "Active"), item(1, "Queued")]);

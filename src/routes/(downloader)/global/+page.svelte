@@ -30,12 +30,12 @@
     collectDownloadable,
     detectPlatformIdFromUrl,
     isCourseLibrary,
-    isKnownCoursePlatform,
     isLazyCourseCard,
     libraryEntries,
     platformLibraryUrl,
     platformName,
     platformVisual,
+    sessionPlatformId,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
 
@@ -125,13 +125,8 @@
   let marketKey = $state(0);
   let focusHelper = $derived(page.url.searchParams.get("helper") ?? "");
 
-  let detectedUrlPlatform = $derived(detectPlatformIdFromUrl(urlInput));
-  let activePlatformId = $derived(
-    detectedUrlPlatform ||
-    (focusHelper && isKnownCoursePlatform(focusHelper) ? focusHelper : null) ||
-    selectedPlatform ||
-    "udemy",
-  );
+  let activePlatformId = $derived(sessionPlatformId(urlInput, focusHelper, selectedPlatform));
+  let detectedUrlPlatform = $derived(urlInput.trim() && activePlatformId ? activePlatformId : null);
   let activePlatformLabel = $derived(connectorName(activePlatformId));
   let heroAccent = $derived(detectedUrlPlatform ? platformVisual(detectedUrlPlatform).color : "var(--accent)");
   let visibleSniffed = $derived(sniffTab ? sniffed.filter((s) => s.tab_id === sniffTab) : sniffed);
@@ -196,7 +191,8 @@
     sniffed = await invoke("gd_sniffed", { tabId: null });
   }
 
-  async function refreshSessionStatus(connectorId: string | null) {
+  async function refreshSessionStatus() {
+    const connectorId = activePlatformId;
     const id = ++sessionSerial;
     if (!connectorId) {
       sessionStatus = null;
@@ -204,15 +200,15 @@
     }
     try {
       const status = await invoke<SessionStatus>("gd_session_status", { connectorId });
-      if (id === sessionSerial) sessionStatus = status;
+      if (id === sessionSerial && connectorId === activePlatformId) sessionStatus = status;
     } catch {
       if (id === sessionSerial) sessionStatus = null;
     }
   }
 
   $effect(() => {
-    const platformId = activePlatformId;
-    if (platformId) void refreshSessionStatus(platformId);
+    sessionStatus = null;
+    void refreshSessionStatus();
   });
 
   async function run<T>(label: string, fn: () => Promise<T>, retry?: () => Promise<void>): Promise<T | undefined> {
@@ -388,7 +384,7 @@
       }
     }
     await refresh().catch(() => {});
-    void refreshSessionStatus(detectPlatformIdFromUrl(url) ?? activePlatformId);
+    void refreshSessionStatus();
     if (!r && errorRaw) {
       if (isCloudflareError(errorRaw)) {
         cloudflareOpen = true;
@@ -424,9 +420,11 @@
   }
 
   async function signInPlatform(id: string) {
+    const url = urlInput;
     selectedPlatform = id;
-    const lib = platformLibraryUrl(id);
-    const login = (lib ? await helperLoginUrl(lib) : null) ?? (id === "udemy" ? "https://www.udemy.com/join/passwordless-auth/" : lib);
+    const target = platformLibraryUrl(id) ?? (detectedUrlPlatform === id ? normalizeUrl(url) : null);
+    const login = (target ? await helperLoginUrl(target) : null) ?? (id === "udemy" ? "https://www.udemy.com/join/passwordless-auth/" : target);
+    if (id !== activePlatformId || url !== urlInput) return;
     if (login) {
       await openLogin(login);
     } else {
@@ -438,6 +436,7 @@
     if (syncingSession) return;
     syncingSession = true;
     const id = activePlatformId;
+    const url = urlInput;
     const domains = sessionStatus?.domain
       ? [sessionStatus.domain]
       : id === "udemy"
@@ -447,7 +446,9 @@
           : [];
     try {
       const count = domains.length ? await invoke<number>("gd_sync_cookies", { domains }).catch(() => 0) : 0;
-      await refreshSessionStatus(id);
+      if (id !== activePlatformId || url !== urlInput) return;
+      await refreshSessionStatus();
+      if (id !== activePlatformId || url !== urlInput) return;
       if (count > 0 && sessionStatus?.signed_in) {
         showToast("success", $t("global_dl.session_synced", { name: activePlatformLabel }) as string);
         if (urlInput.trim()) await find(true);
@@ -532,7 +533,8 @@
       await signInPlatform(activePlatformId);
       return;
     }
-    await openLogin((await helperLoginUrl(url)) ?? url);
+    const target = (await helperLoginUrl(url)) ?? url;
+    if (url === normalizeUrl(urlInput)) await openLogin(target);
   }
 
   async function openFromMarket(entry: MarketEntry) {
@@ -629,7 +631,7 @@
     imported = r;
     showToast("success", $t("global_dl.import_done", { from: r.from, profile: r.profile }) as string);
     await refresh().catch(() => {});
-    void refreshSessionStatus(activePlatformId);
+    void refreshSessionStatus();
   }
 
   async function openAdvancedUrl() {

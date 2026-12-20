@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { t } from "$lib/i18n";
+  import { workerErrorKind } from "$lib/home/friendly-error";
   import { showToast } from "$lib/stores/toast-store.svelte";
 
   type Props = { id: number; status?: string };
@@ -16,7 +17,7 @@
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   let lastLine = $state("");
-  let showLast = $derived(!expanded && !!lastLine && (status === "downloading" || status === "paused" || status === "error"));
+  let showLast = $derived(!expanded && !!lastLine && !workerErrorKind(lastLine) && (status === "downloading" || status === "paused" || status === "error"));
 
   function isNoise(line: string): boolean {
     const l = line.trim();

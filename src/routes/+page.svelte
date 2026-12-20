@@ -1500,8 +1500,9 @@
   function errorAction(kind: ErrorKind) {
     if (kind === "login" || kind === "age") goto("/settings?tab=cookies");
     else if (kind === "ffmpeg") goto("/settings");
+    else if (kind === "worker_files") goto("/settings?tab=advanced&section=dependencies");
     else if (kind === "unsupported") openSupportedSites();
-    else if (kind === "removed") { handleDismiss(); urlInput?.focus(); }
+    else if (kind === "removed" || kind === "worker_platform" || kind === "worker_missing") { handleDismiss(); urlInput?.focus(); }
   }
 
   function openInGlobalDownloader() {

@@ -1,4 +1,5 @@
 import { searchSettings, settingsEntryUrl } from "$lib/settings-search";
+import { normalizeSearchText } from "$lib/search-normalize";
 import { settingsHref } from "$lib/settings-navigation";
 import type { CuratedDesign } from "$lib/stores/settings-store.svelte";
 
@@ -123,7 +124,7 @@ const foldCache = new Map<string, string>();
 export function foldSearchText(value: string): string {
   const cached = foldCache.get(value);
   if (cached !== undefined) return cached;
-  const folded = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const folded = normalizeSearchText(value);
   if (foldCache.size > 4000) foldCache.clear();
   foldCache.set(value, folded);
   return folded;

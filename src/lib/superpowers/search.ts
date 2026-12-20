@@ -1,3 +1,5 @@
+import { normalizeSearchText } from "$lib/search-normalize";
+
 export interface Searchable {
   title: string;
   description: string;
@@ -16,10 +18,6 @@ interface FoldedEntry {
 
 const foldedCache = new WeakMap<Searchable, FoldedEntry>();
 
-function fold(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-}
-
 function getFolded(item: Searchable): FoldedEntry {
   const cached = foldedCache.get(item);
   if (
@@ -31,8 +29,8 @@ function getFolded(item: Searchable): FoldedEntry {
     return cached;
   }
   const entry: FoldedEntry = {
-    title: fold(item.title),
-    text: fold([item.title, item.keywords, item.description, item.category ?? "", ...(item.tags ?? [])].join(" ")),
+    title: normalizeSearchText(item.title),
+    text: normalizeSearchText([item.title, item.keywords, item.description, item.category ?? "", ...(item.tags ?? [])].join(" ")),
     rawTitle: item.title,
     rawDesc: item.description,
     rawKeywords: item.keywords,
@@ -48,7 +46,7 @@ function rank(title: string, phrase: string, words: string[]): number {
 }
 
 export function searchPowers<T extends Searchable>(items: T[], query: string): T[] {
-  const phrase = fold(query).trim();
+  const phrase = normalizeSearchText(query);
   if (!phrase) return items;
   const words = phrase.split(/\s+/);
   const hits: { item: T; score: number }[] = [];

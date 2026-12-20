@@ -603,3 +603,17 @@ video {
 :root.app-hidden *::after {
   animation-play-state: paused !important;
 }
+
+@media (forced-colors: active) {
+  input,
+  select,
+  textarea,
+  .card {
+    border: 1px solid ButtonText;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
