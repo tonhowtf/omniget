@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       platforms: ${{ steps.pick.outputs.platforms }}
+      mobile: ${{ steps.pick.outputs.mobile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +71,28 @@ jobs:
           fi
           echo "platforms=$pick" >> "$GITHUB_OUTPUT"
           echo "platforms: $pick"
+          if [ "$EVENT" = "workflow_dispatch" ] || [ "${known:-false}" = "false" ] || grep -Eq '^(mobile/|rust-toolchain.toml|\.github/workflows/ci\.yml)' <<< "${changed:-}"; then
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  mobile:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.plan.outputs.mobile == 'true'
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: needs.plan.outputs.mobile == 'true'
+        with:
+          workspaces: './mobile'
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test mobile libraries and remote pairing
+        if: needs.plan.outputs.mobile == 'true'
+        working-directory: mobile
+        run: cargo test --workspace --lib --locked --jobs 2
 
   rust:
     needs: plan
@@ -247,7 +270,7 @@ jobs:
           $RUN node scripts/smoke-test.mjs "$BIN" --portable
 
   ci-ok:
-    needs: [plan, rust, frontend, smoke]
+    needs: [plan, rust, frontend, smoke, mobile]
     if: always()
     runs-on: ubuntu-latest
     steps:

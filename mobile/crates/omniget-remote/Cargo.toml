@@ -32,7 +32,7 @@ tokio.workspace = true
 tracing.workspace = true
 sha2 = "0.10"
 hex = "0.4"
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.9"
 url = "2"
 # 6 位数配对：SPAKE2（RustCrypto，MIT OR Apache-2.0；依赖 curve25519-dalek，BSD-3-Clause），确认消息用 HMAC-SHA256（MIT OR Apache-2.0）
@@ -51,7 +51,7 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 # Bonjour 发现（Apache-2.0 OR MIT），只有手机端的 discover 特性用；电脑端的广播交给系统
 mdns-sd = { version = "0.22", optional = true }
 # 列出本机的局域网地址，写进二维码（MIT OR BSD-3-Clause）
-if-addrs = { version = "0.15", optional = true }
+if-addrs = { version = "0.16", optional = true }
 tokio-util = { version = "0.7", features = ["io"], optional = true }
 futures-util = { version = "0.3", optional = true }
 

@@ -24,9 +24,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Sync SvelteKit types
-        run: pnpm exec svelte-kit sync
-
       - name: Unused files and dependencies (knip)
         run: pnpm check:dead
 

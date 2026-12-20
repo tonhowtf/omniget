@@ -10,6 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+omniget-audio = { path = "../crates/omniget-audio" }
 omniget-core = { path = "../omniget-core", default-features = false }
 
 # Not a member of the app workspace: it builds only with `cargo fuzz`, on nightly.
