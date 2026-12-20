@@ -12,6 +12,16 @@
   let error = $state<DevtoolsError | null>(null);
   let remaining = $state<number | null>(null);
   let spent = $state(0);
+  let keyVersion = 0;
+
+  function keyChanged(saved: boolean) {
+    keyVersion++;
+    configured = saved;
+    remaining = null;
+    key = "";
+    editing = false;
+    error = null;
+  }
 
   async function load() {
     try {
@@ -24,16 +34,18 @@
 
   async function usage(refresh: boolean) {
     if (!configured) return;
+    const version = keyVersion;
     if (refresh) busy = true;
     try {
       const out = await api.tool<{ credits_remaining: number | null; credit_balance?: number; session_credits_used: number }>("research_usage", { refresh, limit: 1 });
+      if (version !== keyVersion) return;
       remaining = typeof out.credit_balance === "number" ? out.credit_balance : out.credits_remaining;
       spent = out.session_credits_used ?? 0;
       error = null;
     } catch (e) {
-      if (refresh) error = api.parseError(e);
+      if (refresh && version === keyVersion) error = api.parseError(e);
     } finally {
-      busy = false;
+      if (refresh && version === keyVersion) busy = false;
     }
   }
 
@@ -41,10 +53,7 @@
     if (!key.trim() || busy) return;
     busy = true;
     try {
-      configured = (await api.keySet(key)).configured;
-      key = "";
-      editing = false;
-      error = null;
+      keyChanged((await api.keySet(key)).configured);
     } catch (e) {
       error = api.parseError(e);
     } finally {
@@ -55,9 +64,7 @@
   async function remove() {
     busy = true;
     try {
-      configured = (await api.keyClear()).configured;
-      remaining = null;
-      error = null;
+      keyChanged((await api.keyClear()).configured);
     } catch (e) {
       error = api.parseError(e);
     } finally {
