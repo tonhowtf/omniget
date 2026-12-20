@@ -81,6 +81,7 @@ pub mod subtitle_translate;
 pub mod test_env;
 pub mod threads;
 pub mod thumbnail_cache;
+pub mod tls_config;
 pub mod tools;
 pub mod tube;
 pub mod url_template;

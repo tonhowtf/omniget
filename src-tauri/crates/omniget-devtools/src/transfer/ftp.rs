@@ -7,7 +7,7 @@ use std::time::Duration;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
+use rustls::{DigitallySignedStruct, SignatureScheme};
 use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, Mode};
@@ -178,7 +178,7 @@ impl Session {
                 .await
                 .map_err(|e| failed(e, what, connection))?;
         if connection.protocol == Protocol::Ftps {
-            let builder = ClientConfig::builder();
+            let builder = omniget_core::core::tls_config::client();
             let pinning = Arc::new(Pinning {
                 seen: Mutex::new(None),
                 provider: Arc::clone(builder.crypto_provider()),
@@ -501,7 +501,7 @@ mod tests {
     fn the_data_connection_must_present_the_certificate_of_the_control_connection() {
         let pinning = Pinning {
             seen: Mutex::new(None),
-            provider: Arc::clone(ClientConfig::builder().crypto_provider()),
+            provider: Arc::clone(omniget_core::core::tls_config::client().crypto_provider()),
         };
         let name = ServerName::try_from("console.local").unwrap();
         let check = |der: &'static [u8]| {

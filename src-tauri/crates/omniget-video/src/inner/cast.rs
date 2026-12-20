@@ -424,7 +424,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAny {
 }
 
 fn tls_config() -> Arc<rustls::ClientConfig> {
-    let builder = rustls::ClientConfig::builder();
+    let builder = omniget_core::core::tls_config::client();
     let provider = Arc::clone(builder.crypto_provider());
     let cfg = builder
         .dangerous()

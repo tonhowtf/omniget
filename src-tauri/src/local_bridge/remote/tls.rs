@@ -177,7 +177,7 @@ pub fn acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
     static ACC: OnceLock<Result<tokio_rustls::TlsAcceptor, String>> = OnceLock::new();
     ACC.get_or_init(|| {
         let id = identity()?;
-        let mut cfg = rustls::ServerConfig::builder()
+        let mut cfg = omniget_core::core::tls_config::server()
             .with_no_client_auth()
             .with_single_cert(
                 vec![rustls::pki_types::CertificateDer::from(id.cert_der.clone())],
@@ -262,7 +262,7 @@ impl rustls::client::danger::ServerCertVerifier for Pinned {
 
 pub fn pinned_client(pin: &str) -> rustls::ClientConfig {
     let pin = pin.trim_start_matches("sha256/").to_string();
-    let builder = rustls::ClientConfig::builder();
+    let builder = omniget_core::core::tls_config::client();
     let provider = Arc::clone(builder.crypto_provider());
     let mut cfg = builder
         .dangerous()
