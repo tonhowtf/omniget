@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod macho;
+
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -5,10 +8,9 @@ use std::{
 #[cfg(target_os = "macos")]
 use std::{
     collections::{BTreeSet, VecDeque},
+    sync::Arc,
     time::Duration,
 };
-#[cfg(target_os = "macos")]
-use tokio::io::AsyncReadExt;
 fn error(code: &str) -> String {
     code.to_owned()
 }
@@ -19,7 +21,7 @@ fn system(path: &Path) -> bool {
         || path.starts_with("/Library/Apple/System/Library")
 }
 #[cfg(target_os = "macos")]
-fn macho(path: &Path) -> Result<bool, String> {
+fn is_macho(path: &Path) -> Result<bool, String> {
     use std::io::Read;
     let mut file = std::fs::File::open(path).map_err(|_| error("ENGINE_FILE_UNAVAILABLE"))?;
     if !file
@@ -46,49 +48,16 @@ fn macho(path: &Path) -> Result<bool, String> {
     ))
 }
 #[cfg(target_os = "macos")]
-async fn metadata(path: &Path) -> Result<String, String> {
-    let mut child = tokio::process::Command::new("/usr/bin/otool")
-        .arg("-L")
-        .arg("-l")
-        .arg(path)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| error("ENGINE_METADATA_UNAVAILABLE"))?;
-    let mut output = Vec::new();
-    let result = tokio::time::timeout(Duration::from_secs(5), async {
-        child
-            .stdout
-            .take()
-            .ok_or_else(|| error("ENGINE_METADATA_UNAVAILABLE"))?
-            .take(262145)
-            .read_to_end(&mut output)
-            .await
-            .map_err(|_| error("ENGINE_METADATA_FAILED"))?;
-        if output.len() > 262144 {
-            return Err(error("ENGINE_METADATA_LIMIT"));
-        }
-        let status = child
-            .wait()
-            .await
-            .map_err(|_| error("ENGINE_METADATA_FAILED"))?;
-        if !status.success() {
-            return Err(error("ENGINE_METADATA_FAILED"));
-        }
-        String::from_utf8(output).map_err(|_| error("ENGINE_METADATA_INVALID"))
-    })
-    .await
-    .map_err(|_| error("ENGINE_METADATA_TIMEOUT"))
-    .and_then(|r| r);
-    if result.is_err() {
-        let _ = child.kill().await;
-        let _ = child.wait().await;
-    }
-    result
+async fn metadata(
+    path: &Path,
+    required: Option<object::macho::CpuType>,
+) -> Result<macho::Metadata, String> {
+    let path = path.to_owned();
+    let read = crate::core::blocking::spawn_blocking(move || macho::metadata(&path, required));
+    tokio::time::timeout(Duration::from_secs(5), read)
+        .await
+        .map_err(|_| error("ENGINE_METADATA_TIMEOUT"))?
+        .map_err(|_| error("ENGINE_METADATA_FAILED"))?
 }
 #[cfg(target_os = "macos")]
 fn expand(raw: &str, owner: &Path, executable: &Path) -> Option<PathBuf> {
@@ -108,32 +77,6 @@ fn expand(raw: &str, owner: &Path, executable: &Path) -> Option<PathBuf> {
     } else {
         None
     }
-}
-#[cfg(target_os = "macos")]
-fn rpaths(text: &str, owner: &Path, executable: &Path) -> Vec<PathBuf> {
-    let mut active = false;
-    let mut result = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line == "cmd LC_RPATH" {
-            active = true;
-            continue;
-        }
-        if active {
-            if let Some(path) = line
-                .strip_prefix("path ")
-                .and_then(|s| s.split_once(" (offset ").map(|(p, _)| p))
-            {
-                if let Some(path) = expand(path, owner, executable) {
-                    result.push(path)
-                }
-                active = false;
-            } else if line.starts_with("cmd ") {
-                active = false
-            }
-        }
-    }
-    result
 }
 #[cfg(unix)]
 fn fingerprint(path: &Path) -> Option<(u64, u64, u64, i64, i64, i64, i64)> {
@@ -199,12 +142,13 @@ async fn dependency_files_uncached(binaries: &[PathBuf]) -> Result<Vec<PathBuf>,
             return Err(error("ENGINE_DEPENDENCY_LIMIT"));
         }
         let mut all = BTreeSet::new();
-        let mut cache = BTreeMap::<PathBuf, String>::new();
+        let mut cache = BTreeMap::new();
         for binary in binaries {
             let binary = binary
                 .canonicalize()
                 .map_err(|_| error("ENGINE_FILE_UNAVAILABLE"))?;
-            let mut queue = VecDeque::from([(binary.clone(), Vec::<PathBuf>::new())]);
+            let mut queue = VecDeque::from([(binary.clone(), Arc::<[PathBuf]>::default())]);
+            let mut cpu: Option<object::macho::CpuType> = None;
             let mut visited = BTreeSet::new();
             while let Some((path, inherited)) = queue.pop_front() {
                 if system(&path) {
@@ -234,22 +178,24 @@ async fn dependency_files_uncached(binaries: &[PathBuf]) -> Result<Vec<PathBuf>,
                 if all.len() > 256 {
                     return Err(error("ENGINE_DEPENDENCY_LIMIT"));
                 }
-                if !macho(&path)? {
+                if !is_macho(&path)? {
                     continue;
                 }
-                let list = if let Some(text) = cache.get(&path) {
-                    text.clone()
-                } else {
-                    let text = metadata(&path).await?;
-                    cache.insert(path.clone(), text.clone());
-                    text
+                let list = match cache.entry((path.clone(), cpu.map(|c| c.0))) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert(metadata(&path, cpu).await?)
+                    }
                 };
-                let mut search = rpaths(&list, &path, &binary);
-                search.extend(inherited);
-                for line in list.lines() {
-                    let Some((raw, _)) = line.trim().split_once(" (compatibility version ") else {
-                        continue;
-                    };
+                cpu = Some(list.cpu);
+                let mut search: Vec<_> = list
+                    .rpaths
+                    .iter()
+                    .filter_map(|raw| expand(raw, &path, &binary))
+                    .collect();
+                search.extend_from_slice(&inherited);
+                let search: Arc<[PathBuf]> = search.into();
+                for raw in &list.dylibs {
                     let candidate = if let Some(tail) = raw.strip_prefix("@rpath/") {
                         search
                             .iter()
@@ -261,7 +207,7 @@ async fn dependency_files_uncached(binaries: &[PathBuf]) -> Result<Vec<PathBuf>,
                             .ok_or_else(|| error("ENGINE_DEPENDENCY_INVALID"))?
                     };
                     if !system(&candidate) {
-                        queue.push_back((candidate, search.clone()))
+                        queue.push_back((candidate, Arc::clone(&search)))
                     }
                 }
             }
