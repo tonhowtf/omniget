@@ -116,6 +116,12 @@ impl MachineDiagnosis {
 
 const CODE_RULES: &[(&str, &str, &str, &str)] = &[
     (
+        "WORKER_DEPENDENCY_FILES_UNAVAILABLE",
+        "engine",
+        "after_user_action",
+        "check_engine_version_and_evidence",
+    ),
+    (
         "BLOCKED_BY_PLATFORM",
         "connection",
         "after_cooldown",
@@ -167,17 +173,22 @@ const CODE_RULES: &[(&str, &str, &str, &str)] = &[
 
 pub fn diagnose_code(text: &str) -> Option<MachineDiagnosis> {
     for (code, phase, retryable, action) in CODE_RULES {
-        if text.contains(code) {
+        if text
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .any(|word| word == *code)
+        {
             return Some(MachineDiagnosis {
                 code,
                 confidence: "probable",
                 phase,
                 retryable,
                 next_action: action,
-                unknowns: if *code == "BLOCKED_BY_PLATFORM" {
-                    vec!["The platform did not say how long the block lasts"]
-                } else {
-                    vec![]
+                unknowns: match *code {
+                    "WORKER_DEPENDENCY_FILES_UNAVAILABLE" => vec![
+                        "The file check does not identify a missing tool or library. Verify executionIsolation.available in omniget_capabilities.",
+                    ],
+                    "BLOCKED_BY_PLATFORM" => vec!["The platform did not say how long the block lasts"],
+                    _ => vec![],
                 },
             });
         }
@@ -449,5 +460,29 @@ pub fn machine_diagnose(text: &str) -> MachineDiagnosis {
         retryable: "unknown",
         next_action: "inspect_more_evidence",
         unknowns: vec!["No specific evidence matched; inspect paginated logs"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_dependency_files_require_local_checks_without_retry() {
+        let code = "WORKER_DEPENDENCY_FILES_UNAVAILABLE";
+        assert!(diagnose_code(&format!("{code}_OTHER")).is_none());
+        assert!(diagnose_code(&format!("OTHER_{code}")).is_none());
+        for text in [
+            code,
+            "[omniget] download failed: WORKER_DEPENDENCY_FILES_UNAVAILABLE",
+        ] {
+            let diagnosis = machine_diagnose(text);
+            assert_eq!(diagnosis.code, code);
+            assert_eq!(diagnosis.phase, "engine");
+            assert_eq!(diagnosis.retryable, "after_user_action");
+            assert!(!diagnosis.is_retryable());
+            assert_eq!(diagnosis.next_action, "check_engine_version_and_evidence");
+            assert!(!diagnosis.unknowns.is_empty());
+        }
     }
 }

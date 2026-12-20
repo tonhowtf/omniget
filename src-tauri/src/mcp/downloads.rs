@@ -374,6 +374,7 @@ pub fn sanitize(value: Value) -> Value {
                         "authorization",
                         "cookie",
                         "set-cookie",
+                        "token",
                         "access_token",
                         "refresh_token",
                         "password",
@@ -1175,28 +1176,28 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 return reconcile_job(app, p, id, key, &a).await;
             }
             if matches!(name, "download_retry" | "download_resume") {
-                if let Some(receipt) = super::download_intents::replay_receipt(p, name, key, &a)? {
-                    return Ok(sanitize(receipt));
-                }
-                let intent = super::download_intents::prepare_retry(p, id, key, name, &a)?;
-                let restart = if name == "download_resume" {
-                    let snapshot = intent.clone();
-                    Some(
-                        tokio::task::spawn_blocking(move || {
-                            super::download_intents::discard_for_restart(&snapshot)
-                        })
-                        .await
-                        .map_err(|e| e.to_string())??,
-                    )
-                } else {
-                    None
-                };
-                let mut value = restore_intent(app, intent).await?;
-                if let Some((files, bytes)) = restart {
-                    value["resume"] = json!({"continuation":"restart","discardedFiles":files,"discardedBytes":bytes,"cooldownApplied":false});
-                }
-                policy::finish(p, name, key, &value)?;
-                return Ok(value);
+                let receipt = super::download_intents::replay_receipt(p, name, key, &a)?;
+                return replay_or_retry(receipt, super::worker::require_isolation, async {
+                    let intent = super::download_intents::prepare_retry(p, id, key, name, &a)?;
+                    let restart = if name == "download_resume" {
+                        let snapshot = intent.clone();
+                        Some(
+                            tokio::task::spawn_blocking(move || {
+                                super::download_intents::discard_for_restart(&snapshot)
+                            })
+                            .await
+                            .map_err(|e| e.to_string())??,
+                        )
+                    } else {
+                        None
+                    };
+                    let mut value = restore_intent(app, intent).await?;
+                    if let Some((files, bytes)) = restart {
+                        value["resume"] = json!({"continuation":"restart","discardedFiles":files,"discardedBytes":bytes,"cooldownApplied":false});
+                    }
+                    policy::finish(p, name, key, &value)?;
+                    Ok(value)
+                }).await;
             }
             let mut internal = a.clone();
             internal.as_object_mut().unwrap().remove("idempotencyKey");
@@ -1545,6 +1546,19 @@ fn next_actions(
     }
     out
 }
+
+async fn replay_or_retry(
+    receipt: Option<Value>,
+    check_isolation: impl FnOnce() -> Result<(), &'static str>,
+    attempt: impl std::future::Future<Output = Result<Value, String>>,
+) -> Result<Value, String> {
+    if let Some(receipt) = receipt {
+        return Ok(sanitize(receipt));
+    }
+    check_isolation()?;
+    attempt.await
+}
+
 async fn keyed<F>(p: &Principal, op: &str, key: &str, a: &Value, effect: F) -> Result<Value, String>
 where
     F: std::future::Future<Output = Result<Value, String>>,
@@ -1745,6 +1759,71 @@ mod tests {
             devtools_network(&principal(&["devtools_read", "local_network"])),
             NetworkAccess::LocalAllowed
         );
+    }
+
+    #[test]
+    fn worker_dependency_files_require_local_checks_without_retry() {
+        let error = "WORKER_DEPENDENCY_FILES_UNAVAILABLE";
+        let diagnosis = crate::core::root_cause::machine_diagnose(error);
+        let receipt = crate::mcp::download_intents::TerminalReceipt {
+            outcome: "failed".into(),
+            error: Some(error.into()),
+            file_path: None,
+            bytes: None,
+            ended_at: 1,
+            next_allowed_at: 0,
+            retryable: crate::core::queue::external_retryable(error),
+            files: Vec::new(),
+            reconciled: None,
+        };
+        let actions = next_actions(
+            42,
+            "terminal",
+            None,
+            Some(&receipt),
+            0,
+            diagnosis.next_action,
+        );
+        assert_eq!(
+            actions,
+            vec![json!({
+                "action": "local_user_action",
+                "code": "check_engine_version_and_evidence",
+                "requiresLocalUser": true
+            })]
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_retry_preserves_the_receipt_and_partial_files_when_isolation_is_unavailable() {
+        let mut attempts = 1;
+        let mut partials = vec!["video.part"];
+        let blocked = replay_or_retry(None, || Err("EXECUTION_ISOLATION_REQUIRED"), async {
+            attempts += 1;
+            partials.clear();
+            Ok(json!({"attempt": attempts}))
+        })
+        .await;
+        assert_eq!(blocked, Err("EXECUTION_ISOLATION_REQUIRED".into()));
+        assert_eq!(attempts, 1);
+        assert_eq!(partials, ["video.part"]);
+
+        let receipt = json!({"outcome": "paused", "attempt": 1, "token": "sensitive"});
+        let replay = replay_or_retry(Some(receipt), || panic!("replay needs no worker"), async {
+            panic!("replay must not start an attempt")
+        })
+        .await;
+        assert_eq!(
+            replay,
+            Ok(json!({"outcome": "paused", "attempt": 1, "token": "[REDACTED]"}))
+        );
+
+        let admitted = replay_or_retry(None, || Ok(()), async {
+            attempts += 1;
+            Ok(json!({"attempt": attempts}))
+        })
+        .await;
+        assert_eq!(admitted, Ok(json!({"attempt": 2})));
     }
 
     fn entry(catalog: &[Value], name: &str) -> Value {
