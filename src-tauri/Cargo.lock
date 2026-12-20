@@ -692,7 +692,7 @@ checksum = "144e573728da132683b9488acd528274c790e07fc06ff81ee29f9d8f8b1041e0"
 dependencies = [
  "blowfish",
  "pbkdf2 0.13.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1294,9 +1294,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -2401,7 +2401,7 @@ dependencies = [
  "ed25519",
  "rand_core 0.10.0",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "subtle",
  "zeroize",
@@ -3724,7 +3724,7 @@ dependencies = [
  "idna",
  "ipnet",
  "jni 0.22.4",
- "rand 0.10.4",
+ "rand 0.10.5",
  "thiserror 2.0.21",
  "tinyvec",
  "tokio",
@@ -3744,7 +3744,7 @@ dependencies = [
  "jni 0.22.4",
  "once_cell",
  "prefix-trie",
- "rand 0.10.4",
+ "rand 0.10.5",
  "ring",
  "thiserror 2.0.21",
  "tinyvec",
@@ -3769,10 +3769,10 @@ dependencies = [
  "ndk-context",
  "once_cell",
  "parking_lot 0.12.5",
- "rand 0.10.4",
+ "rand 0.10.5",
  "resolv-conf",
  "smallvec",
- "system-configuration",
+ "system-configuration 0.7.0",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3975,9 +3975,9 @@ dependencies = [
 
 [[package]]
 name = "hyper-util"
-version = "0.1.21"
+version = "0.1.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff"
+checksum = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3992,7 +3992,8 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "socket2",
- "system-configuration",
+ "sync_wrapper",
+ "system-configuration 0.8.0",
  "tokio",
  "tower-service",
  "tracing",
@@ -5961,7 +5962,7 @@ checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
 dependencies = [
  "num-integer",
  "num-traits",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_core 0.10.0",
 ]
 
@@ -6471,14 +6472,14 @@ dependencies = [
  "once_cell",
  "portable-pty",
  "qrcode",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
  "rusqlite",
  "sanitize-filename",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "socket2",
  "spake2",
  "sysinfo",
@@ -6526,7 +6527,7 @@ dependencies = [
  "base64 0.23.1",
  "omniget-core",
  "omniget-workspace-hack",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -6559,7 +6560,7 @@ dependencies = [
  "sanitize-filename",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -6588,7 +6589,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "shell-words",
  "tempfile",
  "tokio",
@@ -6620,11 +6621,11 @@ dependencies = [
  "omniget-core",
  "omniget-telegram",
  "omniget-workspace-hack",
- "rand 0.10.4",
+ "rand 0.10.5",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sysinfo",
  "tauri-winres",
  "tokio",
@@ -6677,7 +6678,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "skrifa",
  "tempfile",
  "thiserror 1.0.69",
@@ -6728,11 +6729,11 @@ dependencies = [
  "once_cell",
  "ort",
  "qrcode",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
  "ring",
- "roxmltree 0.21.2",
+ "roxmltree 0.21.3",
  "rquickjs",
  "rusqlite",
  "rustls",
@@ -6742,7 +6743,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "spake2",
  "suppaftp",
  "sysinfo",
@@ -6824,7 +6825,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "suppaftp",
  "sysinfo",
  "tempfile",
@@ -6856,13 +6857,13 @@ dependencies = [
  "omniget-core",
  "omniget-workspace-hack",
  "qrcode",
- "rand 0.10.4",
+ "rand 0.10.5",
  "reqwest 0.12.28",
  "rsa",
  "sanitize-filename",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tauri",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -6881,7 +6882,7 @@ dependencies = [
  "omniget-core",
  "omniget-workspace-hack",
  "once_cell",
- "rand 0.10.4",
+ "rand 0.10.5",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -6912,12 +6913,12 @@ dependencies = [
  "omniget-core",
  "omniget-workspace-hack",
  "once_cell",
- "rand 0.10.4",
+ "rand 0.10.5",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tauri",
  "tokio",
  "tokio-util",
@@ -6963,14 +6964,14 @@ dependencies = [
  "omniget-convert",
  "omniget-core",
  "omniget-workspace-hack",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
  "rusqlite",
  "sanitize-filename",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tauri",
  "tauri-plugin-notification",
  "tokio",
@@ -7016,14 +7017,14 @@ dependencies = [
  "omniget-app-hooks",
  "omniget-core",
  "omniget-workspace-hack",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
- "roxmltree 0.21.2",
+ "roxmltree 0.21.3",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tauri",
  "tauri-plugin-notification",
  "tempfile",
@@ -7062,14 +7063,14 @@ dependencies = [
  "omniget-workspace-hack",
  "os_info",
  "qrcode",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
  "rusqlite",
  "sanitize-filename",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sys-locale",
  "tempfile",
  "tokio",
@@ -7101,7 +7102,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "socket2",
  "tauri",
  "tokio",
@@ -7130,15 +7131,15 @@ dependencies = [
  "omniget-workspace-hack",
  "once_cell",
  "plist",
- "rand 0.10.4",
+ "rand 0.10.5",
  "regex",
  "reqwest 0.12.28",
- "roxmltree 0.21.2",
+ "roxmltree 0.21.3",
  "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sysinfo",
  "tempfile",
  "uuid 1.29.3",
@@ -7209,7 +7210,7 @@ dependencies = [
  "ed25519-dalek",
  "futures",
  "hex 0.4.3",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "tokio",
@@ -7383,7 +7384,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -7397,7 +7398,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -7411,7 +7412,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -7426,8 +7427,8 @@ dependencies = [
  "delegate",
  "futures",
  "log",
- "rand 0.10.4",
- "sha2 0.11.1",
+ "rand 0.10.5",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "windows 0.62.2",
@@ -7573,7 +7574,7 @@ version = "0.18.1"
 dependencies = [
  "aes 0.9.4",
  "md-5",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "stringprep",
  "thiserror 2.0.21",
 ]
@@ -7843,7 +7844,7 @@ dependencies = [
  "pbkdf2 0.13.0",
  "rand_core 0.10.0",
  "scrypt",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "spki",
 ]
 
@@ -8206,7 +8207,7 @@ dependencies = [
  "bytes",
  "getrandom 0.4.3",
  "lru-slab",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_pcg",
  "ring",
  "rustc-hash",
@@ -8300,9 +8301,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -8439,9 +8440,9 @@ dependencies = [
 
 [[package]]
 name = "rcgen"
-version = "0.14.11"
+version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb"
+checksum = "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e"
 dependencies = [
  "pem",
  "ring",
@@ -8749,9 +8750,9 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "roxmltree"
-version = "0.21.2"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
 ]
@@ -8800,7 +8801,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "spki",
  "zeroize",
@@ -8875,7 +8876,7 @@ dependencies = [
  "pkcs5",
  "pkcs8",
  "polyval",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_core 0.10.0",
  "ring",
  "rsa",
@@ -8885,7 +8886,7 @@ dependencies = [
  "scrypt",
  "sec1",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sha3",
  "signature",
  "spki",
@@ -9033,9 +9034,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "log",
  "once_cell",
@@ -9245,7 +9246,7 @@ dependencies = [
  "cfg-if",
  "pbkdf2 0.13.0",
  "salsa20",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -9651,9 +9652,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -9891,33 +9892,11 @@ dependencies = [
 
 [[package]]
 name = "socket2"
-version = "0.6.5"
+version = "0.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "softbuffer"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
-dependencies = [
- "bytemuck",
- "js-sys",
- "ndk",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-quartz-core",
- "raw-window-handle",
- "redox_syscall 0.5.18",
- "tracing",
- "wasm-bindgen",
- "web-sys",
  "windows-sys 0.61.2",
 ]
 
@@ -9957,7 +9936,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hkdf 0.13.0",
  "rand_core 0.10.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -10059,7 +10038,7 @@ dependencies = [
  "rsa",
  "sec1",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "ssh-cipher",
  "ssh-encoding",
@@ -10297,6 +10276,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "system-configuration"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "501336eb7ba9e417300a6a0fa985721065467aa83a6dcf0422a8e43e4c0328fa"
+dependencies = [
+ "bitflags 2.13.2",
+ "core-foundation 0.10.1",
+ "system-configuration-sys",
+]
+
+[[package]]
 name = "system-configuration-sys"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10421,9 +10411,9 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tauri"
-version = "2.13.0"
+version = "2.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad570590a6620bd7a767910958cdc581308bef2ccae4a2b794f0347aa5169b75"
+checksum = "f32140a0823ba467697848cbe41f0b5dd1f90daf82bcef4ac35f37c59ad220cf"
 dependencies = [
  "anyhow",
  "bytes",
@@ -10473,9 +10463,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-build"
-version = "2.8.0"
+version = "2.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97cc0781e9d66f684d7150507d5423fc05322312ddfd12f24c30e833cf183153"
+checksum = "a797d51e2e7e59c3679aa4b32019ce5c6c21769eaf05846364d41024c76ab9c1"
 dependencies = [
  "anyhow",
  "cargo_toml",
@@ -10493,9 +10483,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-codegen"
-version = "2.8.0"
+version = "2.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96c0e6d4ad77790f6da7ac445f1a8908211785e5324bb6a9662582f3ac127231"
+checksum = "9c8908ff0e39e23bcec88b9a4690378b1065b33e087d2fbf1d36c2401afab899"
 dependencies = [
  "base64 0.23.1",
  "brotli 9.1.3",
@@ -10507,7 +10497,7 @@ dependencies = [
  "quote",
  "semver",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "syn 2.0.117",
  "tauri-utils",
  "thiserror 2.0.21",
@@ -10517,9 +10507,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-macros"
-version = "2.8.0"
+version = "2.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "564854181dbca954a49e852140be2d810c4fc3e882538e8f530bb197bd69cfec"
+checksum = "87e5d52e34fceb07fedb6588d448922ac8111027bb505da6af848956e15e1872"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -10660,7 +10650,7 @@ checksum = "14a226bfb8189ec4ab2c1936e66330ad06c44d9f6c54a674338208491dee177f"
 dependencies = [
  "log",
  "notify-rust",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "serde_repr",
@@ -10757,9 +10747,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-runtime"
-version = "2.13.0"
+version = "2.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33ebc9c0fc7a10f26169edd4adcc8798030cd025b2621791fe7f7e0330105c68"
+checksum = "3b97aa45bcc3530bd699cd8d329fa113fdfb98d24742cf035a54da269d7423e3"
 dependencies = [
  "cookie",
  "dpi",
@@ -10782,9 +10772,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-runtime-wry"
-version = "2.13.0"
+version = "2.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34a8d0c102664aaec2d2bfc4e8c4375e253a4192f574bb4352517c152643c6a8"
+checksum = "cb55eb3c9eb37c2da7a83e79444c96776cada9fb05e2bd800a17b65f11daf118"
 dependencies = [
  "gtk",
  "http",
@@ -10794,7 +10784,6 @@ dependencies = [
  "objc2-app-kit",
  "percent-encoding",
  "raw-window-handle",
- "softbuffer",
  "tao",
  "tauri-runtime",
  "tauri-utils",
@@ -10807,9 +10796,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-utils"
-version = "2.11.0"
+version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b3bb2217a2c5632f25a375c305f5a1f9b3beaa7b0614a21e79f297b6b3cbc92"
+checksum = "08abe4436b8c4f1e616aa25f54e226bb51342fe490472cdf65465c814ab62015"
 dependencies = [
  "anyhow",
  "brotli 9.1.3",
@@ -11042,9 +11031,9 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -11166,7 +11155,7 @@ dependencies = [
  "futures-sink",
  "http",
  "httparse",
- "rand 0.10.4",
+ "rand 0.10.5",
  "ring",
  "rustls-pki-types",
  "simdutf8",
@@ -11408,9 +11397,9 @@ dependencies = [
 
 [[package]]
 name = "trash"
-version = "5.4.0"
+version = "5.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7363f9516b65bd2e855f4e6c3338b1a98efc2773c25349c958908897e1170ded"
+checksum = "29864d81a3067d5e29eafc266c59115762e23bc535dc9146179e8fa15072c07f"
 dependencies = [
  "jiff 1.1.1",
  "libc",
@@ -11422,7 +11411,6 @@ dependencies = [
  "scopeguard",
  "urlencoding",
  "windows 0.62.2",
- "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -11491,7 +11479,7 @@ dependencies = [
  "httparse",
  "log",
  "native-tls",
- "rand 0.10.4",
+ "rand 0.10.5",
  "sha1 0.11.0",
  "thiserror 2.0.21",
 ]
@@ -11533,25 +11521,25 @@ dependencies = [
 
 [[package]]
 name = "unftp-core"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a884aa38af3fe0b85fa742c17b9d9649e7794ce323518ad9ce0d4b2ac50b0e83"
+checksum = "13c0cf49adfa8a2c15b1efa2adbdc99daaf2bd70a21791817822955fe5f37539"
 dependencies = [
  "async-trait",
- "chrono",
  "derive_more",
  "libc",
  "md-5",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "x509-parser",
 ]
 
 [[package]]
 name = "unftp-sbe-fs"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c44eff857619ab1fcbce7f249a823e1cdf20c0ecb76a760e62179c714741b500"
+checksum = "d0493ebfc715776c0548ee3037e313ee00c0e2d4f4a421784f44a8727f898103"
 dependencies = [
  "async-trait",
  "cap-std",
@@ -11606,9 +11594,9 @@ checksum = "aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf"
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-vo"
@@ -11736,7 +11724,7 @@ dependencies = [
  "kurbo",
  "log",
  "pico-args",
- "roxmltree 0.21.2",
+ "roxmltree 0.21.3",
  "simplecss",
  "siphasher",
  "skrifa",
@@ -11892,12 +11880,12 @@ dependencies = [
  "itoa",
  "log",
  "portable-atomic",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde-big-array",
  "serde_json",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "smoothutf8",
  "subtle",
@@ -11925,7 +11913,7 @@ dependencies = [
  "serde",
  "serde-big-array",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "thiserror 2.0.21",
  "wacore-binary",
@@ -11984,9 +11972,9 @@ dependencies = [
  "itoa",
  "log",
  "portable-atomic",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "thiserror 2.0.21",
  "wacore-binary",
@@ -12004,8 +11992,8 @@ dependencies = [
  "bytes",
  "hkdf 0.13.0",
  "log",
- "rand 0.10.4",
- "sha2 0.11.1",
+ "rand 0.10.5",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "wacore-binary",
  "wacore-libsignal",
@@ -12044,7 +12032,7 @@ dependencies = [
  "prettyplease 0.3.0",
  "quote",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "syn 3.0.10",
 ]
 
@@ -12384,12 +12372,12 @@ dependencies = [
  "itoa",
  "log",
  "portable-atomic",
- "rand 0.10.4",
+ "rand 0.10.5",
  "scopeguard",
  "send_wrapper",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "thiserror 2.0.21",
  "tokio",
@@ -12418,7 +12406,7 @@ dependencies = [
  "log",
  "scheduled-thread-pool",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "wacore",
@@ -13140,7 +13128,7 @@ dependencies = [
  "objc2-web-kit",
  "percent-encoding",
  "raw-window-handle",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "soup3",
  "tao-macros",
  "thiserror 2.0.21",

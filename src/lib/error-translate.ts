@@ -1,3 +1,5 @@
+import { workerErrorKind } from "./home/friendly-error";
+
 const BACKEND_ERROR_MAP: Record<string, string> = {
   "rune pages are full": "league.runes_full",
   "Video requires login. Use browser cookies or try another URL.":
@@ -91,6 +93,9 @@ export function translateBackendError(
 
   const key = BACKEND_ERROR_MAP[stripped];
   if (key) return t(key);
+
+  const worker = workerErrorKind(stripped);
+  if (worker) return `${t(`omnibox.err.${worker}.title`)} ${t(`omnibox.err.${worker}.body`)}`;
 
   const lower = stripped.toLowerCase();
   if (lower.includes("could not copy") && lower.includes("cookie")) return t("errors.cookie_database");

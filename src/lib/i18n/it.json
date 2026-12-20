@@ -3119,6 +3119,21 @@
         "body": "OmniGet ha bisogno di FFmpeg per unire video e audio.",
         "action": "Installa FFmpeg"
       },
+      "worker_files": {
+        "title": "OmniGet non ha potuto verificare i file per il download isolato tramite MCP.",
+        "body": "Incolla il link nella Home per scaricare direttamente. Per usare MCP, controlla il motore di download nelle Impostazioni e gli strumenti da riga di comando di Apple.",
+        "action": "Controlla il motore di download"
+      },
+      "worker_platform": {
+        "title": "I download isolati tramite MCP richiedono macOS.",
+        "body": "Incolla il link nella Home per scaricare direttamente con OmniGet.",
+        "action": "Vai alla Home"
+      },
+      "worker_missing": {
+        "title": "OmniGet non trova il componente per il download isolato tramite MCP.",
+        "body": "Incolla il link nella Home per scaricare direttamente con OmniGet. Reinstalla OmniGet per ripristinare il componente.",
+        "action": "Vai alla Home"
+      },
       "generic": {
         "title": "Impossibile scaricarlo.",
         "body": "Riprova. Se continua a non funzionare, copia i dettagli e segnalalo.",

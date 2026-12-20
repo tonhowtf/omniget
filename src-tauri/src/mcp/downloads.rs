@@ -20,10 +20,38 @@ pub fn catalog(p: &Principal) -> Vec<Value> {
             || (tool.name == "download_archive" && p.scopes.iter().any(|s| s == "enqueue"))
             || tool.name == "research_meta_ads"
             || super::global_dl::writes(tool.name);
-        let open_world = matches!(tool.name, "download_enqueue" | "downloads_batch_enqueue" | "download_retry" | "download_resume" | "download_archive" | "media_inspect" | "media_collection_list" | "dev_http" | "dev_scrape" | "dev_crawl" | "dev_proxy" | "transfer_list" | "transfer_get" | "transfer_put" | "transfer_manage") || super::global_dl::open_world(tool.name) || crate::commands::social::tools::owns(tool.name) || (crate::commands::research::mcp::TOOLS.contains(&tool.name) && tool.name != "research_endpoints");
+        let open_world = matches!(tool.name, "download_enqueue" | "downloads_batch_enqueue" | "download_retry" | "download_resume" | "download_archive" | "media_inspect" | "media_collection_list" | "dev_http" | "dev_scrape" | "dev_crawl" | "dev_proxy" | "transfer_list" | "transfer_get" | "transfer_put" | "transfer_manage" | "omniget_invoke")
+            || super::global_dl::open_world(tool.name)
+            || crate::commands::social::tools::owns(tool.name)
+            || super::phonechat::owns(tool.name)
+            || tool.name.starts_with("tg_")
+            || tool.name.starts_with("catalog_")
+            || tool.name.starts_with("remote_")
+            || tool.name.starts_with("visit_")
+            || (crate::commands::research::mcp::TOOLS.contains(&tool.name) && tool.name != "research_endpoints");
         let mut value = serde_json::to_value(&tool).expect("static tool schema serializes");
-        let destructive = writes && (matches!(tool.name, "download_cancel" | "download_pause" | "missions_cancel" | "missions_pause" | "wmb_execute" | "job_cancel" | "tg_delete_messages" | "x_delete_post" | "dev_ports" | "transfer_manage" | "peer_manage" | "peer_exec" | "peer_desktop") || super::canvas::is_destructive(tool.name));
-        let idempotent = !matches!(tool.name,"transfer_get"|"transfer_put"|"transfer_manage"|"dev_pack"|"dev_http"|"dev_crawl"|"dev_proxy"|"omniget_app_capture"|"omniget_app_export"|"gd_download"|"gd_act"|"gd_cdp") && !(writes && (super::canvas::owns(tool.name) || super::peer::TOOLS.contains(&tool.name)));
+        let destructive = writes
+            && (matches!(
+                tool.name,
+                "download_cancel"
+                    | "download_pause"
+                    | "missions_cancel"
+                    | "missions_pause"
+                    | "wmb_execute"
+                    | "job_cancel"
+                    | "tg_delete_messages"
+                    | "x_delete_post"
+                    | "dev_ports"
+                    | "transfer_manage"
+                    | "peer_manage"
+                    | "peer_exec"
+                    | "peer_desktop"
+                    | "omniget_invoke"
+                    | "catalog_install"
+                    | "gd_cdp"
+                    | "gd_page_eval"
+            ) || super::canvas::is_destructive(tool.name));
+        let idempotent = !writes;
         value["annotations"] = json!({"readOnlyHint":!writes,"destructiveHint":destructive,"idempotentHint":idempotent,"openWorldHint":open_world});
         value
     }).collect()
@@ -93,8 +121,8 @@ fn base_catalog() -> &'static BaseCatalog {
     CACHE.get_or_init(|| {
         let mut list = super::tools();
         for (name, description, props, required) in [
-            ("omniget_commands","List everything the app can do: without arguments, the areas (music, video, tube, read, guildchat, phonechat, pdf, settings...); with area or query, the commands and the arguments omniget_invoke takes.",json!({"area":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"},"cursor":{"type":"integer"}}),json!([])),
-            ("omniget_invoke","Call any OmniGet command by name, exactly as the app's own interface does. Find it and its arguments with omniget_commands. The app must be open.",json!({"command":{"type":"string"},"args":{"type":"object"},"timeoutSeconds":{"type":"integer"},"windowId":{"type":"string"}}),json!(["command"])),
+            ("omniget_commands","List the app commands omniget_invoke can call: without arguments, the areas (music, video, tube, read, guildchat, phonechat, pdf, settings...); with area or query, the commands and the arguments omniget_invoke takes.",json!({"area":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"},"cursor":{"type":"integer"}}),json!([])),
+            ("omniget_invoke","Run a command listed by omniget_commands while the app is open. Omit output folders and paths so OmniGet uses the destination chosen in the app.",json!({"command":{"type":"string"},"args":{"type":"object"},"timeoutSeconds":{"type":"integer"},"windowId":{"type":"string"}}),json!(["command"])),
             ("omniget_capabilities","Capabilities actually implemented by this server.",json!({}),json!([])),
             ("destinations_list","The output directory already selected locally in OmniGet.",json!({}),json!([])),
             ("download_retry","Retry a transient failure at most twice using the existing engine options. strategyId=reconcile settles a job interrupted by an app crash without downloading: it confirms completion from the job folder or marks the attempt interrupted and retryable.",json!({"download_id":{"type":"integer","minimum":1},"strategyId":{"type":"string","enum":["retry_transient","reconcile"]},"idempotencyKey":{"type":"string","minLength":1,"maxLength":100}}),json!(["download_id","strategyId","idempotencyKey"])),
@@ -281,6 +309,8 @@ fn validate(p: &Principal, name: &str, a: &Value) -> Result<(), String> {
             .ok_or_else(|| format!("UNKNOWN_ARGUMENT: {key}"))?;
         let valid = match rule["type"].as_str() {
             Some("integer") => value.is_u64(),
+            Some("number") => value.is_number(),
+            Some("object") => value.is_object(),
             Some("string") => value.is_string(),
             Some("boolean") => value.is_boolean(),
             Some("array") => value.is_array(),
@@ -290,16 +320,20 @@ fn validate(p: &Principal, name: &str, a: &Value) -> Result<(), String> {
             return Err(format!("INVALID_ARGUMENT: {key}"));
         }
         if let Some(items) = value.as_array() {
+            let min_items = rule["minItems"].as_u64().unwrap_or(1) as usize;
+            let max_len = rule["items"]["maxLength"].as_u64().unwrap_or(4096) as usize;
             let max_items = rule["maxItems"].as_u64().unwrap_or(20) as usize;
             let item_type = rule["items"]["type"].as_str().unwrap_or("string");
             let bad_item = match item_type {
                 "integer" => items.iter().any(|v| !v.is_u64()),
+                "number" => items.iter().any(|v| !v.is_number()),
+                "boolean" => items.iter().any(|v| !v.is_boolean()),
                 "object" => items.iter().any(|v| !v.is_object()),
                 _ => items
                     .iter()
-                    .any(|v| v.as_str().is_none_or(|s| s.len() > 4096)),
+                    .any(|v| v.as_str().is_none_or(|s| s.len() > max_len)),
             };
-            if items.is_empty() || items.len() > max_items || bad_item {
+            if items.len() < min_items || items.len() > max_items || bad_item {
                 return Err(format!("INVALID_ARGUMENT: {key}"));
             }
         }
@@ -499,6 +533,9 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
         "downloads_batch_enqueue" => {
             let key = a["idempotencyKey"].as_str().unwrap();
             let urls = resolve_batch_urls(&a)?;
+            if !policy::receipt_exists(p, name, key)? {
+                super::worker::require_isolation()?;
+            }
             if let Some(receipt) = policy::reserve(p, name, key, &a)? {
                 return Ok(receipt);
             }
@@ -898,7 +935,13 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if let Some(url) = crate::commands::transfer::mcp::url_of(&a) {
                 check_network(p, &url).await?;
             }
-            crate::commands::transfer::mcp::call(n, &a, transfer_write(p)).await?
+            crate::commands::transfer::mcp::call(
+                n,
+                &a,
+                transfer_write(p),
+                devtools_network(p) == NetworkAccess::PublicOnly,
+            )
+            .await?
         }
         n if crate::commands::research::mcp::TOOLS.contains(&n) => {
             if let Some(url) = crate::commands::research::mcp::url_of(n, &a) {
@@ -1313,6 +1356,7 @@ async fn enqueue_durable(
             return policy::reserve(p, "download_enqueue", key, a)?.ok_or("OUTCOME_UNKNOWN".into());
         }
         let url = checked_url(a)?;
+        super::worker::require_isolation()?;
         check_network(p, &url).await?;
         let snapshot = super::queue_snapshot_raw(app).await;
         if snapshot.iter().any(|i| i.url == url && live(&i.status)) {
@@ -2147,5 +2191,41 @@ mod tests {
         let expanded =
             resolve_batch_urls(&json!({"urlPattern": "https://example.com/f-[1-2].zip"})).unwrap();
         assert_eq!(expanded.len(), 2);
+    }
+    #[test]
+    fn write_and_external_tools_report_honest_mcp_annotations_and_schema_array_bounds() {
+        let all = principal(policy::SCOPES);
+        let cat = catalog(&all);
+        for name in [
+            "wa_send",
+            "tg_send_message",
+            "tg_send_files",
+            "tg_forward",
+            "tg_delete_messages",
+            "omniget_invoke",
+        ] {
+            let t = entry(&cat, name);
+            assert_eq!(
+                t["annotations"]["idempotentHint"], false,
+                "{name} must not advertise idempotentHint=true"
+            );
+            assert_eq!(
+                t["annotations"]["openWorldHint"], true,
+                "{name} must advertise openWorldHint=true"
+            );
+        }
+        let inv = entry(&cat, "omniget_invoke");
+        assert_eq!(inv["annotations"]["destructiveHint"], true);
+
+        let dev_writer = principal(&["devtools_read", "devtools_write"]);
+        let many_ids: Vec<String> = (0..25).map(|i| format!("id-{i}")).collect();
+        assert_eq!(
+            validate(
+                &dev_writer,
+                "dev_proxy",
+                &json!({"op": "remove", "ids": many_ids})
+            ),
+            Ok(())
+        );
     }
 }

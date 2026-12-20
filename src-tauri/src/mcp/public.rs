@@ -69,9 +69,17 @@ impl Preset {
             .collect()
     }
 
+    fn scopes_for(self, remote: bool) -> Vec<String> {
+        let mut scopes = self.scopes();
+        if remote {
+            scopes.retain(|s| !matches!(s.as_str(), "approvals_respond" | "app_invoke"));
+        }
+        scopes
+    }
+
     fn describe(self) -> &'static str {
         match self {
-            Self::All => "everything OmniGet can do through MCP (apps, files, terminal, phone chats, Telegram, downloads)",
+            Self::All => "all tools enabled for this connection, including access to apps, files, terminals, phone chats, Telegram and downloads",
             Self::Messages => "Phone chats and Telegram only: read chats, follow them live, send and schedule messages",
             Self::Read => "read only: it can look at chats, downloads and app state, but cannot send or change anything",
         }
@@ -110,7 +118,7 @@ pub fn create(
     let name = name.trim();
     let name = if name.is_empty() { "AI" } else { name };
     let name: String = name.chars().take(60).collect();
-    let grant = policy::create(name.clone(), preset.scopes())?;
+    let grant = policy::create(name.clone(), preset.scopes_for(remote))?;
     let now = chrono::Utc::now().timestamp();
     let expires_at = if remote {
         let days = days.unwrap_or(7).clamp(1, 90) as i64;
@@ -242,7 +250,9 @@ pub fn authenticate(token: &str, now: i64) -> Option<Principal> {
         return None;
     }
     let enabled = super::access::get().scopes();
-    principal.scopes.retain(|s| enabled.contains(s));
+    principal.scopes.retain(|s| {
+        enabled.contains(s) && !matches!(s.as_str(), "approvals_respond" | "app_invoke")
+    });
     Some(principal)
 }
 
@@ -521,5 +531,13 @@ mod tests {
         }
         assert!(too_many_failures(base + 1));
         assert!(!too_many_failures(base + 61));
+    }
+
+    #[test]
+    fn remote_preset_all_excludes_approvals_respond_and_app_invoke() {
+        let remote_all = Preset::All.scopes_for(true);
+        assert!(!remote_all.iter().any(|s| s == "approvals_respond"));
+        assert!(!remote_all.iter().any(|s| s == "app_invoke"));
+        assert_eq!(Preset::All.scopes_for(false).len(), SCOPES.len());
     }
 }

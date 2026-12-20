@@ -1142,7 +1142,7 @@ pub async fn retry_download_with_command(
     if argv.is_empty() {
         return Err("Command is empty".to_string());
     }
-    omniget_core::core::ytdlp::validate_custom_flags(&argv)?;
+    let argv = omniget_core::core::ytdlp::retry_args(argv)?;
     let state_to_emit = {
         let mut q = state.download_queue.lock().await;
         if let Err(e) = q.retry_with_command(download_id, argv) {

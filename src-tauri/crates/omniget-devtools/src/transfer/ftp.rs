@@ -7,7 +7,7 @@ use std::time::Duration;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
+use rustls::{DigitallySignedStruct, SignatureScheme};
 use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, Mode};
@@ -172,17 +172,13 @@ impl Session {
 
     async fn connect(connection: &Connection) -> Result<AsyncRustlsFtpStream, TransferError> {
         let what = "connecting";
-        let address = tokio::net::lookup_host((connection.host.as_str(), connection.port))
-            .await
-            .map_err(|e| connection.unreachable(e))?
-            .next()
-            .ok_or_else(|| connection.unreachable("the name has no address"))?;
+        let address = connection.addresses().await?[0];
         let mut stream =
             AsyncRustlsFtpStream::connect_timeout(address, Duration::from_secs(CONNECT_SECONDS))
                 .await
                 .map_err(|e| failed(e, what, connection))?;
         if connection.protocol == Protocol::Ftps {
-            let builder = ClientConfig::builder();
+            let builder = omniget_core::core::tls_config::client();
             let pinning = Arc::new(Pinning {
                 seen: Mutex::new(None),
                 provider: Arc::clone(builder.crypto_provider()),
@@ -413,6 +409,7 @@ mod tests {
             user: String::new(),
             auth: Auth::Anonymous,
             saved,
+            public_only: false,
             known_hosts: "/nonexistent/known_hosts".into(),
         }
     }
@@ -504,7 +501,7 @@ mod tests {
     fn the_data_connection_must_present_the_certificate_of_the_control_connection() {
         let pinning = Pinning {
             seen: Mutex::new(None),
-            provider: Arc::clone(ClientConfig::builder().crypto_provider()),
+            provider: Arc::clone(omniget_core::core::tls_config::client().crypto_provider()),
         };
         let name = ServerName::try_from("console.local").unwrap();
         let check = |der: &'static [u8]| {

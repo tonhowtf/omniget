@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { goto } from "$app/navigation";
 import { get } from "svelte/store";
 import { t } from "$lib/i18n";
+import { workerErrorKind } from "$lib/home/friendly-error";
 import {
+  canRetryLocally,
   syncQueueState,
   upsertGenericProgress,
 } from "./download-store.svelte";
@@ -138,22 +140,26 @@ export async function initDownloadListener(): Promise<() => void> {
           addLog("error", "download", `Download error: ${item.title}`, errMsg ?? undefined);
           const tr = get(t);
           const itemId = item.id;
-          showToast("error", item.title || item.url, {
-            title: tr("toast.download_error_title") as string,
+          const worker = workerErrorKind(errMsg ?? "");
+          const actions: ToastAction[] = [];
+          if (canRetryLocally(item.platform)) {
+            actions.push({
+              label: tr("downloads.retry"),
+              primary: true,
+              onClick: async () => {
+                await invoke("retry_download", { downloadId: itemId });
+              },
+            });
+          }
+          actions.push({
+            label: tr("global_dl.see_in_downloads"),
+            primary: actions.length === 0,
+            onClick: () => { void goto("/downloads"); },
+          });
+          showToast("error", worker ? tr(`omnibox.err.${worker}.body`) : item.title || item.url, {
+            title: worker ? tr(`omnibox.err.${worker}.title`) : tr("toast.download_error_title"),
             thumbnail: item.thumbnail_url,
-            actions: [
-              {
-                label: tr("downloads.retry") as string,
-                primary: true,
-                onClick: async () => {
-                  await invoke("retry_download", { downloadId: itemId });
-                },
-              },
-              {
-                label: tr("global_dl.see_in_downloads") as string,
-                onClick: () => { void goto("/downloads"); },
-              },
-            ],
+            actions,
           });
         } else if (item.status.type === "Complete") {
           loggedQueueTerminal.add(item.id);

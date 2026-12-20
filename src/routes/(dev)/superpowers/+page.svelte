@@ -3,7 +3,7 @@
   import { t } from "$lib/i18n";
   import { getSettings, updateSettings } from "$lib/stores/settings-store.svelte";
   import { CATEGORIES, SUPERPOWERS, TAGS, type Superpower, type SuperpowerCategory } from "$lib/superpowers/catalog";
-  import { MAX_RAIL_PINS, currentPins, togglePin } from "$lib/superpowers/pins";
+  import { MAX_RAIL_PINS, canPin, currentPins, togglePin } from "$lib/superpowers/pins";
   import { searchPowers } from "$lib/superpowers/search";
   import { powerPatch } from "#components/settings/integrations/superpowers.ts";
   import NavIcon from "#components/shell/NavIcon.svelte";
@@ -108,19 +108,21 @@
         </p>
       {/if}
     </div>
-    <button
-      type="button"
-      class="power-pin"
-      class:on={isPinned}
-      aria-pressed={isPinned}
-      aria-label={$t(isPinned ? "superpowers.unpin" : "superpowers.pin", { name: power.title }) as string}
-      title={$t(isPinned ? "superpowers.unpin" : "superpowers.pin", { name: power.title }) as string}
-      onclick={() => pin(power)}
-    >
-      <svg viewBox="0 0 20 20" width="16" height="16" fill={isPinned ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
-        <path d="M10 2.6l2.25 4.7 5.15.68-3.76 3.58.94 5.1L10 14.2l-4.58 2.46.94-5.1L2.6 7.98l5.15-.68z" />
-      </svg>
-    </button>
+    {#if canPin(power.id)}
+      <button
+        type="button"
+        class="power-pin"
+        class:on={isPinned}
+        aria-pressed={isPinned}
+        aria-label={$t(isPinned ? "superpowers.unpin" : "superpowers.pin", { name: power.title }) as string}
+        title={$t(isPinned ? "superpowers.unpin" : "superpowers.pin", { name: power.title }) as string}
+        onclick={() => pin(power)}
+      >
+        <svg viewBox="0 0 20 20" width="16" height="16" fill={isPinned ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 2.6l2.25 4.7 5.15.68-3.76 3.58.94 5.1L10 14.2l-4.58 2.46.94-5.1L2.6 7.98l5.15-.68z" />
+        </svg>
+      </button>
+    {/if}
   </article>
 {/snippet}
 

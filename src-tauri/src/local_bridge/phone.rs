@@ -592,7 +592,7 @@ impl PhoneHub {
 }
 
 fn acceptor_for(identity: &TlsIdentity) -> Result<tokio_rustls::TlsAcceptor, String> {
-    let mut cfg = rustls::ServerConfig::builder()
+    let mut cfg = omniget_core::core::tls_config::server()
         .with_no_client_auth()
         .with_single_cert(
             vec![rustls::pki_types::CertificateDer::from(
@@ -1947,7 +1947,7 @@ mod tests {
     }
 
     fn client_tls(fingerprint: &str) -> rustls::ClientConfig {
-        let builder = rustls::ClientConfig::builder();
+        let builder = omniget_core::core::tls_config::client();
         let provider = Arc::clone(builder.crypto_provider());
         let mut cfg = builder
             .dangerous()

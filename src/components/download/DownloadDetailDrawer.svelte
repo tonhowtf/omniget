@@ -4,6 +4,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
+  import { platformDisplayName } from "$lib/platform-display-names";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import {
     formatBytes,
@@ -221,7 +222,7 @@
       <header class="drawer-head">
         <div class="drawer-head-text">
           <h3>{item.name}</h3>
-          <span class="drawer-sub">{item.platform} · {$t(`downloads.status.${item.status}`)}</span>
+          <span class="drawer-sub">{platformDisplayName(item.platform)} · {$t(`downloads.status.${item.status}`)}</span>
         </div>
         <button type="button" class="icon-close" aria-label={$t("common.close") as string} onclick={onClose}>×</button>
       </header>
@@ -307,7 +308,7 @@
           </section>
         {/if}
 
-        {#if item.status === "downloading" || item.status === "paused" || item.status === "error" || item.status === "queued"}
+        {#if item.platform !== "mcp_worker" && (item.status === "downloading" || item.status === "paused" || item.status === "error" || item.status === "queued")}
           <section class="drawer-section">
             <h4>{$t("downloads.detail.edit_title")}</h4>
             <p class="drawer-hint">{$t("downloads.detail.edit_hint")}</p>

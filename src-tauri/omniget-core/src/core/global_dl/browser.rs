@@ -1659,12 +1659,24 @@ pub(crate) fn select_effective_cookies(
     map.into_iter().collect()
 }
 
+fn fetch_target(url: &url::Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || crate::core::redirect::is_private_host(url)
+    {
+        return Err("only public HTTP and HTTPS addresses are allowed".into());
+    }
+    Ok(())
+}
+
 pub async fn fetch(
     url: &str,
     method: &str,
     headers: &serde_json::Map<String, Value>,
     body: Option<&str>,
 ) -> Result<Value, String> {
+    fetch_target(&url::Url::parse(url).map_err(|e| e.to_string())?)?;
     let b = current();
     if let Some(tab) = b.as_ref().and_then(|b| b.tab_for_origin(url)) {
         let init = json!({
@@ -1672,6 +1684,7 @@ pub async fn fetch(
             "headers": headers,
             "body": body,
             "credentials": "include",
+            "redirect": "error",
         });
         let expr = format!(
             "(async()=>{{const i={init};if(i.body===null)delete i.body;const r=await fetch({url},i);\
@@ -1688,6 +1701,10 @@ pub async fn fetch(
     let host = super::host_of(url).ok_or("bad url")?;
     let mut builder = reqwest::Client::builder()
         .use_rustls_tls()
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(std::sync::Arc::new(
+            crate::core::http_client::PublicResolver,
+        ))
         .timeout(Duration::from_secs(90));
     let mut cookie = String::new();
     if let Some(b) = &b {
@@ -1708,19 +1725,30 @@ pub async fn fetch(
     }
     let client = builder.build().map_err(|e| e.to_string())?;
     let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
-    let mut req = client.request(m, url);
+    let mut req_headers = reqwest::header::HeaderMap::new();
     for (k, v) in headers {
         if let Some(v) = v.as_str() {
-            req = req.header(k.as_str(), v);
+            let name =
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).map_err(|e| e.to_string())?;
+            let value = reqwest::header::HeaderValue::from_str(v).map_err(|e| e.to_string())?;
+            req_headers.append(name, value);
         }
     }
-    if !cookie.is_empty() && !headers.keys().any(|k| k.eq_ignore_ascii_case("cookie")) {
-        req = req.header("Cookie", cookie);
+    if !cookie.is_empty() && !req_headers.contains_key(reqwest::header::COOKIE) {
+        let cookie = reqwest::header::HeaderValue::from_str(&cookie).map_err(|e| e.to_string())?;
+        req_headers.insert(reqwest::header::COOKIE, cookie);
     }
-    if let Some(body) = body {
-        req = req.body(body.to_string());
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let mut resp = crate::core::redirect::send_confined(
+        &client,
+        m,
+        url,
+        req_headers,
+        body.map(|s| s.as_bytes().to_vec()),
+        10,
+        fetch_target,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let final_url = resp.url().to_string();
     let hdrs: serde_json::Map<String, Value> = resp
@@ -1733,7 +1761,19 @@ pub async fn fetch(
             )
         })
         .collect();
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    const MAX_RESPONSE: usize = 32 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| e.without_url().to_string())?
+    {
+        if chunk.len() > MAX_RESPONSE - bytes.len() {
+            return Err("response exceeds 32 MiB".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8_lossy(&bytes);
     Ok(json!({ "status": status, "url": final_url, "headers": hdrs, "body": text }))
 }
 
@@ -1861,6 +1901,19 @@ async fn inspect_playlist(item: sniffer::Sniffed) {
 mod busy_tests {
     use super::{busy_error, select_effective_cookies, BROWSER_BUSY};
     use serde_json::json;
+
+    #[test]
+    fn browser_fetch_checks_local_hosts_before_choosing_a_transport() {
+        for url in [
+            "file:///invalid",
+            "http://localhost.:3000",
+            "http://[::1]/",
+            "https://name:password@example.org/",
+        ] {
+            assert!(super::fetch_target(&url::Url::parse(url).unwrap()).is_err());
+        }
+        assert!(super::fetch_target(&url::Url::parse("https://example.org").unwrap()).is_ok());
+    }
 
     #[test]
     fn stopping_the_browser_asks_first_while_a_job_runs() {

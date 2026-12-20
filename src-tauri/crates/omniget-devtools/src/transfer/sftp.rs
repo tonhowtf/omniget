@@ -108,21 +108,21 @@ impl Session {
             keepalive_interval: Some(Duration::from_secs(IDLE_SECONDS / 2)),
             ..client::Config::default()
         });
+        let addresses = connection.addresses().await?;
         let refusal = Arc::new(Mutex::new(None));
         let handler = Handler {
             connection: connection.clone(),
             refusal: refusal.clone(),
         };
-        let mut handle =
-            client::connect(config, (connection.host.as_str(), connection.port), handler)
-                .await
-                .map_err(|e| {
-                    refusal
-                        .lock()
-                        .ok()
-                        .and_then(|mut slot| slot.take())
-                        .unwrap_or_else(|| connection.unreachable(e))
-                })?;
+        let mut handle = client::connect(config, &addresses[..], handler)
+            .await
+            .map_err(|e| {
+                refusal
+                    .lock()
+                    .ok()
+                    .and_then(|mut slot| slot.take())
+                    .unwrap_or_else(|| connection.unreachable(e))
+            })?;
         let unreachable = |e: russh::Error| connection.unreachable(e);
         let accepted = match &connection.auth {
             Auth::Password(password) => handle

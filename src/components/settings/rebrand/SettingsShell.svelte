@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { t } from "$lib/i18n";
 
   let {
     nav,
@@ -15,7 +16,7 @@
 </script>
 
 <div class="settings-shell">
-  <aside class="settings-shell-nav">
+  <aside class="settings-shell-nav" aria-label={$t("nav.settings") as string}>
     {@render nav()}
   </aside>
   <div class="settings-shell-main" id="settings-main" aria-busy={busy}>

@@ -273,7 +273,7 @@ pub async fn spawn(app: AppHandle) {
     let lib_token = state.token.clone();
     let router = Router::new()
         .route("/v1/health", get(health))
-        .route("/v1/pair", get(pair))
+        .route("/v1/pair", post(pair))
         .route(
             "/v1/pair/request",
             post(pair_request).layer(DefaultBodyLimit::max(PAIR_REQUEST_BODY_LIMIT)),
@@ -327,7 +327,6 @@ pub async fn spawn(app: AppHandle) {
         ))
         .merge(crate::local_bridge_tools::router(
             state.app.clone(),
-            state.token.clone(),
             crate::local_bridge_jobs::JobsBridgeState::from_bridge(&state).guard(),
         ))
         .merge(crate::local_bridge_wmb::router(
@@ -503,7 +502,21 @@ async fn health() -> Json<HealthResponse> {
 pub const PAIR_WINDOW_SECS: i64 = 120;
 const PAIR_REQUEST_COOLDOWN_SECS: i64 = 15;
 
-static PAIR_OPEN_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
+/// `origin` is the extension whose request the person approved. It is `None` when the window was
+/// opened from Settings: only the known extension ID uses that one, and any other has to ask.
+#[derive(Debug, Clone, PartialEq)]
+struct PairWindow {
+    until_ms: i64,
+    origin: Option<String>,
+}
+
+impl PairWindow {
+    fn admits(&self, origin: &str, now: i64) -> bool {
+        self.until_ms > now && self.origin.as_deref().unwrap_or(KEYED_EXTENSION_ORIGIN) == origin
+    }
+}
+
+static PAIR_WINDOW: std::sync::Mutex<Option<PairWindow>> = std::sync::Mutex::new(None);
 static PAIR_REQUEST_LAST_MS: AtomicI64 = AtomicI64::new(0);
 
 fn now_ms() -> i64 {
@@ -514,13 +527,24 @@ fn now_ms() -> i64 {
 }
 
 pub fn open_pairing_window() -> i64 {
-    PAIR_OPEN_UNTIL_MS.store(now_ms() + PAIR_WINDOW_SECS * 1000, Ordering::SeqCst);
+    open_pairing_window_for(None)
+}
+
+fn open_pairing_window_for(origin: Option<String>) -> i64 {
+    *PAIR_WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(PairWindow {
+        until_ms: now_ms() + PAIR_WINDOW_SECS * 1000,
+        origin,
+    });
     PAIR_WINDOW_SECS
 }
 
-fn remaining_pair_window_secs(now: i64) -> Option<i64> {
-    let until = PAIR_OPEN_UNTIL_MS.load(Ordering::SeqCst);
-    (until > now).then(|| ((until - now) + 999) / 1000)
+fn remaining_pair_window_secs(origin: &str, now: i64) -> Option<i64> {
+    PAIR_WINDOW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|w| w.admits(origin, now))
+        .map(|w| ((w.until_ms - now) + 999) / 1000)
 }
 
 const PAIR_REQUEST_BODY_LIMIT: usize = 1024;
@@ -551,17 +575,17 @@ async fn pair_request(
     headers: HeaderMap,
     body: Result<Json<PairRequestBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    if !pair_request_allowed(&headers) {
-        tracing::warn!("[bridge] pair/request rejected (bad Host or non-extension Origin)");
+    let Some(origin) = pair_origin(&headers) else {
+        tracing::warn!("[bridge] pair/request rejected (bad Host or no extension Origin)");
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "ok": false, "code": "FORBIDDEN" })),
         )
             .into_response();
-    }
+    };
 
     let now = now_ms();
-    if let Some(remaining) = remaining_pair_window_secs(now) {
+    if let Some(remaining) = remaining_pair_window_secs(&origin, now) {
         return (
             StatusCode::OK,
             Json(serde_json::json!({
@@ -611,7 +635,10 @@ async fn pair_request(
     crate::tray::show_window(&state.app);
 
     let app_for_dialog = state.app.clone();
-    let prompt = format!("Allow the {browser_label} OmniGet extension to connect to this app?");
+    let prompt = format!(
+        "An extension in {browser_label} wants to connect to OmniGet.\n\nExtension ID: {}\n\nAllow it only if you just asked to connect from the OmniGet extension. Your browser shows the ID of each extension on its extensions page.",
+        origin.rsplit('/').next().unwrap_or(&origin)
+    );
     {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
         app_for_dialog
@@ -625,7 +652,7 @@ async fn pair_request(
             ))
             .show(move |allowed| {
                 if allowed {
-                    open_pairing_window();
+                    open_pairing_window_for(Some(origin));
                     let _ = app_for_dialog.emit("bridge-pair-approved", serde_json::json!({}));
                 }
             });
@@ -1251,16 +1278,18 @@ async fn course_open(
     }
 }
 
-fn claim_pairing_window_at(window: &AtomicI64, now: i64) -> bool {
-    window
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |until| {
-            (until > now).then_some(0)
-        })
-        .is_ok()
-}
-
-fn claim_pairing_window() -> bool {
-    claim_pairing_window_at(&PAIR_OPEN_UNTIL_MS, now_ms())
+/// Takes the window once. Another extension leaves it open for the one the person approved.
+fn claim_pairing_window_at(
+    window: &std::sync::Mutex<Option<PairWindow>>,
+    origin: &str,
+    now: i64,
+) -> bool {
+    let mut window = window.lock().unwrap_or_else(|e| e.into_inner());
+    let open = window.as_ref().is_some_and(|w| w.admits(origin, now));
+    if open {
+        *window = None;
+    }
+    open
 }
 
 #[derive(Debug, Serialize)]
@@ -1283,25 +1312,31 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
         })
 }
 
-// WHY: Pairing hands out the bridge token, so only native clients (no Origin) or browser extensions over a loopback Host may call it.
-fn pair_request_allowed(headers: &HeaderMap) -> bool {
+/// Derived by the browser from the "key" in browser-extension/chrome/manifest.json. The release
+/// package has no key, so those installs get an ID of their own.
+const KEYED_EXTENSION_ORIGIN: &str = "chrome-extension://dkjelkhaaakffpghdfalobccaaipajip";
+
+// WHY: Pairing hands out the bridge token. A missing Origin is refused because saved pages served
+// by this bridge, no-cors pages and other extensions all omit it on GET. The extension ID differs
+// between installs, so the approval binds the window to the origin that asked.
+fn pair_origin(headers: &HeaderMap) -> Option<String> {
     let host = headers
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    let valid_host = is_loopback_host(host);
-    let valid_origin = match headers.get("origin") {
-        None => true,
-        Some(v) => v.to_str().is_ok_and(|o| {
-            o.starts_with("chrome-extension://") || o.starts_with("moz-extension://")
-        }),
-    };
-    valid_host && valid_origin
+    let origin = headers.get("origin")?.to_str().ok()?;
+    let chromium = origin
+        .strip_prefix("chrome-extension://")
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| matches!(b, b'a'..=b'p')));
+    let firefox = origin
+        .strip_prefix("moz-extension://")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+    (is_loopback_host(host) && (chromium || firefox)).then(|| origin.to_string())
 }
 
 async fn pair(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if !pair_request_allowed(&headers) {
-        tracing::warn!("[bridge] pairing request rejected (bad Host or non-extension Origin)");
+    let Some(origin) = pair_origin(&headers) else {
+        tracing::warn!("[bridge] pairing request rejected (bad Host or no extension Origin)");
         return (
             StatusCode::FORBIDDEN,
             Json(PairResponse {
@@ -1310,8 +1345,8 @@ async fn pair(State(state): State<BridgeState>, headers: HeaderMap) -> Response 
             }),
         )
             .into_response();
-    }
-    if !claim_pairing_window() {
+    };
+    if !claim_pairing_window_at(&PAIR_WINDOW, &origin, now_ms()) {
         return (
             StatusCode::FORBIDDEN,
             Json(PairResponse {
@@ -1974,39 +2009,94 @@ mod tests {
         assert!(!bearer_matches(&HeaderMap::new(), Some("new"), "old"));
     }
 
+    const FIREFOX: &str = "moz-extension://3f1c2a9e-5b7d-4c11-9a0e-6f2d8b7c4e10";
+
     #[test]
-    fn pair_origin_validation() {
-        assert!(pair_request_allowed(&headers("127.0.0.1:47720", None)));
-        assert!(pair_request_allowed(&headers(
-            "127.0.0.1:47720",
-            Some("chrome-extension://abcdef")
-        )));
-        assert!(pair_request_allowed(&headers(
-            "localhost:47721",
-            Some("moz-extension://1234-5678")
-        )));
-        assert!(!pair_request_allowed(&headers(
-            "127.0.0.1:47720",
-            Some("https://evil.example")
-        )));
-        assert!(!pair_request_allowed(&headers(
-            "127.0.0.1:47720",
-            Some("null")
-        )));
-        assert!(!pair_request_allowed(&headers("evil.example:47720", None)));
-        assert!(!pair_request_allowed(&headers(
-            "evil.example:47720",
-            Some("chrome-extension://abcdef")
-        )));
+    fn pairing_needs_an_extension_origin() {
+        for (host, origin) in [
+            ("127.0.0.1:47720", KEYED_EXTENSION_ORIGIN),
+            ("localhost:47721", FIREFOX),
+        ] {
+            assert_eq!(
+                pair_origin(&headers(host, Some(origin))).as_deref(),
+                Some(origin)
+            );
+        }
+        for (host, origin) in [
+            ("127.0.0.1:47720", None),
+            ("127.0.0.1:47720", Some("chrome-extension://abcdef")),
+            (
+                "127.0.0.1:47720",
+                Some("chrome-extension://dkjelkhaaakffpghdfalobccaaipajip.evil.example"),
+            ),
+            ("127.0.0.1:47720", Some("moz-extension://evil.example")),
+            ("127.0.0.1:47720", Some("http://127.0.0.1:47720")),
+            ("127.0.0.1:47720", Some("https://evil.example")),
+            ("127.0.0.1:47720", Some("null")),
+            ("evil.example:47720", None),
+            ("evil.example:47720", Some(KEYED_EXTENSION_ORIGIN)),
+        ] {
+            assert_eq!(
+                pair_origin(&headers(host, origin)),
+                None,
+                "{host} {origin:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_pinned_chrome_id_matches_the_manifest_key() {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../browser-extension/chrome/manifest.json"
+        ))
+        .unwrap();
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(manifest["key"].as_str().unwrap())
+            .unwrap();
+        let id: String = hex::encode(sha2::Sha256::digest(key))[..32]
+            .chars()
+            .map(|c| (b'a' + c.to_digit(16).unwrap() as u8) as char)
+            .collect();
+        assert_eq!(KEYED_EXTENSION_ORIGIN, format!("chrome-extension://{id}"));
+    }
+
+    fn window(until_ms: i64, origin: Option<&str>) -> std::sync::Mutex<Option<PairWindow>> {
+        std::sync::Mutex::new(Some(PairWindow {
+            until_ms,
+            origin: origin.map(str::to_string),
+        }))
+    }
+
+    #[test]
+    fn another_extension_cannot_take_or_close_an_approved_window() {
+        let w = window(2_000, Some(FIREFOX));
+        let other = "moz-extension://00000000-0000-4000-8000-000000000000";
+        assert!(!claim_pairing_window_at(&w, other, 1_000));
+        assert!(claim_pairing_window_at(&w, FIREFOX, 1_000));
+        assert!(!claim_pairing_window_at(&w, FIREFOX, 1_000));
+    }
+
+    #[test]
+    fn a_window_opened_from_settings_admits_only_the_known_id() {
+        let unknown = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let w = window(2_000, None);
+        assert!(!claim_pairing_window_at(&w, unknown, 1_000));
+        assert!(!claim_pairing_window_at(&w, FIREFOX, 1_000));
+        assert!(claim_pairing_window_at(&w, KEYED_EXTENSION_ORIGIN, 1_000));
     }
 
     #[test]
     fn pairing_window_claim_is_atomic_and_single_use() {
         let now = 1_000_000i64;
-        let expired = AtomicI64::new(now);
-        assert!(!claim_pairing_window_at(&expired, now));
+        assert!(!claim_pairing_window_at(
+            &window(now, Some(FIREFOX)),
+            FIREFOX,
+            now
+        ));
 
-        let window = Arc::new(AtomicI64::new(now + 60_000));
+        let window = Arc::new(window(now + 60_000, Some(FIREFOX)));
         let barrier = Arc::new(std::sync::Barrier::new(16));
         let handles: Vec<_> = (0..16)
             .map(|_| {
@@ -2014,7 +2104,7 @@ mod tests {
                 let b = Arc::clone(&barrier);
                 std::thread::spawn(move || {
                     b.wait();
-                    claim_pairing_window_at(&w, now)
+                    claim_pairing_window_at(&w, FIREFOX, now)
                 })
             })
             .collect();
@@ -2024,7 +2114,7 @@ mod tests {
             .filter(|&ok| ok)
             .count();
         assert_eq!(winners, 1);
-        assert_eq!(window.load(Ordering::SeqCst), 0);
+        assert_eq!(*window.lock().unwrap(), None);
     }
 
     #[test]

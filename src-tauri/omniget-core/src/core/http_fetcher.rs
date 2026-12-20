@@ -572,7 +572,35 @@ impl WorkerWriter {
     }
 }
 
+pub(crate) type RedirectGuard = Arc<dyn Fn(&url::Url) -> Result<(), String> + Send + Sync>;
+
+async fn send_request(
+    req: reqwest::RequestBuilder,
+    guard: Option<&RedirectGuard>,
+) -> anyhow::Result<reqwest::Response> {
+    let Some(guard) = guard else {
+        return Ok(req.send().await?);
+    };
+    let (client, request) = req.build_split();
+    let request = request?;
+    anyhow::ensure!(
+        request.method() == reqwest::Method::GET,
+        "expected a confined GET"
+    );
+    Ok(super::redirect::send_confined(
+        &client,
+        reqwest::Method::GET,
+        request.url().as_str(),
+        request.headers().clone(),
+        None,
+        10,
+        |hop| guard(hop),
+    )
+    .await?)
+}
+
 pub struct HttpFetcher {
+    redirect_guard: Option<RedirectGuard>,
     client: reqwest::Client,
     url: String,
     output_path: PathBuf,
@@ -588,6 +616,7 @@ pub struct HttpFetcher {
 impl HttpFetcher {
     pub fn new(client: reqwest::Client, url: String, output_path: PathBuf) -> Self {
         Self {
+            redirect_guard: None,
             client,
             url,
             output_path,
@@ -599,6 +628,26 @@ impl HttpFetcher {
             download_id: None,
             config: HttpFetcherConfig::default(),
         }
+    }
+
+    pub(crate) fn with_redirect_guard(mut self, guard: RedirectGuard) -> Self {
+        self.redirect_guard = Some(guard);
+        self
+    }
+
+    fn headers_for(&self, target: &str) -> Option<reqwest::header::HeaderMap> {
+        let headers = self.headers.as_ref()?;
+        // WHY: Resumed and segmented requests can start directly at a saved CDN URL.
+        if self.redirect_guard.is_some() && target != self.url {
+            let same_origin = url::Url::parse(&self.url)
+                .ok()
+                .zip(url::Url::parse(target).ok())
+                .is_some_and(|(start, next)| super::redirect::same_origin(&start, &next));
+            if !same_origin {
+                return Some(super::redirect::filter_cross_origin_headers(headers));
+            }
+        }
+        Some(headers.clone())
     }
 
     pub fn with_headers(mut self, headers: reqwest::header::HeaderMap) -> Self {
@@ -967,7 +1016,12 @@ impl HttpFetcher {
                 tried_browser_final,
             );
             let started = Instant::now();
-            let resp = match tokio::time::timeout(cfg.connect_timeout, req.send()).await {
+            let resp = match tokio::time::timeout(
+                cfg.connect_timeout,
+                send_request(req, self.redirect_guard.as_ref()),
+            )
+            .await
+            {
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) => {
                     if !tried_browser_final {
@@ -1183,8 +1237,8 @@ impl HttpFetcher {
         } else {
             self.client.get(target_url)
         };
-        if let Some(h) = &self.headers {
-            let mut cleaned = headers_without_range(h);
+        if let Some(mut cleaned) = self.headers_for(target_url) {
+            cleaned.remove(reqwest::header::RANGE);
             if cross_site_scoped {
                 let orig_host = url::Url::parse(&self.url)
                     .ok()
@@ -1238,8 +1292,9 @@ impl HttpFetcher {
         progress_tx: &mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<HttpFetcherResult> {
         let mut req = self.client.get(effective_url);
-        if let Some(h) = &self.headers {
-            req = req.headers(headers_without_range(h));
+        if let Some(mut headers) = self.headers_for(effective_url) {
+            headers.remove(reqwest::header::RANGE);
+            req = req.headers(headers);
         }
         if resume_offset > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={}-", resume_offset));
@@ -1249,9 +1304,12 @@ impl HttpFetcher {
         }
         req = req.header(reqwest::header::ACCEPT_ENCODING, "identity");
 
-        let resp = tokio::time::timeout(cfg.connect_timeout, req.send())
-            .await
-            .map_err(|_| anyhow!("connect timeout"))??;
+        let resp = tokio::time::timeout(
+            cfg.connect_timeout,
+            send_request(req, self.redirect_guard.as_ref()),
+        )
+        .await
+        .map_err(|_| anyhow!("connect timeout"))??;
 
         if resp.headers().contains_key("cf-mitigated") {
             return Err(anyhow!("HTTP 403 blocked by challenge (cf-mitigated)"));
@@ -1680,7 +1738,8 @@ impl HttpFetcher {
                 url: Arc::clone(&url_arc),
                 host_key: host_key.clone(),
                 server_key: server_key.clone(),
-                headers: self.headers.clone(),
+                headers: self.headers_for(effective_url),
+                redirect_guard: self.redirect_guard.clone(),
                 shared_file: Arc::clone(&shared_file),
                 planner: Arc::clone(&planner),
                 validators: validators.clone(),
@@ -1773,6 +1832,7 @@ struct InitialConnection0 {
 }
 
 struct WorkerCtx {
+    redirect_guard: Option<RedirectGuard>,
     worker_id: WorkerId,
     client: reqwest::Client,
     url: Arc<String>,
@@ -2175,11 +2235,13 @@ async fn fetch_and_stream_range(
 
     let resp = match tokio::select! {
         () = ctx.cancel.cancelled() => return SegmentOutcome::Retire,
-        r = tokio::time::timeout(ctx.cfg.connect_timeout, req.send()) => r,
+        r = tokio::time::timeout(ctx.cfg.connect_timeout, send_request(req, ctx.redirect_guard.as_ref())) => r,
     } {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
-            if e.is_connect() {
+            if e.downcast_ref::<reqwest::Error>()
+                .is_some_and(reqwest::Error::is_connect)
+            {
                 let working = ctx
                     .planner
                     .lock()
@@ -3749,6 +3811,66 @@ mod tests {
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
         fetcher.download(tx).await.unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn confined_resume_keeps_ranges_without_replaying_origin_headers_at_the_cdn() {
+        let (origin, origin_log) =
+            test_server::spawn(|_, _| test_server::Reply::new(410, Vec::new())).await;
+        let (edge, edge_log) =
+            test_server::spawn(|_, req| test_server::serve_bytes(b"fixture", req)).await;
+        let (cdn, log) = test_server::spawn(move |_, _| {
+            test_server::Reply::new(307, Vec::new()).header("Location", &edge)
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("resume.bin");
+        let part = part_path_for(&out);
+        let url = format!("{origin}/asset");
+        std::fs::write(&part, b"fix").unwrap();
+        let state = ResumeState {
+            r#type: "http_streaming".into(),
+            url_hash: url_hash(&url),
+            total_bytes: 7,
+            segments: Vec::new(),
+            etag: Some("\"v1\"".into()),
+            last_modified: None,
+            final_url: Some(cdn),
+        };
+        save_resume_state(&sidecar_path_for(&part), &state)
+            .await
+            .unwrap();
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-udemy-authorization", "secret".parse().unwrap());
+        let fetcher = HttpFetcher::new(client, url, out.clone())
+            .with_headers(headers)
+            .with_redirect_guard(Arc::new(|hop| {
+                if hop.host_str() == Some("127.0.0.1") {
+                    Ok(())
+                } else {
+                    Err("unexpected destination".into())
+                }
+            }));
+        let (tx, _rx) = tokio::sync::mpsc::channel(64);
+        fetcher.download(tx).await.unwrap();
+        assert_eq!(std::fs::read(out).unwrap(), b"fixture");
+        assert!(origin_log.lock().unwrap().is_empty());
+        let requests = log.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].range(), Some((3, None)));
+        assert_eq!(requests[0].header("if-range"), Some("\"v1\""));
+        assert_eq!(requests[0].header("x-udemy-authorization"), None);
+        let requests = edge_log.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].range(), Some((3, None)));
+        assert_eq!(requests[0].header("if-range"), None);
+        assert_eq!(requests[0].header("x-udemy-authorization"), None);
     }
 
     #[tokio::test]

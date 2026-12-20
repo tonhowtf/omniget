@@ -30,6 +30,21 @@ struct Session {
     total_calls: u64,
     credits_used: f64,
     credits_remaining: Option<f64>,
+    key_version: u64,
+}
+
+impl Session {
+    fn change_key(&mut self) {
+        self.key_version = self.key_version.wrapping_add(1);
+        self.credits_remaining = None;
+    }
+
+    fn record_credits(&mut self, version: u64, reply: &Reply) {
+        self.credits_used += reply.credits_used.unwrap_or(0.0);
+        if version == self.key_version && reply.credits_remaining.is_some() {
+            self.credits_remaining = reply.credits_remaining;
+        }
+    }
 }
 
 fn session() -> &'static Mutex<Session> {
@@ -37,9 +52,38 @@ fn session() -> &'static Mutex<Session> {
     SESSION.get_or_init(Default::default)
 }
 
+pub(super) fn key_version() -> u64 {
+    session()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .key_version
+}
+
+pub(super) fn check_key_version(version: u64) -> Result<(), String> {
+    if version != key_version() {
+        return Err(fail(
+            "KEY_CHANGED",
+            "the Research API key changed during the request",
+            false,
+            "check the selected account before trying again",
+            Value::Null,
+        ));
+    }
+    Ok(())
+}
+
 fn gate() -> &'static Semaphore {
     static GATE: OnceLock<Semaphore> = OnceLock::new();
     GATE.get_or_init(|| Semaphore::new(CONCURRENCY))
+}
+
+fn redirect_allowed(previous: &[url::Url], next: &url::Url) -> bool {
+    previous.len() <= 10
+        && next.username().is_empty()
+        && next.password().is_none()
+        && previous
+            .first()
+            .is_some_and(|start| omniget_core::core::redirect::same_origin(start, next))
 }
 
 fn http() -> Result<&'static reqwest::Client, String> {
@@ -49,6 +93,13 @@ fn http() -> Result<&'static reqwest::Client, String> {
             reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .connect_timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                    if redirect_allowed(attempt.previous(), attempt.url()) {
+                        attempt.follow()
+                    } else {
+                        attempt.error("Research redirect refused")
+                    }
+                }))
                 .build()
                 .ok()
         })
@@ -103,11 +154,26 @@ pub async fn set_key(key: String) -> Result<(), String> {
             Value::Null,
         ));
     }
-    stored(move || omniget_core::core::secrets::set("research", ACCOUNT, &key)).await
+    update_key(Some(key)).await
 }
 
 pub async fn clear_key() -> Result<(), String> {
-    stored(|| omniget_core::core::secrets::delete("research", ACCOUNT)).await
+    update_key(None).await
+}
+
+async fn update_key(key: Option<String>) -> Result<(), String> {
+    stored(move || {
+        match key {
+            Some(key) => omniget_core::core::secrets::set("research", ACCOUNT, &key)?,
+            None => omniget_core::core::secrets::delete("research", ACCOUNT)?,
+        }
+        session()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .change_key();
+        Ok(())
+    })
+    .await
 }
 
 pub fn no_key() -> String {
@@ -246,6 +312,14 @@ async fn once(request: &Request, key: &str) -> Result<Value, String> {
                 "try again; some sources are slow",
                 Value::Null,
             )
+        } else if e.is_redirect() {
+            fail(
+                "REDIRECT_REFUSED",
+                "ScrapeCreators returned a redirect outside its origin or too many redirects",
+                false,
+                "check the service status before trying again",
+                Value::Null,
+            )
         } else {
             fail(
                 "NETWORK_ERROR",
@@ -276,7 +350,7 @@ async fn once(request: &Request, key: &str) -> Result<Value, String> {
     classify(status, &String::from_utf8_lossy(&bytes))
 }
 
-fn record(op: &Operation, started: Instant, outcome: &Result<Reply, String>) {
+fn record(op: &Operation, started: Instant, version: u64, outcome: &Result<Reply, String>) {
     let Ok(mut session) = session().lock() else {
         return;
     };
@@ -289,10 +363,7 @@ fn record(op: &Operation, started: Instant, outcome: &Result<Reply, String>) {
         Ok(reply) => {
             row["ok"] = json!(true);
             row["credits_used"] = json!(reply.credits_used);
-            session.credits_used += reply.credits_used.unwrap_or(0.0);
-            if reply.credits_remaining.is_some() {
-                session.credits_remaining = reply.credits_remaining;
-            }
+            session.record_credits(version, reply);
         }
         Err(error) => {
             row["ok"] = json!(false);
@@ -309,6 +380,7 @@ fn record(op: &Operation, started: Instant, outcome: &Result<Reply, String>) {
 
 pub async fn send(op: &Operation, params: &Value) -> Result<Reply, String> {
     let request = catalog::request(op, params)?;
+    let version = key_version();
     let key = load_key().await?.ok_or_else(no_key)?;
     let _permit = gate().acquire().await.map_err(|_| {
         fail(
@@ -319,14 +391,16 @@ pub async fn send(op: &Operation, params: &Value) -> Result<Reply, String> {
             Value::Null,
         )
     })?;
+    check_key_version(version)?;
     let started = Instant::now();
     let mut outcome = once(&request, &key).await;
     if outcome.as_ref().is_err_and(|e| retry_worthy(e)) {
         tokio::time::sleep(BACKOFF).await;
+        check_key_version(version)?;
         outcome = once(&request, &key).await;
     }
     let outcome = outcome.map(reply);
-    record(op, started, &outcome);
+    record(op, started, version, &outcome);
     outcome
 }
 
@@ -442,6 +516,47 @@ mod tests {
     fn parts(error: &str) -> (&str, Value) {
         let (code, detail) = error.split_once(": ").unwrap();
         (code, serde_json::from_str(detail).unwrap())
+    }
+
+    #[test]
+    fn research_redirects_must_stay_with_the_original_service() {
+        let start = url::Url::parse("https://api.scrapecreators.com/start").unwrap();
+        let allowed = start.join("/next").unwrap();
+        let chain = std::slice::from_ref(&start);
+        assert!(redirect_allowed(chain, &allowed));
+        for url in [
+            "https://other.test/next",
+            "http://api.scrapecreators.com/next",
+            "https://api.scrapecreators.com:444/next",
+            "https://user@api.scrapecreators.com/next",
+        ] {
+            assert!(!redirect_allowed(chain, &url::Url::parse(url).unwrap()));
+        }
+        assert!(!redirect_allowed(&[], &allowed));
+        assert!(!redirect_allowed(&vec![start; 11], &allowed));
+    }
+
+    #[test]
+    fn a_late_reply_cannot_restore_the_previous_accounts_balance() {
+        let mut session = Session::default();
+        let first = session.key_version;
+        session.record_credits(
+            first,
+            &reply(json!({"credits_remaining": 18, "credits_used": 2})),
+        );
+        assert_eq!(session.credits_remaining, Some(18.0));
+        session.change_key();
+        assert_eq!(session.credits_remaining, None);
+        session.record_credits(
+            session.key_version,
+            &reply(json!({"credits_remaining": 100})),
+        );
+        session.record_credits(
+            first,
+            &reply(json!({"credits_remaining": 17, "credits_used": 1})),
+        );
+        assert_eq!(session.credits_remaining, Some(100.0));
+        assert_eq!(session.credits_used, 3.0);
     }
 
     #[test]
@@ -584,7 +699,17 @@ mod tests {
         assert!(set_key("has space".into()).await.is_err());
         set_key(" abc123 ".into()).await.unwrap();
         assert!(key_configured().await.unwrap());
+        let first = key_version();
+        session().lock().unwrap().credits_remaining = Some(123.0);
+        assert!(set_key(" ".into()).await.is_err());
+        assert_eq!(key_version(), first);
+        assert_eq!(usage(1)["credits_remaining"], 123.0);
+        set_key("replacement".into()).await.unwrap();
+        assert!(check_key_version(first).is_err());
+        assert_eq!(usage(1)["credits_remaining"], Value::Null);
+        session().lock().unwrap().credits_remaining = Some(7.0);
         clear_key().await.unwrap();
+        assert_eq!(usage(1)["credits_remaining"], Value::Null);
         assert!(!key_configured().await.unwrap());
         let error = send(
             catalog::find("account_credit_balance").unwrap(),

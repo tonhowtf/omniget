@@ -1,5 +1,6 @@
 import { SETTING_ALIASES, SECTION_LABEL_KEYS, CATEGORY_LABEL_KEYS, SETTINGS_CATEGORIES, settingsHref, type SettingsCategory } from "./settings-navigation";
 import { NAV_PARTS } from "./settings-nav";
+import { normalizeSearchText } from "./search-normalize";
 
 export type { SettingsCategory } from "./settings-navigation";
 
@@ -44,17 +45,13 @@ function buildIndex(): SettingSearchEntry[] {
 
 const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = buildIndex();
 
-function normalizeSettingsQuery(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().trim();
-}
-
 export function searchSettings(query: string, translate: (key: string) => string): SettingSearchEntry[] {
-  const terms = normalizeSettingsQuery(query).split(/\s+/).filter(Boolean);
+  const terms = normalizeSearchText(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   return SETTINGS_SEARCH_INDEX.filter(entry => {
     const parentTitle = entry.key.replace(/\.[^.]+$/, ".title");
     const keys = [entry.key, entry.sectionKey, parentTitle, `${entry.key}_desc`, `${entry.key}_hint`];
-    const text = normalizeSettingsQuery(keys.map(key => {
+    const text = normalizeSearchText(keys.map(key => {
       const value = translate(key);
       return value === key ? "" : value;
     }).join(" "));

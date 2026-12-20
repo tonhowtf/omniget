@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { CORE_NAV_ITEMS } from "$lib/nav-config";
+import { SUPERPOWERS } from "./catalog";
 import { MAX_RAIL_PINS, currentPins, pinnedNavItems, togglePin } from "./pins";
 
 const catalog = [
@@ -14,6 +16,12 @@ describe("currentPins", () => {
 
   it("keeps current ids as they are", () => {
     expect(currentPins(["phonechat", "scrape"])).toEqual(["phonechat", "scrape"]);
+  });
+
+  it("removes promoted powers and merges aliases without changing the saved order", () => {
+    const saved = ["global", "whatsapp", "music", "phonechat", "music"];
+    expect(currentPins(saved)).toEqual(["phonechat", "music"]);
+    expect(saved).toEqual(["global", "whatsapp", "music", "phonechat", "music"]);
   });
 });
 
@@ -34,6 +42,20 @@ describe("togglePin", () => {
 });
 
 describe("pinnedNavItems", () => {
+  it("keeps one Global Downloader link when restoring a pre-1.0.4 sidebar", () => {
+    const pins = pinnedNavItems(SUPERPOWERS, ["global", "music"], {});
+    const hrefs = [...CORE_NAV_ITEMS, ...pins].map((item) => item.href);
+    expect(hrefs.filter((href) => href === "/global")).toHaveLength(1);
+    expect(pins.map((item) => item.href)).toEqual(["/music"]);
+  });
+
+  it("counts only distinct non-core destinations toward the rail limit", () => {
+    const powers = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, icon: "music", title: `P${i}`, href: `/p${i}` }));
+    const entries = [{ ...powers[0], id: "alias" }, { ...powers[0], id: "core", href: "/downloads" }, ...powers];
+    const pins = pinnedNavItems(entries, entries.map(({ id }) => id), {});
+    expect(pins.map(({ href }) => href)).toEqual(powers.map(({ href }) => href));
+  });
+
   it("returns nav items in the pinned order, right after Superpowers", () => {
     const items = pinnedNavItems(catalog, ["scrape", "music"], {});
     expect(items.map((item) => item.href)).toEqual(["/scrape", "/music"]);

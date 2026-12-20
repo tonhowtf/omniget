@@ -188,13 +188,34 @@ const PLATFORMS: Record<string, PlatformDef> = {
     course: true,
     iconPaths: '<path d="M6 6h12" /><path d="M12 6v14" />',
   },
+  i9educacao: {
+    name: "i9 Educação",
+    color: "var(--accent)",
+    domains: ["i9educacao.edu.br"],
+    course: true,
+    iconPaths: DEFAULT_ICON_PATHS,
+  },
+  thinkific: {
+    name: "Thinkific",
+    color: "var(--accent)",
+    domains: ["thinkific.com"],
+    course: true,
+    iconPaths: DEFAULT_ICON_PATHS,
+  },
+  coursera: {
+    name: "Coursera",
+    color: "var(--accent)",
+    domains: ["coursera.org"],
+    course: true,
+    iconPaths: DEFAULT_ICON_PATHS,
+  },
   kajabi: {
     name: "Kajabi",
     color: "#2E91FC",
     logoSrc: "/brands/platforms/kajabi.webp",
     logoFit: "cover",
     logoSurface: "dark",
-    domains: ["kajabi.com"],
+    domains: ["kajabi.com", "mykajabi.com"],
     course: true,
     iconPaths: '<path d="M8 4v16" /><path d="M8 12l6-8" /><path d="M8 12c2 2 4 5 7 7" />',
   },
@@ -235,7 +256,9 @@ export function detectPlatformIdFromUrl(rawUrl: string): string | null {
   let host = "";
   try {
     const normalized = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    host = new URL(normalized).hostname.toLowerCase();
+    const url = new URL(normalized);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    host = url.hostname.toLowerCase();
   } catch {
     return null;
   }
@@ -246,6 +269,11 @@ export function detectPlatformIdFromUrl(rawUrl: string): string | null {
     }
   }
   return null;
+}
+
+export function sessionPlatformId(rawUrl: string, focusHelper: string, selected: string | null): string {
+  if (rawUrl.trim()) return detectPlatformIdFromUrl(rawUrl) ?? "";
+  return isKnownCoursePlatform(focusHelper) ? focusHelper : selected || "udemy";
 }
 
 export function platformVisual(idOrName: string | null | undefined): PlatformVisual {

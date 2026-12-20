@@ -11,7 +11,8 @@ use tokio_util::sync::CancellationToken;
 use crate::core::bandwidth_limiter;
 use crate::core::http_fetcher::{
     apply_last_modified, get_global_max_concurrent_segments, is_paused_error, probe_remote,
-    sidecar_path_for, DownloadPaused, HttpFetcher, HttpFetcherConfig, RemoteProbe, ServerBusy,
+    sidecar_path_for, DownloadPaused, HttpFetcher, HttpFetcherConfig, RedirectGuard, RemoteProbe,
+    ServerBusy,
 };
 use crate::core::media_signature::{looks_like_html, sniff_media_format};
 use crate::models::progress::ProgressUpdate;
@@ -116,7 +117,37 @@ pub async fn download_direct_with_options(
     pause_flag: Option<Arc<AtomicBool>>,
     preserve_last_modified: bool,
 ) -> anyhow::Result<u64> {
+    download_direct_with_redirect_guard(
+        client,
+        url,
+        output,
+        progress_tx,
+        headers,
+        cancel,
+        pause_flag,
+        preserve_last_modified,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn download_direct_with_redirect_guard(
+    client: &reqwest::Client,
+    url: &str,
+    output: &Path,
+    progress_tx: mpsc::Sender<ProgressUpdate>,
+    headers: Option<reqwest::header::HeaderMap>,
+    cancel: Option<&CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    preserve_last_modified: bool,
+    redirect_guard: Option<RedirectGuard>,
+) -> anyhow::Result<u64> {
     if crate::core::dependencies::worker_mode() {
+        anyhow::ensure!(
+            redirect_guard.is_none(),
+            "The isolated worker cannot run a browser session download"
+        );
         let worker_client = build_worker_client()?;
         return download_attempt_with_options(
             &worker_client,
@@ -129,6 +160,7 @@ pub async fn download_direct_with_options(
             preserve_last_modified,
             true,
             &STREAM_POLICY,
+            None,
         )
         .await;
     }
@@ -171,6 +203,7 @@ pub async fn download_direct_with_options(
             preserve_last_modified,
             false,
             &STREAM_POLICY,
+            redirect_guard.clone(),
         )
         .await
         {
@@ -213,6 +246,9 @@ pub async fn download_direct_with_options(
 
     let final_err =
         last_err.unwrap_or_else(|| anyhow!("Download failed after {} attempts", MAX_RETRIES));
+    if redirect_guard.is_some() {
+        return Err(final_err);
+    }
     let err_lower = final_err.to_string().to_lowercase();
     if crate::core::impersonation::stderr_indicates_fingerprint_block(&err_lower) {
         if let Some(curl_bin) = crate::core::impersonation::find_impersonate_curl() {
@@ -427,6 +463,7 @@ async fn download_attempt(
         false,
         worker,
         policy,
+        None,
     )
     .await
 }
@@ -443,6 +480,7 @@ async fn download_attempt_with_options(
     preserve_last_modified: bool,
     worker: bool,
     policy: &StreamPolicy,
+    redirect_guard: Option<RedirectGuard>,
 ) -> anyhow::Result<u64> {
     let part_path = part_path_for(output);
     if let Some(parent) = output.parent() {
@@ -462,6 +500,7 @@ async fn download_attempt_with_options(
             preserve_last_modified,
             None,
             policy.backoff,
+            redirect_guard.clone(),
         )
         .await
         {
@@ -497,6 +536,10 @@ async fn download_attempt_with_options(
                     tokio::time::sleep(Duration::from_secs(5)).await;
                     return Err(fetch_err);
                 }
+                // WHY: The legacy HEAD and single-stream fallbacks cannot enforce the guard.
+                if redirect_guard.is_some() {
+                    return Err(fetch_err);
+                }
                 tracing::warn!(
                     "[direct] zero-rtt fetcher failed, falling back to single stream: {}",
                     fetch_err
@@ -528,6 +571,7 @@ async fn download_attempt_with_options(
             preserve_last_modified,
             max_segments,
             policy.backoff,
+            None,
         )
         .await
         {
@@ -642,6 +686,7 @@ async fn run_http_fetcher(
     preserve_last_modified: bool,
     max_segments: Option<usize>,
     retry_backoff: Duration,
+    redirect_guard: Option<RedirectGuard>,
 ) -> anyhow::Result<u64> {
     let ceiling = get_global_max_concurrent_segments()
         .unwrap_or(MAX_PARALLEL)
@@ -681,6 +726,9 @@ async fn run_http_fetcher(
     let mut fetcher = HttpFetcher::new(client.clone(), url.to_string(), output.to_path_buf())
         .with_config(cfg)
         .with_preserve_last_modified(preserve_last_modified);
+    if let Some(guard) = redirect_guard {
+        fetcher = fetcher.with_redirect_guard(guard);
+    }
     if let Some(h) = headers {
         fetcher = fetcher.with_headers(h);
     }

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { t, locale as i18nLocale } from "$lib/i18n";
-  import { get } from "svelte/store";
+  import { t, locale } from "$lib/i18n";
   import timeAgo from "$lib/time-ago";
   import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import {
@@ -33,11 +32,6 @@
   function close() {
     open = false;
     setNotificationCenterOpen(false);
-  }
-
-  function formatTime(ms: number): string {
-    const loc = get(i18nLocale) || "en";
-    return timeAgo(ms, loc.startsWith("pt") ? "pt" : "en");
   }
 
   async function runAction(action: ToastAction) {
@@ -139,7 +133,7 @@
                   {#if entry.title}
                     <span class="notif-item-title">{entry.title}</span>
                   {/if}
-                  <span class="notif-item-time">{formatTime(entry.createdAt)}</span>
+                  <span class="notif-item-time">{timeAgo(entry.createdAt, $locale)}</span>
                 </div>
                 <p class="notif-item-msg">{entry.message}</p>
                 {#if entry.actions && entry.actions.length > 0}

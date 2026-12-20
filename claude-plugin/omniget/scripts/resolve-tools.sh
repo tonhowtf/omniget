@@ -57,7 +57,14 @@ og_exe() {
 og_find_tool() {
   local name="$1" var path alt
   var="OMNIGET_TOOL_$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')"
-  path="$(eval "printf '%s' \"\${$var:-}\"")"
+  path=""
+  case "$var" in
+    OMNIGET_TOOL_*[!A-Z0-9_]*|OMNIGET_TOOL_)
+      ;;
+    OMNIGET_TOOL_*)
+      path="${!var:-}"
+      ;;
+  esac
   if [ -n "$path" ] && [ -x "$path" ]; then
     printf '%s\tcustom\n' "$path"
     return 0
@@ -129,18 +136,43 @@ og_cookie_file() {
 
 # Load API keys from the environment or ~/.config/ai-keys.env. Never prints values.
 og_load_keys() {
-  local file="${OMNIGET_KEYS_FILE:-$HOME/.config/ai-keys.env}"
+  local file="${OMNIGET_KEYS_FILE:-$HOME/.config/ai-keys.env}" line key val
   if [ -f "$file" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$file"
-    set +a
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      line="${line#"${line%%[![:space:]]*}"}"
+      case "$line" in
+        ""|\#*) continue ;;
+        export[[:space:]]*) line="${line#export}"; line="${line#"${line%%[![:space:]]*}"}" ;;
+      esac
+      case "$line" in
+        *=*)
+          key="${line%%=*}"
+          val="${line#*=}"
+          case "$key" in
+            *[!A-Za-z0-9_]*|""|[0-9]*) continue ;;
+            PATH|LD_*|DYLD_*|BASH_*|ENV|PYTHON*|OMNIGET_*|HOME|SHELL|IFS|TMPDIR) continue ;;
+            GEMINI_API_KEY|OPENAI_API_KEY) ;;
+            *) continue ;;
+          esac
+          case "$val" in
+            \"*\") val="${val#\"}"; val="${val%\"}" ;;
+            \'*\') val="${val#\'}"; val="${val%\'}" ;;
+          esac
+          export "$key=$val"
+          ;;
+      esac
+    done < "$file"
   fi
 }
 
 og_has_key() {
+  local key="$1"
+  case "$key" in
+    *[!A-Za-z0-9_]*|""|[0-9]*) return 1 ;;
+  esac
   og_load_keys
-  [ -n "$(eval "printf '%s' \"\${$1:-}\"")" ]
+  [ -n "${!key:-}" ]
 }
 
 # og_json key=value key:n=number key:b=bool ... -> one JSON object on stdout. Empty values are omitted.

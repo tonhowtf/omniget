@@ -557,8 +557,18 @@ mod driver_e2e {
         script
     }
 
-    #[tokio::test]
-    async fn a_turn_runs_through_the_process_and_stop_ends_it() {
+    #[test]
+    fn a_turn_runs_through_the_process_and_stop_ends_it() {
+        let env = crate::core::test_env::exclusive();
+        env.set("CLAUDECODE", Some(std::ffi::OsStr::new("1")));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(run_turn());
+    }
+
+    async fn run_turn() {
         let dir = tmp("turn");
         let script = fake_cli(&dir, "claude-2.1.280-interrupt.jsonl");
         let mut inst = DriverInstance::new("claude-max-1", "claude", "Claude");
@@ -567,7 +577,6 @@ mod driver_e2e {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let store = Arc::new(CursorStore::at(Some(dir.join("claude-threads.json"))));
         let driver = ClaudeDriver::with_store(inst, tx, store.clone());
-        std::env::set_var("CLAUDECODE", "1");
         driver
             .start_session(SessionStart {
                 thread_id: "thr_e2e".into(),
@@ -617,7 +626,6 @@ mod driver_e2e {
             .all(|e| e.thread_id == "thr_e2e" && e.instance_id == "claude-max-1"));
 
         driver.stop("thr_e2e").await.unwrap();
-        std::env::remove_var("CLAUDECODE");
         let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
         assert!(argv.contains("--permission-prompt-tool stdio"), "{argv}");
         assert!(argv.contains("--permission-mode default"), "{argv}");

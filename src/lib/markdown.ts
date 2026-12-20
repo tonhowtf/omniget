@@ -34,9 +34,11 @@ const ALLOWED_ATTRS: Record<string, Set<string>> = {
   code: new Set(["class"]),
 };
 
+const URL_CONTROLS = /[\u0000-\u001f\u007f]/;
+
 function isSafeUrl(url: string): boolean {
-  const trimmed = (url ?? "").trim();
-  if (!trimmed) return false;
+  const trimmed = url.trim();
+  if (!trimmed || URL_CONTROLS.test(url)) return false;
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     const scheme = trimmed.slice(0, trimmed.indexOf(":")).toLowerCase();
     return scheme === "http" || scheme === "https" || scheme === "mailto";
@@ -63,8 +65,8 @@ interface SanitizeOptions {
 const SAFE_DATA_IMAGE = /^data:image\/(png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=\s]+$/i;
 
 function imageSource(src: string): { kind: "remote" | "data" | "local"; value: string } | null {
-  const v = (src ?? "").trim();
-  if (!v || v.startsWith("//")) return null;
+  const v = src.trim();
+  if (!v || v.startsWith("//") || URL_CONTROLS.test(src)) return null;
   if (/^https?:/i.test(v)) return { kind: "remote", value: v };
   if (/^data:/i.test(v)) return SAFE_DATA_IMAGE.test(v) ? { kind: "data", value: v } : null;
   if (/^file:\/\//i.test(v)) {

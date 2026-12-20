@@ -3119,6 +3119,21 @@
         "body": "OmniGet 需要 FFmpeg 來合併影片和音訊。",
         "action": "安裝 FFmpeg"
       },
+      "worker_files": {
+        "title": "OmniGet 無法檢查 MCP 隔離下載所需的檔案。",
+        "body": "請在「首頁」貼上連結直接下載。若要使用 MCP，請檢查「設定」中的下載引擎和蘋果命令列工具。",
+        "action": "檢查下載引擎"
+      },
+      "worker_platform": {
+        "title": "MCP 隔離下載僅支援 macOS。",
+        "body": "請在「首頁」貼上連結，直接透過 OmniGet 下載。",
+        "action": "前往首頁"
+      },
+      "worker_missing": {
+        "title": "OmniGet 找不到 MCP 隔離下載元件。",
+        "body": "請在「首頁」貼上連結，直接透過 OmniGet 下載。 請重新安裝 OmniGet 以還原該元件。",
+        "action": "前往首頁"
+      },
       "generic": {
         "title": "無法下載。",
         "body": "請再試一次。如果一直失敗，請複製詳細資料並回報問題。",

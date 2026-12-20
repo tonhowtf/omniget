@@ -15,7 +15,7 @@ updates:
     ignore:
       # Keep Linux release builds on Ubuntu 22.04 for glibc 2.35 ABI compatibility (#491).
       - dependency-name: ubuntu
-        versions: [">=24.04"]
+        versions: [">22.04"]
     groups:
       docker:
         patterns: ['*']

@@ -903,6 +903,8 @@ input[type="radio"]:not([class]):disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  direction: ltr;
+  unicode-bidi: isolate;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;

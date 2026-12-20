@@ -1079,29 +1079,30 @@ fn a_cascata_nao_contem_o_client_que_causa_o_problema() {
 
 #[test]
 fn sem_variavel_nao_ha_provedor_de_pot_token() {
-    let restore = std::env::var("OMNIGET_POT_PROVIDER_URL").ok();
+    let env = crate::core::test_env::exclusive();
 
-    std::env::remove_var("OMNIGET_POT_PROVIDER_URL");
+    env.set("OMNIGET_POT_PROVIDER_URL", None);
     assert_eq!(pot_provider_base_url(), None, "sem env nao ha provedor");
 
-    std::env::set_var("OMNIGET_POT_PROVIDER_URL", "   ");
+    env.set(
+        "OMNIGET_POT_PROVIDER_URL",
+        Some(std::ffi::OsStr::new("   ")),
+    );
     assert_eq!(
         pot_provider_base_url(),
         None,
         "espaco em branco viraria argumento quebrado no yt-dlp"
     );
 
-    std::env::set_var("OMNIGET_POT_PROVIDER_URL", "localhost:4416/");
+    env.set(
+        "OMNIGET_POT_PROVIDER_URL",
+        Some(std::ffi::OsStr::new("localhost:4416/")),
+    );
     assert_eq!(
         pot_provider_base_url(),
         Some("http://localhost:4416".to_string()),
         "o que o usuario digita tem que virar URL valida"
     );
-
-    match restore {
-        Some(v) => std::env::set_var("OMNIGET_POT_PROVIDER_URL", v),
-        None => std::env::remove_var("OMNIGET_POT_PROVIDER_URL"),
-    }
 }
 
 #[tokio::test]

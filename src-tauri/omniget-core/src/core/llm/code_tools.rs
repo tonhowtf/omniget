@@ -298,36 +298,26 @@ fn root() -> Result<PathBuf, String> {
 }
 
 fn join_inside(root: &Path, raw: &str) -> Result<PathBuf, String> {
-    let rel = Path::new(raw.trim());
-    let rel = rel.strip_prefix(root).unwrap_or(rel);
-    if rel.is_absolute() {
-        if take_external() && !rel.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Ok(rel.to_path_buf());
-        }
-        return Err(format!("{ERR_OUTSIDE}: {raw}"));
+    let trimmed = raw.trim();
+    let rel = Path::new(trimmed);
+    let stripped_opt = rel.strip_prefix(root).ok();
+    let stripped = stripped_opt.unwrap_or(rel);
+    if stripped.is_absolute()
+        && take_external()
+        && !stripped
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Ok(stripped.to_path_buf());
     }
-    let mut out = root.to_path_buf();
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(c) => out.push(c),
-            Component::CurDir => {}
-            _ => return Err(format!("{ERR_OUTSIDE}: {raw}")),
-        }
-    }
-    let mut probe = out.clone();
-    while !probe.exists() {
-        if !probe.pop() {
-            break;
-        }
-    }
-    if let Ok(real) = probe.canonicalize() {
-        if !real.starts_with(root) {
-            return Err(format!(
-                "{ERR_OUTSIDE}: {raw} resolves outside the workspace"
-            ));
-        }
-    }
-    Ok(out)
+    let confined = crate::core::confined_path::ConfinedRoot::new(root)
+        .map_err(|_| format!("{ERR_OUTSIDE}: {raw}"))?;
+    let candidate = stripped_opt
+        .map(|s| s.to_string_lossy())
+        .unwrap_or(std::borrow::Cow::Borrowed(trimmed));
+    confined
+        .join(candidate.as_ref())
+        .map_err(|_| format!("{ERR_OUTSIDE}: {raw} resolves outside the workspace"))
 }
 
 fn writable(root: &Path, path: &Path) -> Result<(), String> {
@@ -663,15 +653,14 @@ fn short_diff(path: &str, before: &str, after: &str) -> String {
 }
 
 fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension(format!(
-        "{}.omniget-tmp",
-        path.extension().and_then(|e| e.to_str()).unwrap_or("")
-    ));
-    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{ERR_OUTSIDE}: missing parent"))?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut tmp, content.as_bytes()).map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.error.to_string())?;
+    Ok(())
 }
 
 pub fn fs_edit(a: &Value) -> Result<Value, String> {
@@ -771,7 +760,29 @@ fn find_block(lines: &[String], block: &[String], from: usize) -> Option<(usize,
 pub fn fs_apply_patch(a: &Value) -> Result<Value, String> {
     let root = root()?;
     let _write = write_lock_blocking(&root)?;
-    let patch = arg_str(a, "patch");
+    apply_patch(&root, &arg_str(a, "patch"))
+}
+
+fn patch_entry(root: &Path, raw: &str) -> Result<PathBuf, String> {
+    let resolved = join_inside(root, raw)?;
+    writable(root, &resolved)?;
+    let requested = root.join(raw.trim());
+    if !requested.is_symlink() {
+        return Ok(resolved);
+    }
+    // WHY: Patches replace or remove the link's own directory entry.
+    let outside = || format!("{ERR_OUTSIDE}: {raw}");
+    let parent = requested
+        .parent()
+        .and_then(|p| p.canonicalize().ok())
+        .filter(|p| p.starts_with(root))
+        .ok_or_else(outside)?;
+    let entry = parent.join(requested.file_name().ok_or_else(outside)?);
+    writable(root, &entry)?;
+    Ok(entry)
+}
+
+fn apply_patch(root: &Path, patch: &str) -> Result<Value, String> {
     let lines: Vec<&str> = patch.lines().collect();
     let begin = lines
         .iter()
@@ -786,8 +797,7 @@ pub fn fs_apply_patch(a: &Value) -> Result<Value, String> {
             break;
         }
         if let Some(p) = line.strip_prefix("*** Add File: ") {
-            let path = join_inside(&root, p)?;
-            writable(&root, &path)?;
+            let path = patch_entry(root, p)?;
             i += 1;
             let mut body = String::new();
             while i < lines.len() && !lines[i].starts_with("*** ") {
@@ -795,25 +805,22 @@ pub fn fs_apply_patch(a: &Value) -> Result<Value, String> {
                 body.push('\n');
                 i += 1;
             }
-            summary.push(format!("A {}", rel_str(&root, &path)));
+            summary.push(format!("A {}", rel_str(root, &path)));
             staged.push((path, Some(body), None));
         } else if let Some(p) = line.strip_prefix("*** Delete File: ") {
-            let path = join_inside(&root, p)?;
-            writable(&root, &path)?;
-            summary.push(format!("D {}", rel_str(&root, &path)));
+            let path = patch_entry(root, p)?;
+            summary.push(format!("D {}", rel_str(root, &path)));
             staged.push((path, None, None));
             i += 1;
         } else if let Some(p) = line.strip_prefix("*** Update File: ") {
-            let path = join_inside(&root, p)?;
-            writable(&root, &path)?;
-            let rel = rel_str(&root, &path);
+            let path = patch_entry(root, p)?;
+            let rel = rel_str(root, &path);
             i += 1;
             let mut move_to = None;
             if i < lines.len() {
                 if let Some(m) = lines[i].strip_prefix("*** Move to: ") {
-                    let dest = join_inside(&root, m)?;
-                    writable(&root, &dest)?;
-                    move_to = Some(dest);
+                    let dest = patch_entry(root, m)?;
+                    move_to = (dest != path).then_some(dest);
                     i += 1;
                 }
             }
@@ -1164,5 +1171,75 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(40)).await;
         }
         assert!(!alive);
+    }
+
+    #[test]
+    fn patch_move_to_the_same_entry_keeps_the_updated_file() {
+        let ws = tempfile::tempdir().unwrap();
+        std::fs::write(ws.path().join("a"), "old").unwrap();
+        let patch =
+            "*** Begin Patch\n*** Update File: a\n*** Move to: ./a\n@@\n-old\n+new\n*** End Patch";
+        apply_patch(ws.path(), patch).unwrap();
+        assert_eq!(std::fs::read_to_string(ws.path().join("a")).unwrap(), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn patch_delete_and_move_preserve_the_target_of_an_internal_link() {
+        use std::os::unix::fs::symlink;
+        let ws = tempfile::tempdir().unwrap();
+        let root = ws.path().canonicalize().unwrap();
+        let original = root.join("original");
+        let alias = root.join("alias");
+        std::fs::write(&original, "old\n").unwrap();
+        symlink("original", &alias).unwrap();
+        apply_patch(
+            &root,
+            "*** Begin Patch\n*** Delete File: alias\n*** End Patch",
+        )
+        .unwrap();
+        assert!(!alias.is_symlink());
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "old\n");
+
+        symlink("original", &alias).unwrap();
+        let patch = "*** Begin Patch\n*** Update File: alias\n*** Move to: moved\n@@\n-old\n+new\n*** End Patch";
+        apply_patch(&root, patch).unwrap();
+        assert!(!alias.is_symlink());
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "old\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("moved")).unwrap(),
+            "new\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn patch_rejects_a_link_whose_parent_is_outside_the_workspace() {
+        use std::os::unix::fs::symlink;
+        let ws = tempfile::tempdir().unwrap();
+        let root = ws.path().canonicalize().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(root.join("original"), "old").unwrap();
+        symlink(outside.path(), root.join("other")).unwrap();
+        symlink(root.join("original"), outside.path().join("alias")).unwrap();
+        let patch = "*** Begin Patch\n*** Delete File: other/alias\n*** End Patch";
+        assert!(apply_patch(&root, patch).is_err());
+        assert!(outside.path().join("alias").is_symlink());
+        assert!(root.join("original").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn join_inside_rejects_traversal_and_symlink_escape() {
+        use std::os::unix::fs::symlink;
+        let ws = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), ws.path().join("esc")).unwrap();
+        symlink(outside.path().join("new.txt"), ws.path().join("dangling")).unwrap();
+
+        assert!(join_inside(ws.path(), "../outside.txt").is_err());
+        assert!(join_inside(ws.path(), "esc/secret.txt").is_err());
+        assert!(join_inside(ws.path(), "dangling").is_err());
+        assert!(join_inside(ws.path(), "ok/nested.txt").is_ok());
     }
 }

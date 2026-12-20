@@ -85,7 +85,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
 
 pub fn pinned_client_config(pin: &str) -> Result<rustls::ClientConfig, PeerError> {
     let pin = normalize_pin(pin)?;
-    let builder = rustls::ClientConfig::builder();
+    let builder = crate::core::tls_config::client();
     let provider = Arc::clone(builder.crypto_provider());
     let mut cfg = builder
         .dangerous()

@@ -1,4 +1,5 @@
 const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
+  mcp_worker: "MCP",
   bilibili: "Bilibili (哔哩哔哩)",
   douyin: "Douyin (抖音)",
   kuaishou: "Kuaishou (快手)",

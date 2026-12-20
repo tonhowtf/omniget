@@ -1,4 +1,5 @@
 import type { Album, Artist, LrcLine, Track } from "./types";
+import { normalizeSearchText } from "$lib/search-normalize";
 
 function albumArtistOf(t: Track): string {
   return (t.album_artist || t.artist || "").trim();
@@ -103,7 +104,7 @@ export function genres(tracks: Track[]): { name: string; tracks: Track[] }[] {
 }
 
 export function fold(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return normalizeSearchText(s);
 }
 
 export function searchTracks(tracks: Track[], query: string): Track[] {

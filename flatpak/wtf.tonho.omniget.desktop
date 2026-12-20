@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Omniget
+Name=OmniGet
 Comment=Course and video downloader, yt-dlp GUI and AI agents desktop app
 GenericName=Download Manager
 Exec=omniget %u

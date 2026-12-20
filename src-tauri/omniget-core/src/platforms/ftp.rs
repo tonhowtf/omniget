@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
-use rustls::ClientConfig;
 use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream};
 use suppaftp::types::FileType;
 use suppaftp::Mode;
@@ -121,7 +120,7 @@ async fn connect_ftp(target: &ParsedFtpUrl) -> Result<AsyncRustlsFtpStream> {
     if target.secure {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = ClientConfig::builder()
+        let config = crate::core::tls_config::client()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let connector =

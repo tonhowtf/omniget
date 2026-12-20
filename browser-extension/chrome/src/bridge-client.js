@@ -19,6 +19,17 @@ export function trimEndpoint(value) {
   return trimmed;
 }
 
+export function isLoopbackEndpoint(value) {
+  try {
+    const url = new URL(trimEndpoint(value));
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
+      !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function bridgeFailureMessageKey(reason) {
   switch (reason) {
     case "missing-token":
@@ -45,6 +56,7 @@ export async function loadBridgeConfig({ storage = globalThis.chrome?.storage?.l
   return new Promise((resolve) => {
     storage.get([STORAGE_KEY_ENDPOINT, STORAGE_KEY_TOKEN], (items) => {
       const endpoint = trimEndpoint(items?.[STORAGE_KEY_ENDPOINT]) || DEFAULT_ENDPOINT;
+      if (!isLoopbackEndpoint(endpoint)) return resolve({ endpoint: DEFAULT_ENDPOINT, token: "" });
       const token = typeof items?.[STORAGE_KEY_TOKEN] === "string" ? items[STORAGE_KEY_TOKEN].trim() : "";
       resolve({ endpoint, token });
     });
@@ -55,7 +67,7 @@ export async function saveBridgeConfig(
   { endpoint = "", token = "" },
   { storage = globalThis.chrome?.storage?.local } = {}
 ) {
-  if (!storage?.set) return false;
+  if (!storage?.set || (trimEndpoint(endpoint) && !isLoopbackEndpoint(endpoint))) return false;
   return new Promise((resolve) => {
     storage.set(
       {
@@ -169,11 +181,13 @@ export async function checkBridgeHealth(
   if (!fetchImpl) return { ok: false, reason: "no-fetch" };
   const target = trimEndpoint(endpoint);
   if (!target) return { ok: false, reason: "no-endpoint" };
+  if (!isLoopbackEndpoint(target)) return { ok: false, reason: "invalid-endpoint" };
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   try {
     const response = await withTimeout(
       fetchImpl(`${target}/v1/health`, {
+        redirect: "error",
         method: "GET",
         signal: controller?.signal,
       }),
@@ -203,6 +217,7 @@ export async function withPortRediscovery(
   } = {}
 ) {
   let usedEndpoint = trimEndpoint(endpoint);
+  if (!isLoopbackEndpoint(usedEndpoint)) return { error: new Error("invalid-endpoint") };
   let result = await attemptFn(usedEndpoint);
   if (result?.error && !config && fetchImpl) {
     const discovered = await discoverBridgeEndpoint({ fetchImpl, ports }).catch(() => null);
@@ -261,15 +276,17 @@ export async function pairWithEndpoint(
   if (!fetchImpl) return { ok: false, reason: "no-fetch" };
   const endpoint = trimEndpoint(confirmedEndpoint);
   if (!endpoint) return { ok: false, reason: "no-endpoint" };
+  if (!isLoopbackEndpoint(endpoint)) return { ok: false, reason: "invalid-endpoint" };
   if (!storage?.set) return { ok: false, reason: "storage-failed" };
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  // Browsers leave the extension ID out of GET requests, so OmniGet can only check it on a POST.
+  const ask = (method) =>
+    withTimeout(fetchImpl(`${endpoint}/v1/pair`, { method, redirect: "error", signal: controller?.signal }), timeoutMs, controller);
   try {
-    const response = await withTimeout(
-      fetchImpl(`${endpoint}/v1/pair`, { method: "GET", signal: controller?.signal }),
-      timeoutMs,
-      controller
-    );
+    let response = await ask("POST");
+    // OmniGet 1.0.4 and older only answer GET here.
+    if (response.status === 405) response = await ask("GET");
     if (!response.ok) return { ok: false, reason: "window-closed" };
     const parsed = await response.json().catch(() => null);
     const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
@@ -302,7 +319,8 @@ export async function requestOneClickPair(
   if (!storage?.set) return { ok: false, reason: "storage-failed" };
 
   const stored = await loadBridgeConfig({ storage }).catch(() => ({ endpoint: DEFAULT_ENDPOINT, token: "" }));
-  let targetEndpoint = trimEndpoint(confirmedEndpoint) || trimEndpoint(stored.endpoint) || DEFAULT_ENDPOINT;
+  const targetEndpoint = trimEndpoint(confirmedEndpoint) || trimEndpoint(stored.endpoint) || DEFAULT_ENDPOINT;
+  if (!isLoopbackEndpoint(targetEndpoint)) return { ok: false, reason: "invalid-endpoint" };
 
   const attemptPairRequest = async (ep) => {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -312,6 +330,7 @@ export async function requestOneClickPair(
       if (extensionVersion) payload.extensionVersion = extensionVersion;
       const response = await withTimeout(
         fetchImpl(`${ep}/v1/pair/request`, {
+          redirect: "error",
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -439,6 +458,7 @@ export async function sendViaBridge(
   if (!endpoint) {
     return { ok: false, reason: "missing-endpoint" };
   }
+  if (!isLoopbackEndpoint(endpoint)) return { ok: false, reason: "invalid-endpoint" };
   if (!token) {
     return { ok: false, reason: "missing-token" };
   }
@@ -450,6 +470,7 @@ export async function sendViaBridge(
     try {
       const response = await withTimeout(
         fetchImpl(`${targetEndpoint}/v1/enqueue`, {
+          redirect: "error",
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -542,6 +563,7 @@ export async function sendCookiesViaBridge(
   if (!endpoint) {
     return { ok: false, reason: "missing-endpoint" };
   }
+  if (!isLoopbackEndpoint(endpoint)) return { ok: false, reason: "invalid-endpoint" };
   if (!token) {
     return { ok: false, reason: "missing-token" };
   }
@@ -556,6 +578,7 @@ export async function sendCookiesViaBridge(
     try {
       const response = await withTimeout(
         fetchImpl(`${targetEndpoint}/v1/cookies`, {
+          redirect: "error",
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -640,6 +663,7 @@ export async function fetchQueueViaBridge({
     try {
       const response = await withTimeout(
         fetchImpl(`${target}/v1/queue`, {
+          redirect: "error",
           method: "GET",
           headers: { Authorization: `Bearer ${token}` },
           signal: controller?.signal,
@@ -693,6 +717,7 @@ export async function sendQueueActionViaBridge(
     try {
       const response = await withTimeout(
         fetchImpl(`${target}/v1/queue/${encodeURIComponent(String(id))}/action`, {
+          redirect: "error",
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -781,6 +806,7 @@ export function subscribeQueueStream({
     const attempt = async (target) => {
       try {
         const response = await fetchImpl(`${target}/v1/queue/stream`, {
+          redirect: "error",
           method: "GET",
           headers: {
             Authorization: `Bearer ${token}`,
@@ -970,6 +996,7 @@ async function bridgeJsonRequest(
       if (body !== undefined) headers["Content-Type"] = "application/json";
       const response = await withTimeout(
         fetchImpl(`${target}${path}`, {
+          redirect: "error",
           method,
           headers,
           body: body !== undefined ? JSON.stringify(body) : undefined,

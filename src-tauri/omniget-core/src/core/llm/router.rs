@@ -79,8 +79,23 @@ pub fn small_model_of(family: &str, session_model: &str) -> Option<String> {
                     return Some(format!("{base}-luna"));
                 }
             }
-            if m.starts_with("gpt-") {
-                return Some(format!("{m}-mini"));
+            if m.starts_with("gpt-6") {
+                return Some("gpt-6-luna".into());
+            }
+            if m.starts_with("gpt-5.3") || m.starts_with("gpt-5.4") || m.starts_with("gpt-5.5") {
+                return Some("gpt-5.4-mini".into());
+            }
+            if m.starts_with("gpt-5") {
+                return Some("gpt-5-mini".into());
+            }
+            if m.starts_with("gpt-4.1") {
+                return Some("gpt-4.1-mini".into());
+            }
+            if m.starts_with("gpt-4o") {
+                return Some("gpt-4o-mini".into());
+            }
+            if m == "o1" || m.starts_with("o1-") || m == "o3" || m.starts_with("o3-") {
+                return Some("o4-mini".into());
             }
             None
         }
@@ -536,5 +551,31 @@ impl Router {
     pub fn rotate_away(&self, key: &str) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.rotate_away(key, Instant::now());
+    }
+}
+
+#[cfg(test)]
+mod small_model_tests {
+    use super::small_model_of;
+
+    #[test]
+    fn small_model_of_maps_known_openai_families_without_404_suffixes() {
+        assert_eq!(
+            small_model_of("openai", "gpt-5.4-pro").as_deref(),
+            Some("gpt-5.4-mini")
+        );
+        assert_eq!(
+            small_model_of("openai", "gpt-5.3-codex").as_deref(),
+            Some("gpt-5.4-mini")
+        );
+        assert_eq!(
+            small_model_of("openai", "gpt-4o-2024-08-06").as_deref(),
+            Some("gpt-4o-mini")
+        );
+        assert_eq!(small_model_of("openai", "o3").as_deref(), Some("o4-mini"));
+        assert_eq!(
+            small_model_of("openai", "gpt-6-astra").as_deref(),
+            Some("gpt-6-luna")
+        );
     }
 }

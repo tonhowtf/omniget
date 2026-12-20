@@ -74,6 +74,7 @@ fn connection(protocol: Protocol, port: u16, state: &Path) -> Connection {
         user: String::new(),
         auth: Auth::Anonymous,
         saved: false,
+        public_only: false,
         known_hosts: state.join("known_hosts"),
     }
 }
@@ -284,6 +285,30 @@ async fn ftp_with_a_password_logs_in_and_a_wrong_one_is_auth_failed() {
         .await,
         Err(TransferError::AuthFailed { saved: false, .. })
     ));
+}
+
+#[tokio::test]
+async fn a_public_only_connection_never_reaches_this_computer() {
+    let local = tempfile::tempdir().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    for protocol in [Protocol::Ftp, Protocol::Ftps, Protocol::Sftp] {
+        for (host, saved) in [("127.0.0.1", false), ("localhost", true)] {
+            let c = Connection {
+                host: host.into(),
+                user: "me".into(),
+                saved,
+                public_only: true,
+                ..connection(protocol, port, local.path())
+            };
+            assert_eq!(
+                ops::list(&c, Some("/"), None).await,
+                Err(TransferError::LocalNetwork(format!("{host}:{port}")))
+            );
+        }
+    }
+    let reached = tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept());
+    assert!(reached.await.is_err());
 }
 
 #[tokio::test]

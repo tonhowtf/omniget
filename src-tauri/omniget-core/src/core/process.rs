@@ -16,42 +16,45 @@ fn user_bin_dirs() -> Vec<String> {
     .collect()
 }
 
+fn build_enhanced_path() -> Option<String> {
+    let bin_dir = crate::core::paths::app_data_dir()?.join("bin");
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let current = std::env::var("PATH").unwrap_or_default();
+
+    #[allow(unused_mut)]
+    let mut extra_dirs: Vec<String> = vec![bin_dir.display().to_string()];
+
+    #[cfg(windows)]
+    extra_dirs.insert(
+        0,
+        bin_dir
+            .join(crate::core::dependencies::WINDOWS_FFMPEG_DIR)
+            .display()
+            .to_string(),
+    );
+
+    #[cfg(not(windows))]
+    extra_dirs.extend(user_bin_dirs());
+
+    #[cfg(target_os = "macos")]
+    {
+        extra_dirs.push("/opt/homebrew/bin".into());
+        extra_dirs.push("/usr/local/bin".into());
+    }
+
+    #[cfg(target_os = "linux")]
+    extra_dirs.push("/usr/local/bin".into());
+
+    Some(format!("{}{}{}", extra_dirs.join(sep), sep, current))
+}
+
 pub fn enhanced_path() -> Option<String> {
     use std::sync::OnceLock;
     static CACHED: OnceLock<Option<String>> = OnceLock::new();
-    CACHED
-        .get_or_init(|| {
-            let bin_dir = crate::core::paths::app_data_dir()?.join("bin");
-            let sep = if cfg!(windows) { ";" } else { ":" };
-            let current = std::env::var("PATH").unwrap_or_default();
-
-            #[allow(unused_mut)]
-            let mut extra_dirs: Vec<String> = vec![bin_dir.display().to_string()];
-
-            #[cfg(windows)]
-            extra_dirs.insert(
-                0,
-                bin_dir
-                    .join(crate::core::dependencies::WINDOWS_FFMPEG_DIR)
-                    .display()
-                    .to_string(),
-            );
-
-            #[cfg(not(windows))]
-            extra_dirs.extend(user_bin_dirs());
-
-            #[cfg(target_os = "macos")]
-            {
-                extra_dirs.push("/opt/homebrew/bin".into());
-                extra_dirs.push("/usr/local/bin".into());
-            }
-
-            #[cfg(target_os = "linux")]
-            extra_dirs.push("/usr/local/bin".into());
-
-            Some(format!("{}{}{}", extra_dirs.join(sep), sep, current))
-        })
-        .clone()
+    if cfg!(test) || std::env::var_os("OMNIGET_DATA_DIR").is_some() {
+        return build_enhanced_path();
+    }
+    CACHED.get_or_init(build_enhanced_path).clone()
 }
 
 fn pinned_program(program: &std::ffi::OsStr) -> Option<std::path::PathBuf> {

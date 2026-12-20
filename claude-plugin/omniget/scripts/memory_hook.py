@@ -16,6 +16,8 @@ import json
 import os
 import re
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 
 URL = os.environ.get("OMNIGET_MCP_URL", "http://127.0.0.1:47720/mcp")
@@ -25,7 +27,29 @@ TAG = "omniget_memory"
 INJECTED = re.compile(rf"<{TAG}>.*?</{TAG}>", re.S)
 
 
+def is_loopback_url(url):
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return False
+    if parsed.username is not None or parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirects disabled", headers, fp)
+
+
+def escape_memory_text(text):
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def call(tool, arguments, timeout):
+    if not is_loopback_url(URL):
+        return {}
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                        "params": {"name": tool, "arguments": arguments}}).encode()
     req = urllib.request.Request(URL, data=body, method="POST", headers={
@@ -34,7 +58,8 @@ def call(tool, arguments, timeout):
         "Accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-06-18",
     })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    opener = urllib.request.build_opener(_NoRedirectHandler)
+    with opener.open(req, timeout=timeout) as r:
         raw = r.read().decode("utf-8", "replace")
     if raw.lstrip().startswith("{"):
         msg = json.loads(raw)
@@ -58,8 +83,8 @@ def recall(event):
     if len(prompt) < 8:
         return
     out = call("memory_recall", {"query": prompt[:800], "limit": 6}, timeout=8)
-    lines = [f"- {r['content']} ({r.get('source', '')})" for r in out.get("results", [])]
-    lines += [f"- About {a['name']}: {a['note']}" for a in out.get("about", [])]
+    lines = [f"- {escape_memory_text(r['content'])} ({escape_memory_text(r.get('source', ''))})" for r in out.get("results", [])]
+    lines += [f"- About {escape_memory_text(a['name'])}: {escape_memory_text(a['note'])}" for a in out.get("about", [])]
     if not lines:
         return
     text = (f"<{TAG}>\nWhat OmniGet remembers about the person, recalled for this "

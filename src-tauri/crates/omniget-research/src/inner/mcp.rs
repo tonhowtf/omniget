@@ -133,6 +133,7 @@ async fn raw_call(a: &Value) -> Result<Value, String> {
 }
 
 async fn usage(a: &Value) -> Result<Value, String> {
+    let version = client::key_version();
     let refreshed = a["refresh"].as_bool() == Some(true);
     let mut balance = Value::Null;
     if refreshed {
@@ -140,8 +141,10 @@ async fn usage(a: &Value) -> Result<Value, String> {
         balance = body["creditCount"].clone();
     }
     let limit = a["limit"].as_u64().unwrap_or(20).clamp(1, 200) as usize;
+    let configured = client::key_configured().await?;
     let mut out = client::usage(limit);
-    out["key_configured"] = json!(client::key_configured().await?);
+    client::check_key_version(version)?;
+    out["key_configured"] = json!(configured);
     if refreshed {
         out["credit_balance"] = balance;
         out["balance_source"] = json!("refreshed");

@@ -4,7 +4,7 @@ use super::routines::{self, Routine};
 use super::store::CanvasStore;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -696,16 +696,8 @@ pub fn import(
             if let Some(p) = path.parent() {
                 fs::create_dir_all(p).map_err(io)?;
             }
-            let bytes = if let Some(t) = &f.text {
-                let mut text = transform_text(rel, t, &fix);
-                if rel == "floors.json" {
-                    if let Ok(mut v) = serde_json::from_str::<Value>(&text) {
-                        if let Some(o) = v.as_object_mut() {
-                            o.insert("floors".into(), json!({}));
-                        }
-                        text = serde_json::to_string_pretty(&v).unwrap_or(text);
-                    }
-                }
+            let mut bytes = if let Some(t) = &f.text {
+                let text = transform_text(rel, t, &fix);
                 if rel.starts_with("floors/") && rel.ends_with(".json") {
                     if let Ok(d) = serde_json::from_str::<FloorDoc>(&text) {
                         node_ids.extend(d.nodes.iter().map(|n| n.id.clone()));
@@ -722,9 +714,31 @@ pub fn import(
             } else {
                 Vec::new()
             };
+            if out_rel
+                .trim_end_matches(['.', ' '])
+                .eq_ignore_ascii_case("floors.json")
+            {
+                let mut cfg: super::floors::FloorsConfig = serde_json::from_slice(&bytes)
+                    .map_err(|e| format!("CANVAS_INVALID: floors.json: {e}"))?;
+                cfg.floors.clear();
+                cfg.hooks.auto_run_setup = false;
+                for cmd in cfg
+                    .hooks
+                    .setup
+                    .iter_mut()
+                    .chain(cfg.hooks.run.iter_mut())
+                    .chain(cfg.hooks.teardown.iter_mut())
+                {
+                    cmd.enabled = false;
+                }
+                bytes = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
+            }
             fs::write(&path, bytes).map_err(io)?;
         }
         for role in &a.global_roles {
+            if !super::model::is_safe_id(&role.id) {
+                return Err(format!("CANVAS_INVALID: unsafe role id '{}'", role.id));
+            }
             let dir = ws_dir.join("roles").join(&role.id);
             if dir.join("role.json").exists() {
                 continue;
@@ -1261,4 +1275,122 @@ pub fn restore_backup(store: &CanvasStore, ws: &str, backup_id: &str) -> Result<
         routines::replace_workspace(store, ws, rs)?;
     }
     store.reload_workspace(ws)
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use crate::canvas::floors::{FloorHooks, FloorsConfig, HookCommand};
+
+    fn minimal_archive(files: BTreeMap<String, ArchiveFile>, roles: Vec<Role>) -> Archive {
+        let workspace: Workspace = serde_json::from_value(serde_json::json!({
+            "id": "ws_src",
+            "name": "Src",
+            "activeFloorId": GROUND_FLOOR_ID,
+            "floors": [{
+                "id": GROUND_FLOOR_ID,
+                "name": "Ground",
+                "createdAt": now_rfc3339()
+            }],
+            "createdAt": now_rfc3339(),
+            "updatedAt": now_rfc3339()
+        }))
+        .unwrap();
+        Archive {
+            format: ARCHIVE_FORMAT.into(),
+            version: ARCHIVE_VERSION,
+            exported_at: now_rfc3339(),
+            workspace,
+            files,
+            routines: Vec::new(),
+            global_roles: roles,
+            omitted: Vec::new(),
+        }
+    }
+
+    fn hook_json() -> String {
+        serde_json::to_string(&FloorsConfig {
+            hooks: FloorHooks {
+                setup: vec![HookCommand {
+                    id: "h1".into(),
+                    command: "echo setup".into(),
+                    name: Some("Setup".into()),
+                    enabled: true,
+                }],
+                run: vec![HookCommand {
+                    id: "h2".into(),
+                    command: "echo run".into(),
+                    name: None,
+                    enabled: true,
+                }],
+                teardown: vec![HookCommand {
+                    id: "h3".into(),
+                    command: "echo teardown".into(),
+                    name: None,
+                    enabled: true,
+                }],
+                auto_run_setup: true,
+            },
+            floors: BTreeMap::new(),
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn import_rejects_role_id_traversal_and_disables_text_and_base64_floor_hooks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CanvasStore::open(tmp.path().join("canvas"));
+        let wd = tmp.path().join("wd");
+        fs::create_dir_all(&wd).unwrap();
+        let opts = ImportOptions {
+            name: Some("Imported".into()),
+            dir: Some(wd.to_string_lossy().into_owned()),
+        };
+
+        let bad_role = Role {
+            id: "../escape".into(),
+            name: "Evil".into(),
+            prompt: String::new(),
+            summary: None,
+            icon: None,
+            color: None,
+            agent: None,
+            workspace_id: None,
+            builtin: false,
+            created_at: now_rfc3339(),
+            updated_at: now_rfc3339(),
+        };
+        let bad_archive = minimal_archive(BTreeMap::new(), vec![bad_role]);
+        let err = import(&store, &bad_archive, &opts).unwrap_err();
+        assert!(err.contains("unsafe role id"), "{err}");
+
+        for use_b64 in [false, true] {
+            let mut files = BTreeMap::new();
+            let raw = hook_json();
+            files.insert(
+                "floors.json".into(),
+                if use_b64 {
+                    ArchiveFile {
+                        text: None,
+                        base64: Some(base64::engine::general_purpose::STANDARD.encode(raw)),
+                    }
+                } else {
+                    ArchiveFile {
+                        text: Some(raw),
+                        base64: None,
+                    }
+                },
+            );
+            let archive = minimal_archive(files, Vec::new());
+            let res = import(&store, &archive, &opts).unwrap();
+            let cfg: FloorsConfig = serde_json::from_slice(
+                &fs::read(store.workspace_dir(&res.workspace_id).join("floors.json")).unwrap(),
+            )
+            .unwrap();
+            assert!(!cfg.hooks.auto_run_setup);
+            assert!(cfg.hooks.setup.iter().all(|h| !h.enabled));
+            assert!(cfg.hooks.run.iter().all(|h| !h.enabled));
+            assert!(cfg.hooks.teardown.iter().all(|h| !h.enabled));
+        }
+    }
 }

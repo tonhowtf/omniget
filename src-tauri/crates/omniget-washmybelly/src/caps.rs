@@ -217,7 +217,7 @@ fn detect_windows() -> Windows {
         product_name: get("ProductName"),
         build: get("CurrentBuild").parse().unwrap_or(0),
         performance_log_users: super::parse::whoami_has_sid(&groups, "S-1-5-32-559"),
-        winget: on_path("winget"),
+        winget: super::packages::find_program("winget").is_some(),
     }
 }
 

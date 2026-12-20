@@ -14,7 +14,7 @@ use crate::model::{SegState, Variant};
 use crate::tr;
 use crate::tools::Tool;
 use crate::util::{clock, mb};
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
 use anyhow::{anyhow, bail, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -344,7 +344,7 @@ pub async fn probe_live(http: &reqwest::Client, url: &str, headers: &BTreeMap<St
 fn decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let mut buf = data.to_vec();
     let n = Aes128CbcDec::new(key.into(), iv.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map_err(|_| anyhow!(tr!("分片解密失败")))?
         .len();
     buf.truncate(n);
@@ -1061,14 +1061,14 @@ seg9.ts
     }
     #[test]
     fn aes_roundtrip() {
-        use aes::cipher::BlockEncryptMut;
+        use aes::cipher::BlockModeEncrypt;
         type Enc = cbc::Encryptor<aes::Aes128>;
         let key = rand::random::<[u8; 16]>();
         let iv = seq_iv(3);
         let plain = b"hello omniget segment data".to_vec();
         let mut buf = plain.clone();
         buf.resize(32, 0);
-        let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len()).unwrap().to_vec();
+        let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded::<Pkcs7>(&mut buf, plain.len()).unwrap().to_vec();
         assert_eq!(decrypt(&ct, &key, &iv).unwrap(), plain);
     }
     /// apple-da3434（bipbop_adv_example_hevc 的 v2/prog_index.m3u8 开头，2026-11-24 抓的）：整个视频是一个 main.mp4，

@@ -48,7 +48,7 @@ cmd_set() {
               "Gemini:GEMINI_API_KEY:https://aistudio.google.com/apikey"; do
     local label var url
     label="${spec%%:*}"; var="$(printf '%s' "$spec" | cut -d: -f2)"; url="${spec#*:*:}"
-    existing="$(eval "printf '%s' \"\${$var:-}\"")"
+    existing="${!var:-}"
     if [ -n "$existing" ]; then
       printf '%s key [already set, press Enter to keep] (%s): ' "$label" "$url"
     else

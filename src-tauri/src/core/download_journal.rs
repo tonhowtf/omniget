@@ -292,9 +292,6 @@ fn checkpoint(db: &Connection, dropped: &AtomicU64, truncated: &AtomicU64) -> Re
     }
     Ok(())
 }
-fn health(db: &Connection) -> Result<(u64, u64, u64, bool), String> {
-    health_with(db, &DROPPED, &TRUNCATED)
-}
 fn health_with(
     db: &Connection,
     pending_dropped: &AtomicU64,
@@ -388,6 +385,18 @@ fn read(
     limit: usize,
     budget: usize,
 ) -> Result<Page, String> {
+    read_with(db, id, cursor, limit, budget, &DROPPED, &TRUNCATED)
+}
+
+fn read_with(
+    db: &Connection,
+    id: u64,
+    cursor: u64,
+    limit: usize,
+    budget: usize,
+    dropped_counter: &AtomicU64,
+    truncated_counter: &AtomicU64,
+) -> Result<Page, String> {
     let oldest: Option<u64> = db
         .query_row("SELECT min(id) FROM events WHERE download=?1", [id], |r| {
             r.get(0)
@@ -429,7 +438,8 @@ fn read(
         events.push(event);
     }
     let next_cursor = events.last().map(|e| e.event_id).unwrap_or(cursor);
-    let (dropped, truncated, prior_session_gaps, accounting_pending) = health(db)?;
+    let (dropped, truncated, prior_session_gaps, accounting_pending) =
+        health_with(db, dropped_counter, truncated_counter)?;
     Ok(Page {
         events,
         next_cursor,
@@ -446,7 +456,17 @@ fn read(
         oldest_available: oldest,
     })
 }
+
 fn latest(db: &Connection, id: u64) -> Result<Page, String> {
+    latest_with(db, id, &DROPPED, &TRUNCATED)
+}
+
+fn latest_with(
+    db: &Connection,
+    id: u64,
+    dropped_counter: &AtomicU64,
+    truncated_counter: &AtomicU64,
+) -> Result<Page, String> {
     let mut stmt = db.prepare("SELECT id,timestamp,download,attempt,phase,level,message FROM events WHERE download=?1 AND attempt=(SELECT attempt FROM attempts WHERE download=?1) ORDER BY CASE level WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, id LIMIT 201").map_err(|e|e.to_string())?;
     let rows = stmt
         .query_map([id], |r| {
@@ -483,7 +503,8 @@ fn latest(db: &Connection, id: u64) -> Result<Page, String> {
         events.push(event);
     }
     let oldest = events.iter().map(|e| e.event_id).min();
-    let (dropped, truncated, prior_session_gaps, accounting_pending) = health(db)?;
+    let (dropped, truncated, prior_session_gaps, accounting_pending) =
+        health_with(db, dropped_counter, truncated_counter)?;
     Ok(Page {
         events,
         next_cursor: 0,
@@ -561,7 +582,11 @@ mod tests {
         let (losses, cuts, gaps, _) =
             health_with(&db, &AtomicU64::new(0), &AtomicU64::new(0)).unwrap();
         assert_eq!((losses, cuts, gaps), (3, 2, 1));
-        assert!(read(&db, 7, 0, 10, 32768).unwrap().evidence_incomplete);
+        assert!(
+            read_with(&db, 7, 0, 10, 32768, &AtomicU64::new(0), &AtomicU64::new(0))
+                .unwrap()
+                .evidence_incomplete
+        );
         drop(db);
         let _ = std::fs::remove_file(path);
     }
@@ -573,7 +598,11 @@ mod tests {
         let (losses, cuts, gaps, _) =
             health_with(&db, &AtomicU64::new(0), &AtomicU64::new(0)).unwrap();
         assert_eq!((losses, cuts, gaps), (0, 0, 1));
-        assert!(read(&db, 7, 0, 10, 32768).unwrap().evidence_incomplete);
+        assert!(
+            read_with(&db, 7, 0, 10, 32768, &AtomicU64::new(0), &AtomicU64::new(0))
+                .unwrap()
+                .evidence_incomplete
+        );
     }
     #[test]
     fn oversized_first_error_remains_available_to_diagnosis() {
@@ -694,5 +723,25 @@ mod tests {
         start_session(&db).unwrap();
         let (_, _, gaps_after_crash, _) = health_with(&db, &dropped, &truncated).unwrap();
         assert_eq!(gaps_after_crash, 1);
+    }
+    #[test]
+    fn read_with_and_latest_with_isolate_counters_from_global_dropped() {
+        let db = open(Path::new(":memory:")).unwrap();
+        start_session(&db).unwrap();
+        begin(&db, 9).unwrap();
+        append(&db, 9, "clean line").unwrap();
+        let zero_d = AtomicU64::new(0);
+        let zero_t = AtomicU64::new(0);
+        let p = read_with(&db, 9, 0, 10, 32768, &zero_d, &zero_t).unwrap();
+        assert_eq!(p.dropped, 0);
+        assert_eq!(p.truncated, 0);
+        assert!(!p.evidence_incomplete);
+        let five_d = AtomicU64::new(5);
+        let p2 = read_with(&db, 9, 0, 10, 32768, &five_d, &zero_t).unwrap();
+        assert_eq!(p2.dropped, 5);
+        assert!(p2.evidence_incomplete);
+        let l = latest_with(&db, 9, &zero_d, &zero_t).unwrap();
+        assert_eq!(l.dropped, 0);
+        assert!(!l.evidence_incomplete);
     }
 }
