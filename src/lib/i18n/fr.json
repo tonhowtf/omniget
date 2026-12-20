@@ -3400,7 +3400,7 @@
     "console_encoding": "Problème d'encodage de la console (paramètres régionaux non UTF-8). Mettez à jour yt-dlp dans Réglages → Moteur de téléchargement, ou lancez « chcp 65001 » dans un terminal et rouvrez l'app.",
     "extractor_broken": "L'extracteur du site est cassé. Mettez à jour yt-dlp dans Réglages → Moteur de téléchargement, puis réessayez.",
     "drm_protected": "Les flux téléchargés sont protégés par DRM et ne peuvent pas être fusionnés. Ce contenu n'est pas pris en charge.",
-    "output_missing": "Le téléchargement est terminé, mais aucun fichier n'est apparu dans le dossier (ou il est vide). Vérifiez l'espace disque et l'antivirus, puis réessayez.",
+    "output_missing": "Le téléchargement est terminé, mais aucun fichier n'est apparu dans le dossier (ou il est vide). Vérifiez l'espace disque et l'antivirus.",
     "platform_opted_out": "Le propriétaire de ce site a demandé à OmniGet de ne pas le prendre en charge.",
     "postprocess_step": "L'étape « {{step}} » a échoué après le téléchargement : {{detail}}. {{advice}}",
     "postprocess_step_name": {

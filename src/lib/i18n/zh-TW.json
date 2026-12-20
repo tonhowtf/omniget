@@ -3400,7 +3400,7 @@
     "console_encoding": "主控台編碼問題（非 UTF-8 地區設定）。請在 設定 → 下載引擎 中更新 yt-dlp，或在終端機執行「chcp 65001」後重新開啟 App。",
     "extractor_broken": "網站擷取器已損壞。請在 設定 → 下載引擎 中更新 yt-dlp，然後重試。",
     "drm_protected": "下載的串流受 DRM 保護，無法合併。不支援此內容。",
-    "output_missing": "下載已完成，但資料夾中沒有出現檔案（或檔案為空）。請檢查磁碟空間與防毒軟體設定後重試。",
+    "output_missing": "下載已完成，但資料夾中沒有出現檔案（或檔案為空）。請檢查磁碟空間。",
     "platform_opted_out": "此網站的擁有者要求 OmniGet 不支援該網站。",
     "postprocess_step": "下載後的「{{step}}」步驟失敗：{{detail}}。{{advice}}",
     "postprocess_step_name": {

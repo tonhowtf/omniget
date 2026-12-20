@@ -37,6 +37,8 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
     "errors.console_encoding",
   "yt-dlp extractor is broken for this site. Update yt-dlp in Settings → Dependencies, then retry.":
     "errors.extractor_broken",
+  "The downloaded file is missing or empty. Check free disk space and your antivirus history. Keep protection on and leave blocked files in quarantine.":
+    "errors.output_missing",
   "Download reported success but the file is missing or empty. Check disk space and antivirus exclusions, then retry.":
     "errors.output_missing",
   "Downloaded streams are DRM-protected and cannot be merged. This content is not supported.":

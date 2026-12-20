@@ -55,6 +55,17 @@ describe("isolated download errors", () => {
 });
 
 describe("translateBackendError", () => {
+  it("keeps current and historical missing downloads on the same recovery message", () => {
+    const english = JSON.parse(readFileSync(new URL("./i18n/en.json", import.meta.url), "utf8"));
+    const legacy = "Download reported success but the file is missing or empty. Check disk space and antivirus exclusions, then retry.";
+    const current = "The downloaded file is missing or empty. Check free disk space and your antivirus history. Keep protection on and leave blocked files in quarantine.";
+    for (const error of [legacy, current]) {
+      expect(translateBackendError(error, t)).toBe("errors.output_missing");
+    }
+    expect(english.errors.output_missing).toContain("antivirus history");
+    expect(english.errors.output_missing).not.toMatch(/exclusion|retry|try again/i);
+  });
+
   it("names the failing step and what to change", () => {
     const out = translateBackendError(
       "Post-processing failed at the merge step (open_input): Error opening input files: Result too large",
