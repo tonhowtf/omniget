@@ -3815,6 +3815,8 @@ mod tests {
 
     #[tokio::test]
     async fn confined_resume_keeps_ranges_without_replaying_origin_headers_at_the_cdn() {
+        let (origin, origin_log) =
+            test_server::spawn(|_, _| test_server::Reply::new(410, Vec::new())).await;
         let (edge, edge_log) =
             test_server::spawn(|_, req| test_server::serve_bytes(b"fixture", req)).await;
         let (cdn, log) = test_server::spawn(move |_, _| {
@@ -3824,11 +3826,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("resume.bin");
         let part = part_path_for(&out);
-        let url = "http://source.test/asset";
+        let url = format!("{origin}/asset");
         std::fs::write(&part, b"fix").unwrap();
         let state = ResumeState {
             r#type: "http_streaming".into(),
-            url_hash: url_hash(url),
+            url_hash: url_hash(&url),
             total_bytes: 7,
             segments: Vec::new(),
             etag: Some("\"v1\"".into()),
@@ -3846,7 +3848,7 @@ mod tests {
             .unwrap();
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert("x-udemy-authorization", "secret".parse().unwrap());
-        let fetcher = HttpFetcher::new(client, url.into(), out.clone())
+        let fetcher = HttpFetcher::new(client, url, out.clone())
             .with_headers(headers)
             .with_redirect_guard(Arc::new(|hop| {
                 if hop.host_str() == Some("127.0.0.1") {
@@ -3858,6 +3860,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::channel(64);
         fetcher.download(tx).await.unwrap();
         assert_eq!(std::fs::read(out).unwrap(), b"fixture");
+        assert!(origin_log.lock().unwrap().is_empty());
         let requests = log.lock().unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].range(), Some((3, None)));
