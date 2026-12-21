@@ -118,6 +118,7 @@ pub fn parse_link(url: &url::Url) -> InstagramLink<'_> {
     }
 }
 
+#[derive(Clone)]
 pub struct InstagramDownloader {
     client: reqwest::Client,
     redirect_client: reqwest::Client,
@@ -173,12 +174,33 @@ impl Default for InstagramDownloader {
 }
 
 impl InstagramDownloader {
-    pub fn new() -> Self {
-        let mut builder = crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
+    async fn for_request(&self, url: &str) -> anyhow::Result<Self> {
+        if crate::core::log_hook::current_cookie_slug().is_none() {
+            return Ok(self.clone());
+        }
+        if !selected_account_for(url) {
+            return Err(anyhow!(
+                "Select a saved account with a direct HTTPS Instagram link."
+            ));
+        }
+        crate::core::ytdlp::check_instagram_account(url).await?;
+        // WHY: Only the managed extractor may authenticate this request. Native previews and CDN transfers stay anonymous.
+        Ok(Self {
+            client: Self::client_builder().build()?,
+            redirect_client: self.redirect_client.clone(),
+            has_session: false,
+        })
+    }
+
+    fn client_builder() -> reqwest::ClientBuilder {
+        crate::core::http_client::apply_global_proxy(reqwest::Client::builder())
             .user_agent(USER_AGENT)
             .timeout(std::time::Duration::from_secs(120))
-            .connect_timeout(std::time::Duration::from_secs(15));
+            .connect_timeout(std::time::Duration::from_secs(15))
+    }
 
+    pub fn new() -> Self {
+        let mut builder = Self::client_builder();
         let mut has_session = false;
         if let Some(jar) =
             crate::core::cookie_parser::load_extension_cookies_for_domain("instagram.com")
@@ -1041,9 +1063,13 @@ impl PlatformDownloader for InstagramDownloader {
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
+        let request = self.for_request(url).await?;
         let mut page = url::Url::parse(url)?;
         if let InstagramLink::Share(id) = parse_link(&page) {
-            page = self.resolve_share_link(id).await?;
+            page = request.resolve_share_link(id).await?;
+            if selected_account_for(url) && !selected_account_for(page.as_str()) {
+                return Err(anyhow!("Unexpected Instagram share destination"));
+            }
         }
         let (post_id, is_reel) = match parse_link(&page) {
             InstagramLink::Post(id) => (id, false),
@@ -1074,9 +1100,9 @@ impl PlatformDownloader for InstagramDownloader {
         let mut attempts: Vec<String> = Vec::new();
         let mut media: Option<InstagramMedia> = None;
 
-        if self.has_session {
+        if request.has_session {
             match Self::media_id_from_shortcode(post_id) {
-                Some(media_id) => match self.request_mobile_api(media_id).await {
+                Some(media_id) => match request.request_mobile_api(media_id).await {
                     Ok(json) => match Self::extract_media_from_mobile(&json) {
                         Ok(m) if usable(&m) => media = Some(m),
                         Ok(_) => attempts.push("mobile api: reel cover only".into()),
@@ -1090,7 +1116,7 @@ impl PlatformDownloader for InstagramDownloader {
 
         let mut embed_broken = false;
         if media.is_none() {
-            match self.request_embed(post_id).await {
+            match request.request_embed(post_id).await {
                 Ok(EmbedOutcome::Data(data)) => match Self::extract_media_from_embed(&data) {
                     Ok(m) if usable(&m) => media = Some(m),
                     Ok(_) => attempts.push("embed: reel cover only".into()),
@@ -1110,13 +1136,13 @@ impl PlatformDownloader for InstagramDownloader {
         let mut gql_empty = false;
         let mut page_video: Option<String> = None;
         if media.is_none() {
-            match self.fetch_post_page(post_id).await {
+            match request.fetch_post_page(post_id).await {
                 Ok((path, html)) => {
                     let verdict = Self::post_page_verdict(&path, &html, is_reel);
                     if Self::hidden_without_login(
                         embed_broken,
                         &verdict,
-                        self.has_session,
+                        request.has_session,
                         page.as_str(),
                     ) {
                         tracing::warn!(
@@ -1130,7 +1156,7 @@ impl PlatformDownloader for InstagramDownloader {
                         page_video = Some(v);
                     }
                     match Self::gql_params_from_page(&path, &html) {
-                        Ok(params) => match self.request_gql_with(post_id, &params).await {
+                        Ok(params) => match request.request_gql_with(post_id, &params).await {
                             Ok(Some(data)) => match Self::extract_media_from_gql(&data) {
                                 Ok(m) if usable(&m) => media = Some(m),
                                 Ok(_) => attempts.push("gql: reel cover only".into()),
@@ -1169,12 +1195,12 @@ impl PlatformDownloader for InstagramDownloader {
                 );
                 if embed_broken
                     && gql_empty
-                    && !self.has_session
+                    && !request.has_session
                     && !selected_account_for(page.as_str())
                 {
                     return Err(Self::login_locked_error(post_id));
                 }
-                return self.fallback_ytdlp(page.as_str(), post_id).await;
+                return request.fallback_ytdlp(page.as_str(), post_id).await;
             }
         };
 
@@ -1247,6 +1273,8 @@ impl PlatformDownloader for InstagramDownloader {
             return Self::ytdlp_download_post(&target, opts, progress).await;
         }
 
+        let request = self.for_request("https://www.instagram.com/").await?;
+        let client = &request.client;
         if info.available_qualities.len() == 1 {
             let filename = format!(
                 "{}.{}",
@@ -1260,7 +1288,7 @@ impl PlatformDownloader for InstagramDownloader {
             let headers = Some(hdr_map);
 
             match download_direct_with_headers(
-                &self.client,
+                client,
                 &quality.url,
                 &output,
                 progress.clone(),
@@ -1305,7 +1333,7 @@ impl PlatformDownloader for InstagramDownloader {
             let mut hdr_map = Self::instagram_headers();
             crate::core::http_client::inject_ua_header(&mut hdr_map, opts.user_agent.as_deref());
             let bytes = download_direct_with_headers(
-                &self.client,
+                client,
                 &quality.url,
                 &output,
                 tx,
@@ -1883,6 +1911,42 @@ mod tests {
             InstagramDownloader::parse_embed_html(EMBED_BROKEN),
             EmbedOutcome::Broken
         ));
+    }
+
+    #[tokio::test]
+    async fn managed_account_cannot_inherit_an_extension_session() {
+        use crate::core::log_hook::CURRENT_COOKIE_SLUG;
+        let mut extension = InstagramDownloader::new();
+        extension.has_session = true;
+        let post = "https://www.instagram.com/p/ABC/";
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("selected.txt");
+        std::fs::write(&file, b"fixture").unwrap();
+        crate::core::ytdlp::set_per_domain_cookie_fn(move |url| {
+            (url == post
+                && crate::core::log_hook::current_cookie_slug().as_deref()
+                    == Some("test-ig-selection"))
+            .then(|| file.clone())
+        });
+        assert!(extension.for_request(post).await.unwrap().has_session);
+        CURRENT_COOKIE_SLUG
+            .scope(Some("test-ig-selection".into()), async {
+                assert!(!extension.for_request(post).await.unwrap().has_session);
+                assert!(extension
+                    .for_request("https://example.org/p/ABC/")
+                    .await
+                    .is_err());
+                std::fs::remove_file(tmp.path().join("selected.txt")).unwrap();
+                assert!(extension.for_request(post).await.is_err());
+            })
+            .await;
+        assert!(extension.has_session);
+        CURRENT_COOKIE_SLUG
+            .scope(Some("not-available".into()), async {
+                let err = extension.for_request(post).await.err().unwrap();
+                assert!(err.to_string().contains("requires login"));
+            })
+            .await;
     }
 
     #[tokio::test]

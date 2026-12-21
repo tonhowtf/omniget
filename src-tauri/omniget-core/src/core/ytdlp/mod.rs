@@ -1324,10 +1324,25 @@ enum MetadataCookieSource {
     ExplicitHeader,
 }
 
+fn instagram_account_unavailable() -> anyhow::Error {
+    anyhow!("Instagram requires login. The selected account is unavailable or expired. Update it in Settings > Downloads > Accounts and cookies, then retry.")
+}
+
+pub(crate) async fn check_instagram_account(url: &str) -> anyhow::Result<()> {
+    let url = url.to_owned();
+    let slug = log_hook::current_cookie_slug();
+    tokio::task::spawn_blocking(move || {
+        log_hook::CURRENT_COOKIE_SLUG.sync_scope(slug, || per_domain_cookie_source(&url).is_some())
+    })
+    .await?
+    .then_some(())
+    .ok_or_else(instagram_account_unavailable)
+}
+
 fn account_cookie_file(url: &str) -> anyhow::Result<Option<PathBuf>> {
     let file = per_domain_cookie_file(url);
     if file.is_none() && crate::platforms::instagram::selected_account_for(url) {
-        return Err(anyhow!("Instagram requires login. The selected account is unavailable or expired. Update it in Settings > Downloads > Accounts and cookies, then retry."));
+        return Err(instagram_account_unavailable());
     }
     Ok(file)
 }

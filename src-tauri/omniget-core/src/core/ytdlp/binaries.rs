@@ -1026,13 +1026,22 @@ pub(super) async fn find_ffmpeg_location_cached() -> anyhow::Result<Option<Strin
     Ok(result)
 }
 
-pub(super) fn per_domain_cookie_file(url: &str) -> Option<std::path::PathBuf> {
+pub(super) fn per_domain_cookie_source(url: &str) -> Option<(PathBuf, std::fs::File)> {
     let source = PER_DOMAIN_COOKIE_FN.get()?(url)?;
-    let mut account = std::fs::File::open(&source).ok()?;
-    let modified = account.metadata().ok()?.modified().ok()?;
+    let account = std::fs::File::open(&source).ok()?;
+    let metadata = account.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return None;
+    }
+    let modified = metadata.modified().ok()?;
     if modified.elapsed().unwrap_or_default() >= std::time::Duration::from_secs(604800 * 4) {
         return None;
     }
+    Some((source, account))
+}
+
+pub(super) fn per_domain_cookie_file(url: &str) -> Option<PathBuf> {
+    let (source, mut account) = per_domain_cookie_source(url)?;
     // WHY: Account slugs can end in "-session" but cannot contain a dot.
     let copy = source.with_extension("session.txt");
     let mut tmp = tempfile::NamedTempFile::new_in(source.parent()?).ok()?;

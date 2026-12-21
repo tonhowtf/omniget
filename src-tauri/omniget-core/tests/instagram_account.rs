@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use omniget_core::core::{log_hook, ytdlp};
+use omniget_core::platforms::{InstagramDownloader, PlatformDownloader};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, SystemTime};
@@ -50,6 +51,13 @@ exit 3
         Some(root.join(format!("{slug}.txt")))
     });
     ytdlp::set_global_cookie_file_fn(|| panic!("another account must not be substituted"));
+    let native = InstagramDownloader::new();
+    for slug in ["missing", "expired"] {
+        let result = log_hook::CURRENT_COOKIE_SLUG
+            .scope(Some(slug.into()), native.get_media_info(post))
+            .await;
+        assert!(result.err().unwrap().to_string().contains("requires login"));
+    }
     for slug in [
         "first",
         "first-session",
