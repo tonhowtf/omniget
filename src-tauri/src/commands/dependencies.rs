@@ -43,7 +43,7 @@ pub async fn check_dependencies() -> Result<Vec<DependencyStatus>, String> {
         async {
             match ffmpeg_result.as_ref() {
                 Some((path, _)) => {
-                    within_check_limit(dependencies::check_version_at_path(path, "ffmpeg")).await
+                    within_check_limit(dependencies::ffmpeg_bundle_version(path)).await
                 }
                 None => None,
             }
@@ -138,9 +138,9 @@ pub async fn install_dependency(name: String, force: Option<bool>) -> Result<Str
             let result = if force {
                 dependencies::update_ffmpeg().await
             } else {
-                dependencies::ensure_ffmpeg().await
+                dependencies::ensure_ffmpeg_bundle().await
             };
-            result.map_err(|error| {
+            let path = result.map_err(|error| {
                 if cfg!(windows) {
                     ffmpeg_windows_install_error(error)
                 } else {
@@ -149,16 +149,16 @@ pub async fn install_dependency(name: String, force: Option<bool>) -> Result<Str
             })?;
             crate::core::ytdlp::reset_ffmpeg_location_cache();
             crate::core::ffmpeg::reset_ffmpeg_available_cache();
+            return within_check_limit(dependencies::check_version_at_path(&path, "ffmpeg"))
+                .await
+                .ok_or_else(|| "Installed but version check failed".into());
         }
         _ => return Err(format!("Unknown dependency: {}", name)),
     }
 
-    within_check_limit(dependencies::check_version(match name.as_str() {
-        "FFmpeg" => "ffmpeg",
-        other => other,
-    }))
-    .await
-    .ok_or_else(|| "Installed but version check failed".into())
+    within_check_limit(dependencies::check_version(&name))
+        .await
+        .ok_or_else(|| "Installed but version check failed".into())
 }
 
 async fn managed_binary_path(name: &str) -> Option<PathBuf> {
@@ -260,15 +260,18 @@ pub fn dependency_install_dir(name: String) -> Result<String, String> {
 pub async fn set_dependency_path(name: String, source_path: String) -> Result<String, String> {
     let src = PathBuf::from(&source_path);
     omniget_core::core::binary_overrides::validar(&name, &src).map_err(|e| e.mensagem(&name))?;
-    let tool = if name == "FFmpeg" {
+    let version = if name == "FFmpeg" {
         dependencies::selected_ffmpeg_location(&src).map_err(|e| e.to_string())?;
-        "ffmpeg"
+        within_check_limit(dependencies::ffmpeg_bundle_version(&src))
+            .await
+            .ok_or_else(|| {
+                "Select FFmpeg with a working ffprobe from the same build beside it.".to_string()
+            })?
     } else {
-        &name
+        within_check_limit(dependencies::check_version_at_path(&src, &name))
+            .await
+            .ok_or_else(|| format!("Could not verify the version of the selected {name} file"))?
     };
-    let version = within_check_limit(dependencies::check_version_at_path(&src, tool))
-        .await
-        .ok_or_else(|| format!("Could not verify the version of the selected {name} file"))?;
     omniget_core::core::binary_overrides::set(&name, &src)?;
 
     if name == "yt-dlp" {

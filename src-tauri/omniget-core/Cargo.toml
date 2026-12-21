@@ -90,6 +90,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 toml = { version = "0.8", features = ["preserve_order"] }
 suppaftp = { version = "12.2", default-features = false, features = ["tokio-rustls-ring"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+object = { version = "0.40", default-features = false, features = ["read_core", "macho", "unaligned", "std"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Wdk_Foundation",

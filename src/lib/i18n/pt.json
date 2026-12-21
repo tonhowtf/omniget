@@ -3400,7 +3400,7 @@
     "console_encoding": "Problema de codificação do console (locale não UTF-8). Atualize o yt-dlp em Configurações › Avançado › Motor de download ou rode \"chcp 65001\" num terminal e abra o app de novo.",
     "extractor_broken": "O extrator do site está quebrado. Atualize o yt-dlp em Configurações › Avançado › Motor de download e tente de novo.",
     "drm_protected": "Os streams baixados são protegidos por DRM e não podem ser mesclados. Este conteúdo não é suportado.",
-    "output_missing": "O download terminou, mas nenhum arquivo apareceu na pasta (ou está vazio). Verifique o espaço em disco e o antivírus e tente novamente.",
+    "output_missing": "O download terminou, mas nenhum arquivo apareceu na pasta (ou está vazio). Verifique o espaço em disco e o antivírus.",
     "platform_opted_out": "O dono deste site pediu que o OmniGet não oferecesse suporte a ele.",
     "postprocess_step": "A etapa de {{step}} falhou depois do download: {{detail}}. {{advice}}",
     "postprocess_step_name": {

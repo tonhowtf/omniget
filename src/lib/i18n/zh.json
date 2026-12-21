@@ -3400,7 +3400,7 @@
     "console_encoding": "控制台编码问题（非 UTF-8 区域设置）。请在 设置 → 下载引擎 中更新 yt-dlp，或在终端中运行“chcp 65001”后重新打开应用。",
     "extractor_broken": "网站提取器已失效。请在 设置 → 下载引擎 中更新 yt-dlp，然后重试。",
     "drm_protected": "下载的流受 DRM 保护，无法合并。不支持此内容。",
-    "output_missing": "下载已完成，但文件夹中没有出现文件（或文件为空）。请检查磁盘空间和杀毒软件设置后重试。",
+    "output_missing": "下载已完成，但文件夹中没有出现文件（或文件为空）。请检查磁盘空间。",
     "platform_opted_out": "该网站的所有者要求 OmniGet 不支持该网站。",
     "postprocess_step": "下载后的“{{step}}”步骤失败：{{detail}}。{{advice}}",
     "postprocess_step_name": {

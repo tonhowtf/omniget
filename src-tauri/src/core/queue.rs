@@ -3229,7 +3229,7 @@ fn can_auto_retry_item(
 }
 
 const OUTPUT_MISSING_ERROR: &str =
-    "Download reported success but the file is missing or empty. Check disk space and antivirus exclusions, then retry.";
+    "The downloaded file is missing or empty. Check free disk space and your antivirus history. Keep protection on and leave blocked files in quarantine.";
 
 async fn merge_paired_audio_track(
     video_path: &std::path::Path,

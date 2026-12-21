@@ -36,7 +36,7 @@ pub async fn execute(cmd: DepsCommand, proxy: Option<String>) -> Result<()> {
                     "yt-dlp" => omniget_core::core::ytdlp::ensure_ytdlp()
                         .await
                         .map(|p| p.display().to_string()),
-                    "ffmpeg" => omniget_core::core::dependencies::ensure_ffmpeg()
+                    "ffmpeg" => omniget_core::core::dependencies::ensure_ffmpeg_bundle()
                         .await
                         .map(|p| p.display().to_string()),
                     "gallery-dl" => omniget_core::core::dependencies::ensure_gallerydl()

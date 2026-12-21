@@ -6723,6 +6723,7 @@ dependencies = [
  "minisign-verify 0.2.4",
  "murmur3",
  "num-bigint 0.4.8",
+ "object",
  "omniget-workspace-hack",
  "once_cell",
  "ort",
