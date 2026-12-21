@@ -89,6 +89,9 @@
     if (!selectedFormatId) return null;
     const f = formats.find(fmt => fmt.format_id === selectedFormatId);
     if (!f) return selectedFormatId;
+    if (mergeAudio && !bestAudio && bestVA) {
+      return `${f.format_id} · V → V+A · ${$t("omnibox.mode_auto")}`;
+    }
     const parts: string[] = [];
     if (f.resolution) parts.push(f.resolution);
     parts.push(f.ext);

@@ -29,16 +29,24 @@ describe("manual video formats", () => {
   const muxed = { format_id: "18", has_video: true, has_audio: true };
   const formats = [video, audio, muxed];
 
-  it("adds audio only for a video-only selection with a separate audio track", () => {
+  it("keeps sound in Auto when the only audio is in a combined format", () => {
+    expect(shouldMergeAudio([video, muxed], "137", "auto")).toBe(true);
+    expect(shouldMergeAudio([muxed, video], "137", "auto")).toBe(true);
+    expect(shouldMergeAudio([video], "137", "auto")).toBe(false);
+  });
+
+  it("requests audio for a video-only selection and leaves complete formats and selectors alone", () => {
+    expect(shouldMergeAudio([video, audio], "137", "auto")).toBe(true);
     expect(shouldMergeAudio(formats, "137", "auto")).toBe(true);
-    expect(shouldMergeAudio([video, muxed], "137", "auto")).toBe(false);
-    for (const id of [null, "140", "18", "137+140", "137+ba/b"]) {
+    for (const id of [null, "unknown", "140", "18", "137+140", "137+ba/b"]) {
       expect(shouldMergeAudio(formats, id, "auto")).toBe(false);
     }
   });
 
   it("does not add tracks to mute or audio-only downloads", () => {
-    expect(shouldMergeAudio(formats, "137", "mute")).toBe(false);
-    expect(shouldMergeAudio(formats, "137", "audio")).toBe(false);
+    for (const available of [formats, [video, muxed]]) {
+      expect(shouldMergeAudio(available, "137", "mute")).toBe(false);
+      expect(shouldMergeAudio(available, "137", "audio")).toBe(false);
+    }
   });
 });
