@@ -7,6 +7,7 @@ use omniget_core::core::ytdlp::archive::{archive_entry_for_url, ArchiveEntry};
 
 use crate::core::db;
 use crate::core::queue::QueueKind;
+use crate::core::recovery::SavedInstagramAccount;
 
 const HISTORY_FILE: &str = "download-history.json";
 pub const MAX_HISTORY_ENTRIES: usize = 10_000;
@@ -31,6 +32,10 @@ pub struct HistoryEntry {
     pub thumbnail_url: Option<String>,
     #[serde(default)]
     pub kind: Option<QueueKind>,
+    #[serde(skip)]
+    pub download_mode: Option<String>,
+    #[serde(skip)]
+    pub instagram_account: Option<SavedInstagramAccount>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -63,7 +68,14 @@ fn schema(conn: &Connection) -> rusqlite::Result<()> {
             imported_at INTEGER NOT NULL,
             PRIMARY KEY (extractor, media_id)
         );",
-    )
+    )?;
+    if !conn.column_exists(None, "history", "download_mode")? {
+        conn.execute_batch("ALTER TABLE history ADD COLUMN download_mode TEXT;")?;
+    }
+    if !conn.column_exists(None, "history", "instagram_account")? {
+        conn.execute_batch("ALTER TABLE history ADD COLUMN instagram_account TEXT;")?;
+    }
+    Ok(())
 }
 
 fn safe_url(url: &str) -> String {
@@ -80,11 +92,17 @@ fn db_upsert(conn: &Connection, e: &HistoryEntry) -> rusqlite::Result<()> {
     let error = e.error.as_deref().map(crate::core::flight_recorder::redact);
     let thumbnail_url = e.thumbnail_url.as_deref().map(safe_url);
     let kind = e.kind.as_ref().and_then(|k| serde_json::to_string(k).ok());
+    let instagram_account = e
+        .instagram_account
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     conn.execute(
         "INSERT OR REPLACE INTO history
             (id, url, platform, title, file_path, file_size_bytes, total_bytes,
-             success, error, completed_at, thumbnail_url, kind)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+             success, error, completed_at, thumbnail_url, kind, download_mode, instagram_account)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![
             e.id as i64,
             url,
@@ -98,6 +116,8 @@ fn db_upsert(conn: &Connection, e: &HistoryEntry) -> rusqlite::Result<()> {
             e.completed_at,
             thumbnail_url,
             kind,
+            e.download_mode,
+            instagram_account,
         ],
     )?;
     conn.execute(
@@ -128,13 +148,18 @@ fn row_to_entry(row: &rusqlite::Row) -> rusqlite::Result<HistoryEntry> {
         completed_at: row.get(9)?,
         thumbnail_url: row.get::<_, Option<String>>(10)?.as_deref().map(safe_url),
         kind: kind_text.and_then(|t| serde_json::from_str(&t).ok()),
+        download_mode: row.get(12)?,
+        // WHY: A damaged selection must fail to match, not silently select the default account.
+        instagram_account: row
+            .get::<_, Option<String>>(13)?
+            .map(|json| serde_json::from_str(&json).unwrap_or_default()),
     })
 }
 
 fn db_list(conn: &Connection) -> rusqlite::Result<Vec<HistoryEntry>> {
     let mut stmt = conn.prepare(
         "SELECT id, url, platform, title, file_path, file_size_bytes, total_bytes,
-                success, error, completed_at, thumbnail_url, kind
+                success, error, completed_at, thumbnail_url, kind, download_mode, instagram_account
          FROM history ORDER BY completed_at DESC, id DESC",
     )?;
     let rows = stmt.query_map([], row_to_entry)?;
@@ -331,6 +356,8 @@ mod tests {
             completed_at,
             thumbnail_url: None,
             kind: Some(QueueKind::Video),
+            download_mode: None,
+            instagram_account: None,
         }
     }
 
@@ -341,6 +368,38 @@ mod tests {
     }
 
     const SECRET: &str = "SYNTHETIC_SECRET_7f3a";
+
+    #[test]
+    fn failed_download_preserves_retry_options_across_restarts() {
+        let db = conn();
+        let mut entry = mk(17, 1);
+        entry.success = false;
+        entry.platform = "instagram".into();
+        db_upsert(&db, &entry).unwrap();
+        schema(&db).unwrap();
+        assert!(db_list(&db).unwrap()[0].instagram_account.is_none());
+        entry.download_mode = Some("audio".into());
+        entry.instagram_account = Some(SavedInstagramAccount::new(SECRET, 20));
+        db_upsert(&db, &entry).unwrap();
+        let saved = db_list(&db).unwrap().pop().unwrap();
+        assert_eq!(saved.instagram_account, entry.instagram_account);
+        let mut queue = crate::core::queue::DownloadQueue::new(1);
+        assert!(queue.hydrate_entry(&saved, true));
+        queue.retry(saved.id).unwrap();
+        assert_eq!(queue.items[0].instagram_account, entry.instagram_account);
+        assert_eq!(queue.items[0].download_mode, entry.download_mode);
+        db_upsert(&db, &saved).unwrap();
+        let (mode, account): (String, String) = db
+            .query_row(
+                "SELECT download_mode, instagram_account FROM history",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(mode, "audio");
+        assert!(!account.contains(SECRET));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("digest"));
+    }
 
     #[test]
     fn legacy_rows_are_scrubbed_on_disk() {
@@ -421,6 +480,8 @@ mod archive_tests {
             completed_at: 0,
             thumbnail_url: None,
             kind: None,
+            download_mode: None,
+            instagram_account: None,
         }
     }
 

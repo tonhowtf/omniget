@@ -78,7 +78,7 @@ pub async fn measure_sizes(
         args.push("--extractor-args".to_string());
         args.push("youtube:player_client=default".to_string());
     }
-    append_metadata_cookie_args(&mut args, url, &[], "size check");
+    append_metadata_cookie_args(&mut args, url, &[], "size check")?;
     args.extend(proxy_args());
     args.push(url.to_string());
 

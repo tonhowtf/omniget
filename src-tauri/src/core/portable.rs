@@ -1,5 +1,6 @@
 // WHY: Tauri resolves data_directory before WEBVIEW2_USER_DATA_FOLDER is read, so the portable profile path must be passed here.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 pub fn portable_webview_dir(data_dir: Option<&Path>) -> Option<PathBuf> {
@@ -217,6 +218,56 @@ mod runtime_fixo_tests {
         cria_runtime(&d, "data", true);
         assert_eq!(find_fixed_runtime(&d), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+pub fn should_use_appimage_x11(
+    appimage: Option<&OsStr>,
+    backend: Option<&OsStr>,
+    session: Option<&OsStr>,
+    display: Option<&OsStr>,
+) -> bool {
+    appimage.is_some()
+        && backend.is_none()
+        && session == Some(OsStr::new("wayland"))
+        && display.is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod appimage_tests {
+    use super::*;
+
+    #[test]
+    fn wayland_uses_x11_only_with_an_x_display() {
+        let appimage = Some(OsStr::new("/opt/OmniGet.AppImage"));
+        let wayland = Some(OsStr::new("wayland"));
+        let use_x11 = |display| should_use_appimage_x11(appimage, None, wayland, display);
+        assert!(use_x11(Some(OsStr::new(":0"))));
+        assert!(!use_x11(None));
+        assert!(!use_x11(Some(OsStr::new(""))));
+    }
+
+    #[test]
+    fn appimage_respects_explicit_backends_and_other_sessions() {
+        let appimage = Some(OsStr::new("/opt/OmniGet.AppImage"));
+        let wayland = Some(OsStr::new("wayland"));
+        let display = Some(OsStr::new(":0"));
+        for backend in ["wayland", "x11", "wayland,x11", ""] {
+            assert!(!should_use_appimage_x11(
+                appimage,
+                Some(OsStr::new(backend)),
+                wayland,
+                display
+            ));
+        }
+        assert!(!should_use_appimage_x11(None, None, wayland, display));
+        assert!(!should_use_appimage_x11(appimage, None, None, display));
+        assert!(!should_use_appimage_x11(
+            appimage,
+            None,
+            Some(OsStr::new("x11")),
+            display
+        ));
     }
 }
 

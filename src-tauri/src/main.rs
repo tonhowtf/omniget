@@ -73,18 +73,14 @@ fn setup_environment() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 
-    // WHY: AppImage ships its own libwayland, which breaks EGL on some Wayland setups and kills WebKit before any window (#199).
-    // Issue #199. AppImages bundle their own libwayland, which conflicts with
-    // the system EGL on some Wayland setups (Fedora/KDE, Intel+Mesa) and kills
-    // the WebKit process with EGL_BAD_PARAMETER before any window appears
-    // (tauri-apps/tauri#11988). Running through XWayland sidesteps the bundled
-    // library entirely. Only applies inside an AppImage on a Wayland session,
-    // and never overrides an explicit user choice.
+    // WHY: Prefer XWayland when available to avoid AppImage EGL conflicts (#199).
     #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some()
-        && std::env::var_os("GDK_BACKEND").is_none()
-        && std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
-    {
+    if omniget_lib::core::portable::should_use_appimage_x11(
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::var_os("GDK_BACKEND").as_deref(),
+        std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+        std::env::var_os("DISPLAY").as_deref(),
+    ) {
         std::env::set_var("GDK_BACKEND", "x11");
     }
 }

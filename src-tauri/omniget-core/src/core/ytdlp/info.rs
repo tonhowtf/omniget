@@ -53,7 +53,7 @@ pub(super) fn prune_info_json_dir(dir: &Path, now: std::time::SystemTime) {
 }
 
 pub fn save_info_json(url: &str, raw: &[u8], info: &serde_json::Value) {
-    if !info_json_is_loadable(info) {
+    if crate::platforms::instagram::selected_account_for(url) || !info_json_is_loadable(info) {
         return;
     }
     let Some(dir) = info_json_dir() else {
@@ -92,6 +92,9 @@ pub fn save_info_json(url: &str, raw: &[u8], info: &serde_json::Value) {
 }
 
 pub fn fresh_info_json(url: &str) -> Option<PathBuf> {
+    if crate::platforms::instagram::selected_account_for(url) {
+        return None;
+    }
     let path = info_json_file(&info_json_dir()?, url);
     if info_json_fresh(&path, std::time::SystemTime::now()) {
         return Some(path);
@@ -173,7 +176,7 @@ pub async fn get_video_info(
             args.push(extractor_args.to_string());
         }
 
-        append_metadata_cookie_args(&mut args, url, extra_flags, "video info");
+        append_metadata_cookie_args(&mut args, url, extra_flags, "video info")?;
 
         let proxy = crate::core::http_client::proxy_url();
         if attempt == 0 {
@@ -462,7 +465,7 @@ pub async fn get_playlist_info(
         args.push("youtube:player_client=default".to_string());
     }
 
-    append_metadata_cookie_args(&mut args, url, extra_flags, "playlist info");
+    append_metadata_cookie_args(&mut args, url, extra_flags, "playlist info")?;
 
     args.extend(proxy_args());
     args.extend(extra_flags.iter().cloned());
@@ -774,6 +777,29 @@ mod single_extraction_tests {
         assert!(!info_json_fresh(&tmp.path().join("sumiu.info.json"), now));
         prune_info_json_dir(tmp.path(), now + std::time::Duration::from_secs(600));
         assert!(!f.exists(), "expirado sai na poda");
+    }
+
+    #[test]
+    fn selected_instagram_accounts_do_not_share_preview_metadata_or_fall_back_to_other_accounts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = crate::core::test_env::exclusive();
+        env.set("OMNIGET_INFO_JSON_DIR", Some(tmp.path().as_os_str()));
+        let post = "https://www.instagram.com/p/ABC/";
+        let preview = serde_json::json!({"id": "public","formats":[{"format_id":"b"}]});
+        let selected = serde_json::json!({"id": "account","formats":[{"format_id":"b"}]});
+        save_info_json(post, &serde_json::to_vec(&preview).unwrap(), &preview);
+        log_hook::CURRENT_COOKIE_SLUG.sync_scope(Some("unavailable".into()), || {
+            assert!(fresh_info_json(post).is_none());
+            save_info_json(post, &serde_json::to_vec(&selected).unwrap(), &selected);
+            let mut args = Vec::new();
+            let error = append_metadata_cookie_args(&mut args, post, &[], "test").unwrap_err();
+            assert!(args.is_empty());
+            assert_eq!(
+                crate::core::errors::classify_download_error(&error.to_string()).0,
+                "auth_required"
+            );
+        });
+        assert_eq!(cached_video_info(post), Some(preview));
     }
 
     #[test]

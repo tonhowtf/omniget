@@ -433,6 +433,7 @@ pub struct QueueItem {
     pub segment_size_bytes: Option<u64>,
     pub eta_seconds: Option<u64>,
     pub cookie_slug: Option<String>,
+    pub instagram_account: Option<crate::core::recovery::SavedInstagramAccount>,
     pub custom_ytdlp_args: Option<Vec<String>>,
     pub torrent_files: Option<Vec<usize>>,
     pub scheduled_at_ms: Option<u64>,
@@ -462,6 +463,7 @@ impl QueueItem {
             quality: self.quality.clone(),
             format_id: self.format_id.clone(),
             referer: self.referer.clone(),
+            instagram_account: self.instagram_account.clone(),
             playlist: self.media_info.as_ref().and_then(SavedPlaylist::from_info),
             scheduled_at_ms: self.scheduled_at_ms,
             stop_at_ms: self.stop_at_ms,
@@ -590,6 +592,10 @@ impl DownloadQueue {
         stop_at_ms: Option<u64>,
     ) {
         let computed_kind = Some(kind_from_platform(&platform));
+        let instagram_account = cookie_slug
+            .as_deref()
+            .filter(|_| downloader.name() == "instagram")
+            .map(|slug| crate::core::recovery::SavedInstagramAccount::new(slug, now_ms()));
         let item = QueueItem {
             id,
             url,
@@ -629,6 +635,7 @@ impl DownloadQueue {
             segment_size_bytes: None,
             eta_seconds: None,
             cookie_slug,
+            instagram_account,
             custom_ytdlp_args,
             torrent_files,
             scheduled_at_ms,
@@ -745,7 +752,7 @@ impl DownloadQueue {
                         .map(|x| x.to_string_lossy().to_string())
                 })
                 .unwrap_or_default(),
-            download_mode: None,
+            download_mode: entry.download_mode.clone(),
             quality: None,
             format_id: None,
             referer: None,
@@ -775,6 +782,7 @@ impl DownloadQueue {
             segment_size_bytes: None,
             eta_seconds: None,
             cookie_slug: None,
+            instagram_account: entry.instagram_account.clone(),
             custom_ytdlp_args: None,
             torrent_files: None,
             scheduled_at_ms: None,
@@ -990,6 +998,8 @@ impl DownloadQueue {
                         .and_then(|m| m.thumbnail_url.clone())
                 }),
                 kind: item.kind,
+                download_mode: item.download_mode.clone(),
+                instagram_account: item.instagram_account.clone(),
             };
             let auto_ingest = if success {
                 item.file_path.clone().map(|fp| {
@@ -2067,7 +2077,8 @@ async fn spawn_download_inner(
         mut downloader,
         mut ytdlp_path,
         from_hotkey,
-        cookie_slug,
+        mut cookie_slug,
+        instagram_account,
         custom_ytdlp_args,
         torrent_files,
         argv_override,
@@ -2097,6 +2108,7 @@ async fn spawn_download_inner(
             item.ytdlp_path.clone(),
             item.from_hotkey,
             item.cookie_slug.clone(),
+            item.instagram_account.clone(),
             item.custom_ytdlp_args.clone(),
             item.torrent_files.clone(),
             item.ytdlp_argv_override.clone(),
@@ -2145,6 +2157,26 @@ async fn spawn_download_inner(
                 return;
             }
         }
+    }
+
+    if let Some(saved) = instagram_account {
+        let slug = tokio::task::spawn_blocking(move || {
+            saved.resolve(&crate::core::recovery::SavedInstagramAccount::accounts())
+        })
+        .await
+        .ok()
+        .flatten();
+        if slug.is_none() || downloader.name() != "instagram" {
+            let snapshot = {
+                let mut q = queue.lock().await;
+                q.mark_complete(item_id, false, Some("Instagram requires login. Add the link again on Home and select your account.".into()), None, None);
+                q.get_state()
+            };
+            emit_queue_state_from_state(&app, snapshot);
+            try_start_next(app, queue).await;
+            return;
+        }
+        cookie_slug = slug;
     }
 
     let host_key = crate::core::host_limiter::host_key_for_url(&url);
@@ -2254,12 +2286,8 @@ async fn spawn_download_inner(
                     platform_name, url
                 ),
             );
-            if let Some(slug) = cookie_slug.as_deref() {
-                append_download_log(
-                    &app,
-                    item_id,
-                    format!("[cookies] selected managed cookie account: {}", slug),
-                );
+            if cookie_slug.is_some() {
+                append_download_log(&app, item_id, "[cookies] selected a managed account");
             }
             let _ = app.emit(
                 "queue-item-progress",
@@ -3418,7 +3446,10 @@ async fn fetch_and_cache_info(
     platform: &str,
     ytdlp_path: Option<&std::path::Path>,
 ) -> anyhow::Result<MediaInfo> {
-    if downloader.name() == "mcp_worker" {
+    if downloader.name() == "mcp_worker"
+        || (downloader.name() == "instagram"
+            && omniget_core::core::log_hook::current_cookie_slug().is_some())
+    {
         return downloader.get_media_info(url).await;
     }
     {
@@ -3755,11 +3786,14 @@ mod history_retry_tests {
             completed_at: 1,
             thumbnail_url: None,
             kind: Some(QueueKind::Video),
+            download_mode: Some("audio".into()),
+            instagram_account: None,
         };
         assert!(queue.hydrate_entry(&entry, true));
         queue.retry(entry.id)?;
         let item = &queue.items[0];
         assert_eq!(item.status, QueueStatus::Queued);
+        assert_eq!(item.download_mode.as_deref(), Some("audio"));
         let mut registry = PlatformRegistry::new();
         let generic: Arc<dyn PlatformDownloader> =
             Arc::new(omniget_core::platforms::GenericYtdlpDownloader::new());

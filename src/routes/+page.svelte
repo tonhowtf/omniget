@@ -152,6 +152,7 @@
     last_used_at_ms: number | null;
   };
   let cookieAccounts = $state<CookieAccount[]>([]);
+  let cookieAccountsLoading = $state(false);
   let selectedCookieSlug = $state<string | null>(null);
   let cookieHint = $state<"stale" | "expired" | null>(null);
   let advancedMode = $state(false);
@@ -172,9 +173,9 @@
   let loopTipIndex = $state(-1);
   let clipboardUrl = $state<string | null>(null);
   let setupPillVisible = $state(false);
-  let courseLookup = $state<UrlLookup | null>(null);
+  let courseHelperId = $state<string | null>(null);
   let courseSession = $state<SessionStatus | null>(null);
-  let courseOpening = $state(false);
+  let courseLoading = $state(false);
 
   function readFirstRun(): boolean {
     try { return localStorage.getItem(FIRST_RUN_KEY) !== "1"; } catch { return false; }
@@ -442,10 +443,11 @@
     remoteClipProbe = null;
     remoteClipLoading = false;
     cookieAccounts = [];
+    cookieAccountsLoading = false;
     selectedCookieSlug = null;
-    courseLookup = null;
+    courseHelperId = null;
     courseSession = null;
-    courseOpening = false;
+    courseLoading = false;
     const currentSettings = getSettings();
     const saved = currentSettings?.last_download_options;
     const savedMode = saved?.mode;
@@ -533,13 +535,16 @@
             content_id: result.content_id ?? courseId,
           },
         };
+        const isCurrentCourse = currentInput(value);
+        courseLoading = true;
         const [lookup, session] = await Promise.all([
           invoke<UrlLookup>("gd_connector_for_url", { url: value }).catch(() => null),
           invoke<SessionStatus>("gd_session_status", { connectorId: courseId }).catch(() => null),
         ]);
-        if (!isCurrent()) return;
-        courseLookup = lookup;
+        if (!isCurrentCourse()) return;
+        courseHelperId = lookup && !lookup.installed && lookup.catalog?.compatible ? lookup.catalog.id : null;
         courseSession = session;
+        courseLoading = false;
         return;
       }
       if (result.supported) {
@@ -565,18 +570,14 @@
     }
   }
 
-  async function openCourseFromHome() {
+  async function openCourseFromHome(isCurrent: () => boolean) {
     const value = url.trim();
-    if (!value || courseOpening) return;
-    courseOpening = true;
-    try {
-      if (courseLookup && !courseLookup.installed && courseLookup.catalog?.compatible) {
-        await invoke("gd_market_install", { id: courseLookup.catalog.id }).catch(() => {});
-      }
-      await goto(`/global?url=${encodeURIComponent(value)}&auto=1`);
-    } finally {
-      courseOpening = false;
+    if (!value) return;
+    if (courseHelperId) {
+      await invoke("gd_market_install", { id: courseHelperId }).catch(() => {});
+      if (!isCurrent() || url.trim() !== value) return;
     }
+    await goto(`/global?url=${encodeURIComponent(value)}&auto=1`);
   }
 
   function applyStarterUrl(target: string) {
@@ -813,12 +814,14 @@
   }
 
   async function loadCookieAccounts(targetUrl: string) {
+    const isCurrent = currentInput(targetUrl);
+    cookieAccountsLoading = true;
     try {
       const result = await invoke<{ domain: string; accounts: CookieAccount[] }>(
         "cookies_accounts_for_url",
         { url: targetUrl }
       );
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       const accounts = result.accounts.slice().sort((a, b) => {
         const lhs = a.last_used_at_ms ?? a.captured_at_ms;
         const rhs = b.last_used_at_ms ?? b.captured_at_ms;
@@ -827,12 +830,13 @@
       cookieAccounts = accounts;
       selectedCookieSlug = accounts[0]?.slug ?? null;
       cookieHint = null;
+      cookieAccountsLoading = false;
       if (accounts.length > 0) {
         try {
           const h = await invoke<{ items: { domain: string; slug: string; status: string }[] }>(
             "cookies_health"
           );
-          if (url.trim() !== targetUrl) return;
+          if (!isCurrent()) return;
           const slug = selectedCookieSlug ?? "_default";
           const item =
             h.items.find((it) => it.domain === result.domain && it.slug === slug) ??
@@ -843,8 +847,9 @@
         } catch {}
       }
     } catch {
-      if (url.trim() !== targetUrl) return;
+      if (!isCurrent()) return;
       cookieAccounts = [];
+      cookieAccountsLoading = false;
       selectedCookieSlug = null;
       cookieHint = null;
     }
@@ -961,16 +966,14 @@
 
   let downloadBlocked = $derived(
     omniState.kind === "detected" && (
+      courseLoading ||
+      (omniState.info.platform === "instagram" && cookieAccountsLoading) ||
       (wantsList(omniState.info) && selectionBlocked(playlistLoading, playlistEntries.length, selectedPlaylistItems.size, true)) ||
       selectionBlocked(torrentLoading, torrentEntries.length, selectedTorrentFiles.size)
     )
   );
 
   async function submitDownloads() {
-    if (detectedCourseId) {
-      await openCourseFromHome();
-      return;
-    }
     if (submitting || downloadBlocked || (omniState.kind !== "detected" && omniState.kind !== "batch")) return;
     pendingAutoDownload = false;
     const request = omniState;
@@ -978,6 +981,7 @@
     const isCurrent = () => submission === request && omniState === request;
     try {
       if (request.kind === "batch") await handleBatchDownload(request.urls, isCurrent);
+      else if (detectedCourseId) await openCourseFromHome(isCurrent);
       else await handleAction(request.info, isCurrent);
     } finally {
       if (submission === request) submission = null;
@@ -1778,10 +1782,12 @@
                   <span class="course-pill">{$t("home.course_badge")}</span>
                 </div>
                 <p class="course-handoff-status">
-                  {#if courseSession?.signed_in}
-                    {$t("home.course_status_signed_in", { name: detectedCourseName })}
-                  {:else if courseLookup && !courseLookup.installed && courseLookup.catalog}
+                  {#if courseLoading}
+                    {$t("common.loading")}
+                  {:else if courseHelperId}
                     {$t("home.course_status_install", { name: detectedCourseName })}
+                  {:else if courseSession?.signed_in}
+                    {$t("home.course_status_signed_in", { name: detectedCourseName })}
                   {:else}
                     {$t("home.course_status_ready")}
                   {/if}
@@ -1792,11 +1798,11 @@
               <button
                 type="button"
                 class="download-primary-btn"
-                disabled={courseOpening}
-                onclick={openCourseFromHome}
+                disabled={submitting || downloadBlocked}
+                onclick={submitDownloads}
               >
-                {#if courseOpening}<span class="feedback-spinner" aria-hidden="true"></span>{/if}
-                {courseOpening ? $t("home.course_opening") : $t("home.course_open_cta")}
+                {#if submitting}<span class="feedback-spinner" aria-hidden="true"></span>{/if}
+                {submitting ? $t("home.course_opening") : $t("home.course_open_cta")}
               </button>
               {#if detectedCourseLibraryUrl}
                 <a
