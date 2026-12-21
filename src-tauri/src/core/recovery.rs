@@ -35,6 +35,38 @@ impl SavedPlaylist {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedInstagramAccount {
+    saved_at_ms: u64,
+    digest: String,
+}
+
+impl SavedInstagramAccount {
+    pub fn new(slug: &str, saved_at_ms: u64) -> Self {
+        use sha2::{Digest, Sha256};
+        // WHY: Match the local account without recording its alias or cookies in the queue log.
+        let digest = Sha256::new()
+            .chain_update(saved_at_ms.to_be_bytes())
+            .chain_update(slug.as_bytes())
+            .finalize();
+        Self {
+            saved_at_ms,
+            digest: hex::encode(digest),
+        }
+    }
+
+    pub fn resolve(&self, accounts: &[crate::cookies::AccountEntry]) -> Option<String> {
+        accounts
+            .iter()
+            .find(|entry| {
+                // WHY: A removed account's slug may have been reused by a new import.
+                u64::try_from(entry.captured_at_ms).is_ok_and(|ms| ms <= self.saved_at_ms)
+                    && Self::new(&entry.slug, self.saved_at_ms) == *self
+            })
+            .map(|entry| entry.slug.clone())
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RecoveryItem {
     pub id: u64,
@@ -50,6 +82,8 @@ pub struct RecoveryItem {
     pub format_id: Option<String>,
     #[serde(default)]
     pub referer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instagram_account: Option<SavedInstagramAccount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<SavedPlaylist>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -561,6 +595,7 @@ mod tests {
             "op":"enqueued","id":17,"url":"https://example.com/list","title":"List",
             "platform":"youtube","output_dir":"/d","position":3,
             "playlist":{"positions":[2,4],"digest":"a".repeat(64)},
+            "instagram_account":{"digest":"b".repeat(64), "saved_at_ms":123},
             "scheduled_at_ms":123,"stop_at_ms":456,"torrent_files":[0,3],"time_range":"10-25"
         });
         let (records, dropped) = decode_log(&raw.to_string());
@@ -569,6 +604,7 @@ mod tests {
         let replayed = serde_json::to_value(enqueued_record(&items[0], 3)).unwrap();
         for field in [
             "playlist",
+            "instagram_account",
             "scheduled_at_ms",
             "stop_at_ms",
             "torrent_files",
@@ -577,6 +613,29 @@ mod tests {
         ] {
             assert_eq!(replayed[field], raw[field], "{field}");
         }
+    }
+
+    #[test]
+    fn instagram_recovery_never_replaces_a_missing_account_with_another_import() {
+        let account = |slug: &str, captured_at_ms| crate::cookies::AccountEntry {
+            slug: slug.into(),
+            alias: slug.into(),
+            captured_at_ms,
+            source_url: None,
+            source_label: None,
+            cookie_count: 1,
+            last_used_at_ms: None,
+        };
+        let saved = SavedInstagramAccount::new("chosen-account", 20);
+        assert!(!serde_json::to_string(&saved)
+            .unwrap()
+            .contains("chosen-account"));
+        let mut entries = vec![account("_default", 9), account("chosen-account", 10)];
+        assert_eq!(saved.resolve(&entries).as_deref(), Some("chosen-account"));
+        entries.pop();
+        assert!(saved.resolve(&entries).is_none());
+        entries.push(account("chosen-account", 30));
+        assert!(saved.resolve(&entries).is_none());
     }
 
     #[test]

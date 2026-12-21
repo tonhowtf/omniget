@@ -684,7 +684,12 @@ pub(crate) async fn download_from_url_with_args(
     let title = crate::core::flight_recorder::redact_url(&url);
     let ytdlp_path = ytdlp::find_ytdlp_cached().await;
 
-    let info = queue::try_get_cached_info(&url).await;
+    // WHY: A URL-only preview may have been fetched before the account was selected.
+    let info = if downloader.name() == "instagram" && cookie_slug.is_some() {
+        None
+    } else {
+        queue::try_get_cached_info(&url).await
+    };
     let cached_info = if let Some(selection) = playlist_items {
         let listed =
             if platform_name == "youtube" && matches!(selection, PlaylistSelection::Current(_)) {
@@ -1251,13 +1256,28 @@ pub async fn restore_recovery(
     state: tauri::State<'_, AppState>,
 ) -> Result<RecoveryOutcome, String> {
     let items = crate::core::recovery::list();
+    let instagram_accounts = if items.iter().any(|item| item.instagram_account.is_some()) {
+        tokio::task::spawn_blocking(|| {
+            crate::cookies::load_registry()
+                .buckets
+                .remove("instagram.com")
+                .unwrap_or_default()
+                .accounts
+        })
+        .await
+        .map_err(|_| "Could not load saved accounts".to_string())?
+    } else {
+        Vec::new()
+    };
     let mut outcome = RecoveryOutcome::default();
     for item in items {
         if item.platform == "mcp_worker" {
             continue;
         }
         if crate::core::recovery::is_expired(&item)
-            && (item.playlist.is_some() || item.torrent_files.is_some())
+            && (item.playlist.is_some()
+                || item.torrent_files.is_some()
+                || item.instagram_account.is_some())
         {
             outcome.require_reselection(item.id);
             continue;
@@ -1280,6 +1300,15 @@ pub async fn restore_recovery(
             outcome.require_reselection(item.id);
             continue;
         }
+        let cookie_slug = if let Some(saved) = item.instagram_account {
+            let Some(slug) = saved.resolve(&instagram_accounts) else {
+                outcome.require_reselection(item.id);
+                continue;
+            };
+            Some(slug)
+        } else {
+            None
+        };
         let recovered_id = item.id;
         match download_from_url_with_args(
             app.clone(),
@@ -1290,7 +1319,7 @@ pub async fn restore_recovery(
             item.quality,
             item.format_id,
             item.referer,
-            None,
+            cookie_slug,
             item.time_range,
             item.playlist.map(PlaylistSelection::Restored),
             item.torrent_files,

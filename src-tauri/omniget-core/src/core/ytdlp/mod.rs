@@ -1324,35 +1324,46 @@ enum MetadataCookieSource {
     ExplicitHeader,
 }
 
-fn metadata_cookie_source(url: &str, extra_flags: &[String]) -> MetadataCookieSource {
+fn account_cookie_file(url: &str) -> anyhow::Result<Option<PathBuf>> {
+    let file = per_domain_cookie_file(url);
+    if file.is_none() && crate::platforms::instagram::selected_account_for(url) {
+        return Err(anyhow!("Instagram requires login. The selected account is unavailable or expired. Update it in Settings > Downloads > Accounts and cookies, then retry."));
+    }
+    Ok(file)
+}
+
+fn metadata_cookie_source(
+    url: &str,
+    extra_flags: &[String],
+) -> anyhow::Result<MetadataCookieSource> {
     if has_explicit_cookie_header(extra_flags) {
-        return MetadataCookieSource::ExplicitHeader;
+        return Ok(MetadataCookieSource::ExplicitHeader);
     }
 
-    if let Some(path) = per_domain_cookie_file(url) {
-        return MetadataCookieSource::PerDomain(path);
+    if let Some(path) = account_cookie_file(url)? {
+        return Ok(MetadataCookieSource::PerDomain(path));
     }
 
     if let Some(header) = manual_cookie_header_setting() {
-        return MetadataCookieSource::ManualHeader(header);
+        return Ok(MetadataCookieSource::ManualHeader(header));
     }
 
     if let Some(path) = global_cookie_file().map(PathBuf::from) {
-        return MetadataCookieSource::CookieFile(path);
+        return Ok(MetadataCookieSource::CookieFile(path));
     }
 
     if let Some(path) = extension_cookie_file() {
-        return MetadataCookieSource::CookieFile(path);
+        return Ok(MetadataCookieSource::CookieFile(path));
     }
 
     if !managed_cookies_only() {
         let browser = cookies_from_browser_setting();
         if !browser.is_empty() {
-            return MetadataCookieSource::Browser(browser);
+            return Ok(MetadataCookieSource::Browser(browser));
         }
     }
 
-    MetadataCookieSource::None
+    Ok(MetadataCookieSource::None)
 }
 
 fn append_metadata_cookie_args(
@@ -1360,8 +1371,8 @@ fn append_metadata_cookie_args(
     url: &str,
     extra_flags: &[String],
     context: &str,
-) {
-    match metadata_cookie_source(url, extra_flags) {
+) -> anyhow::Result<()> {
+    match metadata_cookie_source(url, extra_flags)? {
         MetadataCookieSource::PerDomain(path) => {
             args.push("--cookies".to_string());
             args.push(path.to_string_lossy().to_string());
@@ -1387,6 +1398,7 @@ fn append_metadata_cookie_args(
         }
         MetadataCookieSource::None => {}
     }
+    Ok(())
 }
 
 struct YtRateLimiter {

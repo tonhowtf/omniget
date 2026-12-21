@@ -413,7 +413,7 @@ pub async fn download_video(
     let per_domain_cookies = if explicit_cookie_header || cookie_file.is_some() {
         None
     } else {
-        per_domain_cookie_file(url)
+        account_cookie_file(url)?
     };
     let managed_only = managed_cookies_only();
     let allow_fallback = !managed_only
@@ -463,21 +463,12 @@ pub async fn download_video(
             .ok()
             .and_then(|u| u.host_str().map(|s| s.to_string()))
             .unwrap_or_else(|| url.to_string());
-        let slug = log_hook::current_cookie_slug();
         let line = if explicit_cookie_header {
             "[cookies] using explicit Cookie header from extra flags".to_string()
         } else if cookie_file.is_some() {
             "[cookies] using caller-supplied cookie file".to_string()
-        } else if let Some(ref p) = per_domain_cookies {
-            let slug_label = slug.as_deref().unwrap_or("_default");
-            format!(
-                "[cookies] using managed cookie for {} (account: {}) → {}",
-                host,
-                slug_label,
-                p.file_name()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            )
+        } else if per_domain_cookies.is_some() {
+            format!("[cookies] using managed cookies for {host}")
         } else if manual_cookie_enabled {
             format!(
                 "[cookies] no managed cookie for {}; using manual Cookie header from settings",

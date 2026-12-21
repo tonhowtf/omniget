@@ -126,7 +126,7 @@ pub async fn list_videos_page(
         CHROME_UA.to_string(),
     ];
     args.extend(js_runtime_args());
-    append_metadata_cookie_args(&mut args, &url, &[], "channel list");
+    append_metadata_cookie_args(&mut args, &url, &[], "channel list")?;
     args.extend(proxy_args());
     args.push(url.clone());
 

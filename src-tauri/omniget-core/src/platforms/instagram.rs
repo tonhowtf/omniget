@@ -36,6 +36,28 @@ fn is_instagram_host(url: &url::Url) -> bool {
     })
 }
 
+pub(crate) fn selected_account_for(url: &str) -> bool {
+    let Some(slug) = crate::core::log_hook::current_cookie_slug() else {
+        return false;
+    };
+    !crate::core::dependencies::worker_mode()
+        && !slug.is_empty()
+        && slug != "_anonymous"
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && url::Url::parse(url).is_ok_and(|page| {
+            page.scheme() == "https"
+                && page.port().is_none()
+                && page.username().is_empty()
+                && page.password().is_none()
+                && matches!(
+                    page.host_str(),
+                    Some("instagram.com" | "www.instagram.com" | "m.instagram.com")
+                )
+        })
+}
+
 fn valid_shortcode(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|b| SHORTCODE_ALPHABET.contains(&b))
 }
@@ -667,13 +689,18 @@ impl InstagramDownloader {
 
     fn login_locked_error(post_id: &str) -> anyhow::Error {
         anyhow!(
-            "Instagram sent an empty media response for {}: this post requires login. Import cookies for this site in Settings → Cookies, then retry.",
+            "Instagram sent an empty media response for {}: this post requires login. Import cookies for this site in Settings > Downloads > Accounts and cookies, then retry.",
             post_id
         )
     }
 
-    fn hidden_without_login(embed_broken: bool, page: &PostPage, has_session: bool) -> bool {
-        embed_broken && !has_session && *page == PostPage::Hidden
+    fn hidden_without_login(
+        embed_broken: bool,
+        page: &PostPage,
+        has_session: bool,
+        url: &str,
+    ) -> bool {
+        embed_broken && *page == PostPage::Hidden && !has_session && !selected_account_for(url)
     }
 
     fn parse_embed_html(html: &str) -> EmbedOutcome {
@@ -1086,7 +1113,12 @@ impl PlatformDownloader for InstagramDownloader {
             match self.fetch_post_page(post_id).await {
                 Ok((path, html)) => {
                     let verdict = Self::post_page_verdict(&path, &html, is_reel);
-                    if Self::hidden_without_login(embed_broken, &verdict, self.has_session) {
+                    if Self::hidden_without_login(
+                        embed_broken,
+                        &verdict,
+                        self.has_session,
+                        page.as_str(),
+                    ) {
                         tracing::warn!(
                             "[instagram] {} hidden from anonymous visitors: {}; post page is the error page",
                             post_id,
@@ -1135,7 +1167,11 @@ impl PlatformDownloader for InstagramDownloader {
                     post_id,
                     attempts.join("; ")
                 );
-                if embed_broken && gql_empty && !self.has_session {
+                if embed_broken
+                    && gql_empty
+                    && !self.has_session
+                    && !selected_account_for(page.as_str())
+                {
                     return Err(Self::login_locked_error(post_id));
                 }
                 return self.fallback_ytdlp(page.as_str(), post_id).await;
@@ -1826,25 +1862,59 @@ mod tests {
 
     #[test]
     fn broken_embed_plus_error_page_stops_before_ytdlp() {
+        let url = "https://www.instagram.com/p/BkfuX9UB-eK/";
         let hidden = InstagramDownloader::post_page_verdict("/p/BkfuX9UB-eK/", PAGE_LOCKED, true);
         assert!(InstagramDownloader::hidden_without_login(
-            true, &hidden, false
+            true, &hidden, false, url
         ));
         assert!(!InstagramDownloader::hidden_without_login(
-            false, &hidden, false
+            false, &hidden, false, url
         ));
         assert!(!InstagramDownloader::hidden_without_login(
             true,
             &PostPage::Visible,
-            false
+            false,
+            url
         ));
         assert!(!InstagramDownloader::hidden_without_login(
-            true, &hidden, true
+            true, &hidden, true, url
         ));
         assert!(matches!(
             InstagramDownloader::parse_embed_html(EMBED_BROKEN),
             EmbedOutcome::Broken
         ));
+    }
+
+    #[tokio::test]
+    async fn hidden_post_does_not_ignore_the_account_selected_for_this_download() {
+        use crate::core::log_hook::CURRENT_COOKIE_SLUG;
+        let post = "https://www.instagram.com/p/ABC/";
+        let blocked =
+            |page| InstagramDownloader::hidden_without_login(true, &PostPage::Hidden, false, page);
+        assert!(blocked(post));
+        for slug in ["photo-account", "_default"] {
+            CURRENT_COOKIE_SLUG
+                .scope(Some(slug.into()), async {
+                    assert!(
+                        !blocked(post),
+                        "the selected account must reach the managed download path"
+                    );
+                    assert!(!blocked("https://instagram.com/reel/ABC/"));
+                    assert!(blocked("https://ddinstagram.com/p/ABC/"));
+                    assert!(blocked("https://instagram.com.example.org/p/ABC/"));
+                    assert!(blocked("http://www.instagram.com/p/ABC/"));
+                    assert!(blocked("https://www.instagram.com:8888/p/ABC/"));
+                })
+                .await;
+        }
+        for slug in ["", "_anonymous", "../wrong"] {
+            CURRENT_COOKIE_SLUG
+                .scope(Some(slug.into()), async {
+                    assert!(blocked(post));
+                })
+                .await;
+        }
+        assert!(blocked(post));
     }
 
     #[test]

@@ -451,7 +451,7 @@ pub struct QueueItem {
 
 impl QueueItem {
     pub(crate) fn persist_recovery(&self) {
-        use crate::core::recovery::{RecoveryItem, SavedPlaylist};
+        use crate::core::recovery::{RecoveryItem, SavedInstagramAccount, SavedPlaylist};
         enqueue_persist(PersistOp::PersistRecovery(RecoveryItem {
             id: self.id,
             url: self.url.clone(),
@@ -462,6 +462,11 @@ impl QueueItem {
             quality: self.quality.clone(),
             format_id: self.format_id.clone(),
             referer: self.referer.clone(),
+            instagram_account: self
+                .cookie_slug
+                .as_deref()
+                .filter(|_| self.downloader.name() == "instagram")
+                .map(|slug| SavedInstagramAccount::new(slug, now_ms())),
             playlist: self.media_info.as_ref().and_then(SavedPlaylist::from_info),
             scheduled_at_ms: self.scheduled_at_ms,
             stop_at_ms: self.stop_at_ms,
@@ -2254,12 +2259,8 @@ async fn spawn_download_inner(
                     platform_name, url
                 ),
             );
-            if let Some(slug) = cookie_slug.as_deref() {
-                append_download_log(
-                    &app,
-                    item_id,
-                    format!("[cookies] selected managed cookie account: {}", slug),
-                );
+            if cookie_slug.is_some() {
+                append_download_log(&app, item_id, "[cookies] selected a managed account");
             }
             let _ = app.emit(
                 "queue-item-progress",
@@ -3418,7 +3419,10 @@ async fn fetch_and_cache_info(
     platform: &str,
     ytdlp_path: Option<&std::path::Path>,
 ) -> anyhow::Result<MediaInfo> {
-    if downloader.name() == "mcp_worker" {
+    if downloader.name() == "mcp_worker"
+        || (downloader.name() == "instagram"
+            && omniget_core::core::log_hook::current_cookie_slug().is_some())
+    {
         return downloader.get_media_info(url).await;
     }
     {
