@@ -139,14 +139,23 @@
   {/if}
   <div class="grid">
     {#each shown as tool (tool.id)}
+      {@const connecting = working === tool.id}
+      {@const action = connecting ? $t("connect.connecting") : tool.connected ? $t("connect.reconnect") : $t("connect.connect")}
       <div class="tool" class:connected={tool.connected}>
         <AgentLogo id={tool.id} name={tool.name} size={22} />
         <div class="tool-text">
           <span class="tool-name"><bdi>{tool.name}</bdi></span>
           <small>{tool.connected ? $t("connect.state_connected") : tool.installed ? $t("connect.state_found") : $t("connect.state_missing")}</small>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" disabled={busy || accessUnavailable || !status?.enabled} onclick={() => connect(tool)}>
-          {working === tool.id ? $t("connect.connecting") : tool.connected ? $t("connect.reconnect") : $t("connect.connect")}
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          aria-label={`${action} ${tool.name}`}
+          aria-disabled={connecting || undefined}
+          disabled={(busy && !connecting) || accessUnavailable || !status?.enabled}
+          onclick={() => connect(tool)}
+        >
+          {action}
         </button>
       </div>
     {:else}

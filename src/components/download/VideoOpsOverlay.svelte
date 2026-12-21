@@ -1,7 +1,9 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import { downloadDialogFocus } from "$lib/download-dialog-focus";
   import { showToast } from "$lib/stores/toast-store.svelte";
+  import Toast from "#components/toast/Toast.svelte";
 
   let { filePath, onClose }: { filePath: string; onClose: () => void } = $props();
 
@@ -94,20 +96,22 @@
   }
 </script>
 
-<div
+<dialog
+  use:downloadDialogFocus={onClose}
   class="overlay"
-  role="button"
-  tabindex="0"
+  aria-modal="true"
+  aria-labelledby="video-ops-title"
+  aria-describedby="video-ops-file"
   onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-  onkeydown={(e) => { if (e.key === "Escape") onClose(); }}
+  oncancel={(e) => { e.preventDefault(); onClose(); }}
 >
-  <div class="panel" role="dialog" aria-modal="true" aria-label={$t('downloads.vop.title') as string}>
+  <div class="panel">
     <div class="head">
-      <h2>{$t('downloads.vop.title')}</h2>
+      <h2 id="video-ops-title">{$t('downloads.vop.title')}</h2>
       <button class="x" onclick={onClose} aria-label={$t('common.close') as string}>✕</button>
     </div>
 
-    <p class="file" title={filePath}>{filePath}</p>
+    <p class="file" id="video-ops-file" title={filePath}>{filePath}</p>
 
     {#if stage === "done"}
       <div class="done">
@@ -128,8 +132,8 @@
       </div>
 
       <div class="trim">
-        <input type="text" placeholder={$t('downloads.vop.trim_start')} bind:value={trimStart} />
-        <input type="text" placeholder={$t('downloads.vop.trim_end')} bind:value={trimEnd} />
+        <input type="text" aria-label={$t('downloads.vop.trim_start')} placeholder={$t('downloads.vop.trim_start')} bind:value={trimStart} />
+        <input type="text" aria-label={$t('downloads.vop.trim_end')} placeholder={$t('downloads.vop.trim_end')} bind:value={trimEnd} />
         <button disabled={stage === "busy"} onclick={() => runPreset("trim")}>{$t('downloads.vop.trim')}</button>
       </div>
 
@@ -137,10 +141,11 @@
         <p class="vop-hint">{silenceHint}</p>
       {/if}
 
-      <h3>{$t('downloads.vop.nl_label')}</h3>
+      <h3 id="video-ops-instruction">{$t('downloads.vop.nl_label')}</h3>
       <div class="nl">
         <input
           type="text"
+          aria-labelledby="video-ops-instruction"
           placeholder={$t('downloads.vop.nl_placeholder')}
           bind:value={instruction}
           onkeydown={(e) => { if (e.key === "Enter") propose(); }}
@@ -164,7 +169,8 @@
       {/if}
     {/if}
   </div>
-</div>
+  <Toast modal />
+</dialog>
 
 <style>
   .vop-hint {
@@ -173,9 +179,16 @@
     color: var(--text-secondary, var(--text-dim));
   }
 
-  .overlay {
+  .overlay[open] {
     position: fixed;
     inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: none;
+    color: inherit;
     background: color-mix(in srgb, var(--bg) 70%, transparent);
     backdrop-filter: blur(3px);
     display: flex;
@@ -183,6 +196,10 @@
     justify-content: center;
     z-index: 1000;
     padding: 24px;
+  }
+
+  .overlay::backdrop {
+    background: transparent;
   }
 
   .panel {

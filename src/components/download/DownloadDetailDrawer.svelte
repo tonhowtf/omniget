@@ -4,8 +4,10 @@
   import { listen } from "@tauri-apps/api/event";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
+  import { downloadDialogFocus } from "$lib/download-dialog-focus";
   import { platformDisplayName } from "$lib/platform-display-names";
   import { showToast } from "$lib/stores/toast-store.svelte";
+  import Toast from "#components/toast/Toast.svelte";
   import {
     formatBytes,
     formatSpeed,
@@ -209,20 +211,23 @@
     }
   }
 
-  function onBackdropKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") onClose();
-  }
 </script>
 
 {#if item}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="drawer-backdrop" role="dialog" aria-modal="true" aria-label={$t("downloads.detail.drawer_title") as string} tabindex="-1" onkeydown={onBackdropKeydown}>
-    <button type="button" class="drawer-scrim" aria-label={$t("common.close") as string} onclick={onClose}></button>
+  <dialog
+    use:downloadDialogFocus={onClose}
+    class="drawer-backdrop"
+    aria-modal="true"
+    aria-label={$t("downloads.detail.drawer_title") as string}
+    aria-describedby="download-detail-name download-detail-status"
+    onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    oncancel={(event) => { event.preventDefault(); onClose(); }}
+  >
     <aside class="drawer-panel">
       <header class="drawer-head">
         <div class="drawer-head-text">
-          <h3>{item.name}</h3>
-          <span class="drawer-sub">{platformDisplayName(item.platform)} · {$t(`downloads.status.${item.status}`)}</span>
+          <h3 id="download-detail-name">{item.name}</h3>
+          <span id="download-detail-status" class="drawer-sub">{platformDisplayName(item.platform)} · {$t(`downloads.status.${item.status}`)}</span>
         </div>
         <button type="button" class="icon-close" aria-label={$t("common.close") as string} onclick={onClose}>×</button>
       </header>
@@ -240,17 +245,17 @@
               <dd>{formatSpeed(item.speed)}{#if formatEta(item.etaSeconds)} · ETA {formatEta(item.etaSeconds)}{/if}</dd>
             {/if}
             {#if item.url}
-              <dt>{$t("downloads.detail.url")}</dt>
+              <dt id="download-detail-url">{$t("downloads.detail.url")}</dt>
               <dd class="copy-row">
                 <code dir="ltr">{item.url}</code>
-                <button type="button" class="btn btn-secondary btn-sm" onclick={() => copyText(item.url ?? "")}>{$t("settings.bridge.copy")}</button>
+                <button type="button" class="btn btn-secondary btn-sm" aria-describedby="download-detail-url" onclick={() => copyText(item.url ?? "")}>{$t("settings.bridge.copy")}</button>
               </dd>
             {/if}
             {#if item.filePath}
-              <dt>{$t("downloads.detail.path")}</dt>
+              <dt id="download-detail-path">{$t("downloads.detail.path")}</dt>
               <dd class="copy-row">
                 <code dir="ltr">{item.filePath}</code>
-                <button type="button" class="btn btn-secondary btn-sm" onclick={() => copyText(item.filePath ?? "")}>{$t("settings.bridge.copy")}</button>
+                <button type="button" class="btn btn-secondary btn-sm" aria-describedby="download-detail-path" onclick={() => copyText(item.filePath ?? "")}>{$t("settings.bridge.copy")}</button>
               </dd>
             {/if}
           </dl>
@@ -265,7 +270,7 @@
 
         {#if item.status === "complete" && item.filePath}
           <section class="drawer-section">
-            <h4>{$t("downloads.detail.checksum_title")}</h4>
+            <h4 id="download-detail-checksum">{$t("downloads.detail.checksum_title")}</h4>
             <div class="checksum-controls">
               <select class="select" bind:value={algorithm} aria-label={$t("downloads.detail.checksum_algorithm") as string}>
                 <option value="sha256">SHA-256</option>
@@ -296,7 +301,7 @@
               <div class="hash-result">
                 <div class="copy-row">
                   <code dir="ltr">{hashResult.algorithm.toUpperCase()}: {hashResult.hash}</code>
-                  <button type="button" class="btn btn-secondary btn-sm" onclick={() => copyText(hashResult?.hash ?? "")}>{$t("settings.bridge.copy")}</button>
+                  <button type="button" class="btn btn-secondary btn-sm" aria-describedby="download-detail-checksum" onclick={() => copyText(hashResult?.hash ?? "")}>{$t("settings.bridge.copy")}</button>
                 </div>
                 {#if hashResult.matched === true}
                   <span class="badge-ok">{$t("downloads.detail.checksum_match")}</span>
@@ -376,24 +381,30 @@
         {/if}
       </div>
     </aside>
-  </div>
+    <Toast modal />
+  </dialog>
 {/if}
 
 <style>
-  .drawer-backdrop {
+  .drawer-backdrop[open] {
     position: fixed;
     inset: 0;
     z-index: 60;
     display: flex;
     justify-content: flex-end;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    color: inherit;
+    background: color-mix(in srgb, var(--bg, #000) 55%, transparent);
   }
 
-  .drawer-scrim {
-    position: absolute;
-    inset: 0;
-    border: none;
-    background: color-mix(in srgb, var(--bg, #000) 55%, transparent);
-    cursor: default;
+  .drawer-backdrop::backdrop {
+    background: transparent;
   }
 
   .drawer-panel {

@@ -22,10 +22,16 @@ export function rovingIndex<T>(values: readonly T[], current: T): number {
 }
 
 export function radioKeydown<T>(e: KeyboardEvent, values: readonly T[], current: T, pick: (value: T) => void): void {
-  const next = radioStep(e.key, values.indexOf(current), values.length);
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const target = e.currentTarget as HTMLElement | null;
+  let key = e.key;
+  if (target && (key === "ArrowLeft" || key === "ArrowRight") && getComputedStyle(target).direction === "rtl") {
+    key = key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+  }
+  const next = radioStep(key, values.indexOf(current), values.length);
   if (next === null) return;
   e.preventDefault();
   pick(values[next]);
-  const group = (e.currentTarget as HTMLElement | null)?.closest('[role="radiogroup"]');
+  const group = target?.closest('[role="radiogroup"]');
   group?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
 }

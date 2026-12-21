@@ -21,6 +21,33 @@ afterEach(() => {
 });
 
 describe("toast-store", () => {
+  it("announces notifications only in the top dialog and returns them to the page on close", () => {
+    const drawer = Symbol();
+    const video = Symbol();
+    const closeDrawer = store.registerModalToastHost(drawer);
+    const id = store.showToast("success", "Saved");
+    expect(store.getToasts()).toEqual([]);
+    expect(store.getToasts(drawer).map((item) => item.id)).toEqual([id]);
+    const closeVideo = store.registerModalToastHost(video);
+    store.showToast("error", "Failed");
+    expect(store.getToasts(drawer)).toEqual([]);
+    expect(store.getToasts(video).map((item) => item.message)).toEqual(["Saved", "Failed"]);
+    closeVideo();
+    expect(store.getToasts(drawer)).toHaveLength(2);
+    closeDrawer();
+    expect(store.getToasts()).toHaveLength(2);
+    expect(store.getNotificationHistory()).toHaveLength(2);
+  });
+
+  it("resumes a focused toast when its dialog closes", () => {
+    const close = store.registerModalToastHost(Symbol());
+    const id = store.showToast("error", "Failed", 1000);
+    store.pauseToast(id);
+    close();
+    vi.advanceTimersByTime(1300);
+    expect(store.getToasts()).toEqual([]);
+  });
+
   it("supports legacy numeric duration and rich options with title and actions", () => {
     const onClick = vi.fn();
     store.showToast("info", "Plain message", 3000);

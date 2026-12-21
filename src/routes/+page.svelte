@@ -6,7 +6,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import BilibiliPreviewExtras from "#components/omnibox/BilibiliPreviewExtras.svelte";
   import DownloadModeSelector from "#components/omnibox/DownloadModeSelector.svelte";
   import QualityPicker from "#components/omnibox/QualityPicker.svelte";
@@ -56,6 +56,7 @@
   import { clearPendingExternalPrefill, getPendingExternalPrefill, type ExternalUrlEvent } from "$lib/stores/external-url-store.svelte";
   import { getOmniboxDraftUrl, setOmniboxDraftUrl } from "$lib/stores/omnibox-draft-store.svelte";
   import { linksFromPaste, singleLinkInShareText } from "$lib/home/paste-links";
+  import { trackFocusReplacement } from "$lib/focus-replacement";
   import { videoOrListLink } from "$lib/home/video-or-list";
   import VideoOrListChoice from "#components/omnibox/VideoOrListChoice.svelte";
   import { t } from "$lib/i18n";
@@ -233,12 +234,18 @@
   let detectedCourseVisual = $derived(detectedCourseId ? platformVisual(detectedCourseId) : null);
 
   let success = $state<{ first: boolean; folder: string; milestone?: boolean } | null>(null);
-  let successTimer: ReturnType<typeof setTimeout> | null = null;
+  let successLink = $state<HTMLAnchorElement | null>(null);
+  let retryButton = $state<HTMLButtonElement | null>(null);
+  let successFocused = $state(false);
   function flashSuccess(first: boolean, folder: string, milestone = false) {
     success = { first, folder, milestone };
-    if (successTimer) clearTimeout(successTimer);
-    successTimer = setTimeout(() => { success = null; }, first || milestone ? 6500 : 4000);
   }
+
+  $effect(() => {
+    if (!success || successFocused) return;
+    const timer = setTimeout(() => { success = null; }, success.first || success.milestone ? 6500 : 4000);
+    return () => clearTimeout(timer);
+  });
 
   let urlInput = $state<HTMLInputElement | null>(null);
   let dragging = $state(false);
@@ -422,6 +429,7 @@
     if (externalNotice?.url !== url) externalNotice = null;
     if (debounceTimer) clearTimeout(debounceTimer);
     success = null;
+    successFocused = false;
     clearMediaPreview();
     clipStart = "";
     clipEnd = "";
@@ -973,8 +981,9 @@
     )
   );
 
-  async function submitDownloads() {
+  async function submitDownloads(event?: MouseEvent) {
     if (submitting || downloadBlocked || (omniState.kind !== "detected" && omniState.kind !== "batch")) return;
+    const finishFocus = trackFocusReplacement(event?.currentTarget);
     pendingAutoDownload = false;
     const request = omniState;
     submission = request;
@@ -984,6 +993,11 @@
       else if (detectedCourseId) await openCourseFromHome(isCurrent);
       else await handleAction(request.info, isCurrent);
     } finally {
+      if (finishFocus) {
+        await tick();
+        const result = retryButton ?? (success && !success.milestone ? successLink : null);
+        finishFocus(submission === request ? result : null);
+      }
       if (submission === request) submission = null;
     }
   }
@@ -1226,6 +1240,7 @@
     if (omniState.kind !== "error") return;
     url = omniState.originalUrl;
     omniState = { kind: "detecting" };
+    urlInput?.focus();
     detectPlatform(url.trim());
   }
 
@@ -1474,7 +1489,6 @@
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onDrop);
-      if (successTimer) clearTimeout(successTimer);
     };
   });
 
@@ -1608,7 +1622,12 @@
 
       {#if success}
         {@const folder = success.folder}
-        <div class="state-line state-line--success" role="status">
+        <div
+          class="state-line state-line--success"
+          role="status"
+          onfocusin={() => { successFocused = true; }}
+          onfocusout={() => { successFocused = false; }}
+        >
           <strong title={folder}>
             {success.milestone
               ? $t("home.first_milestone_title")
@@ -1618,7 +1637,7 @@
                   ? $t("home.success_folder", { folder: folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? folder })
                   : $t("home.success_title")}
           </strong>
-          <a href="/downloads" class="quiet-link">{$t("home.success_open")}</a>
+          <a bind:this={successLink} href="/downloads" class="quiet-link">{$t("home.success_open")}</a>
           {#if folder}
             <button type="button" class="quiet-link" onclick={() => invoke("open_path_default", { path: folder }).catch(() => {})}>{$t("home.success_show_folder")}</button>
           {/if}
@@ -1716,7 +1735,7 @@
             <input type="checkbox" bind:checked={thumbnailsOnly} />
             <span>{$t("omnibox.batch_thumbnails_only")}</span>
           </label>
-          <button class="download-primary-btn" disabled={submitting} onclick={submitDownloads}>
+          <button bind:this={retryButton} class="download-primary-btn" aria-disabled={submitting || undefined} onclick={submitDownloads}>
             {omniState.urls.length === 1 ? $t("omnibox.retry") : $t("omnibox.batch_download_all", { count: omniState.urls.length })}
           </button>
         </div>
@@ -1747,12 +1766,12 @@
           <div class="error-actions">
             {#if action}
               <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={() => errorAction(kind)}>{action}</button>
-              <button type="button" class="secondary-btn" onclick={handleRetry}>{$t("omnibox.retry")}</button>
+              <button bind:this={retryButton} type="button" class="secondary-btn" onclick={handleRetry}>{$t("omnibox.retry")}</button>
               {#if browserMayHelp(kind)}
                 <button type="button" class="secondary-btn" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
               {/if}
             {:else}
-              <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={handleRetry}>{$t("omnibox.retry")}</button>
+              <button bind:this={retryButton} type="button" class="download-primary-btn download-primary-btn--auto" onclick={handleRetry}>{$t("omnibox.retry")}</button>
               {#if browserMayHelp(kind)}
                 <button type="button" class="secondary-btn" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
               {/if}
@@ -1798,7 +1817,8 @@
               <button
                 type="button"
                 class="download-primary-btn"
-                disabled={submitting || downloadBlocked}
+                disabled={downloadBlocked}
+                aria-disabled={submitting || undefined}
                 onclick={submitDownloads}
               >
                 {#if submitting}<span class="feedback-spinner" aria-hidden="true"></span>{/if}
@@ -1919,7 +1939,7 @@
           {#if omniState.info.platform === "bilibili"}
             <BilibiliPreviewExtras {url} accountSlug={selectedCookieSlug && selectedCookieSlug !== "_anonymous" ? selectedCookieSlug : null} />
           {/if}
-          <button class="download-primary-btn" disabled={submitting || downloadBlocked} onclick={submitDownloads}>{downloadLabel(omniState.info)}</button>
+          <button class="download-primary-btn" disabled={downloadBlocked} aria-disabled={submitting || undefined} onclick={submitDownloads}>{downloadLabel(omniState.info)}</button>
           {#if omniState.info.platform !== "direct_file" && omniState.info.platform !== "p2p"}
             <details class="options-panel">
               <summary class="options-toggle">{$t('omnibox.options')}</summary>
@@ -2061,12 +2081,12 @@
   }
 
   @media (hover: hover) {
-    .download-primary-btn:hover:not(:disabled) {
+    .download-primary-btn:hover:not(:disabled, [aria-disabled="true"]) {
       background: var(--cta-hover);
     }
   }
 
-  .download-primary-btn:active:not(:disabled) {
+  .download-primary-btn:active:not(:disabled, [aria-disabled="true"]) {
     background: var(--cta-press);
     transform: scale(0.99);
   }
@@ -2076,7 +2096,8 @@
     outline-offset: var(--focus-ring-offset);
   }
 
-  .download-primary-btn:disabled {
+  .download-primary-btn:disabled,
+  .download-primary-btn[aria-disabled="true"] {
     opacity: 0.45;
     cursor: not-allowed;
   }
