@@ -4,8 +4,8 @@
   import { showToast } from "$lib/stores/toast-store.svelte";
   import type { CommandRecord, DownloadStatus } from "$lib/stores/download-store.svelte";
 
-  type Props = { id: number; command: CommandRecord | null | undefined; status: DownloadStatus };
-  let { id, command, status }: Props = $props();
+  type Props = { describedBy: string; id: number; command: CommandRecord | null | undefined; status: DownloadStatus };
+  let { id, command, status, describedBy }: Props = $props();
 
   let open = $state(false);
   let openedFor = $state<number | null>(null);
@@ -84,6 +84,7 @@
 {#if command}
   <div class="dl-command">
     <button
+      aria-describedby={describedBy}
       type="button"
       class="cmd-toggle"
       onclick={() => (open = !open)}
@@ -117,20 +118,20 @@
             aria-label={$t("downloads.command.title")}
           ></textarea>
           <div class="cmd-actions">
-            <button type="button" class="btn btn-primary btn-sm" onclick={run} disabled={running || !text.trim()}>
+            <button aria-describedby={describedBy} type="button" class="btn btn-primary btn-sm" onclick={run} disabled={running || !text.trim()}>
               {#if running}<span class="spinner"></span>{/if}
               {$t("downloads.command.run")}
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick={cancelEdit} disabled={running}>
+            <button aria-describedby={describedBy} type="button" class="btn btn-secondary btn-sm" onclick={cancelEdit} disabled={running}>
               {$t("downloads.command.cancel")}
             </button>
           </div>
         {:else}
           <pre class="cmd-code" dir="ltr"><code>{command.display}</code></pre>
           <div class="cmd-actions">
-            <button type="button" class="btn btn-secondary btn-sm" onclick={copy}>{$t("downloads.command.copy")}</button>
+            <button aria-describedby={describedBy} type="button" class="btn btn-secondary btn-sm" onclick={copy}>{$t("downloads.command.copy")}</button>
             {#if canEdit}
-              <button type="button" class="btn btn-secondary btn-sm" onclick={startEdit}>{$t("downloads.command.edit")}</button>
+              <button aria-describedby={describedBy} type="button" class="btn btn-secondary btn-sm" onclick={startEdit}>{$t("downloads.command.edit")}</button>
             {/if}
           </div>
         {/if}

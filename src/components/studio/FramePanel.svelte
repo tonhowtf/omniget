@@ -2,7 +2,7 @@
   import { t } from "$lib/i18n";
   import { hasCropSlack } from "$lib/studio/frame";
   import type { Aspect, FrameMode, IntroSettings, Reframe } from "$lib/studio/types";
-  import { radioKeydown, rovingIndex } from "$lib/studio/radio";
+  import { radioKeydown, rovingIndex } from "$lib/radio-group";
   import ColorField from "./ColorField.svelte";
 
   let {

@@ -3,7 +3,7 @@
   import { FONTS, PRESET_IDS, applyPreset } from "$lib/studio/presets";
   import { cssFontStack } from "$lib/studio/fonts";
   import type { Align, CaptionStyle, Position, PresetId } from "$lib/studio/types";
-  import { radioKeydown, rovingIndex } from "$lib/studio/radio";
+  import { radioKeydown, rovingIndex } from "$lib/radio-group";
   import ColorField from "./ColorField.svelte";
 
   let {

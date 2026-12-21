@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
+  import { radioKeydown } from "$lib/radio-group";
   import { migrateLegacyPreset, type CuratedDesign } from "$lib/stores/settings-store.svelte";
   import { CURATED_DESIGN_ITEMS } from "../settings-helpers";
 
@@ -10,6 +11,7 @@
   }
 
   let { value, mode, onchange }: Props = $props();
+  const designs = CURATED_DESIGN_ITEMS.map((item) => item.id);
 
   let activeDesign = $derived<CuratedDesign>(migrateLegacyPreset(value).design);
 
@@ -28,6 +30,8 @@
       class:selected
       role="radio"
       aria-checked={selected}
+      tabindex={selected ? 0 : -1}
+      onkeydown={(e) => radioKeydown(e, designs, item.id, pick)}
       onclick={() => pick(item.id)}
     >
       <div class="design-preview" data-design={item.id} data-theme={mode} aria-hidden="true">

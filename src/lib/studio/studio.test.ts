@@ -4,7 +4,6 @@ import { blurRadius, cropRect, even, hasCropSlack, introLayout, introLines, outp
 import { activeCue, balance, greedyLines, layoutCues } from "./layout";
 import { buildRequest, nothingToChange, stemOf } from "./plan";
 import { applyPreset, geometry } from "./presets";
-import { radioStep, rovingIndex } from "./radio";
 import { milestone, pendingDownload, pendingTranscribe, trackDownload, trackTranscribe } from "./session";
 import {
   byStart,
@@ -302,24 +301,6 @@ describe("timing edits keep the list in time order", () => {
   it("keeps the original order for equal starts", () => {
     const list = [makeSegment(500, 900, "a"), makeSegment(500, 800, "b")];
     expect(byStart(list).map((s) => s.text)).toEqual(["a", "b"]);
-  });
-});
-
-describe("radio groups", () => {
-  it("wraps with arrows and jumps with Home and End", () => {
-    expect(radioStep("ArrowRight", 2, 3)).toBe(0);
-    expect(radioStep("ArrowLeft", 0, 3)).toBe(2);
-    expect(radioStep("ArrowDown", 0, 3)).toBe(1);
-    expect(radioStep("ArrowUp", 1, 3)).toBe(0);
-    expect(radioStep("Home", 2, 3)).toBe(0);
-    expect(radioStep("End", 0, 3)).toBe(2);
-    expect(radioStep("a", 0, 3)).toBeNull();
-    expect(radioStep("ArrowRight", -1, 3)).toBe(1);
-  });
-
-  it("keeps one stop in the tab order", () => {
-    expect(rovingIndex(["a", "b"], "b")).toBe(1);
-    expect(rovingIndex(["a", "b"], "z")).toBe(0);
   });
 });
 

@@ -608,7 +608,15 @@
     reencodePath = path;
   }
 
-  let vopPath = $state<string | null>(null);
+  let videoOps = $state<{ id: number; filePath: string } | null>(null);
+
+  $effect(() => {
+    if (detailId !== null && !detailItem) detailId = null;
+    const selected = videoOps;
+    if (selected && !genericList.some((item) => item.id === selected.id && item.filePath === selected.filePath)) {
+      videoOps = null;
+    }
+  });
 
   type HistoryEntry = {
     id: number;
@@ -831,6 +839,7 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    if (detailId !== null || videoOps) return;
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
     const isEditable =
@@ -1210,12 +1219,15 @@
 
 <ReencodeDialog bind:inputPath={reencodePath} />
 
-{#if vopPath}
-  <VideoOpsOverlay filePath={vopPath} onClose={() => (vopPath = null)} />
+{#if videoOps}
+  <VideoOpsOverlay filePath={videoOps.filePath} onClose={() => (videoOps = null)} />
 {/if}
 
 {#snippet genericItem(item: GenericDownloadItem, queueIndex?: number)}
   {@const instagramFolder = item.platform === "instagram" && item.queueKind === "generic"}
+  {@const titleId = `download-item-title-${item.id}`}
+  {@const statusId = `download-item-status-${item.id}`}
+  {@const description = `${titleId} ${statusId}`}
   <div class="download-item" data-status={item.status} data-phase={item.phase} use:dblClickOpen={item.status === "complete" ? (item.filePath ?? null) : null}>
     <div class="item-row">
       <input
@@ -1224,6 +1236,7 @@
         checked={selectedIds.has(item.id)}
         onchange={() => toggleSelected(item.id)}
         aria-label={item.name}
+        aria-describedby={statusId}
       />
       <DownloadPoster
         src={item.thumbnail_url}
@@ -1235,12 +1248,13 @@
       <div class="item-body">
         <div class="item-header">
           <div class="item-header-left">
-            <span class="item-name" dir="auto" id={`download-item-title-${item.id}`} title={item.name}>{item.name}</span>
+            <span class="item-name" dir="auto" id={titleId} title={item.name}>{item.name}</span>
           </div>
           <div class="item-header-actions">
             {#if item.status === "downloading"}
               {@const isSeq = sequentialIds.has(item.id)}
               {@const itemCap = itemSpeedLimits[item.id] ?? 0}
+              {@const limitLabel = `${$t('downloads.speed_item_limit')}: ${itemCap === 0 ? $t('downloads.speed_unlimited') : formatSpeed(itemCap)}`}
               {#if isVideoItem(item) || item.downloadMode === "audio"}
                 <button
                   type="button"
@@ -1248,6 +1262,7 @@
                   class:mdm-toggle-on={isSeq}
                   aria-pressed={isSeq}
                   onclick={() => toggleSequentialPreview(item.id)}
+                  aria-describedby={description}
                   aria-label={$t('downloads.preview_sequential')}
                   title={$t(isSeq ? 'downloads.preview_sequential_on' : 'downloads.preview_sequential')}
                 >
@@ -1261,8 +1276,9 @@
                 class="action-icon-btn"
                 class:mdm-toggle-on={itemCap > 0}
                 onclick={() => cycleItemSpeedLimit(item.id)}
-                aria-label={$t('downloads.speed_item_limit')}
-                title={`${$t('downloads.speed_item_limit')}: ${itemCap === 0 ? $t('downloads.speed_unlimited') : formatSpeed(itemCap)}`}
+                aria-describedby={description}
+                aria-label={limitLabel}
+                title={limitLabel}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 14l4-4" />
@@ -1274,6 +1290,7 @@
                   type="button"
                   class="action-icon-btn"
                   onclick={() => stopAndKeepStream(item.id)}
+                  aria-describedby={description}
                   aria-label={$t('downloads.stop_and_keep')}
                   title={$t('downloads.stop_and_keep')}
                 >
@@ -1286,6 +1303,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => pauseDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.pause')}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1296,6 +1314,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => cancelGenericDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.cancel')}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1306,6 +1325,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => pauseDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.pause_seeding')}
                 title={$t('downloads.pause_seeding')}
               >
@@ -1318,6 +1338,7 @@
                 <button
                   class="action-icon-btn"
                   onclick={() => revealFile(item.filePath!)}
+                  aria-describedby={description}
                   aria-label={$t('downloads.open_folder')}
                   title={$t('downloads.open_folder')}
                 >
@@ -1329,6 +1350,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => removeItem(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.stop')}
                 title={$t('downloads.stop')}
               >
@@ -1340,6 +1362,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => resumeDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.resume')}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1349,6 +1372,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => cancelGenericDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.cancel')}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1360,6 +1384,7 @@
                 <button
                   class="action-icon-btn"
                   onclick={() => retryDownload(item.id)}
+                  aria-describedby={description}
                   aria-label={$t('downloads.retry')}
                 >
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1373,7 +1398,7 @@
                 class:confirm-remove={pendingRemove === item.id}
                 onclick={() => removeItem(item.id)}
                 aria-label={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
-                aria-describedby={`download-item-title-${item.id}`}
+                aria-describedby={description}
                 title={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
               >
                 {#if pendingRemove === item.id}
@@ -1387,12 +1412,13 @@
                 {/if}
               </button>
             {:else if item.status === "complete" && item.filePath}
-              <button class="action-icon-btn reveal-action open-action" onclick={() => openFile(item.filePath!)}>
+              <button class="action-icon-btn reveal-action open-action" aria-describedby={description} onclick={() => openFile(item.filePath!)}>
                 <span>{instagramFolder ? $t("global_dl.open_folder") : $t("downloads.open_file")}</span>
               </button>
               <button
                 class="action-icon-btn reveal-action"
                 onclick={() => revealFile(item.filePath!)}
+                aria-describedby={description}
                 aria-label={$t('downloads.open_folder')}
                 title={$t('downloads.open_folder')}
               >
@@ -1405,6 +1431,7 @@
                 <button
                   class="action-icon-btn"
                   onclick={() => openReencode(item.filePath!)}
+                  aria-describedby={description}
                   aria-label={$t('reencode.action_label')}
                   title={$t('reencode.action_label')}
                 >
@@ -1417,7 +1444,10 @@
                 </button>
                 <button
                   class="action-icon-btn"
-                  onclick={() => (vopPath = item.filePath!)}
+                  id={`download-video-ops-${item.id}`}
+                  aria-haspopup="dialog"
+                  onclick={() => (videoOps = { id: item.id, filePath: item.filePath! })}
+                  aria-describedby={description}
                   aria-label={$t('downloads.vop.action_label')}
                   title={$t('downloads.vop.action_label')}
                 >
@@ -1431,6 +1461,7 @@
                 <button
                   class="action-icon-btn"
                   onclick={() => removeItemWithFile(item.id)}
+                  aria-describedby={description}
                   aria-label={$t('downloads.delete_file')}
                   title={$t('downloads.delete_file')}
                 >
@@ -1447,7 +1478,7 @@
                 class:confirm-remove={pendingRemove === item.id}
                 onclick={() => removeItem(item.id)}
                 aria-label={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
-                aria-describedby={`download-item-title-${item.id}`}
+                aria-describedby={description}
                 title={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
               >
                 {#if pendingRemove === item.id}
@@ -1466,7 +1497,7 @@
                 class:confirm-remove={pendingRemove === item.id}
                 onclick={() => removeItem(item.id)}
                 aria-label={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
-                aria-describedby={`download-item-title-${item.id}`}
+                aria-describedby={description}
                 title={pendingRemove === item.id ? $t('downloads.confirm_remove') : $t('settings.rebrand.downloads.remove')}
               >
                 {#if pendingRemove === item.id}
@@ -1501,6 +1532,7 @@
               <button
                 class="action-icon-btn"
                 onclick={() => cancelGenericDownload(item.id)}
+                aria-describedby={description}
                 aria-label={$t('downloads.cancel')}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1511,7 +1543,10 @@
             <button
               type="button"
               class="action-icon-btn"
+              id={`download-details-${item.id}`}
+              aria-haspopup="dialog"
               onclick={() => { detailId = item.id; }}
+              aria-describedby={description}
               aria-label={$t('downloads.detail.drawer_title')}
               title={$t('downloads.detail.drawer_title')}
             >
@@ -1521,7 +1556,7 @@
                 <line x1="12" y1="8" x2="12.01" y2="8" />
               </svg>
             </button>
-            <span class="item-status" data-status={item.status}>
+            <span class="item-status" id={statusId} data-status={item.status}>
               {$t(`downloads.status.${item.status}`)}
             </span>
           </div>
@@ -1610,7 +1645,7 @@
         {/if}
 
         {#if item.status === "error" && item.error}
-          <RootCauseHint error={item.error} url={item.url} downloadId={item.id} onRetry={canRetryLocally(item.platform) ? () => retryDownload(item.id) : undefined} />
+          <RootCauseHint describedBy={description} error={item.error} url={item.url} downloadId={item.id} onRetry={canRetryLocally(item.platform) ? () => retryDownload(item.id) : undefined} />
         {/if}
 
         {#if item.status !== "queued" && item.status !== "complete"}
@@ -1635,8 +1670,8 @@
         {/if}
 
         {#if item.status !== "queued"}
-          <DownloadLog id={item.id} status={item.status} />
-          <DownloadCommand id={item.id} command={item.command} status={item.status} />
+          <DownloadLog describedBy={description} id={item.id} status={item.status} />
+          <DownloadCommand describedBy={description} id={item.id} command={item.command} status={item.status} />
         {/if}
       </div>
     </div>

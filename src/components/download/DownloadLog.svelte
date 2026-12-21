@@ -6,8 +6,8 @@
   import { workerErrorKind } from "$lib/home/friendly-error";
   import { showToast } from "$lib/stores/toast-store.svelte";
 
-  type Props = { id: number; status?: string };
-  let { id, status = "downloading" }: Props = $props();
+  type Props = { describedBy: string; id: number; status?: string };
+  let { id, status = "downloading", describedBy }: Props = $props();
 
   let expanded = $state(false);
   let lines = $state<string[]>([]);
@@ -117,6 +117,7 @@
     </div>
   {/if}
   <button
+    aria-describedby={describedBy}
     type="button"
     class="log-toggle"
     onclick={toggle}
@@ -138,7 +139,7 @@
         <span class="log-count">
           {lines.length}{loading ? "…" : ""}
         </span>
-        <button type="button" class="log-copy" onclick={copyLog} disabled={!lines.length}>
+        <button aria-describedby={describedBy} type="button" class="log-copy" onclick={copyLog} disabled={!lines.length}>
           {$t("downloads.log.copy")}
         </button>
       </div>

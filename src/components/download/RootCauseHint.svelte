@@ -19,7 +19,7 @@
 
   type Diagnosis = { cause_key: string; remedy: Remedy; detail: string | null };
 
-  let { error, onRetry, url, downloadId }: { error: string; onRetry?: () => void; url?: string; downloadId?: number } = $props();
+  let { error, onRetry, url, downloadId, describedBy }: { describedBy: string; error: string; onRetry?: () => void; url?: string; downloadId?: number } = $props();
 
   let diagnosis = $state<Diagnosis | null>(null);
   let updating = $state(false);
@@ -83,34 +83,34 @@
   <div class="root-cause-row">
     <span class="root-cause-text" class:root-cause-text--plain={!diagnosis}>{diagnosis ? $t(diagnosis.cause_key) : translated}</span>
     {#if workerFailure}
-      <a class="btn btn-secondary btn-sm" href={kind === "worker_files" ? "/settings?tab=advanced&section=dependencies" : "/"}>
+      <a aria-describedby={describedBy} class="btn btn-secondary btn-sm" href={kind === "worker_files" ? "/settings?tab=advanced&section=dependencies" : "/"}>
         {$t(`omnibox.err.${kind}.action`)}
       </a>
     {:else if wantsLogin}
-      <button class="btn btn-secondary btn-sm" onclick={() => goto("/settings?tab=cookies")}>
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={() => goto("/settings?tab=cookies")}>
         {$t("omnibox.err.login.action")}
       </button>
     {/if}
     {#if wantsUpdate}
-      <button class="btn btn-secondary btn-sm" class:loading={updating} onclick={updateAndRetry} disabled={updating}>
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" class:loading={updating} onclick={updateAndRetry} disabled={updating}>
         {#if updating}<span class="spinner"></span>{/if}
         {$t("error.remedy.update_ytdlp")}
       </button>
     {:else if diagnosis && (RETRY_REMEDIES.includes(diagnosis.remedy) || diagnosis.remedy === "set_up_pot_provider") && onRetry}
-      <button class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("error.remedy.retry")}</button>
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("error.remedy.retry")}</button>
     {/if}
     {#if wantsUpdate || kind === "ffmpeg"}
-      <a class="btn btn-ghost btn-sm" href="/settings?tab=advanced&section=dependencies">
+      <a aria-describedby={describedBy} class="btn btn-ghost btn-sm" href="/settings?tab=advanced&section=dependencies">
         {$t("settings.dependencies.title")}
       </a>
     {/if}
   </div>
   {#if diagnosis || showRaw}
     <details class="root-cause-details">
-      <summary>{$t("downloads.error_details")}</summary>
+      <summary aria-describedby={describedBy}>{$t("downloads.error_details")}</summary>
       <code>{error}</code>
       {#if diagnosis?.remedy === "set_up_pot_provider"}
-        <button class="btn btn-ghost btn-sm" onclick={() => openExternal(POT_GUIDE_URL)}>
+        <button aria-describedby={describedBy} class="btn btn-ghost btn-sm" onclick={() => openExternal(POT_GUIDE_URL)}>
           {$t("error.remedy.pot_guide")}
         </button>
       {/if}
@@ -119,7 +119,7 @@
   {#if browserUrl}
     <div class="root-cause-row">
       <span class="root-cause-text">{$t("downloads.try_builtin_browser_hint")}</span>
-      <button class="btn btn-secondary btn-sm" onclick={openInBuiltinBrowser}>
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={openInBuiltinBrowser}>
         {$t("omnibox.try_builtin_browser")}
       </button>
     </div>

@@ -50,12 +50,28 @@ const WARNING_DURATION = 6800;
 
 let nextId = 1;
 let toasts: ToastItem[] = $state([]);
+let modalHosts = $state<symbol[]>([]);
 let history: NotificationHistoryEntry[] = $state([]);
 let notificationCenterOpen = $state(false);
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-export function getToasts(): ToastItem[] {
-  return toasts;
+export function getToasts(host?: symbol): ToastItem[] {
+  return host === modalHosts[modalHosts.length - 1] ? toasts : [];
+}
+
+function setModalHosts(next: symbol[]): void {
+  const changed = modalHosts[modalHosts.length - 1] !== next[next.length - 1];
+  modalHosts = next;
+  if (!changed || notificationCenterOpen) return;
+  // WHY: Moving the notification can remove a focused button without firing focusout.
+  for (const item of toasts) {
+    if (item.paused) resumeToast(item.id);
+  }
+}
+
+export function registerModalToastHost(host: symbol): () => void {
+  setModalHosts([...modalHosts, host]);
+  return () => setModalHosts(modalHosts.filter((entry) => entry !== host));
 }
 
 export function isNotificationCenterOpen(): boolean {
@@ -222,6 +238,7 @@ export function resetToastsForTest(): void {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
   toasts = [];
+  modalHosts = [];
   history = [];
   notificationCenterOpen = false;
 }

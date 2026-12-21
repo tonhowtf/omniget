@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import {
     getToasts,
+    registerModalToastHost,
     dismissToast,
     pauseToast,
     resumeToast,
@@ -11,7 +13,10 @@
   } from "$lib/stores/toast-store.svelte";
   import { t } from "$lib/i18n";
 
-  let toasts = $derived(getToasts());
+  let { modal = false }: { modal?: boolean } = $props();
+  const host = Symbol();
+  onMount(() => modal ? registerModalToastHost(host) : undefined);
+  let toasts = $derived(getToasts(modal ? host : undefined));
   let centerOpen = $derived(isNotificationCenterOpen());
 
   function stickerSrc(type: ToastType): string {
@@ -113,7 +118,7 @@
   {/if}
 {/snippet}
 
-<div class="toast-container">
+<div class="toast-container" class:modal>
   <div class="toast-live" aria-live="polite" aria-atomic="false">
     {@render messages(toasts.filter((toast) => toast.type !== "error"))}
   </div>
@@ -133,6 +138,13 @@
     gap: var(--space-2);
     pointer-events: none;
     width: min(392px, calc(100vw - 24px));
+  }
+
+  .toast-container.modal {
+    top: var(--space-2);
+    inset-inline-start: var(--space-3);
+    inset-inline-end: auto;
+    width: min(336px, calc(100vw - 24px));
   }
 
   .toast-live {

@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
   import { goto } from "$app/navigation";
   import { t, locale, loadTranslations } from "$lib/i18n";
+  import { radioKeydown } from "$lib/radio-group";
+  import { trackFocusReplacement } from "$lib/focus-replacement";
   import {
     getAppearancePresentation,
     getSettings,
@@ -15,11 +17,15 @@
   import { shortcut } from "$lib/platform";
   import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import PlatformLogo from "#components/global/PlatformLogo.svelte";
+  import Toast from "#components/toast/Toast.svelte";
   import type { MarketView } from "$lib/global/connector-market";
 
-  type Intent = "downloads" | "courses" | "agent";
+  const INTENTS = ["downloads", "courses", "agent"] as const;
+  type Intent = (typeof INTENTS)[number];
   type DesignId = "omniget" | "tonho" | "editorial" | "precision" | "paper-ink";
-  type ThemeMode = "system" | "light" | "dark";
+  const MODES = [["system", "onboarding.v2.mode_auto"], ["light", "onboarding.theme_light"], ["dark", "onboarding.theme_dark"]] as const;
+  const MODE_IDS = MODES.map(([id]) => id);
+  type ThemeMode = (typeof MODE_IDS)[number];
   type LoginProfile = { dir: string; name: string; email: string | null };
   type LoginSource = { id: string; name: string; profiles: LoginProfile[]; running: boolean };
   type CodingTool = { id: string; name: string; installed: boolean; connected: boolean; skill: boolean };
@@ -55,6 +61,7 @@
     { id: "paper-ink", nameKey: "settings.appearance.designs.paper_ink.name" },
   ];
 
+  const DESIGN_IDS = DESIGNS.map(({ id }) => id);
   const CORE_COURSE_HELPERS = ["udemy", "hotmart"] as const;
 
   let step = $state<1 | 2>(1);
@@ -67,8 +74,9 @@
   let activeMode = $derived((appearance.mode || "system") as ThemeMode);
   let previewMode = $derived(appearance.resolvedMode);
 
-  // Pre-credited started-progress bar: Step 1 = 33%, Step 2 = 67%.
-  let progress = $derived(step === 1 ? 33 : 67);
+  const STEP_COUNT = 2;
+  let progress = $derived((step / STEP_COUNT) * 100);
+  let stepLabel = $derived($t("onboarding.step_of", { current: step, total: STEP_COUNT }) as string);
 
   // Background pre-flight state (started at t = 0ms, non-blocking).
   let engineState = $state<"checking" | "installing" | "ready" | "error">("checking");
@@ -235,6 +243,19 @@
     }
   }
 
+  async function setupAction(button: HTMLButtonElement, run: () => Promise<void>, replacement: string) {
+    const row = button.closest("li, .ready-card");
+    const finishFocus = trackFocusReplacement(button);
+    try {
+      await run();
+    } finally {
+      if (finishFocus) {
+        await tick();
+        finishFocus(row?.querySelector<HTMLElement>(replacement) ?? null);
+      }
+    }
+  }
+
   async function bindBrowserSession(source: LoginSource) {
     if (bindingBrowser) return;
     bindingBrowser = source.id;
@@ -309,30 +330,26 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.metaKey || e.ctrlKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
     if (step === 1) {
-      if (e.key === "1") { intent = "downloads"; e.preventDefault(); }
-      else if (e.key === "2") { intent = "courses"; e.preventDefault(); }
-      else if (e.key === "3") { intent = "agent"; e.preventDefault(); }
-      else if (e.key === "Enter" && tag !== "BUTTON") {
+      if (e.key === "1" || e.key === "2" || e.key === "3") {
         e.preventDefault();
-        next();
+        const index = Number(e.key) - 1;
+        intent = INTENTS[index];
+        dialogEl?.querySelectorAll<HTMLElement>(".intent-card")[index]?.focus();
+      } else if (e.key === "Enter" && tag !== "BUTTON") {
+        e.preventDefault();
+        void showStep(2);
       }
     }
   }
 
-  function next() {
-    if (step === 1) {
-      step = 2;
-    }
-  }
-
-  function back() {
-    if (step === 2) {
-      step = 1;
-    }
+  async function showStep(next: 1 | 2) {
+    step = next;
+    await tick();
+    dialogEl?.querySelector<HTMLElement>("#onboarding-heading")?.focus();
   }
 
   async function finish() {
@@ -401,13 +418,13 @@
         aria-valuenow={progress}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={$t("onboarding.step_of", { current: step, total: 3 }) as string}
+        aria-label={stepLabel}
       >
         <div class="wizard-progress-fill" style:width="{progress}%"></div>
       </div>
 
       <span class="step-indicator" role="status" aria-atomic="true">
-        {$t("onboarding.step_of", { current: step, total: 3 })}
+        {stepLabel}
       </span>
 
       <div class="header-right">
@@ -438,7 +455,7 @@
       {#if step === 1}
         <div class="step">
           <LoopMascot variant="idle" size={76} />
-          <h2 id="onboarding-heading">{$t("onboarding.v2.step1_title")}</h2>
+          <h2 id="onboarding-heading" tabindex="-1">{$t("onboarding.v2.step1_title")}</h2>
           <p class="step-desc">{$t("onboarding.v2.step1_desc", { key: shortcut("K") })}</p>
 
           <div class="intent-list" role="radiogroup" aria-label={$t("onboarding.v2.step1_title") as string}>
@@ -448,6 +465,8 @@
               class:active={intent === "downloads"}
               role="radio"
               aria-checked={intent === "downloads"}
+              tabindex={intent === "downloads" ? 0 : -1}
+              onkeydown={(e) => radioKeydown(e, INTENTS, "downloads", (v) => (intent = v))}
               onclick={() => (intent = "downloads")}
             >
               <span class="intent-icon" aria-hidden="true">
@@ -471,6 +490,8 @@
               class:active={intent === "courses"}
               role="radio"
               aria-checked={intent === "courses"}
+              tabindex={intent === "courses" ? 0 : -1}
+              onkeydown={(e) => radioKeydown(e, INTENTS, "courses", (v) => (intent = v))}
               onclick={() => (intent = "courses")}
             >
               <span class="intent-icon" aria-hidden="true">
@@ -494,6 +515,8 @@
               class:active={intent === "agent"}
               role="radio"
               aria-checked={intent === "agent"}
+              tabindex={intent === "agent" ? 0 : -1}
+              onkeydown={(e) => radioKeydown(e, INTENTS, "agent", (v) => (intent = v))}
               onclick={() => (intent = "agent")}
             >
               <span class="intent-icon" aria-hidden="true">
@@ -521,6 +544,8 @@
                   class:active={activeDesign === item.id}
                   role="radio"
                   aria-checked={activeDesign === item.id}
+                  tabindex={activeDesign === item.id ? 0 : -1}
+                  onkeydown={(e) => radioKeydown(e, DESIGN_IDS, item.id, pickDesign)}
                   onclick={() => pickDesign(item.id)}
                 >
                   <span
@@ -537,14 +562,16 @@
             </div>
 
             <div class="mode-toggle" role="radiogroup" aria-label={$t("onboarding.v2.mode_label") as string}>
-              {#each [["system", "onboarding.v2.mode_auto"], ["light", "onboarding.theme_light"], ["dark", "onboarding.theme_dark"]] as [m, key] (m)}
+              {#each MODES as [m, key] (m)}
                 <button
                   type="button"
                   class="mode-btn"
                   class:active={activeMode === m}
                   role="radio"
                   aria-checked={activeMode === m}
-                  onclick={() => pickMode(m as ThemeMode)}
+                  tabindex={activeMode === m ? 0 : -1}
+                  onkeydown={(e) => radioKeydown(e, MODE_IDS, m, pickMode)}
+                  onclick={() => pickMode(m)}
                 >
                   {$t(key)}
                 </button>
@@ -554,7 +581,7 @@
         </div>
       {:else}
         <div class="step step-readiness">
-          <h2 id="onboarding-heading">
+          <h2 id="onboarding-heading" tabindex="-1">
             {intent === "courses"
               ? $t("onboarding.v2.step2_courses_title")
               : intent === "agent"
@@ -582,7 +609,7 @@
                       <span class="status-dot" aria-hidden="true"></span>
                       {$t("onboarding.v2.ext_ready")}
                     </span>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={openExtensionFolder}>
+                    <button type="button" class="btn btn-ghost btn-sm extension-folder" onclick={openExtensionFolder}>
                       {$t("settings.browser_ext.open_folder")}
                     </button>
                   </div>
@@ -590,8 +617,8 @@
                   <button
                     type="button"
                     class="btn btn-secondary btn-sm"
-                    disabled={extBusy}
-                    onclick={installAndPairExtension}
+                    aria-disabled={extBusy || undefined}
+                    onclick={(e) => setupAction(e.currentTarget, installAndPairExtension, ".extension-folder")}
                   >
                     {extBusy ? $t("settings.browser_ext.extracting") : $t("onboarding.v2.ext_cta")}
                   </button>
@@ -609,7 +636,7 @@
                   </button>
                 </div>
 
-                <div class="engine-bar" role="status">
+                <div class="engine-bar" role="status" tabindex="-1">
                   {#if engineState === "ready"}
                     <span class="status-pill status-pill--ok">
                       <span class="status-dot" aria-hidden="true"></span>
@@ -617,7 +644,10 @@
                     </span>
                   {:else if engineState === "error"}
                     <span class="status-pill status-pill--warn">{$t("onboarding.v2.engine_failed")}</span>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={preflightEngine}>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={(e) => {
+                      e.currentTarget.closest<HTMLElement>(".engine-bar")?.focus();
+                      void preflightEngine();
+                    }}>
                       {$t("settings.rebrand.state.retry")}
                     </button>
                   {:else}
@@ -640,7 +670,7 @@
                   <p>{$t("onboarding.v2.courses_session_desc")}</p>
                 </div>
                 {#if boundBrowser}
-                  <span class="status-pill status-pill--ok">
+                  <span class="status-pill status-pill--ok browser-status" role="status" tabindex="-1">
                     <span class="status-dot" aria-hidden="true"></span>
                     {$t("onboarding.v2.browser_bound", { name: boundBrowser })}
                   </span>
@@ -650,8 +680,9 @@
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
-                        disabled={bindingBrowser !== null}
-                        onclick={() => bindBrowserSession(source)}
+                        disabled={bindingBrowser !== null && bindingBrowser !== source.id}
+                        aria-disabled={bindingBrowser === source.id || undefined}
+                        onclick={(e) => setupAction(e.currentTarget, () => bindBrowserSession(source), ".browser-status")}
                       >
                         {#if bindingBrowser === source.id}<span class="spinner mini-spinner" aria-hidden="true"></span>{/if}
                         {$t("onboarding.v2.use_browser", { name: source.name })}
@@ -661,11 +692,12 @@
                 {/if}
                 <div class="ready-inline-actions">
                   {#if extPaired && extExportedPath}
-                    <button type="button" class="btn btn-ghost btn-sm" onclick={openExtensionFolder}>
+                    <button type="button" class="btn btn-ghost btn-sm extension-folder" onclick={openExtensionFolder}>
                       {$t("settings.browser_ext.open_folder")}
                     </button>
                   {:else}
-                    <button type="button" class="btn btn-ghost btn-sm" disabled={extBusy} onclick={installAndPairExtension}>
+                    <button type="button" class="btn btn-ghost btn-sm" aria-disabled={extBusy || undefined}
+                      onclick={(e) => setupAction(e.currentTarget, installAndPairExtension, ".extension-folder")}>
                       {$t("onboarding.v2.ext_cta")}
                     </button>
                   {/if}
@@ -710,10 +742,12 @@
                 {#if installedTools.length > 0}
                   <ul class="agent-list">
                     {#each installedTools.slice(0, 4) as tool (tool.id)}
+                      {@const connecting = connectingTool === tool.id}
                       <li>
                         <span class="agent-name">{tool.name}</span>
                         {#if tool.connected}
-                          <span class="status-pill status-pill--ok">
+                          <span class="status-pill status-pill--ok" role="status" tabindex="-1"
+                            aria-label={`${tool.name} ${$t("onboarding.v2.mcp_connected")}`}>
                             <span class="status-dot" aria-hidden="true"></span>
                             {$t("onboarding.v2.mcp_connected")}
                           </span>
@@ -721,10 +755,12 @@
                           <button
                             type="button"
                             class="btn btn-secondary btn-sm"
-                            disabled={connectingTool !== null}
-                            onclick={() => connectCodingTool(tool)}
+                            aria-label={`${$t(connecting ? "connect.connecting" : "onboarding.v2.mcp_connect")} ${tool.name}`}
+                            disabled={connectingTool !== null && !connecting}
+                            aria-disabled={connecting || undefined}
+                            onclick={(e) => setupAction(e.currentTarget, () => connectCodingTool(tool), ".status-pill")}
                           >
-                            {#if connectingTool === tool.id}<span class="spinner mini-spinner" aria-hidden="true"></span>{/if}
+                            {#if connecting}<span class="spinner mini-spinner" aria-hidden="true"></span>{/if}
                             {$t("onboarding.v2.mcp_connect")}
                           </button>
                         {/if}
@@ -751,7 +787,7 @@
 
     <footer class="wizard-footer">
       {#if step === 2}
-        <button type="button" class="btn btn-ghost" onclick={back} disabled={finishing}>
+        <button type="button" class="btn btn-ghost" onclick={() => showStep(1)} disabled={finishing}>
           {$t("onboarding.back")}
         </button>
       {:else}
@@ -759,7 +795,7 @@
       {/if}
 
       {#if step === 1}
-        <button type="button" class="btn btn-primary btn-lg" onclick={next}>
+        <button type="button" class="btn btn-primary btn-lg" onclick={() => showStep(2)}>
           {$t("onboarding.next")}
         </button>
       {:else}
@@ -769,6 +805,7 @@
       {/if}
     </footer>
   </div>
+  <Toast modal />
 </dialog>
 
 <style>
