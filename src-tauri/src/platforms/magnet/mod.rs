@@ -125,6 +125,29 @@ impl PlatformDownloader for MagnetDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
+        let mut owned = None;
+        tokio::select! {
+            biased;
+            _ = opts.cancel_token.cancelled() => {}
+            result = self.transfer(info, opts, progress, &mut owned) => return result,
+        }
+        if let Some((session, id)) = owned {
+            if let Err(e) = session.delete(TorrentIdOrHash::Id(id), false).await {
+                tracing::warn!("[magnet] failed to stop torrent id={} on cancel: {}", id, e);
+            }
+        }
+        anyhow::bail!("Download cancelled")
+    }
+}
+
+impl MagnetDownloader {
+    async fn transfer(
+        &self,
+        info: &MediaInfo,
+        opts: &DownloadOptions,
+        progress: mpsc::Sender<ProgressUpdate>,
+        owned: &mut Option<(Arc<Session>, usize)>,
+    ) -> anyhow::Result<DownloadResult> {
         let _ = progress
             .send(ProgressUpdate::percent(0.0).indeterminate())
             .await;
@@ -269,7 +292,11 @@ impl PlatformDownloader for MagnetDownloader {
         let (torrent_id, managed_torrent) =
             match session.add_torrent(add_torrent, Some(torrent_opts)).await {
                 Ok(resp) => match resp {
-                    librqbit::AddTorrentResponse::Added(id, handle) => (id, handle),
+                    librqbit::AddTorrentResponse::Added(id, handle) => {
+                        // WHY: Record ownership before awaiting the queue slot or progress channel.
+                        *owned = Some((session.clone(), id));
+                        (id, handle)
+                    }
                     librqbit::AddTorrentResponse::AlreadyManaged(id, handle) => (id, handle),
                     librqbit::AddTorrentResponse::ListOnly(_) => {
                         anyhow::bail!("Torrent was added in list-only mode");
@@ -284,14 +311,11 @@ impl PlatformDownloader for MagnetDownloader {
         );
 
         if let Some(slot) = &opts.torrent_id_slot {
-            *slot.lock().await = Some(torrent_id);
+            *slot.lock().await = owned.as_ref().map(|(_, id)| *id);
         }
 
         let completion = managed_torrent.wait_until_completed();
         tokio::pin!(completion);
-
-        let cancel_rx = opts.cancel_token.clone();
-        let session_for_cancel = session.clone();
 
         loop {
             tokio::select! {
@@ -305,13 +329,6 @@ impl PlatformDownloader for MagnetDownloader {
                         tracing::info!("[magnet] download complete from stats (id={})", torrent_id);
                         break;
                     }
-                }
-                _ = cancel_rx.cancelled() => {
-                    tracing::info!("[magnet] download cancelled, removing torrent id={}", torrent_id);
-                    if let Err(e) = session_for_cancel.delete(TorrentIdOrHash::Id(torrent_id), false).await {
-                        tracing::warn!("[magnet] failed to delete torrent on cancel: {}", e);
-                    }
-                    anyhow::bail!("Download cancelled");
                 }
                 res = &mut completion => {
                     if let Err(e) = res {
@@ -348,7 +365,9 @@ impl PlatformDownloader for MagnetDownloader {
             output_dir.join(&torrent_name)
         };
 
-        let seeding = if opts.torrent_stop_seeding {
+        let seeding = if owned.is_none() {
+            None
+        } else if opts.torrent_stop_seeding {
             if let Err(e) = session.delete(TorrentIdOrHash::Id(torrent_id), false).await {
                 tracing::warn!("[magnet] failed to stop seeding id={}: {}", torrent_id, e);
             }
@@ -409,6 +428,128 @@ impl PlatformDownloader for MagnetDownloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn offline_options(dir: &Path) -> DownloadOptions {
+        DownloadOptions {
+            output_dir: dir.to_path_buf(),
+            cancel_token: Default::default(),
+            torrent_id_slot: Some(Default::default()),
+            quality: None,
+            filename_template: None,
+            download_subtitles: false,
+            include_auto_subtitles: false,
+            download_mode: None,
+            audio_format: None,
+            format_id: None,
+            referer: None,
+            extra_headers: None,
+            page_url: None,
+            user_agent: None,
+            concurrent_fragments: 1,
+            ytdlp_path: None,
+            torrent_listen_port: None,
+            custom_ytdlp_args: None,
+            torrent_files: None,
+            torrent_auto_trackers: false,
+            torrent_upnp: false,
+            torrent_stop_seeding: false,
+            playlist_number_files: false,
+            pause_flag: None,
+            conflict_policy: None,
+            preserve_last_modified: false,
+            torrent_seed_ratio_limit: 0.0,
+            torrent_seed_time_limit_minutes: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_waiting_for_a_shared_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = offline_options(dir.path());
+        let downloader = MagnetDownloader::new(Default::default());
+        let _locked = downloader.session.lock().await;
+        let info = downloader.get_media_info("fixture.torrent").await.unwrap();
+        let (tx, mut rx) = mpsc::channel(1);
+        let cancel = async {
+            rx.recv().await.unwrap();
+            opts.cancel_token.cancel();
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(downloader.download(&info, &opts, tx), cancel)
+        })
+        .await
+        .unwrap();
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_removes_only_our_torrent_and_keeps_local_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.bin");
+        std::fs::write(&file, b"data").unwrap();
+        let torrent = librqbit::create_torrent(&file, Default::default())
+            .await
+            .unwrap();
+        let source = dir.path().join("sample.torrent");
+        std::fs::write(&source, torrent.as_bytes().unwrap()).unwrap();
+        // WHY: A partial file and no peers keep this download pending until cancellation.
+        std::fs::write(&file, b"keep").unwrap();
+        let session = Session::new_with_opts(
+            dir.path().to_path_buf(),
+            SessionOptions {
+                disable_dht: true,
+                disable_dht_persistence: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let downloader = MagnetDownloader::new(Default::default());
+        *downloader.session.lock().await = Some(session.clone());
+        *downloader.session_output_dir.lock().await = Some(dir.path().to_path_buf());
+        let info = downloader
+            .get_media_info(source.to_str().unwrap())
+            .await
+            .unwrap();
+        for existing in [false, true] {
+            if existing {
+                let options = AddTorrentOptions {
+                    paused: true,
+                    overwrite: true,
+                    ..Default::default()
+                };
+                session
+                    .add_torrent(
+                        AddTorrent::from_bytes(torrent.as_bytes().unwrap()),
+                        Some(options),
+                    )
+                    .await
+                    .unwrap();
+            }
+            let opts = offline_options(dir.path());
+            let slot = opts.torrent_id_slot.as_ref().unwrap();
+            *slot.lock().await = Some(usize::MAX);
+            let (tx, _rx) = mpsc::channel(4);
+            let cancel = async {
+                while *slot.lock().await == Some(usize::MAX) {
+                    tokio::task::yield_now().await;
+                }
+                opts.cancel_token.cancel();
+            };
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(downloader.download(&info, &opts, tx), cancel)
+            })
+            .await
+            .unwrap();
+            assert!(result.unwrap_err().to_string().contains("cancelled"));
+            assert_eq!(slot.lock().await.is_some(), !existing);
+            assert_eq!(
+                session.with_torrents(|items| items.count()),
+                usize::from(existing)
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+        }
+    }
 
     #[tokio::test]
     async fn torrent_detection_and_titles_do_not_require_a_local_file() {

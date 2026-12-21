@@ -2822,7 +2822,8 @@ async fn spawn_download_inner(
         ),
     );
     let dl_future = async {
-        if platform_name == "mcp_worker" {
+        // WHY: These backends must finish cleanup before the queue drops their future.
+        if platform_name == "mcp_worker" || downloader.name() == "magnet" {
             downloader.download(&info, &opts, tx).await
         } else {
             tokio::select! {
