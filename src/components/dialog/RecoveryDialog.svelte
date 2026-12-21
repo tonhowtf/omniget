@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { listen } from "@tauri-apps/api/event";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import DialogContainer from "./DialogContainer.svelte";
   import { showToast } from "$lib/stores/toast-store.svelte";
@@ -18,37 +17,28 @@
     referer: string | null;
   };
 
-  type RecoveryOutcome = { restored: number; reconciled: number; attention: number };
+  type RecoveryOutcome = { restored: number; reconciled: number; attention: number; reselect: number[] };
 
   let isOpen = $state(false);
   let items = $state<RecoveryItem[]>([]);
   let busy = $state(false);
+  let reviewing = $state(false);
+  let closeButton = $state<HTMLButtonElement>();
 
-  async function loadItems() {
+  // WHY: The shell already handles recovery-available. A second listener can replace the restore result.
+  onMount(async () => {
     try {
-      const fetched = await invoke<RecoveryItem[]>("get_recovery_items");
-      if (fetched.length > 0) {
-        items = fetched;
-        isOpen = true;
-      }
+      items = await invoke<RecoveryItem[]>("get_recovery_items");
+      isOpen = items.length > 0;
     } catch {}
-  }
-
-  onMount(() => {
-    let unlisten: (() => void) | undefined;
-    listen<{ count: number }>("recovery-available", () => {
-      loadItems();
-    }).then((fn) => {
-      unlisten = fn;
-    });
-    loadItems();
-    return () => {
-      unlisten?.();
-    };
   });
 
-  async function discard() {
+  async function close() {
     if (busy) return;
+    if (reviewing) {
+      isOpen = false;
+      return;
+    }
     busy = true;
     try {
       await invoke("discard_recovery");
@@ -64,7 +54,7 @@
     if (o.restored > 0) parts.push($t("recovery.restored", { count: o.restored }));
     if (o.reconciled > 0) parts.push($t("recovery.reconciled", { count: o.reconciled }));
     if (o.attention > 0) parts.push($t("recovery.attention", { count: o.attention }));
-    return parts.length ? parts.join(" · ") : $t("recovery.nothing");
+    return parts.join(" · ");
   }
 
   async function restore() {
@@ -72,9 +62,18 @@
     busy = true;
     try {
       const outcome = await invoke<RecoveryOutcome>("restore_recovery");
-      showToast(outcome.attention > 0 ? "error" : "info", recoverySummary(outcome));
-      items = [];
-      isOpen = false;
+      const reselect = new Set(outcome.reselect);
+      const summary = recoverySummary(outcome);
+      if (summary || !reselect.size) {
+        showToast(outcome.attention > 0 ? "error" : "info", summary || $t("recovery.nothing"));
+      }
+      items = items.filter(item => reselect.has(item.id));
+      reviewing = reselect.size > 0;
+      isOpen = reviewing;
+      if (reviewing) {
+        await tick();
+        closeButton?.focus();
+      }
     } catch (e: any) {
       const msg = typeof e === "string" ? e : e.message ?? "";
       if (msg) showToast("error", msg);
@@ -84,22 +83,22 @@
   }
 </script>
 
-<DialogContainer bind:isOpen titleId="recovery-title" onClose={discard}>
+<DialogContainer bind:isOpen titleId="recovery-title" onClose={close}>
   <h3 id="recovery-title" class="dialog-title">
-    {$t("recovery.title")}
+    {reviewing ? $t("recovery.reselect_title") : $t("recovery.title")}
   </h3>
-  <p class="dialog-body">
-    {$t("recovery.message", { count: items.length })}
+  <p class="dialog-body" id="recovery-message">
+    {reviewing ? $t("recovery.reselect_message") : $t("recovery.message", { count: items.length })}
   </p>
   {#if items.length > 0}
-    <ul class="dialog-items">
-      {#each items.slice(0, 5) as item (item.id)}
+    <ul class="dialog-items" class:reviewing>
+      {#each (reviewing ? items : items.slice(0, 5)) as item (item.id)}
         <li class="dialog-item">
           <span class="item-platform">{item.platform}</span>
-          <span class="item-title">{item.title}</span>
+          <span class="item-title" dir="auto">{item.title}</span>
         </li>
       {/each}
-      {#if items.length > 5}
+      {#if !reviewing && items.length > 5}
         <li class="dialog-item dialog-item-more">
           {$t("recovery.more", { count: items.length - 5 })}
         </li>
@@ -107,12 +106,18 @@
     </ul>
   {/if}
   <div class="dialog-actions">
-    <button type="button" class="btn btn-secondary" onclick={discard} disabled={busy}>
-      {$t("recovery.discard")}
-    </button>
-    <button type="button" class="btn btn-primary" onclick={restore} disabled={busy}>
-      {$t("recovery.restore")}
-    </button>
+    {#if reviewing}
+      <button type="button" class="btn btn-primary" bind:this={closeButton} onclick={close} aria-describedby="recovery-message">
+        {$t("common.close")}
+      </button>
+    {:else}
+      <button type="button" class="btn btn-secondary" onclick={close} disabled={busy}>
+        {$t("recovery.discard")}
+      </button>
+      <button type="button" class="btn btn-primary" onclick={restore} disabled={busy}>
+        {$t("recovery.restore")}
+      </button>
+    {/if}
   </div>
 </DialogContainer>
 
@@ -165,6 +170,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .reviewing .item-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .dialog-item-more {

@@ -31,6 +31,8 @@
     "acknowledge": "Entendi"
   },
   "recovery": {
+    "reselect_title": "Não foi possível retomar estes downloads",
+    "reselect_message": "Adicione os links de novo e confira os itens selecionados e os horários antes de começar. O OmniGet manteve os arquivos já baixados.",
     "title": "Downloads não concluídos",
     "message": "O OmniGet encontrou {{count}} download(s) que não terminaram na última sessão. Deseja retomá-los?",
     "more": "e mais {{count}}...",

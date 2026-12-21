@@ -31,6 +31,8 @@
     "acknowledge": "Ho capito"
   },
   "recovery": {
+    "reselect_title": "Impossibile riprendere questi download",
+    "reselect_message": "Aggiungi di nuovo i link e controlla gli elementi selezionati e gli orari prima di iniziare. OmniGet ha conservato i file già scaricati.",
     "title": "Download non completati",
     "message": "OmniGet ha trovato {{count}} download non completati dalla sessione precedente. Vuoi riprenderli?",
     "more": "e altri {{count}}...",

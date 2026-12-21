@@ -31,6 +31,8 @@
     "acknowledge": "I understand"
   },
   "recovery": {
+    "reselect_title": "Couldn’t resume these downloads",
+    "reselect_message": "Add these links again and check the selected items and schedule before starting. OmniGet kept your downloaded files.",
     "title": "Unfinished downloads",
     "message": "OmniGet found {{count}} download(s) that didn't finish last session. Would you like to resume them?",
     "more": "and {{count}} more...",

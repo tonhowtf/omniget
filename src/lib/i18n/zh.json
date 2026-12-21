@@ -31,6 +31,8 @@
     "acknowledge": "我已了解"
   },
   "recovery": {
+    "reselect_title": "无法继续以下下载",
+    "reselect_message": "请重新添加链接，并在开始前检查所选项目和定时下载时间。OmniGet 已保留下载过的文件。",
     "title": "未完成的下载",
     "message": "OmniGet 发现上一次会话有 {{count}} 个下载未完成。是否要恢复？",
     "more": "还有 {{count}} 个...",
