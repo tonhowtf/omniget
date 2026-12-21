@@ -133,14 +133,19 @@ async fn download_and_publish(
     .await
     .context("Could not download the Shutter Encoder FFmpeg package")?;
 
+    let (workspace, install_lock) = crate::core::blocking::spawn_blocking(move || {
+        stage_archive(&archive_path, &workspace.path().join(DIR_NAME))?;
+        Ok::<_, anyhow::Error>((workspace, install_lock))
+    })
+    .await??;
+    let staged = workspace.path().join(DIR_NAME);
+    super::check_staged_binary(staged.join(FFMPEG), "-version").await?;
+    super::check_staged_binary(staged.join(FFPROBE), "-version").await?;
+
     let target = target.to_path_buf();
     crate::core::blocking::spawn_blocking(move || {
-        // Keep the lock alive until the blocking publish completes, even if the outer future cancels.
-        let _install_lock = install_lock;
-        let staged = workspace.path().join(DIR_NAME);
-        stage_archive(&archive_path, &staged)?;
-        super::check_binary(&staged.join(FFMPEG), "-version")?;
-        super::check_binary(&staged.join(FFPROBE), "-version")?;
+        // WHY: Cancellation must not release the lock or remove staging during publication.
+        let _resources = (workspace, install_lock);
         publish_bundle(&staged, &target)?;
         let executable = target.join(FFMPEG);
         tracing::info!("FFmpeg installed to {}", executable.display());

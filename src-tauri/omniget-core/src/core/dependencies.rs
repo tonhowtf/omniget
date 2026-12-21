@@ -320,47 +320,19 @@ pub async fn find_tool_with_source(tool: &str) -> Option<(PathBuf, &'static str)
         .map(|dir| dir.join(WINDOWS_FFMPEG_DIR));
     for dir in ffmpeg_dir.into_iter().chain(bin_dir) {
         let managed_path = dir.join(&name);
-        if managed_path.exists() {
-            let check = {
-                let managed = managed_path.clone();
-                let vf = version_flag.to_string();
-                crate::core::blocking::spawn_blocking(move || {
-                    crate::core::process::std_command(&managed)
-                        .arg(&vf)
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .ok()
-                        .filter(|s| s.success())
-                })
+        if managed_path.exists()
+            && version_status(&managed_path, version_flag)
                 .await
-                .ok()
-                .flatten()
-            };
-            if check.is_some() {
-                return Some((managed_path, "managed"));
-            }
+                .is_ok_and(|status| status.success())
+        {
+            return Some((managed_path, "managed"));
         }
     }
 
-    let result = {
-        let name2 = name.clone();
-        let vf = version_flag.to_string();
-        crate::core::blocking::spawn_blocking(move || {
-            crate::core::process::std_command(&name2)
-                .arg(&vf)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .ok()
-                .filter(|s| s.success())
-        })
+    if version_status(std::path::Path::new(&name), version_flag)
         .await
-        .ok()
-        .flatten()
-    };
-
-    if result.is_some() {
+        .is_ok_and(|status| status.success())
+    {
         let abs = resolve_absolute_path(&name);
         return Some((abs, "system"));
     }
@@ -426,32 +398,63 @@ fn version_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Versio
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-async fn check_version_at_path_uncached(path: &std::path::Path, tool: &str) -> Option<String> {
-    let version_flag = version_flag_for(tool);
-    let path = path.to_path_buf();
-    let vf = version_flag.to_string();
-    let is_ytdlp = tool == "yt-dlp";
-    let output = crate::core::blocking::spawn_blocking(move || {
-        let mut command = if is_ytdlp {
-            crate::core::ytdlp::ytdlp_std_command(&path)
-        } else {
-            crate::core::process::std_command(&path)
-        };
-        command
-            .arg(&vf)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-    })
-    .await
-    .ok()?
-    .ok()?;
+async fn run_version_command(
+    mut command: tokio::process::Command,
+    flag: &str,
+    stdout: Stdio,
+) -> std::io::Result<(std::process::ExitStatus, Vec<u8>)> {
+    use tokio::io::AsyncReadExt;
 
-    if !output.status.success() {
+    let mut child = command
+        .arg(flag)
+        .stdin(Stdio::null())
+        .stdout(stdout)
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let check = async {
+        let mut output = Vec::new();
+        if let Some(pipe) = child.stdout.take() {
+            pipe.take(64 * 1024).read_to_end(&mut output).await?;
+        }
+        Ok((child.wait().await?, output))
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(10), check).await {
+        Ok(result) => result,
+        Err(_) => {
+            let _ = child.kill().await;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Version check timed out",
+            ))
+        }
+    }
+}
+
+async fn version_status(
+    path: &std::path::Path,
+    flag: &str,
+) -> std::io::Result<std::process::ExitStatus> {
+    let command = crate::core::process::command(path);
+    run_version_command(command, flag, Stdio::null())
+        .await
+        .map(|(status, _)| status)
+}
+
+async fn check_version_at_path_uncached(path: &std::path::Path, tool: &str) -> Option<String> {
+    let command = if tool == "yt-dlp" {
+        crate::core::ytdlp::ytdlp_command(path)
+    } else {
+        crate::core::process::command(path)
+    };
+    let (status, output) = run_version_command(command, version_flag_for(tool), Stdio::piped())
+        .await
+        .ok()?;
+    if !status.success() {
         return None;
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = String::from_utf8_lossy(&output);
     let first_line = stdout.lines().next().unwrap_or("");
 
     parse_tool_version(first_line, tool)
@@ -666,34 +669,29 @@ async fn install_staged_binary(
 }
 
 async fn check_staged_binary(path: PathBuf, version_arg: &'static str) -> anyhow::Result<()> {
-    crate::core::blocking::spawn_blocking(move || check_binary(&path, version_arg))
-        .await
-        .map_err(|e| anyhow!("spawn_blocking failed: {}", e))?
-}
-
-fn check_binary(path: &std::path::Path, version_arg: &str) -> anyhow::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .await
             .map_err(|e| anyhow!("Could not mark {} as executable: {e}", path.display()))?;
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = crate::core::process::std_command("xattr")
-            .args(["-d", "com.apple.quarantine"])
-            .arg(path)
-            .output();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            crate::core::process::command("xattr")
+                .args(["-d", "com.apple.quarantine"])
+                .arg(&path)
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await;
     }
-    let status = crate::core::process::std_command(path)
-        .arg(version_arg)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|error| {
-            let message = format!("{} does not run on this computer: {error}", path.display());
-            anyhow::Error::new(error).context(message)
-        })?;
+    let status = version_status(&path, version_arg).await.map_err(|error| {
+        let message = format!("{} does not run on this computer: {error}", path.display());
+        anyhow::Error::new(error).context(message)
+    })?;
     if status.success() {
         Ok(())
     } else {
@@ -1315,6 +1313,35 @@ mod install_tests {
             Some("2026.12.10.232943")
         );
         assert!(check_version_at_path(&path, "ffmpeg").await.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_hung_ffprobe_is_stopped_before_installation_can_retry() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("ffmpeg");
+        let probe = dir.path().join("ffprobe");
+        script(&main, "echo ffmpeg version 8.0");
+        script(&probe, r#"echo $$ > "$0.pid"; exec sleep 18"#);
+        for path in [&main, &probe] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            ffmpeg_bundle_version(&main),
+        )
+        .await;
+        assert_eq!(result.unwrap(), None);
+        let pid = std::fs::read_to_string(probe.with_extension("pid")).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap();
+        assert!(!alive.status.success());
+        script(&probe, "echo ffprobe version 8.0");
+        assert_eq!(ffmpeg_bundle_version(&main).await.as_deref(), Some("8.0"));
     }
 
     #[cfg(unix)]
