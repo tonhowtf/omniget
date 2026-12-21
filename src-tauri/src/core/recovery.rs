@@ -35,7 +35,7 @@ impl SavedPlaylist {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedInstagramAccount {
     saved_at_ms: u64,
     digest: String,
@@ -64,6 +64,14 @@ impl SavedInstagramAccount {
                     && Self::new(&entry.slug, self.saved_at_ms) == *self
             })
             .map(|entry| entry.slug.clone())
+    }
+
+    pub fn accounts() -> Vec<crate::cookies::AccountEntry> {
+        crate::cookies::load_registry()
+            .buckets
+            .remove("instagram.com")
+            .unwrap_or_default()
+            .accounts
     }
 }
 

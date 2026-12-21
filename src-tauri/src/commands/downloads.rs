@@ -1257,15 +1257,9 @@ pub async fn restore_recovery(
 ) -> Result<RecoveryOutcome, String> {
     let items = crate::core::recovery::list();
     let instagram_accounts = if items.iter().any(|item| item.instagram_account.is_some()) {
-        tokio::task::spawn_blocking(|| {
-            crate::cookies::load_registry()
-                .buckets
-                .remove("instagram.com")
-                .unwrap_or_default()
-                .accounts
-        })
-        .await
-        .map_err(|_| "Could not load saved accounts".to_string())?
+        tokio::task::spawn_blocking(crate::core::recovery::SavedInstagramAccount::accounts)
+            .await
+            .map_err(|_| "Could not load saved accounts".to_string())?
     } else {
         Vec::new()
     };
@@ -2242,6 +2236,15 @@ pub async fn edit_download_task(
             .find(|i| i.id == download_id)
             .ok_or_else(|| "Download not found".to_string())?;
         if let Some(u) = new_url {
+            if u != item.url
+                && item.instagram_account.is_some()
+                && new_resolved
+                    .as_ref()
+                    .is_none_or(|r| r.downloader.name() != "instagram")
+            {
+                item.cookie_slug = None;
+                item.instagram_account = None;
+            }
             item.url = u;
             item.media_info = None;
         }

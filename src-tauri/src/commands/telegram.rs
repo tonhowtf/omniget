@@ -341,6 +341,7 @@ fn queue_item(
         segment_size_bytes: None,
         eta_seconds: None,
         cookie_slug: None,
+        instagram_account: None,
         custom_ytdlp_args: None,
         torrent_files: None,
         scheduled_at_ms: None,

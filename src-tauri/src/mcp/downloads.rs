@@ -1623,6 +1623,8 @@ pub fn reconciled_history_entry(
         completed_at: (r.ended_at / 1000) as i64,
         thumbnail_url: None,
         kind: Some(crate::core::queue::kind_from_platform("mcp_worker")),
+        download_mode: None,
+        instagram_account: None,
     })
 }
 pub async fn settle_reconciled(app: &AppHandle, id: u64) {
