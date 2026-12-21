@@ -31,6 +31,8 @@
     "acknowledge": "J'ai compris"
   },
   "recovery": {
+    "reselect_title": "Impossible de reprendre ces téléchargements",
+    "reselect_message": "Ajoutez à nouveau les liens et vérifiez les éléments sélectionnés et les horaires avant de démarrer. OmniGet a conservé les fichiers déjà téléchargés.",
     "title": "Téléchargements non terminés",
     "message": "OmniGet a trouvé {{count}} téléchargement(s) non terminé(s) lors de la session précédente. Voulez-vous les reprendre ?",
     "more": "et {{count}} autres...",

@@ -21,21 +21,49 @@ pub fn scheduler_wakeups() -> u64 {
 }
 
 pub fn compute_next_scheduler_deadline(items: &[QueueItem], now: u64) -> Option<u64> {
-    let mut earliest: Option<u64> = None;
-    for item in items {
-        if item.status == QueueStatus::Active {
-            if let Some(stop) = item.stop_at_ms {
-                let d = stop.saturating_sub(now);
-                earliest = Some(earliest.map_or(d, |e| e.min(d)));
-            }
-        } else if item.status == QueueStatus::Queued {
-            if let Some(sched) = item.scheduled_at_ms {
-                let d = sched.saturating_sub(now);
-                earliest = Some(earliest.map_or(d, |e| e.min(d)));
+    scheduler_deadline(items, now, true)
+}
+
+fn scheduler_deadline(items: &[QueueItem], now: u64, has_slot: bool) -> Option<u64> {
+    items
+        .iter()
+        .filter_map(|item| match item.status {
+            QueueStatus::Active if !item.cancel_token.is_cancelled() => item.stop_at_ms,
+            QueueStatus::Queued => item
+                .scheduled_at_ms
+                .filter(|start| has_slot || *start > now)
+                .into_iter()
+                .chain(item.stop_at_ms)
+                .min(),
+            _ => None,
+        })
+        .min()
+        .map(|deadline| deadline.saturating_sub(now))
+}
+
+fn scheduler_tick(queue: &mut DownloadQueue, now: u64) -> (bool, Option<u64>) {
+    let mut expired = Vec::new();
+    for item in &queue.items {
+        if item.stop_at_ms.is_some_and(|stop| stop <= now) {
+            match item.status {
+                QueueStatus::Queued => expired.push(item.id),
+                QueueStatus::Active if !item.cancel_token.is_cancelled() => {
+                    item.cancel_token.cancel()
+                }
+                _ => {}
             }
         }
     }
-    earliest
+    for id in &expired {
+        queue.cancel(*id);
+    }
+    let wait = if queue.active_count() < queue.max_concurrent {
+        compute_next_scheduler_deadline(&queue.items, now)
+    } else {
+        // WHY: A blocked start will be reconsidered when a worker releases its slot.
+        scheduler_deadline(&queue.items, now, false)
+    };
+    (!expired.is_empty(), wait)
 }
 
 fn queue_broadcast() -> &'static tokio::sync::broadcast::Sender<String> {
@@ -183,7 +211,16 @@ fn persist_tx() -> &'static std::sync::mpsc::Sender<PersistOp> {
 }
 
 fn enqueue_persist(op: PersistOp) {
+    #[cfg(test)]
+    if std::env::var_os("OMNIGET_DATA_DIR").is_none() {
+        return;
+    }
     let _ = persist_tx().send(op);
+}
+
+pub(crate) fn retire_recovered_item(id: u64) {
+    // WHY: The replacement must reach the persistence worker before the old record is removed.
+    enqueue_persist(PersistOp::RemoveRecovery(id));
 }
 
 pub fn flush_on_exit(timeout: std::time::Duration) {
@@ -413,6 +450,29 @@ pub struct QueueItem {
 }
 
 impl QueueItem {
+    pub(crate) fn persist_recovery(&self) {
+        use crate::core::recovery::{RecoveryItem, SavedPlaylist};
+        enqueue_persist(PersistOp::PersistRecovery(RecoveryItem {
+            id: self.id,
+            url: self.url.clone(),
+            title: self.title.clone(),
+            platform: self.platform.clone(),
+            output_dir: self.output_dir.clone(),
+            download_mode: self.download_mode.clone(),
+            quality: self.quality.clone(),
+            format_id: self.format_id.clone(),
+            referer: self.referer.clone(),
+            playlist: self.media_info.as_ref().and_then(SavedPlaylist::from_info),
+            scheduled_at_ms: self.scheduled_at_ms,
+            stop_at_ms: self.stop_at_ms,
+            torrent_files: self.torrent_files.clone(),
+            time_range: self
+                .custom_ytdlp_args
+                .as_deref()
+                .and_then(crate::core::recovery::clip_range),
+        }));
+    }
+
     pub fn to_info(&self) -> QueueItemInfo {
         QueueItemInfo {
             id: self.id,
@@ -584,19 +644,7 @@ impl DownloadQueue {
             ytdlp_argv_override: None,
             segments: None,
         };
-        enqueue_persist(PersistOp::PersistRecovery(
-            crate::core::recovery::RecoveryItem {
-                id: item.id,
-                url: item.url.clone(),
-                title: item.title.clone(),
-                platform: item.platform.clone(),
-                output_dir: item.output_dir.clone(),
-                download_mode: item.download_mode.clone(),
-                quality: item.quality.clone(),
-                format_id: item.format_id.clone(),
-                referer: item.referer.clone(),
-            },
-        ));
+        item.persist_recovery();
         let has_schedule = item.scheduled_at_ms.is_some() || item.stop_at_ms.is_some();
         self.items.push(item);
         if has_schedule {
@@ -754,15 +802,27 @@ impl DownloadQueue {
     }
 
     pub fn next_queued_ids(&self) -> Vec<u64> {
+        self.next_queued_ids_at(now_ms())
+    }
+
+    fn next_queued_ids_at(&self, now: u64) -> Vec<u64> {
         let slots = self.max_concurrent.saturating_sub(self.active_count()) as usize;
-        let now = now_ms();
         self.items
             .iter()
             .filter(|i| i.status == QueueStatus::Queued)
-            .filter(|i| i.scheduled_at_ms.map(|t| now >= t).unwrap_or(true))
+            .filter(|i| i.scheduled_at_ms.is_none_or(|t| now >= t))
+            .filter(|i| i.stop_at_ms.is_none_or(|t| now < t))
             .take(slots)
             .map(|i| i.id)
             .collect()
+    }
+
+    fn reserve_downloads(&mut self) -> (Vec<u64>, u64) {
+        let ids = self.next_queued_ids();
+        for id in &ids {
+            self.mark_active(*id);
+        }
+        (ids, self.stagger_delay_ms)
     }
 
     pub fn next_available_id(&mut self, preferred: u64) -> u64 {
@@ -2762,7 +2822,8 @@ async fn spawn_download_inner(
         ),
     );
     let dl_future = async {
-        if platform_name == "mcp_worker" {
+        // WHY: These backends must finish cleanup before the queue drops their future.
+        if platform_name == "mcp_worker" || downloader.name() == "magnet" {
             downloader.download(&info, &opts, tx).await
         } else {
             tokio::select! {
@@ -3523,22 +3584,31 @@ pub async fn try_start_next(app: tauri::AppHandle, queue: Arc<tokio::sync::Mutex
     let _timer_start = std::time::Instant::now();
     let (next_ids, stagger, state_to_emit) = {
         let mut q = queue.lock().await;
-        let ids = q.next_queued_ids();
-        for nid in &ids {
-            q.mark_active(*nid);
+        let (ids, stagger) = q.reserve_downloads();
+        // WHY: A resumed download may be active again without claiming a new slot.
+        if q.items.iter().any(|item| {
+            matches!(item.status, QueueStatus::Active | QueueStatus::Queued)
+                && (item.scheduled_at_ms.is_some() || item.stop_at_ms.is_some())
+        }) {
+            notify_scheduler();
         }
-        let state = if !ids.is_empty() {
-            Some(q.get_state())
-        } else {
-            None
-        };
-        (ids, q.stagger_delay_ms, state)
+        let state = (!ids.is_empty()).then(|| q.get_state());
+        (ids, stagger, state)
     };
 
     if let Some(state) = state_to_emit {
         emit_queue_state_from_state(&app, state);
     }
+    launch_downloads(app, queue, next_ids, stagger).await;
+    tracing::debug!("[perf] try_start_next took {:?}", _timer_start.elapsed());
+}
 
+async fn launch_downloads(
+    app: tauri::AppHandle,
+    queue: Arc<tokio::sync::Mutex<DownloadQueue>>,
+    next_ids: Vec<u64>,
+    stagger: u64,
+) {
     let batch_size = next_ids.len();
     for (i, nid) in next_ids.into_iter().enumerate() {
         let _ = app.emit(
@@ -3584,7 +3654,6 @@ pub async fn try_start_next(app: tauri::AppHandle, queue: Arc<tokio::sync::Mutex
             spawn_download(app_c, queue_c, nid).await;
         });
     }
-    tracing::debug!("[perf] try_start_next took {:?}", _timer_start.elapsed());
 }
 
 pub fn start_scheduler(app: tauri::AppHandle) {
@@ -3593,44 +3662,26 @@ pub fn start_scheduler(app: tauri::AppHandle) {
         loop {
             let state = app.state::<crate::AppState>();
             let queue = state.download_queue.clone();
-            let (has_due, stopped_any, next_wait_ms) = {
-                let q = queue.lock().await;
-                let now = now_ms();
-                let mut stopped = false;
-                for item in &q.items {
-                    if item.status == QueueStatus::Active {
-                        if let Some(stop) = item.stop_at_ms {
-                            if now >= stop {
-                                item.cancel_token.cancel();
-                                stopped = true;
-                            }
-                        }
-                    }
-                }
-                let due = q.items.iter().any(|i| {
-                    i.status == QueueStatus::Queued
-                        && i.scheduled_at_ms.map(|t| now >= t).unwrap_or(false)
-                });
-                let next_wait = if due || stopped {
-                    None
-                } else {
-                    compute_next_scheduler_deadline(&q.items, now)
-                };
-                (due, stopped, next_wait)
+            let (next_wait_ms, batch, snapshot) = {
+                let mut q = queue.lock().await;
+                let (expired, wait) = scheduler_tick(&mut q, now_ms());
+                let batch = (wait == Some(0)).then(|| q.reserve_downloads());
+                let snapshot = (expired || batch.is_some()).then(|| q.get_state());
+                (wait, batch, snapshot)
             };
-            if has_due || stopped_any {
+            if let Some(snapshot) = snapshot {
+                emit_queue_state_from_state(&app, snapshot);
+            }
+            if let Some((ids, stagger)) = batch {
                 SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
-                try_start_next(app.clone(), queue.clone()).await;
+                // WHY: Staggering a batch must not delay stop deadlines.
+                tokio::spawn(launch_downloads(app.clone(), queue, ids, stagger));
                 continue;
             }
             match next_wait_ms {
                 None => {
                     // Park with zero timers until an item with scheduled_at_ms or stop_at_ms is added.
                     notify.notified().await;
-                }
-                Some(0) => {
-                    SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 }
                 Some(wait_ms) => {
                     tokio::select! {
@@ -3891,6 +3942,69 @@ mod clear_queue_tests {
             None,
             None,
         );
+    }
+
+    #[test]
+    fn full_queue_parks_until_a_slot_opens_or_another_deadline_arrives() {
+        let mut queue = DownloadQueue::new(1);
+        enqueue_sample(&mut queue, 41, "youtube");
+        enqueue_sample(&mut queue, 42, "youtube");
+        queue.items[0].status = QueueStatus::Active;
+        queue.items[1].scheduled_at_ms = Some(100);
+        assert_eq!(scheduler_tick(&mut queue, 95), (false, Some(5)));
+        assert_eq!(scheduler_tick(&mut queue, 100), (false, None));
+        queue.items[0].stop_at_ms = Some(120);
+        assert_eq!(scheduler_tick(&mut queue, 100), (false, Some(20)));
+        assert_eq!(scheduler_tick(&mut queue, 120), (false, None));
+        assert!(queue.items[0].cancel_token.is_cancelled());
+        assert_eq!(scheduler_tick(&mut queue, 121), (false, None));
+        queue.items[0].status = QueueStatus::Complete { success: true };
+        assert_eq!(scheduler_tick(&mut queue, 121), (false, Some(0)));
+        assert_eq!(queue.next_queued_ids_at(121), vec![42]);
+    }
+
+    #[test]
+    fn queued_stop_is_enforced_even_without_a_start_time_or_a_free_slot() {
+        let mut queue = DownloadQueue::new(1);
+        enqueue_sample(&mut queue, 51, "youtube");
+        enqueue_sample(&mut queue, 52, "youtube");
+        queue.items[0].status = QueueStatus::Active;
+        queue.items[1].stop_at_ms = Some(150);
+        assert_eq!(scheduler_tick(&mut queue, 120), (false, Some(30)));
+        assert_eq!(scheduler_tick(&mut queue, 150), (true, None));
+        assert!(matches!(queue.items[1].status, QueueStatus::Error { .. }));
+        assert_eq!(queue.items[1].phase.as_deref(), Some("cancelled"));
+        assert_eq!(scheduler_tick(&mut queue, 150), (false, None));
+    }
+
+    #[test]
+    fn a_reserved_batch_keeps_its_stop_deadlines_while_waiting_to_launch() {
+        let mut queue = DownloadQueue::new(2);
+        enqueue_sample(&mut queue, 71, "youtube");
+        enqueue_sample(&mut queue, 72, "youtube");
+        let stop = now_ms() + 60_000;
+        queue.items[1].scheduled_at_ms = Some(0);
+        queue.items[1].stop_at_ms = Some(stop);
+        assert_eq!(queue.reserve_downloads().0, vec![71, 72]);
+        assert!(queue.reserve_downloads().0.is_empty());
+        assert_eq!(scheduler_tick(&mut queue, stop - 1), (false, Some(1)));
+        assert_eq!(scheduler_tick(&mut queue, stop), (false, None));
+        assert!(!queue.items[0].cancel_token.is_cancelled());
+        assert!(queue.items[1].cancel_token.is_cancelled());
+    }
+
+    #[test]
+    fn only_the_open_download_window_can_claim_a_slot() {
+        let mut queue = DownloadQueue::new(1);
+        enqueue_sample(&mut queue, 61, "youtube");
+        enqueue_sample(&mut queue, 62, "youtube");
+        queue.items[0].scheduled_at_ms = Some(100);
+        queue.items[0].stop_at_ms = Some(120);
+        assert_eq!(queue.next_queued_ids_at(99), vec![62]);
+        assert_eq!(queue.next_queued_ids_at(100), vec![61]);
+        assert_eq!(queue.next_queued_ids_at(120), vec![62]);
+        assert_eq!(scheduler_tick(&mut queue, 121), (true, None));
+        assert!(queue.items[0].started_at_ms.is_none());
     }
 
     #[test]

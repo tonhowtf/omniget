@@ -9,6 +9,33 @@ const WAL_FILE: &str = "queue.wal";
 const COMPACT_THRESHOLD: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedPlaylist {
+    pub positions: Vec<u32>,
+    digest: String,
+}
+
+impl SavedPlaylist {
+    pub fn from_info(info: &crate::models::media::MediaInfo) -> Option<Self> {
+        use sha2::{Digest, Sha256};
+        if info.media_type != crate::models::media::MediaType::Playlist {
+            return None;
+        }
+        // WHY: Verify the selected videos after a restart without writing entry URLs to disk.
+        let mut digest = Sha256::new();
+        let mut positions = Vec::with_capacity(info.available_qualities.len());
+        for (index, entry) in info.available_qualities.iter().enumerate() {
+            positions.push(crate::core::ytdlp::playlist_position(entry, index) as u32);
+            digest.update((entry.url.len() as u64).to_be_bytes());
+            digest.update(entry.url.as_bytes());
+        }
+        Some(Self {
+            positions,
+            digest: hex::encode(digest.finalize()),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RecoveryItem {
     pub id: u64,
     pub url: String,
@@ -23,6 +50,16 @@ pub struct RecoveryItem {
     pub format_id: Option<String>,
     #[serde(default)]
     pub referer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<SavedPlaylist>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_files: Option<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_range: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -35,19 +72,8 @@ struct RecoveryFile {
 #[serde(tag = "op", rename_all = "snake_case")]
 enum WalRecord {
     Enqueued {
-        id: u64,
-        url: String,
-        title: String,
-        platform: String,
-        output_dir: String,
-        #[serde(default)]
-        quality: Option<String>,
-        #[serde(default)]
-        download_mode: Option<String>,
-        #[serde(default)]
-        format_id: Option<String>,
-        #[serde(default)]
-        referer: Option<String>,
+        #[serde(flatten)]
+        item: Box<RecoveryItem>,
         #[serde(default)]
         position: u32,
     },
@@ -91,6 +117,7 @@ pub struct RecoveryLog {
     wal_path: PathBuf,
     legacy_json_path: Option<PathBuf>,
     items: HashMap<u64, RecoveryItem>,
+    pending: Vec<u64>,
 }
 
 impl RecoveryLog {
@@ -99,6 +126,7 @@ impl RecoveryLog {
             wal_path,
             legacy_json_path,
             items: HashMap::new(),
+            pending: Vec::new(),
         };
         log.load();
         log
@@ -106,6 +134,7 @@ impl RecoveryLog {
 
     fn load(&mut self) {
         self.items.clear();
+        self.pending.clear();
         if let Ok(contents) = std::fs::read_to_string(&self.wal_path) {
             let (records, dropped) = decode_log(&contents);
             if dropped > 0 {
@@ -116,12 +145,14 @@ impl RecoveryLog {
                 rewrite_wal(&self.wal_path, &items);
             }
             for item in items {
+                self.pending.push(item.id);
                 self.items.insert(item.id, item);
             }
             return;
         }
         if let Some(json_path) = self.legacy_json_path.as_deref() {
             for item in migrate_from_json(&self.wal_path, json_path) {
+                self.pending.push(item.id);
                 self.items.insert(item.id, item);
             }
         }
@@ -131,6 +162,7 @@ impl RecoveryLog {
         let item = scrub(item);
         let position = self.items.len() as u32;
         append_record(&self.wal_path, &enqueued_record(&item, position));
+        self.pending.retain(|&id| id != item.id);
         self.items.insert(item.id, item);
     }
 
@@ -153,12 +185,27 @@ impl RecoveryLog {
     }
 
     pub fn list(&self) -> Vec<RecoveryItem> {
-        self.items.values().cloned().collect()
+        self.pending
+            .iter()
+            .filter_map(|id| self.items.get(id))
+            .cloned()
+            .collect()
     }
 
-    pub fn clear_all(&mut self) {
-        self.items.clear();
-        let _ = std::fs::remove_file(&self.wal_path);
+    pub fn discard_pending(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        for id in self.pending.drain(..) {
+            self.items.remove(&id);
+        }
+        if self.items.is_empty() {
+            let _ = std::fs::remove_file(&self.wal_path);
+        } else {
+            let mut remaining: Vec<_> = self.items.values().cloned().collect();
+            remaining.sort_by_key(|item| item.id);
+            rewrite_wal(&self.wal_path, &remaining);
+        }
     }
 }
 
@@ -181,9 +228,63 @@ fn with_default_log<R>(f: impl FnOnce(&mut RecoveryLog) -> R) -> Option<R> {
     guard.as_mut().map(f)
 }
 
+pub(crate) fn is_valid_time_range(r: &str) -> bool {
+    let Some((a, b)) = r.split_once('-') else {
+        return false;
+    };
+    let part_ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
+    };
+    part_ok(a) && (b == "inf" || part_ok(b))
+}
+
+pub(crate) fn clip_range(args: &[String]) -> Option<String> {
+    let [flag, value, ..] = args else { return None };
+    if flag != "--download-sections" {
+        return None;
+    }
+    value
+        .strip_prefix('*')
+        .filter(|range| is_valid_time_range(range))
+        .map(str::to_owned)
+}
+
+fn youtube_playlist_url(item: &RecoveryItem) -> Option<String> {
+    if item.platform != "youtube" || item.playlist.is_none() {
+        return None;
+    }
+    let url = url::Url::parse(&item.url).ok()?;
+    if url.scheme() != "https"
+        || !matches!(
+            url.host_str()?,
+            "www.youtube.com" | "youtube.com" | "m.youtube.com" | "music.youtube.com"
+        )
+        || !matches!(url.path(), "/playlist" | "/watch")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let mut lists = url.query_pairs().filter(|(name, _)| name == "list");
+    let (_, id) = lists.next()?;
+    if lists.next().is_some()
+        || !matches!((id.get(..2)?, id.len()), ("PL", 34) | ("UU", 24))
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return None;
+    }
+    // WHY: Long playlist IDs look like tokens. Keep only the canonical playlist URL for recovery.
+    Some(format!("https://www.youtube.com/playlist?list={id}"))
+}
+
 fn scrub(mut item: RecoveryItem) -> RecoveryItem {
     use crate::core::flight_recorder::{redact_url, redact_urls};
-    item.url = redact_url(&item.url);
+    item.url = youtube_playlist_url(&item).unwrap_or_else(|| redact_url(&item.url));
     item.title = redact_urls(&item.title);
     item.referer = item.referer.as_deref().map(redact_url);
     item
@@ -195,15 +296,7 @@ pub fn is_expired(item: &RecoveryItem) -> bool {
 
 fn enqueued_record(item: &RecoveryItem, position: u32) -> WalRecord {
     WalRecord::Enqueued {
-        id: item.id,
-        url: item.url.clone(),
-        title: item.title.clone(),
-        platform: item.platform.clone(),
-        output_dir: item.output_dir.clone(),
-        quality: item.quality.clone(),
-        download_mode: item.download_mode.clone(),
-        format_id: item.format_id.clone(),
-        referer: item.referer.clone(),
+        item: Box::new(item.clone()),
         position,
     }
 }
@@ -234,35 +327,10 @@ fn replay_items(records: &[WalRecord]) -> (Vec<RecoveryItem>, bool) {
 
     for r in records {
         match r {
-            WalRecord::Enqueued {
-                id,
-                url,
-                title,
-                platform,
-                output_dir,
-                quality,
-                download_mode,
-                format_id,
-                referer,
-                position,
-            } => {
-                let raw = RecoveryItem {
-                    id: *id,
-                    url: url.clone(),
-                    title: title.clone(),
-                    platform: platform.clone(),
-                    output_dir: output_dir.clone(),
-                    download_mode: download_mode.clone(),
-                    quality: quality.clone(),
-                    format_id: format_id.clone(),
-                    referer: referer.clone(),
-                };
-                let clean = scrub(raw.clone());
-                if clean.url != raw.url || clean.referer != raw.referer || clean.title != raw.title
-                {
-                    stale = true;
-                }
-                live.insert(*id, (*position, clean));
+            WalRecord::Enqueued { item, position } => {
+                let clean = scrub(item.as_ref().clone());
+                stale |= clean != **item;
+                live.insert(item.id, (*position, clean));
             }
             other => {
                 if let Some(id) = other.terminal_id() {
@@ -401,8 +469,8 @@ pub fn list() -> Vec<RecoveryItem> {
     with_default_log(|log| log.list()).unwrap_or_default()
 }
 
-pub fn clear_all() {
-    let _ = with_default_log(|log| log.clear_all());
+pub fn discard_pending() {
+    let _ = with_default_log(RecoveryLog::discard_pending);
 }
 
 #[cfg(test)]
@@ -431,6 +499,85 @@ mod tests {
         }
       ]
     }"#;
+
+    #[test]
+    fn a_selected_youtube_playlist_can_reopen_without_tracking_parameters() {
+        let id = "PL0123456789abcdefghijklmnopqrstuv";
+        let canonical = format!("https://www.youtube.com/playlist?list={id}");
+        let recover = |url: String| {
+            scrub(RecoveryItem {
+                platform: "youtube".to_owned(),
+                url,
+                playlist: Some(SavedPlaylist {
+                    positions: vec![2],
+                    digest: "a".repeat(64),
+                }),
+                ..Default::default()
+            })
+        };
+        for original in [
+            canonical.clone(),
+            format!("https://m.youtube.com/watch?v=abc123&list={id}&si=SYNTHETIC_SECRET"),
+        ] {
+            let item = recover(original);
+            assert_eq!(item.url, canonical);
+            assert_eq!(scrub(item.clone()), item);
+            assert!(!is_expired(&item));
+        }
+        for original in [
+            format!("https://youtube.com.example.org/playlist?list={id}"),
+            format!("https://www.youtube.com/other?list={id}"),
+            format!("https://www.youtube.com/playlist?list={id}extra"),
+            format!("https://www.youtube.com/playlist?list={id}&list={id}"),
+            format!("https://www.youtube.com/playlist?list=eyJ{id}"),
+        ] {
+            assert!(is_expired(&recover(original)));
+        }
+    }
+
+    #[test]
+    fn only_the_requested_clip_is_saved_without_other_downloader_arguments() {
+        let args = |value: &str| {
+            vec![
+                "--download-sections".to_owned(),
+                value.to_owned(),
+                "--add-header".to_owned(),
+                "X-Example:SYNTHETIC_SECRET".to_owned(),
+            ]
+        };
+        assert_eq!(
+            clip_range(&args("*00:03-00:07.5")).as_deref(),
+            Some("00:03-00:07.5")
+        );
+        assert_eq!(clip_range(&args("*10-inf")).as_deref(), Some("10-inf"));
+        assert_eq!(clip_range(&args("*10-SYNTHETIC_SECRET")), None);
+        assert_eq!(clip_range(&args("Chapter")), None);
+        assert_eq!(clip_range(&[]), None);
+    }
+
+    #[test]
+    fn queue_constraints_survive_replay_and_compaction() {
+        let raw = serde_json::json!({
+            "op":"enqueued","id":17,"url":"https://example.com/list","title":"List",
+            "platform":"youtube","output_dir":"/d","position":3,
+            "playlist":{"positions":[2,4],"digest":"a".repeat(64)},
+            "scheduled_at_ms":123,"stop_at_ms":456,"torrent_files":[0,3],"time_range":"10-25"
+        });
+        let (records, dropped) = decode_log(&raw.to_string());
+        assert_eq!(dropped, 0);
+        let (items, _) = replay_items(&records);
+        let replayed = serde_json::to_value(enqueued_record(&items[0], 3)).unwrap();
+        for field in [
+            "playlist",
+            "scheduled_at_ms",
+            "stop_at_ms",
+            "torrent_files",
+            "time_range",
+            "position",
+        ] {
+            assert_eq!(replayed[field], raw[field], "{field}");
+        }
+    }
 
     #[test]
     fn migration_preserves_fields_and_order() {
@@ -465,10 +612,8 @@ mod tests {
             title: "https://cdn.example.com/v.mp4?X-Amz-Signature=SYNTHETIC_SECRET".into(),
             platform: "generic".into(),
             output_dir: "/d".into(),
-            download_mode: None,
-            quality: None,
-            format_id: None,
             referer: Some("https://example.com/p?access_token=SYNTHETIC_SECRET".into()),
+            ..Default::default()
         });
         let raw = std::fs::read_to_string(&wal).unwrap();
         assert!(!raw.contains("SYNTHETIC_SECRET"), "{raw}");
@@ -491,10 +636,7 @@ mod tests {
                 title: "One".into(),
                 platform: "youtube".into(),
                 output_dir: "/d".into(),
-                download_mode: None,
-                quality: None,
-                format_id: None,
-                referer: None,
+                ..Default::default()
             });
             log.persist(RecoveryItem {
                 id: 2,
@@ -502,10 +644,7 @@ mod tests {
                 title: "Two".into(),
                 platform: "youtube".into(),
                 output_dir: "/d".into(),
-                download_mode: None,
-                quality: None,
-                format_id: None,
-                referer: None,
+                ..Default::default()
             });
             log.remove(1);
         }
@@ -513,6 +652,27 @@ mod tests {
         let items = reopened.list();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, 2);
+    }
+
+    #[test]
+    fn discarding_last_session_preserves_downloads_added_after_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = dir.path().join("queue.wal");
+        let sample = |id| RecoveryItem {
+            id,
+            url: format!("https://example.com/{id}"),
+            ..Default::default()
+        };
+        RecoveryLog::open(wal.clone(), None).persist(sample(1));
+        let mut restarted = RecoveryLog::open(wal.clone(), None);
+        restarted.persist(sample(2));
+        assert_eq!(restarted.list(), vec![sample(1)]);
+        restarted.discard_pending();
+        assert!(restarted.list().is_empty());
+        assert!(!std::fs::read_to_string(&wal)
+            .unwrap()
+            .contains("example.com/1"));
+        assert_eq!(RecoveryLog::open(wal, None).list(), vec![sample(2)]);
     }
 
     #[test]

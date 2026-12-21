@@ -33,7 +33,7 @@ type MediaFormat = { format_id: string; has_video: boolean; has_audio: boolean }
 export function shouldMergeAudio(formats: MediaFormat[], id: string | null, mode: DownloadMode): boolean {
   if (mode !== "auto" || !id || !/^[\w.-]+$/.test(id)) return false;
   const selected = formats.find(f => f.format_id === id);
-  return !!selected?.has_video && !selected.has_audio && formats.some(f => f.has_audio && !f.has_video);
+  return !!selected?.has_video && !selected.has_audio && formats.some(f => f.has_audio);
 }
 
 export function applyRuleToDownloadOptions(choice: HomeDownloadChoice, rule: RuleThen | null | undefined): RuleOptions {

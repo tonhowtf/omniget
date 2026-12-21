@@ -31,6 +31,8 @@
     "acknowledge": "Entendido"
   },
   "recovery": {
+    "reselect_title": "No se pudieron reanudar estas descargas",
+    "reselect_message": "Vuelve a añadir los enlaces y revisa los elementos seleccionados y los horarios antes de empezar. OmniGet conservó los archivos ya descargados.",
     "title": "Descargas sin terminar",
     "message": "OmniGet encontró {{count}} descarga(s) que no terminaron la sesión anterior. ¿Quieres reanudarlas?",
     "more": "y {{count}} más...",

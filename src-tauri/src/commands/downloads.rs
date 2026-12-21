@@ -10,9 +10,11 @@ use crate::storage::config;
 use crate::AppState;
 
 #[cfg(not(target_os = "android"))]
+use crate::core::recovery::SavedPlaylist;
+#[cfg(not(target_os = "android"))]
 use crate::core::ytdlp;
 #[cfg(not(target_os = "android"))]
-use crate::models::media::{FormatInfo, MediaType};
+use crate::models::media::{FormatInfo, MediaInfo, MediaType};
 
 #[derive(Clone, Serialize)]
 pub struct PlatformInfo {
@@ -185,18 +187,6 @@ pub struct DownloadStarted {
     pub title: String,
 }
 
-fn is_valid_time_range(r: &str) -> bool {
-    let Some((a, b)) = r.split_once('-') else {
-        return false;
-    };
-    let part_ok = |s: &str| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
-    };
-    part_ok(a) && (b == "inf" || part_ok(b))
-}
-
 fn subtitle_lang_args(langs: &str) -> Option<Vec<String>> {
     let langs = langs.trim();
     let valid = !langs.is_empty()
@@ -364,6 +354,12 @@ pub async fn torrent_update_files(
             .find(|i| i.id == download_id)
             .ok_or_else(|| "Download not found".to_string())?;
         item.torrent_files = Some(file_indices.clone());
+        if matches!(
+            item.status,
+            queue::QueueStatus::Queued | queue::QueueStatus::Active | queue::QueueStatus::Paused
+        ) {
+            item.persist_recovery();
+        }
         item.torrent_id
     };
     if let Some(tid) = torrent_id {
@@ -382,23 +378,59 @@ pub async fn torrent_update_files(
 }
 
 #[cfg(not(target_os = "android"))]
-fn listed_playlists(
-) -> &'static std::sync::Mutex<std::collections::HashMap<String, crate::models::media::MediaInfo>> {
+fn listed_playlists() -> &'static std::sync::Mutex<std::collections::HashMap<String, MediaInfo>> {
     static LISTED: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, crate::models::media::MediaInfo>>,
+        std::sync::Mutex<std::collections::HashMap<String, MediaInfo>>,
     > = std::sync::OnceLock::new();
     LISTED.get_or_init(Default::default)
 }
 
+const RESELECT_PLAYLIST: &str = "Playlist selection unavailable. Reload the playlist.";
+const RESCHEDULE_DOWNLOAD: &str = "Download window unavailable. Check the scheduled times.";
+
 #[cfg(not(target_os = "android"))]
-fn only_selected_items(
-    mut info: crate::models::media::MediaInfo,
-    selected: &[u32],
-) -> Result<crate::models::media::MediaInfo, String> {
+pub(crate) enum PlaylistSelection {
+    Current(Vec<u32>),
+    Restored(SavedPlaylist),
+}
+
+#[cfg(not(target_os = "android"))]
+impl PlaylistSelection {
+    async fn resolve(
+        self,
+        cached: Option<MediaInfo>,
+        fetch: impl std::future::Future<Output = Result<MediaInfo, String>>,
+    ) -> Result<MediaInfo, String> {
+        let playlist = match (&self, cached) {
+            (Self::Current(_), Some(info)) if info.media_type == MediaType::Playlist => info,
+            _ => fetch.await?,
+        };
+        if playlist.media_type != MediaType::Playlist {
+            return Err(RESELECT_PLAYLIST.into());
+        }
+        self.apply(playlist)
+    }
+
+    fn apply(&self, info: MediaInfo) -> Result<MediaInfo, String> {
+        match self {
+            Self::Current(positions) => only_selected_items(info, positions),
+            Self::Restored(saved) => {
+                let selected = only_selected_items(info, &saved.positions)?;
+                if SavedPlaylist::from_info(&selected).as_ref() != Some(saved) {
+                    return Err(RESELECT_PLAYLIST.into());
+                }
+                Ok(selected)
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn only_selected_items(mut info: MediaInfo, selected: &[u32]) -> Result<MediaInfo, String> {
     let set: std::collections::HashSet<u32> = selected.iter().copied().collect();
     let count = info.available_qualities.len();
     if set.is_empty() || set.iter().any(|&i| i == 0 || i as usize > count) {
-        return Err("Playlist selection unavailable. Reload the playlist.".into());
+        return Err(RESELECT_PLAYLIST.into());
     }
     let mut index = 0;
     info.available_qualities.retain(|_| {
@@ -516,7 +548,7 @@ pub async fn download_from_url(
         referer,
         cookie_slug,
         time_range,
-        playlist_items,
+        playlist_items.map(PlaylistSelection::Current),
         torrent_files,
         scheduled_at,
         stop_at,
@@ -529,7 +561,7 @@ pub async fn download_from_url(
 
 #[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
-pub async fn download_from_url_with_args(
+pub(crate) async fn download_from_url_with_args(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     url: String,
@@ -540,7 +572,7 @@ pub async fn download_from_url_with_args(
     referer: Option<String>,
     cookie_slug: Option<String>,
     time_range: Option<String>,
-    playlist_items: Option<Vec<u32>>,
+    playlist_items: Option<PlaylistSelection>,
     torrent_files: Option<Vec<usize>>,
     scheduled_at: Option<u64>,
     stop_at: Option<u64>,
@@ -558,7 +590,7 @@ pub async fn download_from_url_with_args(
     }
     let _timer_start = std::time::Instant::now();
     let custom_ytdlp_args = match time_range.as_deref().map(str::trim) {
-        Some(r) if !r.is_empty() && is_valid_time_range(r) => {
+        Some(r) if crate::core::recovery::is_valid_time_range(r) => {
             Some(vec!["--download-sections".to_string(), format!("*{}", r)])
         }
         _ => None,
@@ -652,40 +684,41 @@ pub async fn download_from_url_with_args(
     let title = crate::core::flight_recorder::redact_url(&url);
     let ytdlp_path = ytdlp::find_ytdlp_cached().await;
 
-    let cached_info = {
-        let info = queue::try_get_cached_info(&url).await;
-        let selected = playlist_items.as_deref();
-        match (info, selected) {
-            (info, Some(sel)) if platform_name == "youtube" => {
-                let listed = listed_playlists()
+    let info = queue::try_get_cached_info(&url).await;
+    let cached_info = if let Some(selection) = playlist_items {
+        let listed =
+            if platform_name == "youtube" && matches!(selection, PlaylistSelection::Current(_)) {
+                listed_playlists()
                     .lock()
                     .ok()
-                    .and_then(|mut listed| listed.remove(&url));
-                let playlist = match (listed, info) {
-                    (Some(listed), _) => listed,
-                    (None, Some(info)) if info.media_type == MediaType::Playlist => info,
-                    _ => {
-                        let path = ytdlp_path
-                            .as_deref()
-                            .ok_or_else(|| "yt-dlp unavailable".to_string())?;
-                        omniget_core::platforms::youtube::YouTubeDownloader::fetch_playlist(
-                            &url, path,
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?
-                    }
-                };
-                Some(only_selected_items(playlist, sel)?)
+                    .and_then(|mut listed| listed.remove(&url))
+            } else {
+                None
+            };
+        let fetch = async {
+            if platform_name == "youtube" {
+                let path = ytdlp_path
+                    .as_deref()
+                    .ok_or_else(|| "yt-dlp unavailable".to_string())?;
+                omniget_core::platforms::youtube::YouTubeDownloader::fetch_playlist(&url, path)
+                    .await
+            } else {
+                downloader.get_media_info(&url).await
             }
-            (Some(info), Some(sel)) if info.media_type == MediaType::Playlist => {
-                Some(only_selected_items(info, sel)?)
-            }
-            (info, _) => info,
-        }
+            .map_err(|e| e.to_string())
+        };
+        Some(selection.resolve(listed.or(info), fetch).await?)
+    } else {
+        info
     };
 
     let state_to_emit = {
         let mut q = download_queue.lock().await;
+        if stop_at.is_some_and(|end| {
+            end <= queue::now_ms() || scheduled_at.is_some_and(|start| start >= end)
+        }) {
+            return Err(RESCHEDULE_DOWNLOAD.into());
+        }
         if q.has_url(&url) {
             tracing::debug!("[perf] download_from_url took {:?}", _timer_start.elapsed());
             return Err("Download already in progress for this URL".to_string());
@@ -1182,17 +1215,23 @@ pub fn clear_download_history() {
 
 #[tauri::command(root = "omniget_ipc")]
 pub fn discard_recovery() {
-    crate::core::recovery::clear_all();
+    crate::core::recovery::discard_pending();
 }
 
-#[derive(Debug, Default, Clone, Copy, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct RecoveryOutcome {
     pub restored: u32,
     pub reconciled: u32,
     pub attention: u32,
+    pub reselect: Vec<u64>,
 }
 
 impl RecoveryOutcome {
+    fn require_reselection(&mut self, id: u64) {
+        crate::core::recovery::remove(id);
+        self.reselect.push(id);
+    }
+
     fn count_reconciled(&mut self, outcome: Result<&str, ()>) {
         match outcome {
             Ok("completed") => self.reconciled += 1,
@@ -1217,6 +1256,12 @@ pub async fn restore_recovery(
         if item.platform == "mcp_worker" {
             continue;
         }
+        if crate::core::recovery::is_expired(&item)
+            && (item.playlist.is_some() || item.torrent_files.is_some())
+        {
+            outcome.require_reselection(item.id);
+            continue;
+        }
         if crate::core::recovery::is_expired(&item) {
             let snapshot = {
                 let mut q = state.download_queue.lock().await;
@@ -1227,8 +1272,16 @@ pub async fn restore_recovery(
             outcome.attention += 1;
             continue;
         }
+        if item.stop_at_ms.is_some_and(|stop| stop <= queue::now_ms())
+            || (item.playlist.is_none()
+                && item.platform == "youtube"
+                && omniget_core::platforms::youtube::YouTubeDownloader::is_playlist_url(&item.url))
+        {
+            outcome.require_reselection(item.id);
+            continue;
+        }
         let recovered_id = item.id;
-        match download_from_url(
+        match download_from_url_with_args(
             app.clone(),
             state.clone(),
             item.url,
@@ -1238,21 +1291,25 @@ pub async fn restore_recovery(
             item.format_id,
             item.referer,
             None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            item.time_range,
+            item.playlist.map(PlaylistSelection::Restored),
+            item.torrent_files,
+            item.scheduled_at_ms,
+            item.stop_at_ms,
             None,
             None,
             None,
         )
         .await
         {
-            Ok(_) => {
-                crate::core::recovery::remove(recovered_id);
+            Ok(started) => {
+                if started.id != recovered_id {
+                    queue::retire_recovered_item(recovered_id);
+                }
                 outcome.restored += 1;
+            }
+            Err(e) if matches!(e.as_str(), RESELECT_PLAYLIST | RESCHEDULE_DOWNLOAD) => {
+                outcome.require_reselection(recovered_id);
             }
             Err(e) => {
                 tracing::warn!("[recovery] restore failed: {}", e);
@@ -2383,6 +2440,65 @@ mod playlist_selection_tests {
             .map(|q| q.url.as_str())
             .collect();
         assert_eq!(urls, vec!["u2", "u4"]);
+    }
+
+    #[test]
+    fn restored_selection_checks_the_original_entries_without_saving_urls() {
+        let picked = only_selected_items(list(5), &[4, 2, 4]).unwrap();
+        let saved = SavedPlaylist::from_info(&picked).unwrap();
+        assert_eq!(saved.positions, vec![2, 4]);
+        let encoded = serde_json::to_string(&saved).unwrap();
+        assert!(!encoded.contains("u2") && !encoded.contains("u4"));
+        let restored = PlaylistSelection::Restored(serde_json::from_str(&encoded).unwrap());
+        let mut extended = list(6);
+        extended.available_qualities[1].label = "2. renamed".into();
+        let selected = restored.apply(extended).unwrap();
+        assert_eq!(selected.available_qualities.len(), 2);
+        assert_eq!(selected.available_qualities[0].url, "u2");
+        assert_eq!(selected.available_qualities[1].url, "u4");
+        let mut changed = list(5);
+        changed.available_qualities[3].url = "replacement".into();
+        assert!(restored.apply(changed).is_err());
+        let mut reordered = list(5);
+        reordered.available_qualities.swap(1, 3);
+        assert!(restored.apply(reordered).is_err());
+        assert!(restored.apply(list(3)).is_err());
+    }
+
+    #[tokio::test]
+    async fn restored_bilibili_selection_refreshes_an_empty_or_stale_cache() {
+        let mut playlist = list(5);
+        playlist.platform = "bilibili".into();
+        for entry in &mut playlist.available_qualities {
+            entry.format = "mp4".into();
+        }
+        let picked = only_selected_items(playlist.clone(), &[2, 4]).unwrap();
+        let restore = || PlaylistSelection::Restored(SavedPlaylist::from_info(&picked).unwrap());
+        let resumed = restore()
+            .resolve(None, async { Ok(playlist.clone()) })
+            .await
+            .unwrap();
+        assert_eq!(resumed.available_qualities.len(), 2);
+        assert_eq!(resumed.available_qualities[0].url, "u2");
+        assert_eq!(resumed.available_qualities[1].url, "u4");
+        let mut changed = playlist.clone();
+        changed.available_qualities[1].url = "replacement".into();
+        assert!(restore()
+            .resolve(Some(playlist.clone()), async { Ok(changed) })
+            .await
+            .is_err());
+        assert_eq!(
+            restore()
+                .resolve(Some(playlist.clone()), async { Err("offline".into()) })
+                .await
+                .unwrap_err(),
+            "offline"
+        );
+        playlist.media_type = MediaType::Video;
+        assert!(restore()
+            .resolve(None, async { Ok(playlist) })
+            .await
+            .is_err());
     }
 
     #[test]
