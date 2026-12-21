@@ -3,35 +3,42 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const args = process.argv.slice(2);
-const dir = args.find((a) => !a.startsWith("--"));
-if (!dir) {
+const [dir, flag, date, ...extra] = process.argv.slice(2);
+const invalidFlag = flag !== undefined && (flag !== "--date" || !date);
+if (!dir || dir.startsWith("--") || invalidFlag || extra.length) {
   console.error("usage: winget-manifest.mjs <dist-release/vX.Y.Z> [--date YYYY-MM-DD]");
   process.exit(1);
 }
-const flag = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
+if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date).toJSON()?.slice(0, 10) !== date)) {
+  console.error("expected a valid publication date in YYYY-MM-DD format");
+  process.exit(1);
+}
+
+const releaseDir = resolve(dir);
+const release = JSON.parse(readFileSync(join(releaseDir, "latest.json"), "utf8"));
+const version = release?.version;
+if (typeof version !== "string" || version.length > 128 || !/^\d+\.\d+\.\d+$/.test(version)) {
+  console.error("expected a stable X.Y.Z version in latest.json");
+  process.exit(1);
+}
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const tauri = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
 const productName = tauri.productName;
 const arpPublisher = tauri.bundle?.publisher ?? tauri.identifier.split(".")[1];
-const releaseDir = resolve(dir);
-const date = flag("--date") ?? new Date().toISOString().slice(0, 10);
 const id = "tonhowtf.OmniGet";
 const schema = "1.28.0";
 const setup = `omniget_${version}_x64-setup.exe`;
 
 const sums = readFileSync(join(releaseDir, "SHA256SUMS"), "utf8");
-const line = sums.split("\n").find((l) => l.trim().split(/\s+\*?/)[1] === setup);
-if (!line) {
-  console.error(`${setup} is not listed in ${join(releaseDir, "SHA256SUMS")}`);
+const matches = sums.split(/\r?\n/)
+  .map((line) => line.trim().match(/^(\S+)\s+\*?(.+)$/))
+  .filter((match) => match?.[2] === setup);
+if (matches.length !== 1) {
+  console.error(`expected exactly one entry for ${setup} in ${join(releaseDir, "SHA256SUMS")}`);
   process.exit(1);
 }
-const sha = line.trim().split(/\s+/)[0].toUpperCase();
+const sha = matches[0][1].toUpperCase();
 if (!/^[0-9A-F]{64}$/.test(sha)) {
   console.error(`invalid sha256 for ${setup}`);
   process.exit(1);
@@ -56,7 +63,7 @@ const TAGS = [
   "rust",
 ];
 const MAX_NOTES = 10000;
-const rawNotes = JSON.parse(readFileSync(join(releaseDir, "latest.json"), "utf8")).notes ?? "";
+const rawNotes = release.notes ?? "";
 const plainNotes = rawNotes
   .replace(/\r/g, "")
   .split("\n")
@@ -93,8 +100,7 @@ UpgradeBehavior: install
 InstallerSwitches:
   Upgrade: /UPDATE
 ProductCode: ${productName}
-ReleaseDate: ${date}
-AppsAndFeaturesEntries:
+${date ? `ReleaseDate: ${date}\n` : ""}AppsAndFeaturesEntries:
 - DisplayName: ${productName}
   Publisher: ${arpPublisher}
   ProductCode: ${productName}
@@ -122,9 +128,7 @@ ShortDescription: A local MCP server that gives your coding agent hands on your 
 Description: OmniGet runs on your computer and gives Claude Code, Codex, Cursor, VS Code and Gemini CLI tools to download and transcribe media, read pages, use your own logged-in accounts and drive the desktop. It is also a native downloader for videos, playlists, torrents and the online courses you bought, with a "Downloads only" mode.
 Tags:
 ${TAGS.map((t) => `- ${t}`).join("\n")}
-ReleaseNotes: |-
-${releaseNotes}
-ReleaseNotesUrl: https://github.com/tonhowtf/omniget/releases/tag/v${version}
+${releaseNotes ? `ReleaseNotes: |-\n${releaseNotes}\n` : ""}ReleaseNotesUrl: https://github.com/tonhowtf/omniget/releases/tag/v${version}
 ManifestType: defaultLocale
 ManifestVersion: ${schema}
 `,
