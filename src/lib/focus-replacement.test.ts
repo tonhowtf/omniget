@@ -21,6 +21,21 @@ it("focuses the confirmation when the focused submit button disappears", () => {
   expect(document.activeElement).toBe(link);
 });
 
+it("keeps focus on a retry action until it is replaced by the confirmation", () => {
+  const { link, finish } = submit();
+  const retry = document.createElement("button");
+  document.body.append(retry);
+  finish?.(retry);
+  expect(document.activeElement).toBe(retry);
+  const cancel = trackFocusReplacement(retry);
+  cancel?.(link);
+  expect(document.activeElement).toBe(retry);
+  const sent = trackFocusReplacement(retry);
+  retry.remove();
+  sent?.(link);
+  expect(document.activeElement).toBe(link);
+});
+
 it("does not steal focus after the user has moved on, even if the next control also disappeared", () => {
   const { link, finish } = submit();
   const other = document.createElement("input");
