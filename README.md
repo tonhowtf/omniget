@@ -321,7 +321,7 @@ Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org
 
 Supported by [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [Weblate](https://weblate.org).
 
-This project is tested with [BrowserStack](https://www.browserstack.com).
+This project is tested with BrowserStack
 
 Open source programs we have applied to: [Snyk](https://snyk.io) · [BugSnag](https://www.bugsnag.com).
 
