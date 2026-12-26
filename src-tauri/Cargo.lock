@@ -75,7 +75,7 @@ version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
 dependencies = [
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "cpubits",
  "cpufeatures 0.3.0",
  "zeroize",
@@ -89,7 +89,7 @@ checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
 dependencies = [
  "aead",
  "aes 0.9.4",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "ctr 0.10.1",
  "ctutils",
  "ghash",
@@ -239,9 +239,9 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arboard"
-version = "3.6.1"
+version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0348a1c054491f4bfe6ab86a7b6ab1e44e45d899005de92f58b3df180b36ddaf"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
 dependencies = [
  "clipboard-win",
  "image",
@@ -253,7 +253,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot 0.12.5",
  "percent-encoding",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -878,7 +878,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62ce3946557b35e71d1bbe07ec385073ce9eda05043f95de134eb578fcf1a298"
 dependencies = [
  "byteorder",
- "cipher 0.5.2",
+ "cipher 0.5.3",
 ]
 
 [[package]]
@@ -1196,7 +1196,7 @@ version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce2dc9ee5f88d11e0beb842c88b33c8a5cf0d1329c4b19494af42b07dbfe8896"
 dependencies = [
- "cipher 0.5.2",
+ "cipher 0.5.3",
 ]
 
 [[package]]
@@ -1224,7 +1224,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
 dependencies = [
  "fnv",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "web-time",
 ]
 
@@ -1263,7 +1263,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "cpufeatures 0.3.0",
  "rand_core 0.10.0",
  "zeroize",
@@ -1277,7 +1277,7 @@ checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
 dependencies = [
  "aead",
  "chacha20",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "poly1305",
 ]
 
@@ -1318,9 +1318,9 @@ dependencies = [
 
 [[package]]
 name = "cipher"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+checksum = "45b4c992923b8e9b6bbf40cbc26a6e531c07c128d8baf2ec9ff67fddbfaf88b5"
 dependencies = [
  "block-buffer 0.12.1",
  "crypto-common 0.2.2",
@@ -1840,7 +1840,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
 dependencies = [
- "cipher 0.5.2",
+ "cipher 0.5.3",
 ]
 
 [[package]]
@@ -2072,7 +2072,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "916a94e407b54f9034d71dd748234cd1e516ced6284009906ae246f177eafe5a"
 dependencies = [
- "cipher 0.5.2",
+ "cipher 0.5.3",
 ]
 
 [[package]]
@@ -4994,9 +4994,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libdbus-sys"
@@ -5109,7 +5109,7 @@ dependencies = [
  "tracing",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
 ]
 
@@ -5339,7 +5339,7 @@ dependencies = [
  "tracing",
  "tracing-attributes",
  "unftp-core",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -5463,7 +5463,7 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "time",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -5637,9 +5637,9 @@ dependencies = [
 
 [[package]]
 name = "mio"
-version = "1.2.4"
+version = "1.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
+checksum = "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b"
 dependencies = [
  "libc",
  "log",
@@ -5696,7 +5696,7 @@ dependencies = [
  "portable-atomic",
  "smallvec",
  "tagptr",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -6587,7 +6587,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "webkit2gtk",
  "webview2-com",
@@ -6645,7 +6645,7 @@ dependencies = [
  "tracing",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -6674,7 +6674,7 @@ dependencies = [
  "tracing",
  "unicode-normalization",
  "url",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "windows-sys 0.61.2",
 ]
 
@@ -6712,7 +6712,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -6766,7 +6766,7 @@ dependencies = [
  "toml 0.8.2",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "visioncortex",
  "walkdir",
  "zip",
@@ -6786,7 +6786,7 @@ dependencies = [
  "cbc 0.2.1",
  "chacha20poly1305",
  "chrono",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "crc32fast",
  "ctr 0.10.1",
  "dashmap",
@@ -6842,7 +6842,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "webpki-roots",
  "windows 0.61.3",
@@ -6920,7 +6920,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "windows 0.62.2",
  "windows-sys 0.61.2",
@@ -6940,7 +6940,7 @@ dependencies = [
  "tauri-winres",
  "tempfile",
  "tokio",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "windows 0.61.3",
  "windows-sys 0.61.2",
 ]
@@ -7030,7 +7030,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "unicode-normalization",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "windows 0.61.3",
  "windows-sys 0.61.2",
  "x11rb",
@@ -7122,7 +7122,7 @@ dependencies = [
  "tracing",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "which",
  "zip",
@@ -7175,7 +7175,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "zip",
 ]
 
@@ -7191,7 +7191,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "chrono",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "ctr 0.10.1",
  "dashmap",
  "dirs 6.0.0",
@@ -7220,7 +7220,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
 ]
 
@@ -7256,7 +7256,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "urlencoding",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "which",
 ]
@@ -7286,7 +7286,7 @@ dependencies = [
  "sysinfo",
  "tauri-winres",
  "tempfile",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -7304,7 +7304,7 @@ dependencies = [
  "bstr",
  "bytemuck",
  "cbc 0.2.1",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "constant_time_eq 0.4.2",
  "crossbeam-epoch",
  "dashmap",
@@ -7341,7 +7341,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "yoke",
  "zerofrom",
 ]
@@ -8012,9 +8012,9 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plist"
-version = "1.10.5"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7a42747bbcc4374e6922a15040dccacf720e4ce48a77e668f7116b9aa19a0a"
+checksum = "24b7d8d5181a0c291c2d97c98490da4bc3bd8968c4826523d80f6f5b04e60a0e"
 dependencies = [
  "base64 0.23.1",
  "indexmap 2.14.2",
@@ -8551,7 +8551,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "toml 0.8.2",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "weezl",
  "zerocopy",
 ]
@@ -8987,7 +8987,7 @@ dependencies = [
  "byteorder",
  "bytes",
  "cbc 0.2.1",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "crypto-bigint",
  "ctr 0.10.1",
  "curve25519-dalek",
@@ -9270,7 +9270,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c"
 dependencies = [
  "cfg-if",
- "cipher 0.5.2",
+ "cipher 0.5.3",
 ]
 
 [[package]]
@@ -9321,7 +9321,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "uuid 1.29.3",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -10006,9 +10006,9 @@ dependencies = [
 
 [[package]]
 name = "smallvec"
-version = "1.16.6"
+version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 dependencies = [
  "serde",
 ]
@@ -10140,7 +10140,7 @@ dependencies = [
  "aes 0.9.4",
  "aes-gcm",
  "chacha20",
- "cipher 0.5.2",
+ "cipher 0.5.3",
  "ctutils",
  "des",
  "poly1305",
@@ -10645,7 +10645,7 @@ dependencies = [
  "syn 2.0.117",
  "tauri-utils",
  "thiserror 2.0.21",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
 ]
 
@@ -10972,7 +10972,7 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "url",
  "urlpattern",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "walkdir",
 ]
 
@@ -11175,20 +11175,19 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot 0.12.5",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -11662,9 +11661,9 @@ dependencies = [
 
 [[package]]
 name = "unftp-core"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13c0cf49adfa8a2c15b1efa2adbdc99daaf2bd70a21791817822955fe5f37539"
+checksum = "01098a2f9ed30ce7c28a7671ba2b644a7239b9a587a97dfa5b37831e373d6c01"
 dependencies = [
  "async-trait",
  "derive_more",
@@ -11678,9 +11677,9 @@ dependencies = [
 
 [[package]]
 name = "unftp-sbe-fs"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0493ebfc715776c0548ee3037e313ee00c0e2d4f4a421784f44a8727f898103"
+checksum = "74f3fb5397c32d466d8bac7996de5ef67378d26e2d649beb547e0611cf83e8fb"
 dependencies = [
  "async-trait",
  "cap-std",
@@ -11907,9 +11906,9 @@ dependencies = [
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
@@ -13500,7 +13499,7 @@ dependencies = [
  "serde_repr",
  "tracing",
  "uds_windows",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "windows-sys 0.61.2",
  "winnow 0.7.14",
  "zbus_macros 5.14.0",
@@ -13526,7 +13525,7 @@ dependencies = [
  "serde_repr",
  "socket2",
  "uds_windows",
- "uuid 1.29.3",
+ "uuid 1.30.0",
  "windows-sys 0.61.2",
  "winnow 1.0.5",
  "zbus_macros 6.3.0",
@@ -13715,9 +13714,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.9.0"
+version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "constant_time_eq 0.6.1",
  "crc32fast",
@@ -13728,7 +13727,7 @@ dependencies = [
  "memchr",
  "nix 0.31.3",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zeroize",
  "zopfli",
 ]
