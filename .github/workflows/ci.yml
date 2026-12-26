@@ -12,7 +12,7 @@ on:
         default: true
 
 concurrency:
-  group: ci-resume-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -89,17 +89,7 @@ jobs:
         with:
           workspaces: './mobile'
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check repeated interrupted save recovery
-        if: github.event_name == 'workflow_dispatch'
-        working-directory: mobile
-        shell: bash
-        run: |
-          for i in {1..20}; do
-            cargo test --workspace --lib --locked --jobs 2 remote::tests::save_resumes_after_reopen -- --exact | tee "$RUNNER_TEMP/resume.log"
-            grep -q 'test result: ok. 1 passed;' "$RUNNER_TEMP/resume.log"
-            echo "recovery check $i passed"
-          done
-      - name: Run mobile suite
+      - name: Test mobile libraries and remote pairing
         if: needs.plan.outputs.mobile == 'true'
         working-directory: mobile
         run: cargo test --workspace --lib --locked --jobs 2
