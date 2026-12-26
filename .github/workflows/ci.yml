@@ -12,7 +12,7 @@ on:
         default: true
 
 concurrency:
-  group: ci-paired-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -25,68 +25,6 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  repeat:
-    if: github.event_name == 'workflow_dispatch'
-    name: ${{ matrix.phase }}
-    strategy:
-      fail-fast: false
-      matrix:
-        phase: [baseline, candidate]
-    runs-on: ubuntu-22.04
-    timeout-minutes: 210
-    env:
-      CARGO_BUILD_JOBS: 2
-      RUST_TEST_THREADS: 2
-      NO_COLOR: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: c17f3e9e291de9dfe14608cc2c80d66aa69bc264
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: lts/*
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-      - name: Apply only the five test files for the candidate
-        if: matrix.phase == 'candidate'
-        run: |
-          git fetch --no-tags --depth=1 origin 8f22ac1827b1839263d56d3e8be3db228ae34a88
-          git restore --source=FETCH_HEAD -- \
-            browser-extension/chrome/tests/bridge-security.test.mjs \
-            browser-extension/chrome/tests/firefox-sync.test.mjs \
-            src/lib/palette/serial.test.ts src/lib/telegram/session.svelte.test.ts \
-            scripts/release/sign-updater.test.mjs
-          test "$(git diff --name-only | wc -l)" -eq 5
-      - name: Install test dependencies
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev nsis
-          rustup toolchain install
-          pnpm install --frozen-lockfile
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          workspaces: './src-tauri'
-          save-if: 'false'
-      - name: Repeat on the fixed integration base
-        run: |
-          cargo install cargo-machete --locked --version 0.9.2
-          failed=0
-          rounds=10
-          if [ "${{ matrix.phase }}" = candidate ]; then rounds=3; fi
-          for ((i=1; i<=rounds; i++)); do
-            echo "Round $i"
-            start=$SECONDS
-            pnpm -s verify --json > "$RUNNER_TEMP/results.json" || failed=1
-            jq -c --argjson run "$i" '{run:$run,ok,secs,results:[.results[]|{label:.label,status,secs}]}' "$RUNNER_TEMP/results.json" || failed=1
-            jq -r '.results[]|select(.status=="FAIL")|.digest' "$RUNNER_TEMP/results.json" || failed=1
-            echo "Mobile results"
-            (cd mobile && cargo test --workspace --lib --locked --jobs 2) > "$RUNNER_TEMP/mobile.log" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/mobile.log"; }
-            grep 'test result:' "$RUNNER_TEMP/mobile.log" || true
-            echo "Round $i took $((SECONDS - start)) seconds"
-          done
-          exit "$failed"
-
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
