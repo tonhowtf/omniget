@@ -29,6 +29,8 @@ pub fn mark(file: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 pub fn mark(file: &Path) -> io::Result<()> {
+    // WHY: writing the stream of a missing file would create that file.
+    std::fs::metadata(file)?;
     let mut stream = file.as_os_str().to_os_string();
     stream.push(":Zone.Identifier");
     std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n")
