@@ -17,9 +17,16 @@ function localRefs(rel) {
 }
 
 test("every file the Firefox copy needs is on the sync list", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(chrome, "../firefox/manifest.json"), "utf8"));
+  const entries = [
+    ...manifest.background.scripts,
+    manifest.action.default_popup,
+    manifest.sidebar_action.default_panel,
+    manifest.options_ui.page,
+  ];
   const todo = [...shared].filter((rel) => /\.(js|html)$/.test(rel));
   const seen = new Set();
-  const missing = new Set();
+  const missing = new Set(entries.filter((rel) => !shared.has(rel)));
   while (todo.length > 0) {
     const rel = todo.pop();
     if (seen.has(rel)) continue;
