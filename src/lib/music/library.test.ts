@@ -41,11 +41,13 @@ describe("selectTracksByIds", () => {
     expect(selectTracksByIds(tracks, [])).toEqual([]);
   });
 
-  it("keeps library order with the set path for larger selections", () => {
-    const first = { id: 2, title: "First" } as Track;
-    const second = { id: 1, title: "Second" } as Track;
-    const ids = [1, 99, 2, 88, 77, 66, 55, 44, 33, 22, 2];
+  it("does not rescan a large selection for each library row", () => {
+    const tracks = Array.from({ length: 80 }, (_, id) => ({ id }) as Track);
+    const ids = tracks.map((track) => track.id).reverse();
+    let reads = 0;
+    Object.defineProperty(ids, 0, { get() { reads++; return 79; } });
 
-    expect(selectTracksByIds([first, second], ids)).toEqual([first, second]);
+    expect(selectTracksByIds(tracks, ids)).toEqual(tracks);
+    expect(reads).toBeLessThan(tracks.length);
   });
 });
