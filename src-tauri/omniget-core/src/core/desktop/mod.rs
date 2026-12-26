@@ -1,8 +1,11 @@
+pub mod input;
+pub mod keys;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod refs;
+pub mod screen;
 pub mod types;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -21,6 +24,22 @@ pub use types::{
     AppInfo, DesktopAction, DesktopError, ElementNode, ImageFormat, PermissionsStatus, Rect,
     ScreenshotRequest, ScreenshotResult, SnapshotRequest, SnapshotResponse, WindowInfo,
 };
+
+#[cfg(target_os = "windows")]
+static STEP_IN: OnceLock<fn()> = OnceLock::new();
+
+#[cfg(target_os = "windows")]
+pub fn step_in_with(step: fn()) {
+    let _ = STEP_IN.set(step);
+}
+
+// WHY: a program that serves the lock screen has to join the desktop in front before every look or key.
+#[cfg(target_os = "windows")]
+fn step_in() {
+    if let Some(step) = STEP_IN.get() {
+        step();
+    }
+}
 
 const MAX_CAPTURE_FILES: usize = 32;
 const MAX_BATCH_STEPS: usize = 20;
@@ -87,6 +106,90 @@ pub(crate) fn encode_image(
             Ok(("png", out.into_inner()))
         }
     }
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn pick_window(
+    windows: Vec<WindowInfo>,
+    app: Option<&str>,
+    pid: Option<u32>,
+    window_id: Option<u64>,
+) -> Result<WindowInfo, DesktopError> {
+    let mut windows = windows.into_iter();
+    if let Some(id) = window_id {
+        return windows
+            .find(|w| w.id == id)
+            .ok_or_else(|| DesktopError::WindowNotFound(format!("window {id} not found")));
+    }
+    if let Some(pid) = pid {
+        return windows
+            .find(|w| w.pid == pid)
+            .ok_or_else(|| DesktopError::AppNotFound(format!("no window for pid {pid}")));
+    }
+    if let Some(name) = app.map(str::trim).filter(|s| !s.is_empty()) {
+        let needle = name.to_lowercase();
+        return windows
+            .find(|w| {
+                w.app.to_lowercase().contains(&needle) || w.title.to_lowercase().contains(&needle)
+            })
+            .ok_or_else(|| {
+                DesktopError::AppNotFound(format!("no running window matches {name:?}"))
+            });
+    }
+    let all: Vec<_> = windows.collect();
+    all.iter()
+        .find(|w| w.focused)
+        .or_else(|| all.first())
+        .cloned()
+        .ok_or_else(|| DesktopError::WindowNotFound("no visible window found".into()))
+}
+
+pub(crate) fn main_screen() -> Option<Rect> {
+    screen::displays().ok()?.first().map(|d| d.bounds)
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn finish_screenshot(
+    req: &ScreenshotRequest,
+    reg: &SnapshotRegistry,
+    img: image::DynamicImage,
+    win: Option<&WindowInfo>,
+    start: Instant,
+) -> Result<ScreenshotResult, DesktopError> {
+    use base64::Engine as _;
+
+    let (original_width, original_height) = (img.width(), img.height());
+    let max_side = req.max_side.clamp(128, 4096);
+    let resized = if original_width > max_side || original_height > max_side {
+        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let (ext, encoded) = encode_image(&resized, req.format, req.quality)?;
+    let hash = format!("{:016x}", xxhash_rust::xxh3::xxh3_64(&encoded));
+    let key = win.map_or_else(|| "screen:main".into(), |w| format!("win:{}", w.id));
+    let changed = reg.record_frame_hash(&key, &hash);
+    let (capture_id, path) = write_bounded_temp_capture(ext, &encoded)?;
+    let base64 = (req.inline_base64 && encoded.len() <= 2 * 1024 * 1024)
+        .then(|| base64::engine::general_purpose::STANDARD.encode(&encoded));
+    Ok(ScreenshotResult {
+        capture_id,
+        hash,
+        changed,
+        width: resized.width(),
+        height: resized.height(),
+        original_width,
+        original_height,
+        format: ext.into(),
+        bytes: encoded.len(),
+        path: Some(path.display().to_string()),
+        base64,
+        window_id: win.map(|w| w.id),
+        app: win.map(|w| w.app.clone()),
+        bounds: win.map(|w| w.bounds).or_else(main_screen),
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        untrusted: true,
+    })
 }
 
 pub fn permissions_sync() -> PermissionsStatus {
@@ -216,7 +319,8 @@ pub async fn snapshot(req: SnapshotRequest) -> Result<SnapshotResponse, DesktopE
 pub async fn act(req: ActRequest) -> Result<ActResult, DesktopError> {
     let settle = req.settle_ms.min(2000);
     let start = Instant::now();
-    let mut res = tokio::task::spawn_blocking(move || {
+    input::pressed();
+    let done = tokio::task::spawn_blocking(move || {
         let reg = SnapshotRegistry::global();
         #[cfg(target_os = "macos")]
         {
@@ -236,8 +340,9 @@ pub async fn act(req: ActRequest) -> Result<ActResult, DesktopError> {
             Err(DesktopError::UnsupportedPlatform("unsupported OS".into()))
         }
     })
-    .await
-    .map_err(|e| DesktopError::ActionFailed(e.to_string()))??;
+    .await;
+    input::pressed();
+    let mut res = done.map_err(|e| DesktopError::ActionFailed(e.to_string()))??;
     if settle > 0 {
         tokio::time::sleep(Duration::from_millis(settle)).await;
     }
@@ -441,6 +546,47 @@ mod tests {
             &mut budget
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_window_asked_for_is_the_one_used_and_never_another() {
+        let window = |id: u64, pid: u32, app: &str, title: &str, focused: bool| WindowInfo {
+            id,
+            pid,
+            app: app.into(),
+            title: title.into(),
+            bounds: Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 800.0,
+                h: 600.0,
+            },
+            on_screen: true,
+            focused,
+        };
+        let open = || {
+            vec![
+                window(1, 10, "Notepad", "Notes", false),
+                window(2, 20, "Browser", "Bank", true),
+                window(3, 20, "Browser", "Mail", false),
+            ]
+        };
+        let picked = |app, pid, id| {
+            pick_window(open(), app, pid, id)
+                .map(|w| w.id)
+                .map_err(|_| ())
+        };
+
+        assert_eq!(picked(None, None, Some(3)), Ok(3));
+        assert_eq!(picked(None, None, Some(9)), Err(()));
+        assert_eq!(picked(None, Some(10), None), Ok(1));
+        assert_eq!(picked(None, Some(99), None), Err(()));
+        assert_eq!(picked(Some("notepad"), None, None), Ok(1));
+        assert_eq!(picked(Some("mail"), None, None), Ok(3));
+        assert_eq!(picked(Some("Photos"), None, None), Err(()));
+        assert_eq!(picked(Some("  "), None, None), Ok(2));
+        assert_eq!(picked(None, None, None), Ok(2));
+        assert!(pick_window(Vec::new(), None, None, None).is_err());
     }
 
     #[test]

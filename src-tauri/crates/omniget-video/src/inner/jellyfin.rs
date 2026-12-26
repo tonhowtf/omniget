@@ -1,3 +1,4 @@
+use omniget_core::core::process::HideWindow;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -32,6 +33,7 @@ fn device_name() -> String {
             .or_else(|| std::env::var("HOSTNAME").ok());
         let name = from_env.or_else(|| {
             std::process::Command::new("hostname")
+                .hide_window()
                 .output()
                 .ok()
                 .and_then(|o| String::from_utf8(o.stdout).ok())

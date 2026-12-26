@@ -14,6 +14,7 @@
     installable: boolean;
     install_hint_key: string;
     store_url: string | null;
+    zip_url?: string | null;
   };
 
   function hintFor(key: string): string {
@@ -92,13 +93,15 @@
   {:else}
     {#each extStatuses as ext (ext.browser)}
       <SettingRow id={`browser-ext-${ext.browser}`} label={browserLabel(ext.browser)}
-        help={ext.bundled_version ? $t("settings.browser_ext.bundled_version", { version: ext.bundled_version }) : hintFor(ext.install_hint_key)}>
+        help={ext.zip_url ? $t("settings.browser_ext.zip_help") : ext.bundled_version ? $t("settings.browser_ext.bundled_version", { version: ext.bundled_version }) : hintFor(ext.install_hint_key)}>
         {#snippet control({ id, describedBy })}
           {#if ext.installable}
             <button {id} type="button" class="btn btn-secondary btn-sm" aria-describedby={describedBy} disabled={busyBrowser !== null}
               onclick={(e) => exportExtension(ext.browser, e.currentTarget)}>
               {busyBrowser === ext.browser ? $t("settings.browser_ext.extracting") : $t("settings.browser_ext.update_install")}
             </button>
+          {:else if ext.zip_url}
+            <a {id} class="btn btn-secondary btn-sm" aria-describedby={describedBy} href={ext.zip_url} target="_blank" rel="noreferrer">{$t("settings.browser_ext.download_zip")}</a>
           {:else if ext.store_url}
             <a {id} class="btn btn-secondary btn-sm" aria-describedby={describedBy} href={ext.store_url} target="_blank" rel="noreferrer">{$t("settings.browser_ext.open_store")}</a>
           {:else}
@@ -118,7 +121,11 @@
       <button class="button" onclick={() => openFolder(installModal!.path)}>{$t("settings.browser_ext.open_folder")}</button>
       <h3>{$t("settings.browser_ext.install_steps")}</h3>
       <p class="hint">{installModal.hint}</p>
-      <p class="hint">{$t("settings.browser_ext.reload_hint", { page: installModal.browser === "firefox" ? "about:debugging" : "chrome://extensions" })}</p>
+      <h3>{$t("settings.browser_ext.already_installed")}</h3>
+      <ol class="hint">
+        <li>{$t("settings.browser_ext.step_reload", { page: installModal.browser === "firefox" ? "about:debugging" : "chrome://extensions" })}</li>
+        <li>{$t("settings.browser_ext.step_pair")}</li>
+      </ol>
     </div>
     <div class="foot"><button class="button" onclick={closeInstall}>{$t("common.close")}</button></div>
   </Modal>
@@ -126,6 +133,7 @@
 
 <style>
   .muted, .hint { color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-base); margin: 0 0 var(--space-2); }
+  ol.hint { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); }
   .small { font-size: var(--text-xs); }
   .ext-install { display: flex; flex-direction: column; min-inline-size: 0; }
   .body { display: flex; flex-direction: column; gap: var(--space-3); }

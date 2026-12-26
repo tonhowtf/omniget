@@ -803,6 +803,21 @@ impl LlmManager {
             .await
     }
 
+    pub async fn turn_stream_as(
+        &self,
+        conversation_id: &str,
+        agent_id: &str,
+        input: &str,
+        dress: impl FnOnce(&mut AgentDef),
+    ) -> Result<(String, CancellationToken, BoxStream<'static, TurnEvent>), String> {
+        let mut agent = self
+            .agent(agent_id)
+            .ok_or_else(|| format!("{ERR_NO_AGENT}: no agent {agent_id}"))?;
+        dress(&mut agent);
+        self.turn_with_agent(conversation_id, agent, input, CancellationToken::new())
+            .await
+    }
+
     pub async fn side_turn_stream(
         &self,
         conversation_id: &str,

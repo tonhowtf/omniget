@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { open as openShell } from "@tauri-apps/plugin-shell";
   import { open } from "@tauri-apps/plugin-dialog";
   import { goto } from "$app/navigation";
   import { t, locale, loadTranslations } from "$lib/i18n";
@@ -13,8 +14,9 @@
   } from "$lib/stores/settings-store.svelte";
   import { completeOnboarding } from "$lib/stores/onboarding-store.svelte";
   import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
+  import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
-  import { shortcut } from "$lib/platform";
+  import { isMac, shortcut } from "$lib/platform";
   import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import PlatformLogo from "#components/global/PlatformLogo.svelte";
   import Toast from "#components/toast/Toast.svelte";
@@ -36,6 +38,7 @@
     installable: boolean;
     install_hint_key: string;
     store_url: string | null;
+    zip_url?: string | null;
   };
 
   const LANGUAGES: [string, string][] = [
@@ -139,7 +142,11 @@
       engineState = "installing";
       for (const dep of missing) {
         if (destroyed) return;
-        await invoke("install_dependency", { name: dep.name });
+        try {
+          await invoke("install_dependency", { name: dep.name });
+        } catch (e) {
+          engineError ||= installationError(dep.name, e, $t, false, isMac());
+        }
       }
       const updated = await refreshEngineStatus();
       if (destroyed) return;
@@ -278,6 +285,13 @@
     if (extBusy) return;
     extBusy = true;
     try {
+      const zip = browserExtensions.find((e) => e.browser === primaryExtBrowser && !e.installable)?.zip_url;
+      if (zip) {
+        await openShell(zip);
+        await invoke("bridge_open_pairing").catch(() => {});
+        showToast("info", $t("settings.browser_ext.zip_help") as string);
+        return;
+      }
       const exported = await invoke<{ path: string }>("browser_extension_export", {
         browser: primaryExtBrowser,
       });

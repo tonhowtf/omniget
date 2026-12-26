@@ -542,6 +542,106 @@ async fn admit_url(
     Ok((QueueUrlOutcome::Queued, download_id))
 }
 
+fn lesson_media_info(
+    lesson: &omniget_core::core::global_dl::jobs::HandoffRequest,
+    platform: &str,
+) -> Option<crate::models::media::MediaInfo> {
+    // WHY: Asking for the video's data first would go out without the course page and be refused.
+    if !matches!(platform, "youtube" | "vimeo" | "generic") || lesson.url.contains("/playlist") {
+        return None;
+    }
+    Some(crate::models::media::MediaInfo {
+        title: lesson.title.clone(),
+        author: String::new(),
+        platform: platform.to_string(),
+        duration_seconds: None,
+        thumbnail_url: None,
+        available_qualities: vec![crate::models::media::VideoQuality {
+            label: "best".to_string(),
+            width: 0,
+            height: 0,
+            url: lesson.url.clone(),
+            format: "ytdlp".to_string(),
+        }],
+        media_type: crate::models::media::MediaType::Video,
+        file_size_bytes: None,
+    })
+}
+
+fn lesson_header_args(headers: &std::collections::BTreeMap<String, String>) -> Option<Vec<String>> {
+    let args: Vec<String> = headers
+        .iter()
+        .filter(|(name, value)| !name.contains(':') && !value.contains(['\r', '\n']))
+        .flat_map(|(name, value)| ["--add-headers".to_string(), format!("{name}:{value}")])
+        .collect();
+    (!args.is_empty()).then_some(args)
+}
+
+pub(crate) async fn queue_lesson(
+    app: &AppHandle,
+    lesson: omniget_core::core::global_dl::jobs::HandoffRequest,
+) -> Result<(), String> {
+    omniget_core::core::platform_optout::ensure_allowed(&lesson.url)?;
+    let state = app.state::<AppState>();
+    let resolved = crate::core::url_resolver::resolve_downloader(&state.registry, &lesson.url)
+        .await
+        .ok_or("No downloader available for this URL")?;
+    let ytdlp_path = crate::core::ytdlp::find_ytdlp_cached().await;
+    let media_info = lesson_media_info(&lesson, &resolved.platform_name);
+    let keeps_name = !lesson.url.contains("/playlist");
+    let header_args = lesson_header_args(&lesson.headers);
+    let snapshot = {
+        let mut q = state.download_queue.lock().await;
+        let same = q.items.iter().any(|i| {
+            i.url == lesson.url
+                && i.title == lesson.title
+                && matches!(
+                    i.status,
+                    queue::QueueStatus::Queued | queue::QueueStatus::Active
+                )
+        });
+        if same {
+            return Ok(());
+        }
+        let id = q.next_available_id(crate::core::queue::now_ms());
+        q.enqueue(
+            id,
+            lesson.url.clone(),
+            resolved.platform_name,
+            lesson.title.clone(),
+            lesson.out_dir.to_string_lossy().into_owned(),
+            None,
+            lesson.max_height.map(|h| format!("{h}p")),
+            None,
+            lesson.referer.clone(),
+            None,
+            lesson.referer.clone(),
+            None,
+            media_info,
+            None,
+            None,
+            resolved.downloader,
+            ytdlp_path,
+            false,
+            None,
+            header_args,
+            None,
+            None,
+            None,
+        );
+        if keeps_name {
+            q.fix_title(id, lesson.title.clone());
+        }
+        q.get_state()
+    };
+    emit_queue_state_from_state(app, snapshot);
+    tokio::spawn(queue::try_start_next(
+        app.clone(),
+        state.download_queue.clone(),
+    ));
+    Ok(())
+}
+
 fn queues_without_confirmation(scheme_arrival: bool, can_queue_directly: bool) -> bool {
     can_queue_directly && !scheme_arrival
 }
@@ -652,6 +752,7 @@ pub async fn register_frontend(app: &AppHandle) -> Vec<ExternalUrlEvent> {
         let mut ready = state.frontend_ready.lock().await;
         *ready = true;
     }
+    crate::startup_log::finished_opening();
 
     let mut pending = state.pending_external_events.lock().await;
     std::mem::take(&mut *pending)
@@ -689,6 +790,43 @@ fn has_valid_output_dir(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lesson(url: &str) -> omniget_core::core::global_dl::jobs::HandoffRequest {
+        omniget_core::core::global_dl::jobs::HandoffRequest {
+            url: url.into(),
+            title: "01 - Welcome".into(),
+            out_dir: "/course".into(),
+            referer: Some("https://school.test/course".into()),
+            headers: Default::default(),
+            max_height: None,
+        }
+    }
+
+    #[test]
+    fn an_embed_only_lesson_is_not_looked_up_without_its_page() {
+        let l = lesson("https://player.vimeo.com/video/1");
+        let info = lesson_media_info(&l, "vimeo").unwrap();
+        assert_eq!(info.title, "01 - Welcome");
+        assert_eq!(info.available_qualities[0].url, l.url);
+        assert_eq!(info.available_qualities[0].format, "ytdlp");
+        assert!(lesson_media_info(&l, "twitter").is_none());
+        let list = lesson("https://www.youtube.com/playlist?list=PL1");
+        assert!(lesson_media_info(&list, "youtube").is_none());
+    }
+
+    #[test]
+    fn lesson_headers_reach_the_engine_and_cannot_smuggle_lines() {
+        let headers = [
+            ("User-Agent".to_string(), "x".to_string()),
+            ("Bad".to_string(), "a\r\nCookie: b".to_string()),
+        ]
+        .into();
+        assert_eq!(
+            lesson_header_args(&headers),
+            Some(vec!["--add-headers".into(), "User-Agent:x".into()])
+        );
+        assert_eq!(lesson_header_args(&Default::default()), None);
+    }
 
     #[test]
     fn helper_link_yields_the_connector_id() {

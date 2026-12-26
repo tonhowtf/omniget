@@ -60,6 +60,9 @@ impl PtyBackend for PortableBackend {
         for k in &spec.env_remove {
             cmd.env_remove(k);
         }
+        for (k, v) in omniget_core::core::http_client::cli_proxy_env() {
+            cmd.env(k, v);
+        }
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }

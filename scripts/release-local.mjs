@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appImageUpdateInfo, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
+import { appImageUpdateInfo, useLocalGtkPlugin, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
 
 const USAGE = `usage: node scripts/release-local.mjs [options]
 
@@ -157,6 +157,7 @@ const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAN
 const releaseDir = join(cargoTarget, target, "release");
 const binExt = target.includes("windows") ? ".exe" : "";
 const cliBins = ["omniget-cli", "omniget-mcp", "omniget-gateway", "omniget-worker"].map((b) => `${b}${binExt}`);
+const fullControl = "omniget-fullcontrol.exe";
 const signDir = resolve(root, flag("--sign-dir") ?? "signpath");
 const mainExe = join(releaseDir, "omniget.exe");
 const sidecars = JSON.parse(read("src-tauri/tauri.conf.json")).bundle.externalBin.map((b) => `${basename(b)}-${target}.exe`);
@@ -169,6 +170,24 @@ function buildCli() {
   run("cargo", ["build", "-p", "omniget-cli", ...cliBinArgs, "--release", "--target", target], { cwd: join(root, "src-tauri") });
   for (const b of cliBins) if (!existsSync(join(releaseDir, b))) fail(`missing ${b} in ${releaseDir}`);
   if (!binExt || process.platform === "win32") run(join(releaseDir, `omniget-cli${binExt}`), ["--version"]);
+}
+
+function buildFullControl() {
+  run("cargo", ["build", "-p", "omniget-fullcontrol", "--release", "--target", target], { cwd: join(root, "src-tauri") });
+  if (!existsSync(join(releaseDir, fullControl))) fail(`missing ${fullControl} in ${releaseDir}`);
+}
+
+function updaterSign(file) {
+  rmSync(`${file}.sig`, { force: true });
+  if (offlineSigning) return;
+  run("pnpm", ["tauri", "signer", "sign", file], { env });
+  if (!existsSync(`${file}.sig`)) fail(`no updater signature written for ${basename(file)}`);
+}
+
+function windowsSignFile(file) {
+  if (!windowsSign) return;
+  const signed = spawnSync(windowsSign.replaceAll("%1", `"${file}"`), { shell: true, stdio: "inherit" });
+  if (signed.status !== 0) fail(`could not sign ${basename(file)}`);
 }
 
 function notaryCredentials() {
@@ -229,6 +248,7 @@ function compileForSigning() {
   run("pnpm", ["tauri", "build", "--target", target, "--no-bundle"], { env });
   if (!existsSync(mainExe)) fail(`missing ${mainExe}`);
   if (has("--cli")) buildCli();
+  buildFullControl();
   const dir = join(signDir, "binaries");
   rmSync(signDir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -237,6 +257,7 @@ function compileForSigning() {
   for (const kind of installerKinds) writeFileSync(join(dir, `omniget-${kind}.exe`), withBundleType(main, kind));
   for (const s of sidecars) copyFileSync(join(root, "src-tauri", "binaries", s), join(dir, s));
   if (has("--cli")) for (const b of cliBins) copyFileSync(join(releaseDir, b), join(dir, b));
+  copyFileSync(join(releaseDir, fullControl), join(dir, fullControl));
   console.log(`\nto sign: ${readdirSync(dir).join(", ")} in ${dir}`);
 }
 
@@ -250,6 +271,7 @@ function bundleSigned() {
     if (existsSync(built)) copyFileSync(take(s), built);
   }
   if (has("--cli")) for (const b of cliBins) copyFileSync(take(b), join(releaseDir, b));
+  copyFileSync(take(fullControl), join(releaseDir, fullControl));
   for (const kind of installerKinds) {
     copyFileSync(take(`omniget-${kind}.exe`), mainExe);
     run("pnpm", ["tauri", "bundle", "--target", target, "--bundles", kind], { env });
@@ -273,11 +295,7 @@ function installSignedInstallers() {
   for (const f of readdirSync(unsigned)) {
     const dest = join(bundleDir, f.endsWith(".msi") ? "msi" : "nsis", f);
     copyFileSync(signedFile(signed, f, join(unsigned, f)), dest);
-    rmSync(`${dest}.sig`, { force: true });
-    if (!offlineSigning) {
-      run("pnpm", ["tauri", "signer", "sign", dest], { env });
-      if (!existsSync(`${dest}.sig`)) fail(`no updater signature written for ${f}`);
-    }
+    updaterSign(dest);
   }
 }
 
@@ -309,6 +327,7 @@ if (stage === "all" && !has("--skip-build")) {
       "",
     ].join("\n"));
     buildArgs.push("--config", JSON.stringify({ bundle: { linux: { deb: { desktopTemplate } } } }));
+    buildArgs.push("--config", JSON.stringify(useLocalGtkPlugin(join(root, "scripts/linux/linuxdeploy-plugin-gtk.sh"), cargoTarget)));
   }
   const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
   const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
@@ -342,6 +361,7 @@ if (isMac) {
       const source = join(imageDir, image);
       if (!existsSync(source)) fail(`missing AppImage: ${source}`);
       verifyAppImageUpdateInfo(source, appImageUpdateInfo(appImageArch));
+      verifyAppImageBackend(source);
     }
     collect(imageDir, (f) => f === image || f === image + ".sig", (f) => f);
     if (copied.includes(image)) {
@@ -363,6 +383,16 @@ if (isMac) {
       run("zip", ["-j", "-q", "-9", join(outDir, portable), exe]);
       copied.push(portable);
     }
+    const program = join(releaseDir, fullControl);
+    if (stage === "all" && !has("--skip-build")) {
+      buildFullControl();
+      windowsSignFile(program);
+    }
+    if (!existsSync(program)) fail(`missing ${program}`);
+    const published = `omniget-fullcontrol_${version}_x64.exe`;
+    copyFileSync(program, join(outDir, published));
+    updaterSign(join(outDir, published));
+    copied.push(published);
   }
 }
 if (!offlineSigning && !copied.some((f) => f.endsWith(".sig"))) fail(`no signed updater bundle in ${bundleDir}`);
@@ -372,7 +402,7 @@ if (has("--cli")) {
   const binDir = releaseDir;
   const bins = cliBins;
   if (target.includes("windows")) {
-    if (windowsSign && stage === "all") for (const b of bins) { const signed = spawnSync(windowsSign.replaceAll("%1", `"${join(binDir, b)}"`), { shell: true, stdio: "inherit" }); if (signed.status !== 0) fail(`could not sign ${b}`); }
+    if (stage === "all") for (const b of bins) windowsSignFile(join(binDir, b));
     const archive = `omniget-cli-${version}-${target}.zip`;
     run("zip", ["-j", "-q", join(outDir, archive), ...bins.map((b) => join(binDir, b))]);
     copied.push(archive);

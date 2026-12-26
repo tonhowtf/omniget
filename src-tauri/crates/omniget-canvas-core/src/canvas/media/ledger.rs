@@ -115,6 +115,7 @@ pub struct Reserve<'a> {
 
 pub struct Ledger {
     conn: Mutex<Connection>,
+    budget_required: fn() -> bool,
 }
 
 const INTENT_COLS: &str = "id,workspace,node,intent_key,fingerprint,quote_id,reserved,actual,provider_id,state,actor,model,prompt,version,error,created_ms,updated_ms";
@@ -139,6 +140,10 @@ fn intent_row(r: &rusqlite::Row) -> rusqlite::Result<Intent> {
         created_ms: r.get(15)?,
         updated_ms: r.get(16)?,
     })
+}
+
+pub fn budget_required() -> bool {
+    omniget_core::core::agent_rules::get().media_budget_required
 }
 
 fn budget_in(c: &Connection, ws: &str) -> Result<Budget, String> {
@@ -192,14 +197,20 @@ fn assess_in(
     amount: i64,
     balance: Option<i64>,
     now: i64,
+    required: bool,
 ) -> Result<Assessment, String> {
     let b = budget_in(c, ws)?;
-    let left = b.left();
-    let fits_budget = amount <= left;
+    let unlimited = b.ceiling == 0 && !required;
+    let left = if unlimited {
+        balance.unwrap_or(i64::MAX)
+    } else {
+        b.left()
+    };
+    let fits_budget = unlimited || amount <= left;
     let fits_balance = balance.is_none_or(|bal| amount <= bal);
     let recent = agent_recent(c, ws, now)?;
     let needs_approval = amount > b.auto_per_gen || recent >= b.auto_per_hour;
-    let reason = if b.ceiling == 0 {
+    let reason = if b.ceiling == 0 && required {
         Some("PROVIDER_BUDGET_NOT_SET: the workspace budget is 0; the person sets it in the generation node, or call canvas_generate_budget {workspaceId, ceiling}".to_string())
     } else if !fits_budget {
         Some(format!(
@@ -236,6 +247,7 @@ impl Ledger {
         conn.execute_batch(SCHEMA).map_err(db_error)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            budget_required,
         })
     }
 
@@ -305,7 +317,7 @@ impl Ledger {
         balance: Option<i64>,
         now: i64,
     ) -> Result<Assessment, String> {
-        self.with(|c| assess_in(c, ws, amount, balance, now))
+        self.with(|c| assess_in(c, ws, amount, balance, now, (self.budget_required)()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -384,7 +396,8 @@ impl Ledger {
             let amount = amount.ok_or(
                 "PROVIDER_QUOTE_INVALID: the quote expired, was used, or the prompt, params or references changed; quote again",
             )?;
-            let a = assess_in(tx, r.workspace, amount, Some(r.balance), r.now)?;
+            let required = (self.budget_required)();
+            let a = assess_in(tx, r.workspace, amount, Some(r.balance), r.now, required)?;
             if let Some(reason) = a.reason {
                 return Err(reason);
             }
@@ -394,8 +407,8 @@ impl Ledger {
             ensure_budget(tx, r.workspace)?;
             let changed = tx
                 .execute(
-                    "UPDATE canvas_media_budgets SET reserved=reserved+?2 WHERE workspace=?1 AND ceiling-reserved-spent>=?2",
-                    params![r.workspace, amount],
+                    "UPDATE canvas_media_budgets SET reserved=reserved+?2 WHERE workspace=?1 AND ((ceiling=0 AND ?3=0) OR ceiling-reserved-spent>=?2)",
+                    params![r.workspace, amount, required as i64],
                 )
                 .map_err(db_error)?;
             if changed != 1 {
@@ -644,6 +657,22 @@ mod tests {
             .unwrap();
         let e = reserve(&l, "k1", &q.id, Actor::Person, 1).unwrap_err();
         assert!(e.starts_with("PROVIDER_BUDGET_NOT_SET"), "{e}");
+    }
+
+    #[test]
+    fn an_optional_budget_only_limits_when_it_is_set() {
+        let (mut l, _d) = ledger();
+        l.budget_required = || false;
+        let a = l.assess(WS, 1_500_000, Some(10_000_000), 0).unwrap();
+        assert!(a.fits_budget && a.reason.is_none());
+        let q = l.quote(WS, NODE, FP, 1_500_000, None, None, 0).unwrap();
+        reserve(&l, "k1", &q.id, Actor::Person, 1).unwrap();
+        assert_eq!(l.budget(WS).unwrap().reserved, 1_500_000);
+        l.set_budget(WS, Some(2_000_000), None, None).unwrap();
+        let q = l.quote(WS, NODE, FP, 1_500_000, None, None, 0).unwrap();
+        assert!(reserve(&l, "k2", &q.id, Actor::Person, 1)
+            .unwrap_err()
+            .starts_with("PROVIDER_BUDGET_EXCEEDED"));
     }
 
     #[test]

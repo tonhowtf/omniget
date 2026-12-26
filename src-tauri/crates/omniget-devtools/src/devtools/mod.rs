@@ -42,6 +42,8 @@ pub enum DevError {
         limit: usize,
         folders: Vec<(String, usize)>,
     },
+    #[error("{0} keeps passwords or keys and is never packed")]
+    PrivateFolder(PathBuf),
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
@@ -64,6 +66,7 @@ impl DevError {
             Self::Read { .. } => "READ_FAILED",
             Self::NoFiles => "NO_FILES",
             Self::TooManyFiles { .. } => "TOO_MANY_FILES",
+            Self::PrivateFolder(_) => "PRIVATE_FOLDER",
             Self::NotFound(_) => "NOT_FOUND",
             Self::Refused(_) => "REFUSED",
             Self::Unavailable(_) => "UNAVAILABLE",
@@ -102,6 +105,7 @@ impl DevError {
             Self::TooManyFiles { .. } => {
                 "point path at one of the folders listed, or narrow it with include or exclude"
             }
+            Self::PrivateFolder(_) => "choose a project folder; nothing was read",
             Self::NotFound(_) => "call dev_ports with op=list to see what is listening; nothing was killed",
             Self::Refused(_) => "choose another target; nothing was killed",
             Self::Unavailable(_) => "this operation is not available on this machine",

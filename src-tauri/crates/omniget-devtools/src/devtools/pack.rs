@@ -292,6 +292,32 @@ pub fn folder_counts(root: &Path, files: &[PathBuf]) -> Vec<(String, usize)> {
     sorted
 }
 
+const PRIVATE_DIRS: &[&[&str]] = &[
+    &[".ssh"],
+    &[".gnupg"],
+    &[".aws"],
+    &[".azure"],
+    &[".kube"],
+    &[".docker"],
+    &[".password-store"],
+    &[".config", "gcloud"],
+    &[".config", "gh"],
+    &["library", "keychains"],
+    &["share", "keyrings"],
+    &["microsoft", "credentials"],
+    &["microsoft", "protect"],
+];
+
+pub fn keeps_secrets(path: &Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    PRIVATE_DIRS
+        .iter()
+        .any(|dir| parts.windows(dir.len()).any(|w| w == *dir))
+}
+
 fn collect(request: &PackRequest) -> Result<Collected, DevError> {
     let root = PathBuf::from(&request.path);
     let unreadable = |path: &Path, message: String| DevError::Read {
@@ -302,6 +328,10 @@ fn collect(request: &PackRequest) -> Result<Collected, DevError> {
     if !meta.is_dir() {
         return Err(unreadable(&root, "not a folder".into()));
     }
+    let real = std::fs::canonicalize(&root).map_err(|e| unreadable(&root, e.to_string()))?;
+    if keeps_secrets(&real) {
+        return Err(DevError::PrivateFolder(root));
+    }
     let include = globs(&root, &request.include)?;
     let exclude = globs(&root, &request.exclude)?;
 
@@ -310,7 +340,7 @@ fn collect(request: &PackRequest) -> Result<Collected, DevError> {
         .ignore(false)
         .git_global(false)
         .require_git(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
+        .filter_entry(|entry| entry.file_name() != ".git" && !keeps_secrets(entry.path()))
         .build();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut dirs = Vec::new();

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { t, locale } from "$lib/i18n";
   import timeAgo from "$lib/time-ago";
+  import { toBody } from "$lib/canvas/to-body";
+  import { popoverAbove } from "$lib/shell/popover-place";
   import LoopMascot from "#components/mascot/LoopMascot.svelte";
   import {
     getNotificationHistory,
@@ -20,19 +22,50 @@
 
   let open = $state(false);
   let anchorEl = $state<HTMLDivElement | null>(null);
+  let popoverEl = $state<HTMLDivElement | null>(null);
+  let place = $state("");
 
   let items = $derived(getNotificationHistory());
   let unread = $derived(getUnreadNotificationCount());
 
+  function reposition() {
+    if (!anchorEl) return;
+    const rtl = getComputedStyle(anchorEl).direction === "rtl";
+    place = popoverAbove(anchorEl.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, rtl);
+  }
+
   function toggle() {
+    if (!open) reposition();
     open = !open;
     setNotificationCenterOpen(open);
   }
 
-  function close() {
+  function close(returnFocus = false) {
     open = false;
     setNotificationCenterOpen(false);
+    if (returnFocus) anchorEl?.querySelector("button")?.focus();
   }
+
+  function removeItem(id: Parameters<typeof removeNotificationHistoryItem>[0]) {
+    removeNotificationHistoryItem(id);
+    popoverEl?.focus();
+  }
+
+  function clearAll() {
+    clearNotificationHistory();
+    popoverEl?.focus();
+  }
+
+  function leavesPanel(e: KeyboardEvent): boolean {
+    if (e.key !== "Tab" || !popoverEl?.contains(document.activeElement)) return false;
+    const stops = [...popoverEl.querySelectorAll<HTMLElement>("button")];
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    return e.shiftKey ? at <= 0 : at === stops.length - 1;
+  }
+
+  $effect(() => {
+    popoverEl?.focus();
+  });
 
   async function runAction(action: ToastAction) {
     close();
@@ -44,16 +77,21 @@
   $effect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (anchorEl && !anchorEl.contains(e.target as Node)) close();
+      const target = e.target as Node;
+      if (anchorEl && !anchorEl.contains(target) && !popoverEl?.contains(target)) close();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape" && !leavesPanel(e)) return;
+      e.preventDefault();
+      close(true);
     };
     document.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", reposition);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", reposition);
       setNotificationCenterOpen(false);
     };
   });
@@ -87,8 +125,11 @@
   {#if open}
     <div
       class="notif-popover"
-      class:from-sidebar={sidebar}
+      style={place}
+      bind:this={popoverEl}
+      use:toBody
       role="dialog"
+      tabindex="-1"
       aria-label={$t("notifications.title") as string}
     >
       <header class="notif-head">
@@ -102,7 +143,7 @@
           <button
             type="button"
             class="notif-clear-btn"
-            onclick={() => clearNotificationHistory()}
+            onclick={clearAll}
           >
             {$t("notifications.clear_all")}
           </button>
@@ -132,10 +173,14 @@
                 <div class="notif-item-top">
                   {#if entry.title}
                     <span class="notif-item-title">{entry.title}</span>
+                  {:else}
+                    <p class="notif-item-msg">{entry.message}</p>
                   {/if}
                   <span class="notif-item-time">{timeAgo(entry.createdAt, $locale)}</span>
                 </div>
-                <p class="notif-item-msg">{entry.message}</p>
+                {#if entry.title}
+                  <p class="notif-item-msg">{entry.message}</p>
+                {/if}
                 {#if entry.actions && entry.actions.length > 0}
                   <div class="notif-item-actions">
                     {#each entry.actions as action, idx (`${entry.id}-a-${idx}`)}
@@ -154,7 +199,7 @@
               <button
                 type="button"
                 class="notif-item-remove"
-                onclick={() => removeNotificationHistoryItem(entry.id)}
+                onclick={() => removeItem(entry.id)}
                 aria-label={$t("common.close") as string}
               >
                 <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -198,13 +243,6 @@
     color: currentColor;
   }
 
-  .notif-popover.from-sidebar {
-    top: auto;
-    bottom: calc(100% + 8px);
-    inset-inline-end: auto;
-    inset-inline-start: 0;
-  }
-
   .notif-btn {
     position: relative;
   }
@@ -228,11 +266,9 @@
   }
 
   .notif-popover {
-    position: absolute;
-    top: calc(100% + 8px);
-    inset-inline-end: 0;
+    position: fixed;
+    outline: none;
     width: min(368px, calc(100vw - 24px));
-    max-height: min(460px, 72vh);
     display: flex;
     flex-direction: column;
     background: var(--material-thick, var(--popup-bg));

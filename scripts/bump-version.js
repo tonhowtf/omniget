@@ -95,6 +95,8 @@ if (fs.existsSync(pkgLockPath)) {
 const cargoTomlPaths = [
   path.join(root, "src-tauri", "Cargo.toml"),
   path.join(root, "src-tauri", "omniget-cli", "Cargo.toml"),
+  path.join(root, "src-tauri", "crates", "omniget-link", "Cargo.toml"),
+  path.join(root, "src-tauri", "crates", "omniget-fullcontrol", "Cargo.toml"),
 ];
 for (const cargoTomlPath of cargoTomlPaths) writeText(cargoTomlPath, (content) => {
   const lines = content.split("\n");
@@ -124,7 +126,7 @@ const cargoLockPath = path.join(root, "src-tauri", "Cargo.lock");
 if (fs.existsSync(cargoLockPath)) {
   writeText(cargoLockPath, (content) => {
     return content.replace(
-      /(name = "omniget(?:-cli)?"\nversion = ")([^"]+)(")/g,
+      /(name = "omniget(?:-cli|-link|-fullcontrol)?"\nversion = ")([^"]+)(")/g,
       (_, a, _b, c) => `${a}${version}${c}`
     );
   });

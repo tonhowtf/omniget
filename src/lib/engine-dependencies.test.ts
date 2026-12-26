@@ -41,6 +41,9 @@ describe("download engine dependencies", () => {
     expect(installationError("FFmpeg", "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED", t)).toBe(
       "settings.dependencies.windows_ffmpeg_blocked Escolher arquivo",
     );
+    expect(installationError("yt-dlp", "YTDLP_WINDOWS_APP_CONTROL_BLOCKED", t)).toBe(
+      "settings.dependencies.windows_ytdlp_blocked Escolher arquivo",
+    );
   });
 
   it("preserves the exact error and distinguishes installation from updates", () => {

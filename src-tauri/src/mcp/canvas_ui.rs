@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -121,6 +122,7 @@ const RUNNER: &str = r#"async (op, a) => {
     if (w.workspaceId !== want) return { error: 'WINDOW_MOVED: the window shows ' + w.workspaceId + ', not ' + want + ' (workspace_activate it again, or drop expectWorkspaceId)' };
     return null;
   };
+  const personOnly = () => (/^\/computers(\/|$)/.test(location.pathname) ? { error: 'PERMISSION_REQUIRED: only the person decides who controls this computer' } : null);
   const hitAt = (p) => (drv && drv.nodeAt ? drv.nodeAt(p.x, p.y) : null);
   const hitView = (h) => (h ? { nodeId: h.nodeId, title: h.title, kind: h.kind } : null);
   switch (op) {
@@ -133,7 +135,7 @@ const RUNNER: &str = r#"async (op, a) => {
       return { ...base, ...c };
     }
     case 'key': {
-      const blocked = guard();
+      const blocked = personOnly() || guard();
       if (blocked) return blocked;
       const seq = Array.isArray(a.keys) ? a.keys : String(a.keys || '').split(/\s+/).filter(Boolean);
       const times = Math.max(1, Math.min(50, a.repeat || 1));
@@ -164,7 +166,7 @@ const RUNNER: &str = r#"async (op, a) => {
       const action = a.action || 'click';
       if (a.file && !a.paths) a.paths = [a.file];
       if ((action === 'drop' || action === 'paste') && a.paths != null && (!Array.isArray(a.paths) || a.paths.some((p) => typeof p !== 'string' || !p.startsWith('/')))) return { error: 'INVALID_ARGUMENT: paths must be absolute file paths' };
-      const blocked = guard();
+      const blocked = personOnly() || guard();
       if (blocked) return blocked;
       const at = await point(a.at ?? a.nodeId ?? a.from);
       if (!at) return { error: 'MISSING_ARGUMENT: at {x,y} (client px) or nodeId' };
@@ -518,6 +520,7 @@ pub async fn host_shell(a: &Value) -> Result<Value, String> {
     }
     let timeout = Duration::from_millis(a["timeoutMs"].as_u64().unwrap_or(60_000).min(600_000));
     let mut cmd = tokio::process::Command::new(if cfg!(windows) { "cmd" } else { "sh" });
+    cmd.hide_window();
     if cfg!(windows) {
         cmd.args(["/C", &command]);
     } else {

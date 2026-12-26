@@ -401,7 +401,7 @@ pub async fn read_global_search(
     query: String,
     kind: String,
     langs: Vec<String>,
-) -> Result<Vec<(String, Page)>, String> {
+) -> Result<Vec<(String, Option<Page>, Option<String>)>, String> {
     let list: Vec<SourceInfo> = read_sources()
         .await?
         .into_iter()
@@ -423,17 +423,21 @@ pub async fn read_global_search(
                 }),
             )
             .await;
-            match r {
-                Ok(Ok(p)) => Some((s.id, p)),
-                _ => None,
-            }
+            source_answer(s.id, r)
         }
     });
-    Ok(futures::future::join_all(futs)
-        .await
-        .into_iter()
-        .flatten()
-        .collect())
+    Ok(futures::future::join_all(futs).await)
+}
+
+fn source_answer(
+    id: String,
+    answer: Result<Result<Page, String>, tokio::time::error::Elapsed>,
+) -> (String, Option<Page>, Option<String>) {
+    match answer {
+        Ok(Ok(page)) => (id, Some(page), None),
+        Ok(Err(reason)) => (id, None, Some(reason)),
+        Err(_) => (id, None, Some("SOURCE_TIMEOUT".into())),
+    }
 }
 
 fn apply_catalog_auth(req: reqwest::RequestBuilder, cat: &Catalog) -> reqwest::RequestBuilder {
@@ -887,4 +891,23 @@ pub async fn read_suwayomi_add_repo(url: String) -> Result<(), String> {
         .ok_or("Suwayomi bridge is off")?
         .add_repo(url.trim())
         .await
+}
+
+#[cfg(test)]
+mod search_all_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_source_answers_with_its_results_or_its_reason() {
+        let late = tokio::time::timeout(std::time::Duration::ZERO, std::future::pending()).await;
+        assert_eq!(
+            source_answer("a".into(), late).2.as_deref(),
+            Some("SOURCE_TIMEOUT")
+        );
+        let failed = source_answer("b".into(), Ok(Err("503 from b".into())));
+        assert_eq!(failed.2.as_deref(), Some("503 from b"));
+        assert!(failed.1.is_none());
+        let found = source_answer("c".into(), Ok(Ok(Page::default())));
+        assert!(found.1.is_some() && found.2.is_none());
+    }
 }

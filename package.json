@@ -1,6 +1,6 @@
 {
   "name": "omniget",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Desktop app with a local MCP server that gives coding agents (Claude Code, Codex, Gemini CLI, Cursor) a toolbox for downloads, media, files, chats and system cleanup, plus a downloader for YouTube, Instagram, TikTok, X, Reddit, torrents, the sites yt-dlp supports and the online courses you bought, and a Canvas for agent terminals. Open source for Windows, macOS and Linux.",
   "keywords": [
     "mcp",
@@ -63,7 +63,7 @@
     "gen:mcp-catalog": "node scripts/gen-mcp-catalog.mjs",
     "test:extension": "node scripts/test-extension.mjs",
     "bench:engine": "node scripts/bench-engine.mjs",
-    "test:plugin": "python3 -m unittest discover -s claude-plugin/omniget/tests -p \"test_*.py\"",
+    "test:plugin": "node scripts/python.mjs -m unittest discover -s claude-plugin/omniget/tests -p \"test_*.py\"",
     "canary": "node scripts/canary.mjs",
     "test": "vitest run",
     "verify": "node scripts/verify.mjs",

@@ -1,3 +1,4 @@
+import { blockedByWindows } from "./engine-dependencies";
 import { workerErrorKind } from "./home/friendly-error";
 
 const BACKEND_ERROR_MAP: Record<string, string> = {
@@ -22,6 +23,8 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
     "errors.connection_timeout",
   "FFmpeg not found. Install FFmpeg to download this format.":
     "errors.ffmpeg_missing",
+  "ffprobe not found. FFmpeg is made of two programs and this one is missing. Install both in Settings.":
+    "errors.ffprobe_missing",
   "Unsupported URL. Check that the link is correct.": "errors.unsupported_url",
   "Failed to access the page. Check the link and your connection.":
     "errors.page_access_failed",
@@ -47,6 +50,7 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
     "errors.platform_opted_out",
   "Facebook did not show this post without a login. Import cookies for this site in Settings → Cookies, then retry.":
     "errors.facebook_login",
+  "SOURCE_TIMEOUT": "errors.connection_timeout",
   "This link is a direct file and has no thumbnail to save.":
     "errors.no_thumbnail_direct_file",
 };
@@ -54,6 +58,20 @@ const BACKEND_ERROR_MAP: Record<string, string> = {
 const POSTPROCESS_STEP =
   /Post-processing failed at the (\w+) step \((open_input|generic)\): ([^()]*(?:\([^()]*\)[^()]*)*)\)?$/;
 const ARCHIVE_INVALID_LINE = /^ArchiveInvalidLine\|(\d+)\|(.*)$/;
+
+const CONNECTION_CAUSES: [string, RegExp][] = [
+  ["errors.conn_proxy", /proxy|socks|tunnel/],
+  ["errors.conn_certificate", /certificate|handshake|unknownissuer/],
+  ["errors.conn_dns", /dns error|failed to lookup|name resolution|getaddrinfo/],
+  ["errors.conn_refused", /refused|reset by peer|forcibly closed|os error (54|61|104|111|10054|10061)\b/],
+];
+const FOLDER_ERROR = /^Cannot write to "(.+)": .+ Choose another folder\.$/s;
+
+function connectionCause(lower: string): string | null {
+  if (!lower.includes("error sending request") && !lower.includes("download stream error")) return null;
+  const causes = lower.replace(/\(?https?:\/\/\S+/g, "");
+  return CONNECTION_CAUSES.find(([, re]) => re.test(causes))?.[0] ?? null;
+}
 
 export function translateBackendError(
   msg: string,
@@ -99,7 +117,17 @@ export function translateBackendError(
   const worker = workerErrorKind(stripped);
   if (worker) return `${t(`omnibox.err.${worker}.title`)} ${t(`omnibox.err.${worker}.body`)}`;
 
+  if (stripped.startsWith("BOT_CHECK")) return t("errors.bot_check");
+
+  const folder = FOLDER_ERROR.exec(stripped);
+  if (folder && tWithValues) return tWithValues("errors.folder_refused", { path: folder[1] });
+
+  const blocked = blockedByWindows(stripped, tWithValues ? (k, vars) => tWithValues(k, vars ?? {}) : t);
+  if (blocked) return blocked;
+
   const lower = stripped.toLowerCase();
+  const cause = connectionCause(lower);
+  if (cause) return t(cause);
   if (lower.includes("could not copy") && lower.includes("cookie")) return t("errors.cookie_database");
   if (lower.includes("size mismatch")) return t("errors.size_mismatch");
   if (lower.includes("disk full") || lower.includes("write error")) return t("errors.disk_full");

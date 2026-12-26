@@ -34,8 +34,8 @@ pub fn boot(app: &AppHandle) {
 fn table_name(model: &str) -> &str {
     match model.trim() {
         "haiku" => "claude-haiku-4-5",
-        "sonnet" => "claude-sonnet-4-5",
-        "opus" => "claude-opus-4-1",
+        "sonnet" => "claude-sonnet-5-5",
+        "opus" => "claude-opus-5-5",
         other => other,
     }
 }

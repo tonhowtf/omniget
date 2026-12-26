@@ -978,6 +978,8 @@ pub struct Workspace {
     pub jump_number: Option<u8>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub sync_agent_files: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_checkpoints: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panels: Option<WorkspacePanels>,
     #[serde(default)]
@@ -1044,6 +1046,7 @@ impl Workspace {
             ide: None,
             jump_number: None,
             sync_agent_files: false,
+            no_checkpoints: false,
             panels: None,
             created_at: now.clone(),
             updated_at: now,

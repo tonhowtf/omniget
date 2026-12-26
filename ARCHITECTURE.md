@@ -9,6 +9,7 @@ A map of the OmniGet codebase for someone about to change it. It says where thin
 - [Where things live](#where-things-live)
 - [A Tauri command](#a-tauri-command)
 - [The MCP server](#the-mcp-server)
+- [Between two computers](#between-two-computers)
 - [A download, end to end](#a-download-end-to-end)
 - [Queue receipts](#queue-receipts)
 - [Managed tools](#managed-tools)
@@ -42,7 +43,7 @@ One rule shapes the layers: every feature is a function in the core first. A Tau
 
 ## Crates
 
-The Cargo workspace is `src-tauri/Cargo.toml` (22 members total).
+The Cargo workspace is `src-tauri/Cargo.toml` (24 members total).
 
 | Crate | What it is | Binaries |
 |---|---|---|
@@ -52,7 +53,7 @@ The Cargo workspace is `src-tauri/Cargo.toml` (22 members total).
 | `omniget-phonechat` | Phone chat library | none |
 | `omniworld-server` | Relay for Canvas visits, self-hosted | `omniworld-server` |
 | `omniget-atlas` | Build tooling for sprite atlases; the app does not depend on it | `atlas-pack` |
-| `src-tauri/crates/` (16 crates) | Extracted domain and build crates: `omniget-audio`, `omniget-app-hooks`, `omniget-canvas-core`, `omniget-convert`, `omniget-dev-dylib`, `omniget-devtools`, `omniget-guildchat`, `omniget-league`, `omniget-music`, `omniget-read`, `omniget-research`, `omniget-social`, `omniget-telegram`, `omniget-video`, `omniget-washmybelly`, `omniget-workspace-hack` | `omniget-elevate` (in `omniget-washmybelly`) |
+| `src-tauri/crates/` (18 crates) | Extracted domain and build crates: `omniget-audio`, `omniget-app-hooks`, `omniget-canvas-core`, `omniget-convert`, `omniget-dev-dylib`, `omniget-devtools`, `omniget-fullcontrol`, `omniget-guildchat`, `omniget-league`, `omniget-link`, `omniget-music`, `omniget-read`, `omniget-research`, `omniget-social`, `omniget-telegram`, `omniget-video`, `omniget-washmybelly`, `omniget-workspace-hack` | `omniget-elevate` (in `omniget-washmybelly`), `omniget-fullcontrol` |
 
 ## Where things live
 
@@ -108,6 +109,18 @@ Every command passes through `src-tauri/src/ipc_guard.rs`. The app's own windows
 Prefer a few dense tools with a required `op` over many thin ones. Results are structured data; an empty result says why, and an error carries `code`, `retryable` and `next_step`.
 
 **The stdio adapter.** `omniget-mcp` (`src-tauri/omniget-cli/src/bin/omniget-mcp.rs`) is for clients that only speak stdio. It forwards to the HTTP server and answers `tools/list` from the embedded `mcp-catalog.json`.
+
+## Between two computers
+
+Remote control and project sync live in `src-tauri/crates/omniget-link/`, which knows nothing about Tauri. `src-tauri/src/link/` opens the windows and keeps the settings, `src-tauri/src/commands/computers.rs` and `src-tauri/src/mcp/computers.rs` are the two doors, and `src/lib/computers/` with `src/components/computers/` is the screen.
+
+**Transport.** One TLS 1.3 connection per stream (picture, sound, input, files), straight from one computer to the other. It listens on TCP 47742, or one of the next ports, and is found through UDP 47743. Both sides present a certificate made on first use, and a computer is known by the SHA-256 of its public key. Only private, link-local and loopback addresses are accepted; the address ranges of overlay networks are not. The listener runs while the screen is open, while a session or a project needs it, or when the owner chose to stay available.
+
+**Getting in.** `admission.rs` decides. The owner compares a number shown on both screens and clicks **Allow**, or there is a standing permission for that key, or the visitor proves it knows the password (SPAKE2, so the password is never sent) and, if turned on, the code of an authenticator app. Wrong answers are limited per address and in total.
+
+**Rights.** Each session carries what the owner allowed: input, sound, clipboard, files, commands, ports, restart. Every request is checked against them, and work that is already running stops when a right is removed or the session ends (`service::while_allowed`).
+
+**Projects.** `sync/` compares both folders with the state saved at the last sync, copies only what changed and moves Git history through bundles. A file changed on both sides, or too many deletions, waits for the person. What is replaced stays in the versions folder for a while.
 
 ## A download, end to end
 

@@ -9,7 +9,7 @@ describe("modelForKind", () => {
 
   it("prefills the provider's model hint when switching", () => {
     expect(modelForKind("anthropic", { kind: "openai", model: "gpt-4o" })).toBe(modelHint("anthropic"));
-    expect(modelForKind("openai", null)).toBe("gpt-4o-mini");
+    expect(modelForKind("openai", null)).toBe("gpt-6-luna");
   });
 
   it("restores the saved model when going back to the saved provider", () => {

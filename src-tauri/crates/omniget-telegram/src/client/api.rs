@@ -258,14 +258,7 @@ where
             Err(e) => {
                 let err_str = e.to_string();
                 if let Some(secs) = parse_flood_wait(&err_str) {
-                    let wait = secs + 1;
-                    tracing::warn!(
-                        "[tg-api] FLOOD_WAIT_{} on attempt {}, waiting {}s",
-                        secs,
-                        attempt + 1,
-                        wait
-                    );
-                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                    super::flood::pause(secs, &tokio_util::sync::CancellationToken::new()).await;
                     continue;
                 }
                 if let Some(target_dc) = parse_dc_migrate_error(&err_str) {
@@ -506,8 +499,7 @@ pub async fn delete_messages(
             }),
             id: message_ids,
         };
-        let res = client
-            .invoke(&req)
+        let res = super::flood::patiently(|| client.invoke(&req))
             .await
             .map_err(|e| anyhow::anyhow!("channels.deleteMessages: {}", e))?;
         let tl::enums::messages::AffectedMessages::Messages(a) = res;
@@ -517,8 +509,7 @@ pub async fn delete_messages(
             revoke,
             id: message_ids,
         };
-        let res = client
-            .invoke(&req)
+        let res = super::flood::patiently(|| client.invoke(&req))
             .await
             .map_err(|e| anyhow::anyhow!("messages.deleteMessages: {}", e))?;
         let tl::enums::messages::AffectedMessages::Messages(a) = res;
@@ -579,8 +570,7 @@ pub async fn forward_messages(
         video_timestamp: None,
         suggested_post: None,
     };
-    client
-        .invoke(&req)
+    super::flood::patiently(|| client.invoke(&req))
         .await
         .map_err(|e| anyhow::anyhow!("messages.forwardMessages: {}", e))?;
     Ok(())
@@ -772,8 +762,7 @@ pub async fn search_global(
         offset_id: 0,
         limit: limit as i32,
     };
-    let result = client
-        .invoke(&req)
+    let result = super::flood::patiently(|| client.invoke(&req))
         .await
         .map_err(|e| anyhow::anyhow!("messages.searchGlobal: {}", e))?;
     let messages = match result {
@@ -860,8 +849,7 @@ pub async fn search_global_hits(
         offset_id: 0,
         limit: limit as i32,
     };
-    let result = client
-        .invoke(&req)
+    let result = super::flood::patiently(|| client.invoke(&req))
         .await
         .map_err(|e| anyhow::anyhow!("messages.searchGlobal: {}", e))?;
 
@@ -1484,11 +1472,8 @@ pub async fn list_chats(handle: &TelegramSessionHandle) -> anyhow::Result<Vec<Te
                             break;
                         }
                         if secs <= 60 {
-                            tracing::warn!(
-                                "[tg-api] list_chats FLOOD_WAIT_{}s — sleeping then retrying",
-                                secs
-                            );
-                            tokio::time::sleep(Duration::from_secs(secs + 1)).await;
+                            super::flood::pause(secs, &tokio_util::sync::CancellationToken::new())
+                                .await;
                             continue;
                         }
                         return Err(anyhow::anyhow!(
@@ -1733,7 +1718,7 @@ pub async fn refresh_all_dialogs(handle: &TelegramSessionHandle) -> anyhow::Resu
             limit: 100,
             hash: 0,
         };
-        let resp = match client.invoke(&req).await {
+        let resp = match super::flood::patiently(|| client.invoke(&req)).await {
             Ok(r) => r,
             Err(e) => {
                 tracing::warn!("[tg-api] refresh_all_dialogs folder {:?}: {}", folder_id, e);
@@ -2597,15 +2582,9 @@ pub async fn download_media_with_retry_ex(
                 }
 
                 if let Some(secs) = parse_flood_wait(&err_str) {
-                    tracing::warn!(
-                        "[tg-api] FLOOD_WAIT_{} on attempt {}, waiting as asked",
-                        secs,
-                        attempt + 1
-                    );
                     super::parallel_download::note_flood_wait(secs);
-                    tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs(secs + 1)) => {},
-                        _ = cancel_token.cancelled() => return Err(anyhow::anyhow!("Download cancelled")),
+                    if !super::flood::pause(secs, cancel_token).await {
+                        return Err(anyhow::anyhow!("Download cancelled"));
                     }
                     continue;
                 } else if !is_retryable_error(&err_str) {

@@ -104,6 +104,18 @@ fn shared_probe_client() -> Option<reqwest::Client> {
 
 type DirectClientEntry = (u64, Option<String>, reqwest::Client);
 
+fn direct_client_builder(user_agent: Option<&str>) -> reqwest::ClientBuilder {
+    let builder = http_client::apply_global_proxy(reqwest::Client::builder())
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .tcp_keepalive(std::time::Duration::from_secs(30));
+    match user_agent {
+        Some(ua) => builder.user_agent(ua),
+        None => builder,
+    }
+}
+
 fn shared_direct_client(user_agent: Option<&str>) -> anyhow::Result<reqwest::Client> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<DirectClientEntry>>> =
         std::sync::OnceLock::new();
@@ -118,15 +130,7 @@ fn shared_direct_client(user_agent: Option<&str>) -> anyhow::Result<reqwest::Cli
             return Ok(client.clone());
         }
     }
-    let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .pool_max_idle_per_host(32)
-        .pool_idle_timeout(std::time::Duration::from_secs(90))
-        .tcp_keepalive(std::time::Duration::from_secs(30));
-    if let Some(ua) = user_agent {
-        builder = builder.user_agent(ua);
-    }
-    let client = builder
+    let client = direct_client_builder(user_agent)
         .build()
         .map_err(|e| anyhow!("Failed to build HTTP client: {}", e))?;
     *slot = Some((epoch, ua_key, client.clone()));
@@ -333,23 +337,6 @@ impl PlatformDownloader for DirectFileDownloader {
                     .and_then(crate::core::cookie_parser::load_extension_cookies_for_url)
             });
 
-        let client = if let Some(jar) = jar {
-            let mut builder = http_client::apply_global_proxy(reqwest::Client::builder())
-                .connect_timeout(std::time::Duration::from_secs(30))
-                .pool_max_idle_per_host(32)
-                .pool_idle_timeout(std::time::Duration::from_secs(90))
-                .tcp_keepalive(std::time::Duration::from_secs(30))
-                .cookie_provider(jar);
-            if let Some(ua) = opts.user_agent.as_deref() {
-                builder = builder.user_agent(ua);
-            }
-            builder
-                .build()
-                .map_err(|e| anyhow!("Failed to build HTTP client: {}", e))?
-        } else {
-            shared_direct_client(opts.user_agent.as_deref())?
-        };
-
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(ref r) = opts.referer {
             if let Ok(val) = reqwest::header::HeaderValue::from_str(r) {
@@ -368,17 +355,35 @@ impl PlatformDownloader for DirectFileDownloader {
         }
         http_client::inject_ua_header(&mut headers, opts.user_agent.as_deref());
 
-        let bytes = direct_downloader::download_direct_with_options(
-            &client,
-            file_url,
-            &output_path,
-            progress.clone(),
-            Some(headers),
-            Some(&opts.cancel_token),
-            opts.pause_flag.clone(),
-            opts.preserve_last_modified,
-        )
-        .await?;
+        let bytes = if jar.is_some() || crate::core::redirect::has_sensitive_headers(&headers) {
+            let mut builder = direct_client_builder(opts.user_agent.as_deref());
+            if let Some(jar) = jar {
+                builder = builder.cookie_provider(jar);
+            }
+            direct_downloader::download_direct_from_builder(
+                builder,
+                file_url,
+                &output_path,
+                progress.clone(),
+                headers,
+                Some(&opts.cancel_token),
+                opts.pause_flag.clone(),
+                opts.preserve_last_modified,
+            )
+            .await?
+        } else {
+            direct_downloader::download_direct_with_options(
+                &shared_direct_client(opts.user_agent.as_deref())?,
+                file_url,
+                &output_path,
+                progress.clone(),
+                Some(headers),
+                Some(&opts.cancel_token),
+                opts.pause_flag.clone(),
+                opts.preserve_last_modified,
+            )
+            .await?
+        };
         let (output_path, bytes) =
             crate::core::ytdlp::finish_direct_video(output_path, bytes, Some(&progress)).await;
 

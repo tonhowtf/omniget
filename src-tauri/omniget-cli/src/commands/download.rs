@@ -116,7 +116,7 @@ pub(crate) async fn execute_with_shared(
     });
 
     let opts = common::download_options(output_path, quality, audio_only, subs, format, ytdlp_path);
-    let result = platform.download(&info, &opts, tx.clone()).await;
+    let result = common::download(platform.as_ref(), &info, &opts, tx.clone()).await;
 
     drop(tx);
     let _ = progress_task.await;

@@ -181,9 +181,88 @@ pub fn delete_task_leftovers(id: u64, finished: Option<&Path>) -> usize {
     deleted
 }
 
+const REMOVE_RETRY_SECS: &[u64] = &[2, 10, 60, 300, 900];
+
+fn remove_each(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .filter(|p| std::fs::remove_file(p).is_err() && p.exists())
+        .collect()
+}
+
+fn report_kept(kept: &[PathBuf], log_id: Option<u64>, when: &str) {
+    for path in kept {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let line = format!(
+            "[omniget] {} is an extra file that another program is still using; {when}",
+            name.to_string_lossy()
+        );
+        tracing::warn!("{}", line);
+        if let Some(id) = log_id {
+            crate::core::log_hook::emit_log(id, &line);
+        }
+    }
+}
+
+async fn remove_with_retries(
+    mut kept: Vec<PathBuf>,
+    log_id: Option<u64>,
+    delays: &[std::time::Duration],
+) -> Vec<PathBuf> {
+    for delay in delays {
+        if kept.is_empty() {
+            return kept;
+        }
+        tokio::time::sleep(*delay).await;
+        kept = remove_each(kept);
+    }
+    report_kept(&kept, log_id, "you can delete it by hand");
+    kept
+}
+
+pub(crate) fn remove_when_free(paths: Vec<PathBuf>, log_id: Option<u64>) {
+    let kept = remove_each(paths);
+    if kept.is_empty() {
+        return;
+    }
+    report_kept(&kept, log_id, "OmniGet will try to delete it again");
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(async move {
+            let delays: Vec<_> = REMOVE_RETRY_SECS
+                .iter()
+                .map(|s| std::time::Duration::from_secs(*s))
+                .collect();
+            remove_with_retries(kept, log_id, &delays).await;
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stream_file_in_use_is_removed_once_it_is_free() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("held");
+        let part = touch(&dir, "Clip.f617.mp4");
+        let lock = |mode| {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        lock(0o500);
+        let kept = remove_each(vec![part.clone()]);
+        assert_eq!(kept, vec![part.clone()]);
+        let short = [std::time::Duration::from_millis(5)];
+        assert_eq!(
+            remove_with_retries(kept.clone(), None, &short).await,
+            vec![part.clone()]
+        );
+        lock(0o700);
+        assert!(remove_with_retries(kept, None, &short).await.is_empty());
+        assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn destinations_survive_a_restart() {

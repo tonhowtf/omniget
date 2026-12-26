@@ -1,0 +1,54 @@
+[package]
+name = "omniget-fullcontrol"
+version = "1.0.5"
+description = "OmniGet Full Control"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "omniget-fullcontrol"
+path = "src/main.rs"
+
+[package.metadata.cargo-machete]
+ignored = ["tauri-winres", "omniget-workspace-hack"]
+
+[dependencies]
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+
+[target.'cfg(windows)'.dependencies]
+futures = "0.3"
+omniget-core = { path = "../../omniget-core" }
+omniget-link = { path = "../omniget-link" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4"] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+tauri-winres = "0.3"

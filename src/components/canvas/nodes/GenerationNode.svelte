@@ -463,7 +463,7 @@
         <span class="muted" title={$t("canvas.generate.agentLimit", { default: "Agents alone: up to {{limit}} credits per image, {{perHour}} per hour", limit: formatCredits(budget.autoLimit), perHour: budget.autoPerHour })}>
           {#if budget.ceiling > 0}
             {$t("canvas.generate.budgetLine", { default: "Budget: {{left}} of {{ceiling}} credits left", left: formatCredits(budget.left), ceiling: formatCredits(budget.ceiling) })}
-          {:else}
+          {:else if budget.required !== false}
             {$t("canvas.generate.budgetUnset", { default: "No budget set: nothing can be spent yet." })}
           {/if}
         </span>

@@ -219,7 +219,7 @@ impl DownloadManager {
             }
         });
 
-        let result = platform.download(&info, &opts, tx).await;
+        let result = common::download(platform.as_ref(), &info, &opts, tx).await;
         let _ = progress_task.await;
 
         match result {

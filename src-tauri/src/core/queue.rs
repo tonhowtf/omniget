@@ -297,6 +297,18 @@ pub fn is_retryable_error_message(message: &str) -> bool {
     )
 }
 
+fn needs_login(raw: &str) -> bool {
+    let lower = raw.to_lowercase();
+    [
+        "requires login",
+        "login required",
+        "log in to",
+        "login page",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+}
+
 fn inspect_failure_message(platform: &str, raw: &str) -> String {
     let raw = super::flight_recorder::redact(raw);
     if platform == "mcp_worker" {
@@ -426,6 +438,7 @@ pub struct QueueItem {
     pub torrent_id: Option<usize>,
     pub kind: Option<QueueKind>,
     pub thumbnail_url_override: Option<String>,
+    pub fixed_title: Option<String>,
     pub retry_count: u32,
     pub max_retries: u32,
     pub resume_state: Option<serde_json::Value>,
@@ -472,6 +485,7 @@ impl QueueItem {
                 .custom_ytdlp_args
                 .as_deref()
                 .and_then(crate::core::recovery::clip_range),
+            fixed_title: self.fixed_title.clone(),
         }));
     }
 
@@ -628,6 +642,7 @@ impl DownloadQueue {
             torrent_id: None,
             kind: computed_kind,
             thumbnail_url_override: None,
+            fixed_title: None,
             retry_count: 0,
             max_retries: self.default_max_retries,
             resume_state: None,
@@ -656,6 +671,13 @@ impl DownloadQueue {
         self.items.push(item);
         if has_schedule {
             notify_scheduler();
+        }
+    }
+
+    pub fn fix_title(&mut self, id: u64, title: String) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+            item.fixed_title = Some(title);
+            item.persist_recovery();
         }
     }
 
@@ -775,6 +797,7 @@ impl DownloadQueue {
             torrent_id: None,
             kind: entry.kind,
             thumbnail_url_override: entry.thumbnail_url.clone(),
+            fixed_title: None,
             retry_count: 0,
             max_retries: 0,
             resume_state: None,
@@ -1098,6 +1121,13 @@ impl DownloadQueue {
             }
             item.eta_seconds = eta_seconds;
         }
+    }
+
+    pub fn paused_torrent(&self, id: u64) -> Option<usize> {
+        self.items
+            .iter()
+            .find(|i| i.id == id && i.platform == "magnet" && i.status == QueueStatus::Paused)
+            .and_then(|i| i.torrent_id)
     }
 
     pub fn pause(&mut self, id: u64) -> bool {
@@ -2082,6 +2112,7 @@ async fn spawn_download_inner(
         custom_ytdlp_args,
         torrent_files,
         argv_override,
+        fixed_title,
     ) = {
         let q = queue.lock().await;
         let item = match q.items.iter().find(|i| i.id == item_id) {
@@ -2112,6 +2143,7 @@ async fn spawn_download_inner(
             item.custom_ytdlp_args.clone(),
             item.torrent_files.clone(),
             item.ytdlp_argv_override.clone(),
+            item.fixed_title.clone(),
         )
     };
 
@@ -2321,7 +2353,7 @@ async fn spawn_download_inner(
             } else {
                 omniget_core::core::ytdlp::DEFAULT_VIDEO_INFO_TOTAL_TIMEOUT_SECS
             };
-            let info_result = if platform_name == "mcp_worker" {
+            let mut info_result = if platform_name == "mcp_worker" {
                 let worker_future = crate::mcp::worker::INSPECT_CANCEL
                     .scope(cancel_token.clone(), scoped_info_future);
                 tokio::pin!(worker_future);
@@ -2358,6 +2390,61 @@ async fn spawn_download_inner(
                 && matches!(&info_result,Ok(Err(e)) if e.to_string().contains("WORKER_TERMINATION_UNCONFIRMED"))
             {
                 let _ = crate::mcp::download_intents::unknown(item_id);
+            }
+            if platform_name == "instagram" && cookie_slug.is_none() {
+                let locked = matches!(&info_result, Ok(Err(e)) if needs_login(&e.to_string()));
+                let account = if locked {
+                    crate::cookies::default_account_slug("instagram.com")
+                } else {
+                    None
+                };
+                if let Some(slug) = account {
+                    append_download_log(
+                        &app,
+                        item_id,
+                        "[cookies] this post needs a login, trying again with the default account",
+                    );
+                    cookie_slug = Some(slug.clone());
+                    {
+                        let mut q = queue.lock().await;
+                        if let Some(item) = q.items.iter_mut().find(|i| i.id == item_id) {
+                            item.instagram_account = Some(
+                                crate::core::recovery::SavedInstagramAccount::new(&slug, now_ms()),
+                            );
+                            item.cookie_slug = Some(slug);
+                        }
+                    }
+                    let again = omniget_core::core::log_hook::CURRENT_COOKIE_SLUG.scope(
+                        cookie_slug.clone(),
+                        omniget_core::core::log_hook::CURRENT_DOWNLOAD_ID.scope(
+                            item_id,
+                            fetch_and_cache_info(
+                                &url,
+                                &*downloader,
+                                &platform_name,
+                                ytdlp_path.as_deref(),
+                            ),
+                        ),
+                    );
+                    info_result = tokio::select! {
+                        biased;
+                        _ = cancel_token.cancelled() => Err(()),
+                        result = tokio::time::timeout(
+                            std::time::Duration::from_secs(info_timeout_secs),
+                            again,
+                        ) => result.map_err(|_| ()),
+                    };
+                    if cancel_token.is_cancelled() {
+                        let state = {
+                            let mut q = queue.lock().await;
+                            q.mark_cancelled(item_id);
+                            q.get_state()
+                        };
+                        emit_queue_state_from_state(&app, state);
+                        try_start_next(app, queue).await;
+                        return;
+                    }
+                }
             }
             match info_result {
                 Ok(Ok(i)) => {
@@ -2434,6 +2521,9 @@ async fn spawn_download_inner(
     );
 
     let mut info = info;
+    if let Some(title) = &fixed_title {
+        info.title = title.clone();
+    }
     if is_generic_title(&info.title) {
         let pokemon = omniget_core::core::pokemon_names::random_pokemon_name();
         info.title = format!("video_{}", pokemon);
@@ -2475,9 +2565,12 @@ async fn spawn_download_inner(
     );
 
     let settings = config::load_settings(&app);
-    let tmpl = settings.download.filename_template.clone();
+    let tmpl = fixed_title
+        .as_deref()
+        .map(fixed_name_template)
+        .unwrap_or_else(|| settings.download.filename_template.clone());
     let mut final_output_dir = std::path::PathBuf::from(&output_dir);
-    if settings.download.organize_by_platform {
+    if settings.download.organize_by_platform && fixed_title.is_none() {
         final_output_dir = final_output_dir.join(&platform_name);
     }
     let torrent_id_slot = Arc::new(tokio::sync::Mutex::new(None));
@@ -2493,6 +2586,9 @@ async fn spawn_download_inner(
             if !flags.iter().any(|f| f == "--no-overwrites") {
                 flags.push("--no-overwrites".to_string());
             }
+        }
+        if settings.download.write_info_json && platform_name != "mcp_worker" {
+            add_info_json_flags(args.get_or_insert_with(Vec::new));
         }
         args
     };
@@ -2785,7 +2881,7 @@ async fn spawn_download_inner(
                     }
                 });
 
-            {
+            let paused_torrent = {
                 let mut q = queue_progress.lock().await;
                 let tid = { *torrent_id_slot_progress.lock().await };
                 q.update_progress(
@@ -2807,6 +2903,19 @@ async fn spawn_download_inner(
                 if update.segments.is_some() {
                     q.update_segments(item_id, update.segments.clone());
                 }
+                q.paused_torrent(item_id)
+            };
+            if paused_torrent.is_some() {
+                let session = app_progress
+                    .state::<crate::AppState>()
+                    .torrent_session
+                    .lock()
+                    .await
+                    .clone();
+                if let Some(session) = session {
+                    hold_paused_torrent(&queue_progress, &session, item_id).await;
+                }
+                continue;
             }
 
             let _ = app_progress.emit(
@@ -3076,6 +3185,42 @@ async fn spawn_download_inner(
                 }
             }
 
+            let wants_sound = matches!(opts.download_mode.as_deref(), Some("audio" | "audio_only"))
+                && platform_name != "mcp_worker"
+                && external_intent.is_none();
+            let instagram_carousel = platform_name == "instagram"
+                && info.media_type == crate::models::media::MediaType::Carousel
+                && info.available_qualities.len() > 1;
+            if wants_sound && (dl.file_path.is_file() || instagram_carousel) {
+                use omniget_core::core::media_processor::{keep_only_audio, keep_only_audio_in};
+                let format = &settings.download.music_audio_format;
+                let kept = if dl.file_path.is_file() {
+                    keep_only_audio(&dl.file_path, format).await
+                } else {
+                    keep_only_audio_in(&dl.file_path, format)
+                        .await
+                        .map(|_| Some(dl.file_path.clone()))
+                };
+                match kept {
+                    Ok(Some(audio)) => {
+                        append_download_log(&app, item_id, "[omniget] kept only the audio");
+                        dl.file_path = audio;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        append_download_log(&app, item_id, &error);
+                        let state = {
+                            let mut q = queue.lock().await;
+                            q.mark_complete(item_id, false, Some(error), None, None);
+                            q.get_state()
+                        };
+                        emit_queue_state_from_state(&app, state);
+                        try_start_next(app, queue).await;
+                        return;
+                    }
+                }
+            }
+
             let ceiling = external_intent
                 .as_ref()
                 .and_then(|intent| intent.options.format_id.as_deref())
@@ -3085,9 +3230,6 @@ async fn spawn_download_inner(
                 .and_then(|h| h.parse::<u64>().ok());
             let audio_only = matches!(opts.download_mode.as_deref(), Some("audio" | "audio_only"))
                 && dl.file_path.is_file();
-            let instagram_carousel = platform_name == "instagram"
-                && info.media_type == crate::models::media::MediaType::Carousel
-                && info.available_qualities.len() > 1;
             if (ceiling.is_some() && !instagram_carousel) || audio_only || external_intent.is_some()
             {
                 let probe = if let Some(intent) = external_intent.as_ref() {
@@ -3215,7 +3357,11 @@ async fn spawn_download_inner(
             emit_queue_state_from_state(&app, state);
         }
         Err(e) => {
-            let raw_err = super::flight_recorder::redact(&e.to_string());
+            let mut raw_err = e.to_string();
+            if raw_err.contains("error sending request") {
+                raw_err = format!("{e:#}");
+            }
+            let raw_err = super::flight_recorder::redact(&raw_err);
             append_download_log(
                 &app,
                 item_id,
@@ -3352,10 +3498,6 @@ async fn merge_paired_audio_track(
             }
         }
     }
-    if !header_map.is_empty() {
-        builder = builder.default_headers(header_map);
-    }
-    let client = builder.build()?;
 
     let parent = video_path
         .parent()
@@ -3373,12 +3515,12 @@ async fn merge_paired_audio_track(
     let merged_tmp = parent.join(format!(".{stem}.omniget_merged_{pid}.{ext}"));
 
     let (dummy_tx, _dummy_rx) = mpsc::channel(4);
-    let dl_res = omniget_core::core::direct_downloader::download_direct_with_options(
-        &client,
+    let dl_res = omniget_core::core::direct_downloader::download_direct_from_builder(
+        builder,
         audio_url,
         &audio_tmp,
         dummy_tx,
-        None,
+        header_map,
         Some(cancel_token),
         None,
         false,
@@ -3413,6 +3555,26 @@ async fn merge_paired_audio_track(
             let _ = tokio::fs::remove_file(&merged_tmp).await;
             anyhow::bail!("ffmpeg mux failed")
         }
+    }
+}
+
+// WHY: librqbit refuses to pause while it checks files, so every update tries again.
+async fn hold_paused_torrent(
+    queue: &tokio::sync::Mutex<DownloadQueue>,
+    session: &Arc<librqbit::Session>,
+    id: u64,
+) {
+    let Some(torrent_id) = queue.lock().await.paused_torrent(id) else {
+        return;
+    };
+    let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(torrent_id)) else {
+        return;
+    };
+    if handle.is_paused() || session.pause(&handle).await.is_err() {
+        return;
+    }
+    if queue.lock().await.paused_torrent(id).is_none() {
+        let _ = session.unpause(&handle).await;
     }
 }
 
@@ -3727,6 +3889,18 @@ pub fn start_scheduler(app: tauri::AppHandle) {
     });
 }
 
+fn add_info_json_flags(flags: &mut Vec<String>) {
+    for flag in ["--write-info-json", "--no-write-playlist-metafiles"] {
+        if !flags.iter().any(|f| f == flag) {
+            flags.push(flag.to_string());
+        }
+    }
+}
+
+fn fixed_name_template(title: &str) -> String {
+    format!("{}.%(ext)s", title.replace('%', "%%"))
+}
+
 fn is_generic_title(title: &str) -> bool {
     let t = title.to_lowercase();
     let t = t.trim();
@@ -3746,6 +3920,14 @@ mod source_url_tests {
 
     const PRIVATE: &str =
         "https://site.test/watch/a1b2c3d4e5f6a7b8c9d0e1f2a3b4?video=998877&token=abc123";
+
+    #[test]
+    fn a_fixed_name_is_not_read_as_a_template() {
+        assert_eq!(
+            fixed_name_template("01 - 100% (id)s"),
+            "01 - 100%% (id)s.%(ext)s"
+        );
+    }
 
     #[test]
     fn the_browser_opens_the_exact_link_while_logs_hide_its_private_parts() {
@@ -3860,6 +4042,62 @@ mod seeding_tests {
         assert_eq!(queue.items[0].torrent_id, Some(7));
         assert!(queue.resume(1));
         assert_eq!(queue.items[0].status, QueueStatus::Seeding);
+    }
+
+    #[tokio::test]
+    async fn pausing_before_the_torrent_has_an_id_still_stops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.bin");
+        std::fs::write(&file, b"data").unwrap();
+        let torrent = librqbit::create_torrent(&file, Default::default())
+            .await
+            .unwrap();
+        std::fs::write(&file, b"keep").unwrap();
+        let session = librqbit::Session::new_with_opts(
+            dir.path().to_path_buf(),
+            librqbit::SessionOptions {
+                disable_dht: true,
+                disable_dht_persistence: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut queue = queue_with_torrent();
+        assert!(queue.pause(1));
+        assert_eq!(queue.paused_torrent(1), None);
+        let queue = tokio::sync::Mutex::new(queue);
+
+        let added = session
+            .add_torrent(
+                librqbit::AddTorrent::from_bytes(torrent.as_bytes().unwrap()),
+                Some(librqbit::AddTorrentOptions {
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let handle = added.into_handle().unwrap();
+        queue
+            .lock()
+            .await
+            .update_progress(1, None, 0.0, 0, None, Some(handle.id()), None);
+        assert_eq!(queue.lock().await.paused_torrent(1), Some(handle.id()));
+
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !handle.is_paused() {
+                hold_paused_torrent(&queue, &session, 1).await;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(queue.lock().await.items[0].status, QueueStatus::Paused);
+
+        assert!(queue.lock().await.resume(1));
+        hold_paused_torrent(&queue, &session, 1).await;
+        assert_eq!(queue.lock().await.paused_torrent(1), None);
     }
 
     #[test]
@@ -4110,5 +4348,29 @@ mod clear_queue_tests {
         assert!(active_token.is_cancelled());
         assert!(paused_token.is_cancelled());
         assert!(queued_token.is_cancelled());
+    }
+}
+
+#[cfg(test)]
+mod login_retry_tests {
+    use super::{add_info_json_flags, needs_login};
+
+    #[test]
+    fn the_info_file_is_asked_for_only_once() {
+        let mut flags = vec!["--write-info-json".to_string()];
+        add_info_json_flags(&mut flags);
+        add_info_json_flags(&mut flags);
+        assert_eq!(
+            flags,
+            ["--write-info-json", "--no-write-playlist-metafiles"]
+        );
+    }
+
+    #[test]
+    fn only_a_missing_login_asks_for_the_saved_account() {
+        assert!(needs_login("ERROR: This content requires login"));
+        assert!(needs_login("Redirected to the Login page"));
+        assert!(!needs_login("HTTP Error 404: Not Found"));
+        assert!(!needs_login("error sending request"));
     }
 }

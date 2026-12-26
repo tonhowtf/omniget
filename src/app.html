@@ -6,17 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>OmniGet</title>
     <script src="%sveltekit.assets%/legacy-webkit.js"></script>
-    <script>
-      document.documentElement.setAttribute("data-shell", "mac");
-      var p =
-        (navigator.userAgentData && navigator.userAgentData.platform) ||
-        navigator.platform ||
-        "";
-      document.documentElement.setAttribute(
-        "data-platform",
-        /mac/i.test(p) ? "macos" : "other"
-      );
-    </script>
+    <script src="%sveltekit.assets%/shell.js"></script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

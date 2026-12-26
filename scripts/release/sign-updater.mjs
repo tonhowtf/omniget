@@ -21,6 +21,8 @@ const updates = {
   "windows-x86_64-msi": "x64_en-US.msi",
 };
 
+const fullControl = (version) => "omniget-fullcontrol_" + version + "_x64.exe";
+
 function check(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -38,6 +40,7 @@ export function requiredReleaseFiles(version) {
     ...[...Object.values(updates), "aarch64.dmg", "x64.dmg", "amd64.deb", "x64-portable.zip", "amd64.AppImage.zsync"]
       .map((suffix) => "omniget_" + version + "_" + suffix),
     "omniget-mcp.mcpb",
+    fullControl(version),
     "server.json",
   ].sort();
 }
@@ -118,15 +121,19 @@ async function signRelease(input, output) {
     const local = signingEnv(env);
     const cli = join(root, "node_modules/@tauri-apps/cli/tauri.js");
     const signatures = new Map();
-    for (const [platform, suffix] of Object.entries(updates)) {
-      const name = "omniget_" + version + "_" + suffix;
+    const sign = (name) => {
       const file = join(stage, name);
       run([cli, "signer", "sign", "--app-version", version, file], local, "Signing failed for " + name);
       check(regular(file + ".sig") <= 16 * 1024, "Oversized updater signature");
       const signature = readFileSync(file + ".sig", "utf8").trim();
       verifyUpdaterFile(file, signature);
-      signatures.set(platform, { signature, url: base + "/v" + version + "/" + name });
+      return signature;
+    };
+    for (const [platform, suffix] of Object.entries(updates)) {
+      const name = "omniget_" + version + "_" + suffix;
+      signatures.set(platform, { signature: sign(name), url: base + "/v" + version + "/" + name });
     }
+    sign(fullControl(version));
 
     run([join(root, "scripts/make-latest-json.mjs"), stage, "--notes", notes, "--base", base], env, "Manifest creation failed");
     const latest = JSON.parse(readFileSync(join(stage, "latest.json"), "utf8"));
@@ -136,7 +143,7 @@ async function signRelease(input, output) {
       const actual = latest.platforms[platform];
       check(actual?.url === expected.url && actual.signature === expected.signature, "Invalid updater entry for " + platform);
     }
-    check(readdirSync(stage).length === files.length + signatures.size + 2
+    check(readdirSync(stage).length === files.length + signatures.size + 3
       && readFileSync(join(stage, "SHA256SUMS")).equals(bytes), "Release inventory changed while signing");
     for (const name of files) {
       const file = join(stage, name);
@@ -154,7 +161,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
   try {
     check(process.argv.length === 4, "Usage: node scripts/release/sign-updater.mjs <ci-dir> <empty-output-dir>");
     await signRelease(resolve(process.argv[2]), resolve(process.argv[3]));
-    console.log("Verified five updater signatures and prepared the release directory.");
+    console.log("Verified six signatures and prepared the release directory.");
   } catch (error) {
     console.error("sign-updater: " + error.message);
     process.exitCode = 1;

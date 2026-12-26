@@ -45,10 +45,12 @@ const DENIED: &[&str] = &[
     "phone_set_enabled",
     "phone_pair_open",
 ];
-const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipboard"];
+const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipboard", "link_"];
 /// Screen commands with a dedicated MCP permission or input policy.
 const HAS_TOOL: &[(&str, &str)] = &[
     ("devtools_http_send", "dev_http"),
+    ("devtools_pack_plan", "dev_pack"),
+    ("devtools_pack_build", "dev_pack"),
     ("phonechat_send_text", "wa_send"),
     ("phonechat_schedule", "wa_send"),
     ("phonechat_react", "wa_react"),
@@ -57,6 +59,7 @@ const HAS_TOOL: &[(&str, &str)] = &[
     ("phonechat_rules_limits", "wa_rules"),
     ("social_call", "social_status"),
     ("telegram_call", "tg_status"),
+    ("research_tool", "research_call"),
 ];
 
 /// Reviewed commands, one per line. A command that is not listed here is refused, so a new one
@@ -357,6 +360,13 @@ mod tests {
     fn telegram_writes_cannot_skip_the_approval_through_invoke() {
         assert!(denied("telegram_call"));
         assert_eq!(tool_for("telegram_call"), Some("tg_status"));
+    }
+
+    #[test]
+    fn paid_research_cannot_skip_its_own_permission_through_invoke() {
+        assert!(denied("research_tool"));
+        assert_eq!(tool_for("research_tool"), Some("research_call"));
+        assert!(!denied("research_key_status"));
     }
 
     #[test]

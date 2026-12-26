@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
@@ -169,7 +170,11 @@ pub fn find_impersonate_curl() -> Option<PathBuf> {
 }
 
 pub fn curl_supports_http3(bin: &Path) -> bool {
-    let Ok(out) = std::process::Command::new(bin).arg("--version").output() else {
+    let Ok(out) = std::process::Command::new(bin)
+        .hide_window()
+        .arg("--version")
+        .output()
+    else {
         return false;
     };
     let text = String::from_utf8_lossy(&out.stdout);
@@ -189,6 +194,7 @@ pub async fn download_with_curl_impersonate(
     }
     let part = PathBuf::from(format!("{}.part", output.display()));
     let mut cmd = tokio::process::Command::new(bin);
+    cmd.hide_window();
     cmd.arg("--location")
         .arg("--fail")
         .arg("--silent")

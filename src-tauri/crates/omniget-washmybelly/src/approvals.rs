@@ -79,6 +79,28 @@ fn request(ctx: &Ctx, target: &str, client: &str) -> Result<Approval, String> {
     get(ctx, &id)
 }
 
+pub enum Submitted {
+    Waiting(Approval),
+    Done(Value),
+}
+
+pub fn submit_execute(ctx: &Ctx, plan_id: &str, client: &str) -> Result<Submitted, String> {
+    let ask = omniget_core::core::agent_rules::get().approve_cleanup;
+    settle(ctx, request_execute(ctx, plan_id, client)?, ask)
+}
+
+pub fn submit_restore(ctx: &Ctx, receipt_id: &str, client: &str) -> Result<Submitted, String> {
+    let ask = omniget_core::core::agent_rules::get().approve_cleanup;
+    settle(ctx, request_restore(ctx, receipt_id, client)?, ask)
+}
+
+fn settle(ctx: &Ctx, approval: Approval, ask: bool) -> Result<Submitted, String> {
+    if ask {
+        return Ok(Submitted::Waiting(approval));
+    }
+    answer(ctx, &approval.id, true).map(Submitted::Done)
+}
+
 pub fn pending(ctx: &Ctx) -> Result<Vec<Value>, String> {
     let db = ctx.open()?;
     db.execute(

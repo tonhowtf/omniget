@@ -26,6 +26,7 @@ pub fn toolsets() -> Vec<Arc<dyn AssistToolset>> {
         super::groups::toolset(),
         super::bots::toolset(),
         super::media_tools::toolset(),
+        super::computer::toolset(),
         crate::core::company::toolset::toolset(),
     ]
 }

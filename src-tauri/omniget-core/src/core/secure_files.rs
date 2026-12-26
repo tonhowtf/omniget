@@ -196,11 +196,12 @@ mod os {
 #[cfg(windows)]
 mod os {
     use super::*;
-    use std::ffi::{c_void, OsStr, OsString};
-    use std::os::windows::ffi::OsStrExt;
+    use crate::core::access_rule::AccessRule;
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
-    use std::path::Prefix;
+    use std::path::{PathBuf, Prefix};
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::{
         FileLinkInformation, NtCreateFile, NtSetInformationFile, FILE_CREATE, FILE_DIRECTORY_FILE,
@@ -208,22 +209,17 @@ mod os {
         FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT,
     };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, LocalFree, RtlNtStatusToDosError, HANDLE, UNICODE_STRING,
+        RtlNtStatusToDosError, ERROR_NO_MORE_FILES, HANDLE, UNICODE_STRING,
     };
-    use windows_sys::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-        SDDL_REVISION_1,
-    };
-    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
     use windows_sys::Win32::Storage::FileSystem::{
-        FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle,
-        GetFileInformationByHandleEx, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-        DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
-        FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FileBasicInfo, FileDispositionInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
+        GetFileInformationByHandle, GetFileInformationByHandleEx, SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO,
         FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
     const MAX_NEW_DIRS: usize = 8;
@@ -243,14 +239,6 @@ mod os {
         pub written: i64,
         pub changed: i64,
         pub links: u32,
-    }
-
-    struct Descriptor(*mut c_void);
-    impl Drop for Descriptor {
-        fn drop(&mut self) {
-            // SAFETY: the pointer came from ConvertStringSecurityDescriptorToSecurityDescriptorW, which allocates with LocalAlloc, and is freed once.
-            unsafe { LocalFree(self.0) };
-        }
     }
 
     fn last() -> std::io::Error {
@@ -329,7 +317,7 @@ mod os {
         access: u32,
         disposition: u32,
         options: u32,
-        security: Option<&Descriptor>,
+        security: Option<&AccessRule>,
     ) -> std::io::Result<File> {
         let bytes = u16::try_from(name.len() * 2).map_err(|_| denied())?;
         let object = UNICODE_STRING {
@@ -342,7 +330,8 @@ mod os {
             RootDirectory: dir.as_raw_handle() as HANDLE,
             ObjectName: &object,
             Attributes: OBJ_CASE_INSENSITIVE,
-            SecurityDescriptor: security.map_or(std::ptr::null(), |d| d.0.cast_const().cast()),
+            SecurityDescriptor: security
+                .map_or(std::ptr::null(), |rule| rule.as_ptr().cast_const().cast()),
             SecurityQualityOfService: std::ptr::null(),
         };
         let mut handle: HANDLE = std::ptr::null_mut();
@@ -380,7 +369,7 @@ mod os {
         access: u32,
         disposition: u32,
         options: u32,
-        security: Option<&Descriptor>,
+        security: Option<&AccessRule>,
     ) -> std::io::Result<File> {
         let file = entry(dir, name, access, disposition, options, security)?;
         if details(&file)?.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -412,68 +401,10 @@ mod os {
         )
     }
 
-    fn private(inherited: bool) -> std::io::Result<Descriptor> {
-        let mut token: HANDLE = std::ptr::null_mut();
-        // SAFETY: the pseudo handle of the current process is always valid and `token` is a valid out pointer.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-            return Err(last());
-        }
-        let mut user = [0u64; 16];
-        let mut used = 0u32;
-        // SAFETY: the buffer is 128 bytes aligned to 8, enough for TOKEN_USER plus the largest SID, and its size is passed along.
-        let read = unsafe {
-            GetTokenInformation(
-                token,
-                TokenUser,
-                user.as_mut_ptr().cast(),
-                std::mem::size_of_val(&user) as u32,
-                &mut used,
-            )
-        };
-        let failure = last();
-        // SAFETY: `token` was opened above and is closed once.
-        unsafe { CloseHandle(token) };
-        if read == 0 {
-            return Err(failure);
-        }
-        // SAFETY: GetTokenInformation succeeded, so the buffer starts with a TOKEN_USER whose SID pointer points inside the same buffer.
-        let sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-        let mut text: *mut u16 = std::ptr::null_mut();
-        // SAFETY: `sid` is valid while `user` lives and `text` is a valid out pointer.
-        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
-            return Err(last());
-        }
-        let mut rule: Vec<u16> = if inherited {
-            "D:P(A;OICI;FA;;;"
-        } else {
-            "D:P(A;;FA;;;"
-        }
-        .encode_utf16()
-        .collect();
-        let mut at = text;
-        // SAFETY: ConvertSidToStringSidW returned a NUL-terminated string; the walk stops at the terminator.
-        unsafe {
-            while *at != 0 {
-                rule.push(*at);
-                at = at.add(1);
-            }
-            LocalFree(text.cast());
-        }
-        rule.extend(")\0".encode_utf16());
-        let mut descriptor: *mut c_void = std::ptr::null_mut();
-        // SAFETY: `rule` is NUL-terminated and `descriptor` is a valid out pointer.
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                rule.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(last());
-        }
-        Ok(Descriptor(descriptor))
+    fn private(inherited: bool) -> std::io::Result<AccessRule> {
+        let inheritance = if inherited { "OICI" } else { "" };
+        let owner = crate::core::process::own_sid()?;
+        AccessRule::new(&format!("D:P(A;{inheritance};FA;;;{owner})"))
     }
 
     pub fn root(path: &Path) -> std::io::Result<File> {
@@ -564,6 +495,126 @@ mod os {
             return Err(denied());
         }
         Ok(file)
+    }
+
+    fn names(dir: &File, limit: usize) -> std::io::Result<Vec<OsString>> {
+        const HEADER: usize = std::mem::offset_of!(FILE_FULL_DIR_INFO, FileName);
+        let mut buffer = vec![0u64; 8192];
+        let size = buffer.len() * 8;
+        let mut class = FileFullDirectoryRestartInfo;
+        let mut found = Vec::new();
+        loop {
+            // SAFETY: the handle is open with list access and the buffer is writable for `size` bytes.
+            if unsafe {
+                GetFileInformationByHandleEx(
+                    dir.as_raw_handle() as HANDLE,
+                    class,
+                    buffer.as_mut_ptr().cast(),
+                    size as u32,
+                )
+            } == 0
+            {
+                let error = last();
+                if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) {
+                    return Ok(found);
+                }
+                return Err(error);
+            }
+            class = FileFullDirectoryInfo;
+            let mut offset = 0;
+            loop {
+                if offset + HEADER > size {
+                    return Err(denied());
+                }
+                // SAFETY: the header at `offset` was checked to be inside the initialised buffer; reads are unaligned.
+                let (next, bytes, start) = unsafe {
+                    let info = buffer
+                        .as_ptr()
+                        .cast::<u8>()
+                        .add(offset)
+                        .cast::<FILE_FULL_DIR_INFO>();
+                    (
+                        (&raw const (*info).NextEntryOffset).read_unaligned() as usize,
+                        (&raw const (*info).FileNameLength).read_unaligned() as usize,
+                        info.cast::<u8>().add(HEADER).cast::<u16>(),
+                    )
+                };
+                if offset + HEADER + bytes > size {
+                    return Err(denied());
+                }
+                let wide: Vec<u16> = (0..bytes / 2)
+                    // SAFETY: the whole name was checked to be inside the initialised buffer.
+                    .map(|i| unsafe { start.add(i).read_unaligned() })
+                    .collect();
+                let name = OsString::from_wide(&wide);
+                if name != "." && name != ".." {
+                    if found.len() == limit {
+                        return Err(denied());
+                    }
+                    found.push(name);
+                }
+                if next == 0 {
+                    break;
+                }
+                offset += next;
+            }
+        }
+    }
+
+    fn list(
+        dir: &File,
+        prefix: &Path,
+        limit: usize,
+        out: &mut Vec<(PathBuf, bool)>,
+    ) -> std::io::Result<()> {
+        if prefix.components().count() > 64 {
+            return Err(denied());
+        }
+        let before = stamp(dir)?;
+        for n in names(dir, limit.saturating_sub(out.len()))? {
+            let child = open(
+                dir,
+                &name(&n)?,
+                DIRECTORY_ACCESS,
+                FILE_OPEN,
+                FILE_OPEN_FOR_BACKUP_INTENT,
+                None,
+            )?;
+            let info = details(&child)?;
+            let relative = prefix.join(&n);
+            if out.len() == limit {
+                return Err(denied());
+            }
+            if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                out.push((relative.clone(), true));
+                list(&child, &relative, limit, out)?;
+            } else if info.nNumberOfLinks == 1 {
+                out.push((relative, false));
+            } else {
+                return Err(denied());
+            }
+        }
+        let after = stamp(dir)?;
+        if (before.written, before.changed) != (after.written, after.changed) {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
+    pub fn entries(
+        root: &File,
+        relative: &Path,
+        limit: usize,
+    ) -> std::io::Result<Vec<(PathBuf, bool)>> {
+        let mut out = Vec::new();
+        if relative == Path::new(".") {
+            list(root, Path::new(""), limit, &mut out)?;
+        } else {
+            let (parent, leaf) = walk(root, relative, false)?;
+            list(&directory(&parent, &leaf)?, relative, limit, &mut out)?;
+        }
+        out.sort();
+        Ok(out)
     }
 
     pub fn private_directory(dir: &File, n: &OsStr) -> std::io::Result<()> {
@@ -1224,7 +1275,11 @@ impl Root {
         {
             manifest_files::entries(&self.directory, relative, max_entries)
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            os::entries(&self.directory, relative, max_entries)
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (relative, max_entries);
             Err(denied())
@@ -2104,6 +2159,37 @@ mod windows_tests {
         drop(snap);
         std::fs::remove_dir_all(p).unwrap();
         std::fs::remove_dir_all(staging_path).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_listed_whole_and_a_junction_inside_it_is_refused() {
+        let p = fixture();
+        let root = Root::open(&p, None).unwrap();
+        std::fs::create_dir_all(p.join("site").join("empty")).unwrap();
+        for i in 0..1500 {
+            std::fs::write(
+                p.join("site").join(format!("a long page name {i:04}.md")),
+                b"x",
+            )
+            .unwrap();
+        }
+        let site = Path::new("site");
+        let listed = root.entries(site, 2000).unwrap();
+        assert_eq!(listed.len(), 1501);
+        assert!(listed.contains(&(site.join("empty"), true)));
+        assert!(listed.contains(&(site.join("a long page name 1499.md"), false)));
+        assert_eq!(root.entries(site, 2000).unwrap(), listed);
+        assert_eq!(root.entries(Path::new("."), 2000).unwrap().len(), 1502);
+        assert!(root.entries(site, 1500).is_err());
+        let outside = fixture();
+        std::fs::write(outside.join("secret"), b"outside").unwrap();
+        junction(&p.join("site").join("planted"), &outside);
+        assert!(root.entries(site, 2000).is_err());
+        assert!(root.entries(Path::new(r"site\planted"), 2000).is_err());
+        std::fs::remove_dir(p.join("site").join("planted")).unwrap();
+        for d in [p, outside] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

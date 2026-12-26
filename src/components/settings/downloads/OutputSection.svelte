@@ -82,30 +82,10 @@
     void saveSettings({ download: { speed_limit: value } });
   }
 
-  let githubMirrorsText = $state("");
-  let hfMirrorText = $state("");
   let newPresetName = $state("");
   let newPresetHost = $state("");
   let newPresetHeaders = $state("");
   let newPresetUa = $state("");
-
-  $effect(() => {
-    githubMirrorsText = (settings?.download.github_mirrors ?? []).join("\n");
-    hfMirrorText = settings?.download.huggingface_mirror ?? "";
-  });
-
-  function saveMirrors() {
-    const mirrors = githubMirrorsText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    void saveSettings({
-      download: {
-        github_mirrors: mirrors,
-        huggingface_mirror: hfMirrorText.trim(),
-      },
-    });
-  }
 
   function addHeaderPreset() {
     const name = newPresetName.trim();
@@ -265,16 +245,6 @@
       <div data-setting-key="omnibox.adv.templates_title">
         <ManagerLink href={"/?panel=download-advanced"} titleKey={"omnibox.adv.templates_title"} hintKey={"omnibox.adv.templates_empty"} />
       </div>
-      <SettingRow id="dl-github-mirrors" label={$t("settings.download.github_mirrors")} help={$t("settings.download.github_mirrors_desc")} settingKey="settings.download.github_mirrors">
-        {#snippet control(c)}
-          <textarea id={c.id} class="input-text" rows="2" dir="ltr" spellcheck="false" bind:value={githubMirrorsText} onblur={saveMirrors} placeholder="https://mirror.example.com/"></textarea>
-        {/snippet}
-      </SettingRow>
-      <SettingRow id="dl-hf-mirror" label={$t("settings.download.huggingface_mirror")} help={$t("settings.download.huggingface_mirror_desc")} settingKey="settings.download.huggingface_mirror">
-        {#snippet control(c)}
-          <input id={c.id} type="text" class="input-text" dir="ltr" spellcheck="false" bind:value={hfMirrorText} onblur={saveMirrors} placeholder="https://hf-mirror.com" />
-        {/snippet}
-      </SettingRow>
       <div class="presets-box">
         <span class="presets-title">{$t("settings.download.header_presets")}</span>
         {#if (d.header_presets ?? []).length > 0}

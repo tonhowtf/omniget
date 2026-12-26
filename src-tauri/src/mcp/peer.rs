@@ -1,10 +1,11 @@
 use omniget_core::core::desktop;
-use omniget_core::core::peer::{self, ExecRequest, PeerStore};
+use omniget_core::core::peer::{self, ExecRequest, PeerError, PeerStore};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::local_bridge::peer_host;
 use crate::local_bridge_remote::{self as lbr, Scope};
+use crate::mcp::computers::{self, NEXT_CONNECT, NEXT_LIST};
 use crate::mcp::policy::Principal;
 use crate::mcp::ToolDef;
 
@@ -16,6 +17,8 @@ pub const ALL_MANAGE_OPS: &[&str] = &[
     "list",
     "ping",
     "benchmark",
+    "connect",
+    "wake",
     "pair",
     "remove",
     "host_start",
@@ -89,12 +92,12 @@ pub fn defs(can_peer_write: bool, can_desktop_control: bool) -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "peer_manage",
-            description: "Discover, pair, ping, benchmark, and manage LAN OmniGet peers over pinned Ed25519 TLS, or toggle this machine's LAN host and kill switch. Use op=discover or op=list first, then op=pair with the 6-digit code from the other notebook.",
+            description: "Find, connect to and manage the other computers on this network that run OmniGet, over pinned Ed25519 TLS. op=list shows the known ones (connected and access=always mean the tools work there now), op=discover the ones nearby, op=connect opens the remote control window here and asks the person at that computer, op=wake turns on a sleeping one. op=pair joins an older OmniGet or a headless one with its 6-digit code. The kill switch stops all remote control of this computer.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "op": e(manage_ops, "Operation"),
-                    "peer": s("Peer name or id (for ping, benchmark, remove)"),
+                    "peer": s("Computer name or id (for ping, benchmark, connect, wake, remove); op=connect also takes a LAN IP"),
                     "url": s("Private LAN IP:port, .local, or .ts.net URL (for pair)"),
                     "code": s("6-digit pairing code shown on the target OmniGet (for pair)"),
                     "name": s("Friendly peer label (for pair, host_code)"),
@@ -188,9 +191,12 @@ pub fn output_schema(name: &str) -> Option<Value> {
                 "killSwitch": ty("boolean"),
                 "peers": {"type": "array", "items": ty("object")},
                 "discovered": {"type": "array", "items": ty("object")},
-                "peer": ty("object"),
+                "peer": {"type": ["object", "string"]},
                 "pairCode": ty("object"),
                 "removed": ty("boolean"),
+                "opened": ty("boolean"),
+                "sent": ty("boolean"),
+                "next": ty("string"),
                 "rttMs": ty("integer"),
                 "pingMinMs": ty("number"),
                 "pingP50Ms": ty("number"),
@@ -261,6 +267,33 @@ fn is_local_target(peer_arg: Option<&str>) -> bool {
     matches!(peer_arg.map(str::trim), None | Some("" | "local" | "self"))
 }
 
+fn explained(e: PeerError) -> String {
+    let next = match e.code() {
+        "PEER_NOT_FOUND" => NEXT_LIST,
+        "PEER_NOT_ALLOWED" => NEXT_CONNECT,
+        _ => return e.wire(),
+    };
+    format!("{}; {next}", e.wire())
+}
+
+fn paired(store: &PeerStore) -> Vec<Value> {
+    store
+        .list()
+        .iter()
+        .map(|peer| {
+            let mut told = json!(peer);
+            told["via"] = json!("paired");
+            told
+        })
+        .collect()
+}
+
+fn everyone(app: &AppHandle, store: &PeerStore) -> Vec<Value> {
+    let mut all = computers::known(app);
+    all.extend(paired(store));
+    all
+}
+
 fn has_scope(p: &Principal, scope: &str) -> bool {
     p.scopes.iter().any(|s| s == scope)
 }
@@ -295,12 +328,12 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                     "ok": true,
                     "host": status,
                     "killSwitch": peer_host::kill_switch(),
-                    "peers": store.list(),
+                    "peers": everyone(app, store),
                     "desktopPermissions": perms,
                 }))
             }
             "list" => {
-                let peers = store.list();
+                let peers = everyone(app, store);
                 Ok(json!({
                     "ok": true,
                     "total": peers.len(),
@@ -310,9 +343,17 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
             "discover" => {
                 let timeout = a["timeoutMs"].as_u64().unwrap_or(1200);
                 let own_pin = lbr::tls_info()["pin"].as_str().map(str::to_string);
-                let discovered = peer::discovery::discover_lan(timeout, own_pin.as_deref())
-                    .await
-                    .map_err(|e| e.wire())?;
+                let time = std::time::Duration::from_millis(timeout.clamp(1500, 5000));
+                let (mut discovered, older) = tokio::join!(
+                    computers::nearby(app, time),
+                    peer::discovery::discover_lan(timeout, own_pin.as_deref())
+                );
+                let older = older.map_err(|e| e.wire())?;
+                discovered.extend(older.iter().map(|peer| {
+                    let mut told = json!(peer);
+                    told["via"] = json!("pairing");
+                    told
+                }));
                 Ok(json!({
                     "ok": true,
                     "total": discovered.len(),
@@ -325,7 +366,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                     .ok_or("PEER_INVALID_INPUT: peer is required for op=ping")?;
                 peer::client::ping_peer(store, target)
                     .await
-                    .map_err(|e| e.wire())
+                    .map_err(explained)
             }
             "benchmark" => {
                 let target = a["peer"]
@@ -334,14 +375,27 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                 let iters = a["iterations"].as_u64().unwrap_or(10) as usize;
                 peer::client::benchmark_peer(store, target, iters)
                     .await
-                    .map_err(|e| e.wire())
+                    .map_err(explained)
             }
-            "pair" | "remove" | "host_start" | "host_stop" | "host_code" | "kill_switch"
+            "connect" | "wake" | "pair" | "remove" | "host_start" | "host_stop" | "host_code"
+            | "kill_switch"
                 if !can_peer_write =>
             {
                 Err(format!(
                     "TOOL_NOT_AUTHORIZED: peer_manage op={op} requires the peer_write scope"
                 ))
+            }
+            "connect" | "wake" => {
+                let target = a["peer"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .ok_or("PEER_INVALID_INPUT: peer is required")?;
+                if op == "wake" {
+                    computers::wake(app, target).await
+                } else {
+                    computers::connect(app, target).await
+                }
             }
             "pair" => {
                 let url = a["url"]
@@ -365,7 +419,8 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                 let target = a["peer"]
                     .as_str()
                     .ok_or("PEER_INVALID_INPUT: peer is required for op=remove")?;
-                let removed = store.remove(target).map_err(|e| e.wire())?;
+                let removed =
+                    store.remove(target).map_err(|e| e.wire())? || computers::forget(app, target)?;
                 Ok(json!({ "ok": true, "removed": removed }))
             }
             "host_start" => {
@@ -496,7 +551,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                 let peer_key = target.unwrap_or_default();
                 peer::client::exec_peer(store, peer_key, &req)
                     .await
-                    .map_err(|e| e.wire())
+                    .map_err(explained)
             }
         }
         "peer_desktop" => {
@@ -519,7 +574,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: &Value) -> Resu
                 }
                 peer::client::desktop_peer(store, target.unwrap_or_default(), &payload)
                     .await
-                    .map_err(|e| e.wire())
+                    .map_err(explained)
             }
         }
         other => Err(format!("PEER_INVALID_INPUT: unknown tool {other:?}")),

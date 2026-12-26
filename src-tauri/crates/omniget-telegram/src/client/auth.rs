@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use dashmap::DashMap;
 use grammers_client::grammers_tl_types as tl;
 use grammers_client::types::{LoginToken, PasswordToken};
-use grammers_client::{Client, SignInError};
+use grammers_client::{Client, ClientConfiguration, SignInError};
 use grammers_mtsender::{ConnectionParams, InvocationError, SenderPool};
 use grammers_session::storages::SqliteSession;
 use grammers_session::updates::UpdatesLike;
@@ -209,16 +209,29 @@ async fn create_client_with_updates(
     let params = connection_params().await?;
     let session = open_session()?;
     let pool = SenderPool::with_configuration(session, API_ID, params);
-    let client = Client::new(&pool);
+    let client = Client::with_configuration(
+        &pool,
+        ClientConfiguration {
+            flood_sleep_threshold: super::flood::SILENT_SECS,
+        },
+    );
     let updates_rx = pool.updates;
     tokio::spawn(Box::pin(pool.runner.run()));
     Ok((client, updates_rx))
 }
 
 pub async fn delete_session() -> anyhow::Result<()> {
-    let path = session_file_path()?;
-    if path.exists() {
-        std::fs::remove_file(&path)?;
+    Ok(remove_session_files(&session_file_path()?)?)
+}
+
+fn remove_session_files(path: &std::path::Path) -> std::io::Result<()> {
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        match std::fs::remove_file(PathBuf::from(file)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -399,10 +412,12 @@ async fn handle_migrate(
 
 pub async fn qr_login_start(handle: &TelegramSessionHandle) -> anyhow::Result<QrLoginResult> {
     ensure_route().await;
-    let start = qr_login_start_inner(handle);
-    tokio::time::timeout(QR_NETWORK_TIMEOUT, start)
-        .await
-        .map_err(|_| qr_timeout_error())?
+    super::flood::patiently(|| async {
+        tokio::time::timeout(QR_NETWORK_TIMEOUT, qr_login_start_inner(handle))
+            .await
+            .map_err(|_| qr_timeout_error())?
+    })
+    .await
 }
 
 async fn qr_login_start_inner(handle: &TelegramSessionHandle) -> anyhow::Result<QrLoginResult> {
@@ -501,7 +516,7 @@ async fn qr_login_poll_finalize(
     match export_login_token(client).await {
         Ok(tl::enums::auth::LoginToken::Success(success)) => {
             let phone = extract_phone_from_auth(&success.authorization);
-            tracing::info!("[tg-qr] login success, phone={}", phone);
+            tracing::info!("[tg-qr] login success");
             let mut guard = handle.lock().await;
             guard.phone = phone.clone();
             Ok(QrPollStatus::Success { phone })
@@ -518,7 +533,7 @@ async fn qr_login_poll_finalize(
                     Ok(QrPollStatus::Waiting)
                 }
                 MigrateResult::Success { phone } => {
-                    tracing::info!("[tg-qr] migration + login success, phone={}", phone);
+                    tracing::info!("[tg-qr] migration + login success");
                     Ok(QrPollStatus::Success { phone })
                 }
                 MigrateResult::PasswordRequired { hint } => {
@@ -538,7 +553,7 @@ async fn qr_login_poll_finalize(
                     .into();
                 let hint = password.hint.clone().unwrap_or_default();
                 let pw_token = PasswordToken::new(password);
-                tracing::info!("[tg-qr] got password token, hint={:?}", hint);
+                tracing::info!("[tg-qr] got password token");
                 let mut guard = handle.lock().await;
                 guard.password_token = Some(pw_token);
                 Ok(QrPollStatus::PasswordRequired { hint })
@@ -573,8 +588,7 @@ pub async fn send_code(handle: &TelegramSessionHandle, phone: &str) -> anyhow::R
     guard.phone = phone.to_string();
     drop(guard);
 
-    let token = client
-        .request_login_code(phone, API_HASH)
+    let token = super::flood::patiently(|| client.request_login_code(phone, API_HASH))
         .await
         .map_err(|e| describe_invocation_error("Failed to send code", &e))?;
 
@@ -678,4 +692,44 @@ pub enum VerifyError {
     PasswordRequired { hint: String },
     NoSession,
     Other(String),
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_log_line_of_the_login_carries_what_the_person_typed() {
+        let source = include_str!("auth.rs").replace("\r\n", "\n");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        let lines: Vec<&str> = code
+            .split("tracing::")
+            .skip(1)
+            .map(|rest| rest.split(");").next().unwrap())
+            .collect();
+        assert!(lines.len() > 10);
+        for line in lines {
+            let mut quoted = false;
+            let arguments: String = line
+                .chars()
+                .filter(|c| {
+                    quoted ^= *c == '"';
+                    !quoted
+                })
+                .collect();
+            for secret in ["phone", "code", "password", "hint", "token", "qr_"] {
+                assert!(!arguments.contains(secret), "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn leaving_removes_every_file_of_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("telegram.session");
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::write(format!("{}{suffix}", path.display()), b"x").unwrap();
+        }
+        super::remove_session_files(&path).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        super::remove_session_files(&path).unwrap();
+    }
 }

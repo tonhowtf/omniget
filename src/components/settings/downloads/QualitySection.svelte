@@ -99,6 +99,9 @@
       <SettingRow id="dl-write-nfo-sidecar" label={$t("settings.download.write_nfo_sidecar")} help={$t("settings.download.write_nfo_sidecar_desc")} settingKey="settings.download.write_nfo_sidecar" status="download.write_nfo_sidecar">
         {#snippet control(c)}<Toggle id={c.id} describedBy={c.describedBy} on={d.write_nfo_sidecar} onclick={() => toggleBool("download", "write_nfo_sidecar", d.write_nfo_sidecar)} />{/snippet}
       </SettingRow>
+      <SettingRow id="dl-write-info-json" label={$t("settings.download.write_info_json")} help={$t("settings.download.write_info_json_desc")} settingKey="settings.download.write_info_json" status="download.write_info_json">
+        {#snippet control(c)}<Toggle id={c.id} describedBy={c.describedBy} on={d.write_info_json} onclick={() => toggleBool("download", "write_info_json", d.write_info_json)} />{/snippet}
+      </SettingRow>
     </MoreOptions>
   </SettingGroup>
 {/if}

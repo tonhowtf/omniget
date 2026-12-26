@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
   import { open as openExternal } from "@tauri-apps/plugin-shell";
-  import { readText } from "@tauri-apps/plugin-clipboard-manager";
+  import { clipboardText } from "$lib/clipboard-text";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
@@ -63,6 +63,8 @@
   import { translateBackendError } from "$lib/error-translate";
   import { platformDisplayName } from "$lib/platform-display-names";
   import { browserMayHelp, classifyError, type ErrorKind } from "$lib/home/friendly-error";
+  import { guideSite } from "$lib/home/login-guide";
+  import LoginGuide from "#components/download/LoginGuide.svelte";
   import { pluralKey, splitLink } from "$lib/home/plural";
   import { applyRuleToDownloadOptions, selectDownloadQuality, shouldMergeAudio, type RuleThen } from "$lib/download-rule-options";
   import { focusWhenReady, parseHomeTarget } from "$lib/settings-navigation";
@@ -101,12 +103,13 @@
   let clipEnd = $state("");
   let scheduleAt = $state("");
   let scheduleStop = $state("");
-  let playlistEntries = $state<{ index: number; title: string; url: string }[]>([]);
+  let playlistEntries = $state<{ index: number; title: string; url: string; archived?: boolean }[]>([]);
   let selectedPlaylistItems = $state<Set<number>>(new Set());
   let playlistLoading = $state(false);
   let listChoice = $state<"video" | "list">("video");
   let thumbnailsOnly = $state(false);
   let videoOrList = $derived(videoOrListLink(url.trim()));
+  let torrentError = $state("");
   let torrentEntries = $state<{ index: number; path: string; size_bytes: number }[]>([]);
   let selectedTorrentFiles = $state<Set<number>>(new Set());
   let torrentLoading = $state(false);
@@ -177,6 +180,7 @@
   let courseHelperId = $state<string | null>(null);
   let courseSession = $state<SessionStatus | null>(null);
   let courseLoading = $state(false);
+  let courseByHand = $state(false);
 
   function readFirstRun(): boolean {
     try { return localStorage.getItem(FIRST_RUN_KEY) !== "1"; } catch { return false; }
@@ -283,11 +287,7 @@
     } else {
       // Single-shot clipboard probe on arrival so first-time users can paste in 1 click without polling.
       void (async () => {
-        let clip = "";
-        try { clip = (await readText()) ?? ""; }
-        catch {
-          try { clip = await navigator.clipboard.readText(); } catch {}
-        }
+        const clip = await clipboardText();
         if (disposed || url.trim()) return;
         const trimmed = clip.trim();
         const found = linksFromPaste(trimmed);
@@ -441,6 +441,7 @@
     playlistLoading = false;
     listChoice = "video";
     torrentEntries = [];
+    torrentError = "";
     selectedTorrentFiles = new Set();
     torrentLoading = false;
     patternPreview = null;
@@ -456,6 +457,7 @@
     courseHelperId = null;
     courseSession = null;
     courseLoading = false;
+    courseByHand = false;
     const currentSettings = getSettings();
     const saved = currentSettings?.last_download_options;
     const savedMode = saved?.mode;
@@ -552,6 +554,7 @@
         if (!isCurrentCourse()) return;
         courseHelperId = lookup && !lookup.installed && lookup.catalog?.compatible ? lookup.catalog.id : null;
         courseSession = session;
+        courseByHand = !!lookup && !lookup.installed && !lookup.catalog?.compatible;
         courseLoading = false;
         return;
       }
@@ -601,13 +604,13 @@
     selectedPlaylistItems = new Set();
     playlistLoading = true;
     try {
-      const entries = await invoke<{ index: number; title: string; url: string }[]>(
+      const entries = await invoke<{ index: number; title: string; url: string; archived?: boolean }[]>(
         "playlist_entries",
         { url: targetUrl }
       );
       if (!isCurrent()) return;
       playlistEntries = entries;
-      selectedPlaylistItems = new Set(entries.map((e) => e.index));
+      selectedPlaylistItems = new Set(entries.filter((e) => !e.archived).map((e) => e.index));
     } catch {
       if (!isCurrent()) return;
       playlistEntries = [];
@@ -659,6 +662,7 @@
     torrentEntries = [];
     selectedTorrentFiles = new Set();
     torrentLoading = true;
+    torrentError = "";
     try {
       const entries = await invoke<{ index: number; path: string; size_bytes: number }[]>(
         "torrent_contents",
@@ -667,9 +671,10 @@
       if (!isCurrent()) return;
       torrentEntries = entries;
       selectedTorrentFiles = new Set(entries.map((e) => e.index));
-    } catch {
+    } catch (e) {
       if (!isCurrent()) return;
       torrentEntries = [];
+      torrentError = translateBackendError(typeof e === "string" ? e : String((e as { message?: string })?.message ?? e), $t, $t);
     } finally {
       if (isCurrent()) torrentLoading = false;
     }
@@ -1518,7 +1523,8 @@
 
   function errorAction(kind: ErrorKind) {
     if (kind === "login" || kind === "age") goto("/settings?tab=cookies");
-    else if (kind === "ffmpeg") goto("/settings");
+    else if (kind === "ffmpeg") goto("/settings?tab=advanced&section=dependencies");
+    else if (kind === "folder") goto("/settings?tab=downloads");
     else if (kind === "worker_files") goto("/settings?tab=advanced&section=dependencies");
     else if (kind === "unsupported") openSupportedSites();
     else if (kind === "removed" || kind === "worker_platform" || kind === "worker_missing") { handleDismiss(); urlInput?.focus(); }
@@ -1759,10 +1765,15 @@
         </div>
       {:else if omniState.kind === "error"}
         {@const kind = errorKind}
-        {@const action = $t(`omnibox.err.${kind}.action`) as string}
+        {@const site = kind === "login" || kind === "age" ? guideSite(url.trim()) : null}
+        {@const action = site ? "" : ($t(`omnibox.err.${kind}.action`) as string)}
         <div class="error-card" role="alert">
           <p class="state-title">{$t(`omnibox.err.${kind}.title`)}</p>
-          <p class="state-body">{$t(`omnibox.err.${kind}.body`)}</p>
+          {#if site}
+            <LoginGuide {site} onBrowser={openInGlobalDownloader} />
+          {:else}
+            <p class="state-body">{$t(`omnibox.err.${kind}.body`)}</p>
+          {/if}
           <div class="error-actions">
             {#if action}
               <button type="button" class="download-primary-btn download-primary-btn--auto" onclick={() => errorAction(kind)}>{action}</button>
@@ -1772,7 +1783,7 @@
               {/if}
             {:else}
               <button bind:this={retryButton} type="button" class="download-primary-btn download-primary-btn--auto" onclick={handleRetry}>{$t("omnibox.retry")}</button>
-              {#if browserMayHelp(kind)}
+              {#if browserMayHelp(kind) && !site}
                 <button type="button" class="secondary-btn" onclick={openInGlobalDownloader}>{$t("omnibox.try_builtin_browser")}</button>
               {/if}
             {/if}
@@ -1805,6 +1816,8 @@
                     {$t("common.loading")}
                   {:else if courseHelperId}
                     {$t("home.course_status_install", { name: detectedCourseName })}
+                  {:else if courseByHand}
+                    {$t("home.course_status_by_hand", { name: detectedCourseName })}
                   {:else if courseSession?.signed_in}
                     {$t("home.course_status_signed_in", { name: detectedCourseName })}
                   {:else}
@@ -1822,7 +1835,7 @@
                 onclick={submitDownloads}
               >
                 {#if submitting}<span class="feedback-spinner" aria-hidden="true"></span>{/if}
-                {submitting ? $t("home.course_opening") : $t("home.course_open_cta")}
+                {submitting ? $t("home.course_opening") : courseByHand ? $t("home.course_open_by_hand") : $t("home.course_open_cta")}
               </button>
               {#if detectedCourseLibraryUrl}
                 <a
@@ -1867,6 +1880,7 @@
                       <input type="checkbox" checked={selectedPlaylistItems.has(entry.index)} onchange={() => togglePlaylistItem(entry.index)} />
                       <span class="playlist-idx" dir="ltr">{entry.index}.</span>
                       <span class="playlist-title" dir="auto">{entry.title}</span>
+                      {#if entry.archived}<span class="playlist-archived">{$t('omnibox.playlist_archived')}</span>{/if}
                     </label>
                   </li>
                 {/each}
@@ -1885,6 +1899,11 @@
                 onChange={(next) => { selectedTorrentFiles = next; }}
               />
             {/if}
+          </div>
+        {/if}
+        {#if torrentError && !torrentLoading && torrentEntries.length === 0}
+          <div class="playlist-picker">
+            <div class="playlist-status" role="alert">{$t("omnibox.torrent_list_failed", { error: torrentError })}</div>
           </div>
         {/if}
         {#if isZipUrl(url)}
@@ -2187,6 +2206,12 @@
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
     font-size: var(--text-sm);
+  }
+
+  .playlist-archived {
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
 
   .playlist-title {

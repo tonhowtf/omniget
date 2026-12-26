@@ -334,6 +334,7 @@ fn queue_item(
         torrent_id: None,
         kind: Some(item_kind),
         thumbnail_url_override: None,
+        fixed_title: None,
         retry_count: 0,
         max_retries: 0,
         resume_state: None,

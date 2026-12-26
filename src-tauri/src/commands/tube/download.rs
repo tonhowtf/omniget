@@ -176,6 +176,7 @@ pub async fn enqueue(app: &AppHandle, plan: Plan) -> Result<u64, String> {
         None,
         None,
         Some(plan.extra_args),
+        None,
     )
     .await?;
     Ok(started.id)

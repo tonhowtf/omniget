@@ -32,6 +32,7 @@ pub fn get() -> Option<Arc<Engine>> {
 }
 
 pub fn boot(app: &AppHandle) {
+    let _ = crate::mcp::access::get();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -517,7 +518,9 @@ impl Engine {
             }
         });
         let guard = crate::jobs::JobGuard {
-            deadline_ms: Some(co::now_ms().max(0) as u64 + RUN_DEADLINE_MS),
+            deadline_ms: omniget_core::core::agent_rules::get()
+                .mission_time_limit
+                .then(|| co::now_ms().max(0) as u64 + RUN_DEADLINE_MS),
             check: Some(check),
             deadline_reason: "the heartbeat run reached its 45-minute ceiling".into(),
         };

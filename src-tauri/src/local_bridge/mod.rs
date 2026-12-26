@@ -570,6 +570,25 @@ fn sanitize_pair_field(raw: Option<&str>) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
+const FIRST_EXTENSION_THAT_PAIRS: [u64; 3] = [0, 4, 2];
+
+fn extension_is_too_old(version: Option<&str>) -> bool {
+    let parts: Option<Vec<u64>> =
+        version.and_then(|v| v.split('.').map(|part| part.parse().ok()).collect());
+    parts.is_some_and(|parts| parts.as_slice() < FIRST_EXTENSION_THAT_PAIRS.as_slice())
+}
+
+fn show_old_extension_notice(app: &tauri::AppHandle, version: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    app.dialog()
+        .message(format!(
+            "The OmniGet extension in your browser is version {version}, which can't connect to this version of OmniGet.\n\n1. In OmniGet, open Settings > Integrations > Extension and update it.\n2. On your browser's extensions page, click Reload on OmniGet.\n3. Connect again from the extension."
+        ))
+        .title("Update the browser extension")
+        .kind(MessageDialogKind::Info)
+        .show(|_| {});
+}
+
 async fn pair_request(
     State(state): State<BridgeState>,
     headers: HeaderMap,
@@ -618,6 +637,16 @@ async fn pair_request(
     let parsed = body.map(|Json(v)| v).unwrap_or_default();
     let browser = sanitize_pair_field(parsed.browser.as_deref());
     let extension_version = sanitize_pair_field(parsed.extension_version.as_deref());
+    let old = extension_version.as_deref();
+    if let Some(version) = old.filter(|v| extension_is_too_old(Some(v))) {
+        crate::tray::show_window(&state.app);
+        show_old_extension_notice(&state.app, version);
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "code": "EXTENSION_OUTDATED" })),
+        )
+            .into_response();
+    }
     let user_agent = headers
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
@@ -2010,6 +2039,21 @@ mod tests {
     }
 
     const FIREFOX: &str = "moz-extension://3f1c2a9e-5b7d-4c11-9a0e-6f2d8b7c4e10";
+
+    #[test]
+    fn an_extension_that_cannot_pair_is_recognized() {
+        for old in ["0.4.1", "0.4", "0.3.9"] {
+            assert!(extension_is_too_old(Some(old)), "{old}");
+        }
+        for fine in [Some("0.4.2"), Some("0.4.10"), Some("1.0"), Some("x"), None] {
+            assert!(!extension_is_too_old(fine), "{fine:?}");
+        }
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../browser-extension/chrome/manifest.json"
+        ))
+        .unwrap();
+        assert!(!extension_is_too_old(manifest["version"].as_str()));
+    }
 
     #[test]
     fn pairing_needs_an_extension_origin() {

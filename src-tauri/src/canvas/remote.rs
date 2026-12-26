@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Path, Request};
@@ -887,6 +888,7 @@ pub fn files_for(node_id: &str, query: &str, limit: usize) -> Result<Value, Stri
     let q = query.to_lowercase();
     let mut hits: Vec<String> = Vec::new();
     let git = std::process::Command::new("git")
+        .hide_window()
         .arg("-C")
         .arg(&root)
         .args(["ls-files", "--cached", "--others", "--exclude-standard"])
@@ -1102,6 +1104,7 @@ async fn api_info(headers: HeaderMap) -> Response {
 
 fn whoami_host() -> String {
     std::process::Command::new("hostname")
+        .hide_window()
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -1350,6 +1353,7 @@ async fn env_cli(ctx: &NodeCtx, args: Value) -> Result<Value, String> {
     let app = super::companion::app_handle().ok_or("CANVAS_NOT_RUNNING: app not ready")?;
     let port = crate::local_bridge::ensure_running_for_canvas(app)?;
     let mut cmd = tokio::process::Command::new(host_cli());
+    cmd.hide_window();
     cmd.args(&argv)
         .env("OMNIGET_CANVAS", "1")
         .env("OMNIGET_CANVAS_NODE", &ctx.node_id)

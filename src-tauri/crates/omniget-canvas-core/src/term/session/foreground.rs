@@ -98,28 +98,9 @@ pub fn resolve(
     let Some(table) = windows_process_table() else {
         return idle;
     };
-    let mut cur = root;
-    let mut name = String::new();
-    loop {
-        let next = table
-            .iter()
-            .filter(|(_, ppid, n)| {
-                *ppid == cur
-                    && !n.eq_ignore_ascii_case("conhost.exe")
-                    && !n.eq_ignore_ascii_case("OpenConsole.exe")
-            })
-            .max_by_key(|(pid, _, _)| *pid);
-        match next {
-            Some((pid, _, n)) => {
-                cur = *pid;
-                name = base_name(n);
-            }
-            None => break,
-        }
-    }
-    if cur == root {
+    let Some((cur, name)) = last_child(&table, root) else {
         return idle;
-    }
+    };
     cache.pid = Some(cur);
     cache.name = name.clone();
     Foreground {
@@ -129,31 +110,68 @@ pub fn resolve(
     }
 }
 
+#[cfg(any(windows, test))]
+fn last_child(table: &[(u32, u32, String)], root: u32) -> Option<(u32, String)> {
+    let mut found: Option<&(u32, u32, String)> = None;
+    // WHY: Windows reuses process ids, so old parent ids can point back to a child.
+    for _ in 0..table.len() {
+        let parent = found.map_or(root, |(pid, ..)| *pid);
+        let next = table
+            .iter()
+            .filter(|(pid, ppid, n)| {
+                *ppid == parent
+                    && *pid != root
+                    && !n.eq_ignore_ascii_case("conhost.exe")
+                    && !n.eq_ignore_ascii_case("OpenConsole.exe")
+            })
+            .max_by_key(|(pid, ..)| *pid);
+        match next {
+            Some(next) => found = Some(next),
+            None => break,
+        }
+    }
+    found.map(|(pid, _, name)| (*pid, base_name(name)))
+}
+
 #[cfg(windows)]
 fn windows_process_table() -> Option<Vec<(u32, u32, String)>> {
-    let out = omniget_core::core::process::std_command("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)\" }",
-        ])
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let rows = text
-        .lines()
-        .filter_map(|l| {
-            let mut it = l.trim().splitn(3, '\t');
-            let pid = it.next()?.parse().ok()?;
-            let ppid = it.next()?.parse().ok()?;
-            let name = it.next()?.to_string();
-            Some((pid, ppid, name))
-        })
-        .collect::<Vec<_>>();
+    let rows: Vec<_> = omniget_core::core::process::process_rows(None, false)
+        .into_iter()
+        .filter_map(|row| Some((row.pid, row.parent?, row.name)))
+        .collect();
     (!rows.is_empty()).then_some(rows)
 }
 
 pub fn label_for(program: &str) -> String {
     base_name(program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_child;
+
+    #[test]
+    fn reused_process_ids_do_not_send_the_search_in_circles() {
+        let row = |pid, parent, name: &str| (pid, parent, name.to_string());
+        let table = [
+            row(10, 1, "pwsh.exe"),
+            row(20, 10, "conhost.exe"),
+            row(30, 10, "node.exe"),
+            row(40, 30, "esbuild.exe"),
+        ];
+        assert_eq!(last_child(&table, 10), Some((40, "esbuild".into())));
+        assert_eq!(last_child(&table, 40), None);
+        let circle = [
+            row(10, 40, "pwsh.exe"),
+            row(30, 10, "a.exe"),
+            row(40, 30, "b.exe"),
+        ];
+        assert_eq!(last_child(&circle, 10), Some((40, "b".into())));
+        let loops = [
+            row(30, 10, "a.exe"),
+            row(40, 30, "b.exe"),
+            row(30, 40, "a.exe"),
+        ];
+        assert!(last_child(&loops, 10).is_some());
+    }
 }

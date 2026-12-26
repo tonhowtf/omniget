@@ -1006,6 +1006,12 @@ impl InstagramDownloader {
         if base.is_empty() || count < 2 {
             return Err(anyhow!("Invalid Instagram carousel"));
         }
+        let only_sound = matches!(opts.download_mode.as_deref(), Some("audio" | "audio_only"));
+        if only_sound && !info.available_qualities.iter().any(|q| q.format == "mp4") {
+            return Err(anyhow!(
+                "This post has only photos, so there is no audio to save."
+            ));
+        }
         tokio::fs::create_dir_all(&opts.output_dir).await?;
         let mut folder = opts.output_dir.join(&base);
         let mut suffix = 1;
@@ -1021,6 +1027,9 @@ impl InstagramDownloader {
         }
         let mut total_bytes = 0u64;
         for (i, quality) in info.available_qualities.iter().enumerate() {
+            if only_sound && quality.format != "mp4" {
+                continue;
+            }
             let index = i + 1;
             let extension = if quality.format == "mp4" {
                 "mp4"
@@ -1076,7 +1085,7 @@ impl PlatformDownloader for InstagramDownloader {
             InstagramLink::Reel(id) | InstagramLink::Video(id) => (id, true),
             InstagramLink::Story => {
                 return Err(anyhow!(
-                    "Instagram Stories are not supported. Only public posts, reels and carousels."
+                    "This video requires login. Import cookies for this site in Settings → Cookies, then retry."
                 ))
             }
             InstagramLink::Share(_) => return Err(anyhow!("Could not resolve share link")),
@@ -1822,6 +1831,42 @@ mod tests {
         assert_eq!(rx.try_recv()?.percent_value().map(f64::round), Some(33.0));
         assert_eq!(rx.try_recv()?.percent_value().map(f64::round), Some(67.0));
         assert_eq!(rx.try_recv()?.percent_value(), Some(100.0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_carousel_saved_for_its_sound_leaves_the_photos_out() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut opts = make_opts(None);
+        opts.output_dir = dir.path().into();
+        opts.download_mode = Some("audio".into());
+        let mut info = make_info("instagram_sound");
+        info.media_type = MediaType::Carousel;
+        info.available_qualities = ["jpg", "mp4"]
+            .into_iter()
+            .map(|format| VideoQuality {
+                label: String::new(),
+                width: 0,
+                height: 0,
+                url: format.into(),
+                format: format.into(),
+            })
+            .collect();
+        let (tx, _rx) = mpsc::channel(8);
+        let save = |_: &VideoQuality, output: PathBuf| async move {
+            tokio::fs::write(output, b"x").await?;
+            Ok(1)
+        };
+        let done = InstagramDownloader::download_carousel(&info, &opts, &tx, save).await?;
+        let names: Vec<_> = std::fs::read_dir(&done.file_path)?
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["02.mp4"]);
+        for q in &mut info.available_qualities {
+            q.format = "jpg".into();
+        }
+        let refused = InstagramDownloader::download_carousel(&info, &opts, &tx, save).await;
+        assert!(refused.is_err_and(|e| e.to_string().contains("only photos")));
         Ok(())
     }
 

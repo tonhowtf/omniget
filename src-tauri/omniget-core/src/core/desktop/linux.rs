@@ -1,97 +1,184 @@
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use image::GenericImageView;
-use xxhash_rust::xxh3::xxh3_64;
-
-use super::refs::SnapshotRegistry;
-use super::types::{
-    ActRequest, ActResult, AppInfo, DesktopAction, DesktopError, PermissionsStatus, Rect,
-    ScreenshotRequest, ScreenshotResult, SnapshotRequest, SnapshotResponse, WindowInfo,
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{
+    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply, MapState,
 };
+use x11rb::rust_connection::RustConnection;
 
-fn is_wayland() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_some()
+use super::input::{modifiers_from_names, Button, Injector};
+use super::refs::SnapshotRegistry;
+use super::screen;
+use super::types::{
+    ActRequest, ActResult, ActionMode, AppInfo, DesktopAction, DesktopError, PermissionsStatus,
+    Rect, ScreenshotRequest, ScreenshotResult, SnapshotRequest, SnapshotResponse, WindowInfo,
+};
+use crate::core::clitools::exec::which;
+
+const FRONT_WAIT: Duration = Duration::from_millis(600);
+const PAGER: u32 = 2;
+
+x11rb::atom_manager! {
+    Atoms: AtomsCookie {
+        _NET_ACTIVE_WINDOW,
+        _NET_CLIENT_LIST,
+        _NET_WM_NAME,
+        _NET_WM_PID,
+    }
+}
+
+fn failed(error: impl std::fmt::Display) -> DesktopError {
+    DesktopError::ActionFailed(format!("X11: {error}"))
+}
+
+struct Desk {
+    connection: RustConnection,
+    root: u32,
+    atoms: Atoms,
+}
+
+impl Desk {
+    fn open() -> Result<Self, DesktopError> {
+        let (connection, root, _) = screen::x11()?;
+        let atoms = Atoms::new(&connection)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        Ok(Self {
+            connection,
+            root,
+            atoms,
+        })
+    }
+
+    fn property(&self, window: u32, name: Atom) -> Option<GetPropertyReply> {
+        self.connection
+            .get_property(false, window, name, AtomEnum::ANY, 0, 1024)
+            .ok()?
+            .reply()
+            .ok()
+    }
+
+    fn numbers(&self, window: u32, name: Atom) -> Vec<u32> {
+        self.property(window, name)
+            .and_then(|p| Some(p.value32()?.collect()))
+            .unwrap_or_default()
+    }
+
+    fn text(&self, window: u32, name: Atom) -> String {
+        self.property(window, name)
+            .map(|p| String::from_utf8_lossy(&p.value).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn active(&self) -> Option<u32> {
+        let found = self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW);
+        found.first().copied().filter(|id| *id != 0)
+    }
+
+    fn windows(&self) -> Vec<WindowInfo> {
+        let active = self.active();
+        self.numbers(self.root, self.atoms._NET_CLIENT_LIST)
+            .into_iter()
+            .filter_map(|id| self.describe(id, active))
+            .collect()
+    }
+
+    fn describe(&self, id: u32, active: Option<u32>) -> Option<WindowInfo> {
+        let x11 = &self.connection;
+        let size = x11.get_geometry(id).ok()?.reply().ok()?;
+        let corner = x11.translate_coordinates(id, self.root, 0, 0).ok()?;
+        let corner = corner.reply().ok()?;
+        let state = x11.get_window_attributes(id).ok()?.reply().ok()?;
+        let class = self.text(id, AtomEnum::WM_CLASS.into());
+        let title = Some(self.text(id, self.atoms._NET_WM_NAME))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| self.text(id, AtomEnum::WM_NAME.into()));
+        let pid = self.numbers(id, self.atoms._NET_WM_PID);
+        Some(WindowInfo {
+            id: id.into(),
+            pid: pid.first().copied().unwrap_or(0),
+            app: class
+                .rsplit('\0')
+                .find(|part| !part.is_empty())
+                .unwrap_or_default()
+                .to_string(),
+            title,
+            bounds: Rect {
+                x: corner.dst_x.into(),
+                y: corner.dst_y.into(),
+                w: size.width.into(),
+                h: size.height.into(),
+            },
+            on_screen: state.map_state == MapState::VIEWABLE,
+            focused: active == Some(id),
+        })
+    }
+
+    fn front(&self, window: &WindowInfo) -> Result<(), DesktopError> {
+        let id = window.id as u32;
+        let ask = ClientMessageEvent::new(
+            32,
+            id,
+            self.atoms._NET_ACTIVE_WINDOW,
+            [PAGER, x11rb::CURRENT_TIME, 0, 0, 0],
+        );
+        self.connection
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                ask,
+            )
+            .map_err(failed)?;
+        self.connection.flush().map_err(failed)?;
+        let asked = Instant::now();
+        while self.active() != Some(id) {
+            if asked.elapsed() > FRONT_WAIT {
+                return Err(DesktopError::ActionFailed(
+                    "the desktop did not bring the target window to the front".into(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
 }
 
 pub fn permissions() -> PermissionsStatus {
-    let wayland = is_wayland();
-    let has_xdotool = which_exists("xdotool");
-    let has_capture = which_exists("grim") || which_exists("scrot") || which_exists("import");
+    let own = screen::displays();
+    let grim = screen::wayland() && which("grim").is_some();
     let mut guide = Vec::new();
-    if wayland {
-        guide.push("Wayland restricts background GUI input; X11 + xdotool/wmctrl provides fuller desktop control".into());
-    } else if !has_xdotool {
-        guide.push("Install xdotool and wmctrl for X11 desktop automation".into());
-    }
-    if !has_capture {
-        guide.push(
-            "Install grim (Wayland) or scrot/ImageMagick import (X11) for screenshots".into(),
-        );
+    if let Err(e) = &own {
+        guide.push(e.to_string());
+        if screen::wayland() && !grim {
+            guide.push("Install grim for screenshots on Wayland".into());
+        }
     }
     PermissionsStatus {
         os: "linux".into(),
-        accessibility: !wayland && has_xdotool,
-        screen_recording: has_capture,
+        accessibility: own.is_ok(),
+        screen_recording: own.is_ok() || grim,
         guide,
     }
 }
 
-fn which_exists(bin: &str) -> bool {
-    crate::core::process::std_command("sh")
-        .args(["-c", &format!("command -v {bin} >/dev/null 2>&1")])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
 pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
-    let out = crate::core::process::std_command("wmctrl")
-        .args(["-l", "-p", "-G"])
-        .output()
-        .map_err(|_| DesktopError::UnsupportedPlatform("wmctrl not found on Linux host".into()))?;
-    if !out.status.success() {
-        return Err(DesktopError::CaptureFailed("wmctrl failed".into()));
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut windows = Vec::new();
-    for line in text.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 9 {
-            continue;
-        }
-        let id = u64::from_str_radix(parts[0].trim_start_matches("0x"), 16).unwrap_or(0);
-        let pid = parts[2].parse::<u32>().unwrap_or(0);
-        let x = parts[3].parse::<f64>().unwrap_or(0.0);
-        let y = parts[4].parse::<f64>().unwrap_or(0.0);
-        let w = parts[5].parse::<f64>().unwrap_or(0.0);
-        let h = parts[6].parse::<f64>().unwrap_or(0.0);
-        let title = parts[8..].join(" ");
-        windows.push(WindowInfo {
-            id,
-            pid,
-            app: parts[7].to_string(),
-            title,
-            bounds: Rect { x, y, w, h },
-            on_screen: true,
-            focused: false,
-        });
-    }
-    Ok(windows)
+    Ok(Desk::open()?.windows())
 }
 
 pub fn list_apps() -> Result<Vec<AppInfo>, DesktopError> {
-    let windows = list_windows()?;
     let mut by_pid: HashMap<u32, AppInfo> = HashMap::new();
-    for w in windows {
+    for w in list_windows()? {
         let entry = by_pid.entry(w.pid).or_insert_with(|| AppInfo {
             pid: w.pid,
             name: w.app.clone(),
             bundle_id: None,
-            frontmost: w.focused,
+            frontmost: false,
             windows: 0,
         });
+        entry.frontmost |= w.focused;
         entry.windows += 1;
     }
     Ok(by_pid.into_values().collect())
@@ -107,84 +194,76 @@ pub fn snapshot(
     ))
 }
 
-pub fn act(req: &ActRequest, _reg: &SnapshotRegistry) -> Result<ActResult, DesktopError> {
+fn asks_for_a_window(app: Option<&str>, pid: Option<u32>, window_id: Option<u64>) -> bool {
+    app.is_some() || pid.is_some() || window_id.is_some()
+}
+
+pub fn act(req: &ActRequest, _: &SnapshotRegistry) -> Result<ActResult, DesktopError> {
     let start = Instant::now();
-    if is_wayland() {
-        return Err(DesktopError::UnsupportedPlatform(
-            "Wayland blocks synthetic xdotool input; use peer_exec or X11".into(),
+    let only_focus = matches!(req.action, DesktopAction::Focus | DesktopAction::Raise);
+    if req.mode == ActionMode::Background && !only_focus {
+        return Err(DesktopError::ActionUnsupported(
+            "Linux has no background actions; retry with mode=auto or mode=input".into(),
         ));
     }
-    let delivery = match req.action {
+    let mut hands = Injector::new()?;
+    let mut window = None;
+    if only_focus || asks_for_a_window(req.app.as_deref(), req.pid, req.window_id) {
+        let desk = Desk::open()?;
+        let target =
+            super::pick_window(desk.windows(), req.app.as_deref(), req.pid, req.window_id)?;
+        desk.front(&target)?;
+        window = Some(target);
+    }
+    let point = req.x.zip(req.y);
+    match req.action {
+        DesktopAction::Focus | DesktopAction::Raise => {}
         DesktopAction::Click | DesktopAction::DoubleClick | DesktopAction::RightClick => {
-            let (Some(x), Some(y)) = (req.x, req.y) else {
-                return Err(DesktopError::InvalidInput(
-                    "x and y required on Linux".into(),
-                ));
-            };
-            let btn = if req.action == DesktopAction::RightClick {
-                "3"
-            } else {
-                "1"
-            };
-            let repeat = if req.action == DesktopAction::DoubleClick {
-                "2"
-            } else {
-                "1"
-            };
-            let out = crate::core::process::std_command("xdotool")
-                .args([
-                    "mousemove",
-                    &x.round().to_string(),
-                    &y.round().to_string(),
-                    "click",
-                    "--repeat",
-                    repeat,
-                    btn,
-                ])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
-            if !out.status.success() {
-                return Err(DesktopError::ActionFailed("xdotool click failed".into()));
+            let (x, y) = point.ok_or_else(|| {
+                DesktopError::InvalidInput("x and y are required on Linux".into())
+            })?;
+            hands.move_to(x, y)?;
+            match req.action {
+                DesktopAction::RightClick => hands.click(Button::Right, 1)?,
+                DesktopAction::DoubleClick => hands.click(Button::Left, 2)?,
+                _ => hands.click(Button::Left, 1)?,
             }
-            "synthetic_input"
         }
         DesktopAction::Type | DesktopAction::SetValue => {
             let text = req
                 .text
                 .as_deref()
                 .ok_or_else(|| DesktopError::InvalidInput("text is required".into()))?;
-            let out = crate::core::process::std_command("xdotool")
-                .args(["type", "--clearmodifiers", "--", text])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
-            if !out.status.success() {
-                return Err(DesktopError::ActionFailed("xdotool type failed".into()));
+            if req.action == DesktopAction::SetValue {
+                hands.press(&modifiers_from_names(&["ctrl".into()])?, "a")?;
             }
-            "synthetic_input"
+            hands.text(text)?;
         }
         DesktopAction::Press => {
-            let key = req
+            let name = req
                 .key
                 .as_deref()
                 .ok_or_else(|| DesktopError::InvalidInput("key is required".into()))?;
-            let out = crate::core::process::std_command("xdotool")
-                .args(["key", "--clearmodifiers", key])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
-            if !out.status.success() {
-                return Err(DesktopError::ActionFailed("xdotool key failed".into()));
+            hands.press(&modifiers_from_names(&req.modifiers)?, name)?;
+        }
+        DesktopAction::Scroll => {
+            if let Some((x, y)) = point.or(window.map(|w| w.bounds.center())) {
+                hands.move_to(x, y)?;
             }
-            "synthetic_input"
+            hands.wheel(
+                -req.delta_x.unwrap_or(0.0).clamp(-4000.0, 4000.0),
+                -req.delta_y.unwrap_or(-240.0).clamp(-4000.0, 4000.0),
+            )?;
         }
-        _ => {
-            return Err(DesktopError::ActionUnsupported(
-                "action not supported on Linux backend".into(),
-            ))
-        }
-    };
+    }
     Ok(ActResult {
         ok: true,
-        delivery: delivery.into(),
+        delivery: if only_focus {
+            "window_manager"
+        } else {
+            "synthetic_input"
+        }
+        .into(),
         ref_id: req.target_ref.clone(),
         elapsed_ms: start.elapsed().as_millis() as u64,
         warning: None,
@@ -196,77 +275,27 @@ pub fn screenshot(
     reg: &SnapshotRegistry,
 ) -> Result<ScreenshotResult, DesktopError> {
     let start = Instant::now();
-    let tmp_png = std::env::temp_dir().join(format!(
-        "omniget-cap-raw-{}.png",
-        uuid::Uuid::new_v4().simple()
-    ));
-    let ok = if is_wayland() && which_exists("grim") {
-        crate::core::process::std_command("grim")
-            .arg(&tmp_png)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    } else if which_exists("scrot") {
-        crate::core::process::std_command("scrot")
-            .arg(&tmp_png)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    } else if which_exists("import") {
-        crate::core::process::std_command("import")
-            .args(["-window", "root"])
-            .arg(&tmp_png)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    } else {
-        false
-    };
-    if !ok || !tmp_png.is_file() {
-        let _ = std::fs::remove_file(&tmp_png);
-        return Err(DesktopError::CaptureFailed(
-            "no Linux screenshot tool succeeded (install grim, scrot, or ImageMagick import)"
-                .into(),
-        ));
+    if screen::wayland() {
+        return super::finish_screenshot(req, reg, wayland_picture()?, None, start);
     }
-    let raw_bytes =
-        std::fs::read(&tmp_png).map_err(|e| DesktopError::CaptureFailed(e.to_string()))?;
-    let _ = std::fs::remove_file(&tmp_png);
-    let img = image::load_from_memory(&raw_bytes)
+    let window = asks_for_a_window(req.app.as_deref(), req.pid, req.window_id)
+        .then(|| super::pick_window(list_windows()?, req.app.as_deref(), req.pid, req.window_id))
+        .transpose()?;
+    let pixels = match &window {
+        Some(w) => screen::grab_rect(w.bounds)?,
+        None => screen::grab_once(&screen::displays()?[0])?,
+    };
+    super::finish_screenshot(req, reg, pixels.to_image(), window.as_ref(), start)
+}
+
+fn wayland_picture() -> Result<image::DynamicImage, DesktopError> {
+    let grim = which("grim").ok_or_else(|| {
+        DesktopError::CaptureFailed("install grim for screenshots on Wayland".into())
+    })?;
+    let out = crate::core::process::std_command(grim)
+        .args(["-t", "png", "-"])
+        .output()
         .map_err(|e| DesktopError::CaptureFailed(e.to_string()))?;
-    let (orig_w, orig_h) = img.dimensions();
-    let max_side = req.max_side.clamp(128, 4096);
-    let resized = if orig_w > max_side || orig_h > max_side {
-        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let (w, h) = resized.dimensions();
-    let (ext, encoded) = super::encode_image(&resized, req.format, req.quality)?;
-    let hash = format!("{:016x}", xxh3_64(&encoded));
-    let changed = reg.record_frame_hash("screen:main", &hash);
-    let (capture_id, out_path) = super::write_bounded_temp_capture(ext, &encoded)?;
-    let base64 = if req.inline_base64 && encoded.len() <= 2 * 1024 * 1024 {
-        Some(base64::engine::general_purpose::STANDARD.encode(&encoded))
-    } else {
-        None
-    };
-    Ok(ScreenshotResult {
-        capture_id,
-        hash,
-        changed,
-        width: w,
-        height: h,
-        original_width: orig_w,
-        original_height: orig_h,
-        format: ext.into(),
-        bytes: encoded.len(),
-        path: Some(out_path.display().to_string()),
-        base64,
-        window_id: req.window_id,
-        app: req.app.clone(),
-        bounds: None,
-        elapsed_ms: start.elapsed().as_millis() as u64,
-        untrusted: true,
-    })
+    image::load_from_memory(&out.stdout)
+        .map_err(|_| DesktopError::CaptureFailed("this desktop did not let grim see it".into()))
 }

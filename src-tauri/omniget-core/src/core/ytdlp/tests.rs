@@ -346,6 +346,17 @@ fn full_selector_passes_intact_and_dashy_prefers_dash() {
 }
 
 #[test]
+fn a_chosen_height_still_counts_as_a_compatible_download() {
+    let sent = "bv*[height<=1080]+ba/b[height<=1080]/bv*[height<=?1080]+ba/b[height<=?1080]/ba";
+    assert_eq!(height_ceiling(sent), Some(1080));
+    assert!(
+        compatible_format_selector(height_ceiling(sent), "auto", true)
+            .starts_with("bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]")
+    );
+    assert_eq!(height_ceiling("137+140"), None);
+}
+
+#[test]
 fn playlist_dump_uses_top_level_url() {
     let dump = r#"{"id":"abc","title":"Video A","url":"https://example.com/video/abc","playlist_title":"My List"}"#;
     let (title, entries) = parse_playlist_dump(dump, "https://example.com/playlist/1");
@@ -443,6 +454,15 @@ fn sha256_hex_known_vector() {
 fn ytdlp_release_base_per_channel() {
     assert!(ytdlp_release_base(YtdlpChannel::Stable).contains("yt-dlp/yt-dlp/releases"));
     assert!(ytdlp_release_base(YtdlpChannel::Nightly).contains("yt-dlp-nightly-builds"));
+}
+
+#[test]
+fn the_setting_picks_the_channel_unless_the_environment_does() {
+    assert_eq!(channel_from(None, false), YtdlpChannel::Stable);
+    assert_eq!(channel_from(None, true), YtdlpChannel::Nightly);
+    assert_eq!(channel_from(Some("nightly"), false), YtdlpChannel::Nightly);
+    assert_eq!(channel_from(Some("stable"), true), YtdlpChannel::Stable);
+    assert_eq!(channel_from(Some(""), true), YtdlpChannel::Nightly);
 }
 
 #[test]

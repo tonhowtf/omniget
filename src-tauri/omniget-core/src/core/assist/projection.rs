@@ -10,7 +10,7 @@ use super::ctx::{AssistCtx, Scope};
 use super::db::{AssistDb, Migration};
 use crate::core::llm::agent::GrantMode;
 use crate::core::llm::broker::{Answer, AskEnd, ToolBroker};
-use crate::core::llm::types::ToolSpec;
+use crate::core::llm::types::{ContentPart, ToolSpec};
 
 pub const ERR_PROJECTION: &str = "ERR_PROJECTION";
 pub const SERVER_NAME: &str = "omniget";
@@ -597,11 +597,19 @@ async fn call_tool(grant: &Grant, name: &str, args: Value) -> Value {
             Err(e) => text_result(e, true),
         };
     }
-    match super::tools::call_with_ctx(&grant.ctx(), name, args).await {
+    let mut out = match super::tools::call_with_ctx(&grant.ctx(), name, args).await {
         Ok(Value::String(s)) => text_result(s, false),
         Ok(v) => text_result(serde_json::to_string(&v).unwrap_or_default(), false),
         Err(e) => text_result(e, true),
+    };
+    if let Some(content) = out["content"].as_array_mut() {
+        for part in super::computer::take_pictures(&grant.conversation_id) {
+            if let ContentPart::Image { mime, data_b64 } = part {
+                content.push(json!({ "type": "image", "data": data_b64, "mimeType": mime }));
+            }
+        }
     }
+    out
 }
 
 async fn permission_prompt(grant: &Grant, args: Value) -> Value {

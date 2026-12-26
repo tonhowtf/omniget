@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -27,6 +28,7 @@ pub async fn run_process(
     env: &[(String, String)],
 ) -> RunOutcome {
     let mut cmd = tokio::process::Command::new(command);
+    cmd.hide_window();
     cmd.args(args)
         .env("OMNIGET_COMPANY_ID", &claim.staff.company_id)
         .env("OMNIGET_STAFF_ID", &claim.staff.id)

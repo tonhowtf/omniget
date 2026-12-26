@@ -183,6 +183,7 @@ pub struct AdvancedPublic {
     pub torrent_seed_ratio_limit: f64,
     pub torrent_seed_time_limit_minutes: u64,
     pub menu_bar_speed: bool,
+    pub ytdlp_nightly: bool,
     pub prevent_sleep: bool,
     pub cookies_from_browser: String,
     pub has_twitter_manual_cookie: bool,
@@ -306,6 +307,7 @@ impl AppSettings {
                 torrent_seed_ratio_limit: adv.torrent_seed_ratio_limit,
                 torrent_seed_time_limit_minutes: adv.torrent_seed_time_limit_minutes,
                 menu_bar_speed: adv.menu_bar_speed,
+                ytdlp_nightly: adv.ytdlp_nightly,
                 prevent_sleep: adv.prevent_sleep,
                 cookies_from_browser: adv.cookies_from_browser.clone(),
                 has_twitter_manual_cookie: !adv.twitter_manual_cookie.is_empty(),
@@ -791,7 +793,7 @@ pub fn apply_secret_operations(s: &mut AppSettings, ops: &SecretOperations) {
     apply(&mut s.bridge.aria2_rpc_secret, &ops.aria2_rpc_secret);
 }
 
-pub const RESET_ALLOWLIST: [(&str, SettingsSection); 129] = [
+pub const RESET_ALLOWLIST: [(&str, SettingsSection); 131] = [
     ("appearance.theme", SettingsSection::Appearance),
     ("appearance.language", SettingsSection::General),
     ("download.default_output_dir", SettingsSection::Downloads),
@@ -804,6 +806,7 @@ pub const RESET_ALLOWLIST: [(&str, SettingsSection); 129] = [
     ("download.playlist_number_files", SettingsSection::Downloads),
     ("download.video_compatibility", SettingsSection::Downloads),
     ("download.write_nfo_sidecar", SettingsSection::Downloads),
+    ("download.write_info_json", SettingsSection::Downloads),
     ("download.clipboard_detection", SettingsSection::Downloads),
     (
         "download.auto_download_on_paste",
@@ -902,6 +905,7 @@ pub const RESET_ALLOWLIST: [(&str, SettingsSection); 129] = [
     ("advanced.torrent_auto_trackers", SettingsSection::Advanced),
     ("advanced.torrent_upnp", SettingsSection::Advanced),
     ("advanced.torrent_stop_seeding", SettingsSection::Advanced),
+    ("advanced.ytdlp_nightly", SettingsSection::Advanced),
     ("advanced.prevent_sleep", SettingsSection::Advanced),
     ("advanced.user_agent", SettingsSection::Advanced),
     ("advanced.insecure_tls", SettingsSection::Advanced),

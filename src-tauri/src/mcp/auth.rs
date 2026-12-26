@@ -583,6 +583,7 @@ mod tests {
                     cookie_count: 3,
                     last_used_at_ms: Some(2_000),
                 }],
+                default_slug: None,
             },
         );
         r.buckets.insert(
@@ -598,6 +599,7 @@ mod tests {
                     cookie_count: 1,
                     last_used_at_ms: None,
                 }],
+                default_slug: None,
             },
         );
         r

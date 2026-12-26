@@ -15,7 +15,7 @@ pub fn catalog(p: &Principal) -> Vec<Value> {
             || (tool.name == crate::commands::quicktools::TOOL && system_change(p))
             || matches!(tool.name, "transfer_get" | "transfer_put" | "transfer_manage")
             || (tool.name == "transfer_servers" && transfer_write(p))
-            || (matches!(tool.name, "peer_manage" | "peer_exec") && peer_write(p))
+            || (matches!(tool.name, "peer_manage" | "peer_exec" | "peer_files" | "project_sync") && peer_write(p))
             || (tool.name == "peer_desktop" && desktop_control(p))
             || (tool.name == "download_archive" && p.scopes.iter().any(|s| s == "enqueue"))
             || tool.name == "research_meta_ads"
@@ -46,6 +46,8 @@ pub fn catalog(p: &Principal) -> Vec<Value> {
                     | "peer_manage"
                     | "peer_exec"
                     | "peer_desktop"
+                    | "peer_files"
+                    | "project_sync"
                     | "omniget_invoke"
                     | "catalog_install"
                     | "gd_cdp"
@@ -213,6 +215,7 @@ fn base_catalog() -> &'static BaseCatalog {
         list.extend(super::canvas::tools());
         list.extend(super::memory::tools());
         list.extend(super::peer::defs(true, true));
+        list.extend(super::computers::defs(true));
         list.extend(
             super::auth::tools()
                 .into_iter()
@@ -265,6 +268,11 @@ fn specialize_tool(p: &Principal, base: &ToolDef) -> Option<ToolDef> {
                     normalize_tool_def(&mut t);
                     t
                 })
+        }
+        name if super::computers::TOOLS.contains(&name) && !peer_write(p) => {
+            super::computers::defs(false)
+                .into_iter()
+                .find(|t| t.name == name)
         }
         "download_archive" if !p.scopes.iter().any(|s| s == "enqueue") => {
             let mut t = base.clone();
@@ -921,6 +929,29 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             crate::commands::read::mcp::call(n, &a).await?
         }
         n if crate::commands::devtools::mcp::TOOLS.contains(&n) => {
+            let mut a = a.clone();
+            if n == "dev_pack" {
+                use crate::commands::devtools::pack_guard;
+                let output = crate::storage::config::load_settings(app)
+                    .download
+                    .default_output_dir;
+                let mut open = pack_guard::world_folders();
+                open.push(output.clone());
+                let writable = [std::env::temp_dir(), output];
+                if let pack_guard::Verdict::Ask(folder) =
+                    pack_guard::check(&mut a, &open, &writable)?
+                {
+                    let shown = folder.to_string_lossy().into_owned();
+                    let preview = format!("dev_pack: read the folder {shown}");
+                    if !super::owner_ask(app, "dev_pack", &preview, "", vec![shown], Vec::new())
+                        .await
+                    {
+                        return Err(
+                            "ERR_TOOL_DENIED: the owner refused dev_pack (nothing was read)".into(),
+                        );
+                    }
+                }
+            }
             if let Some(url) = crate::commands::devtools::mcp::url_of(n, &a) {
                 check_network(p, url).await?;
             }
@@ -951,6 +982,9 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             crate::commands::research::mcp::call(n, &a).await?
         }
         n if super::peer::TOOLS.contains(&n) => super::peer::call(app, p, n, &a).await?,
+        n if super::computers::TOOLS.contains(&n) => {
+            super::computers::call(app, peer_write(p), n, &a).await?
+        }
         crate::commands::quicktools::TOOL => {
             crate::commands::quicktools::call(
                 &a,
@@ -2189,10 +2223,15 @@ mod tests {
 
     #[test]
     fn peer_and_desktop_tools_respect_scopes_schemas_and_annotations() {
+        let ours = || {
+            super::super::peer::TOOLS
+                .iter()
+                .chain(super::super::computers::TOOLS)
+        };
         let reader = principal(&["peer_read", "desktop_read"]);
         let listed_r = catalog(&reader);
-        assert_eq!(listed_r.len(), 3);
-        for name in super::super::peer::TOOLS {
+        assert_eq!(listed_r.len(), 5);
+        for name in ours() {
             let tool = entry(&listed_r, name);
             assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name}");
             assert!(
@@ -2228,11 +2267,45 @@ mod tests {
             ),
             Ok(())
         );
+        for (name, op) in [
+            ("peer_manage", "connect"),
+            ("peer_manage", "wake"),
+            ("peer_files", "copy"),
+            ("peer_files", "cancel"),
+            ("peer_files", "make_folder"),
+            ("peer_files", "rename"),
+            ("peer_files", "trash"),
+            ("project_sync", "save"),
+            ("project_sync", "remove"),
+            ("project_sync", "sync"),
+            ("project_sync", "stop"),
+        ] {
+            assert!(
+                validate(&reader, name, &json!({"op": op, "peer": "mac-b"})).is_err(),
+                "{name} {op} needs peer_write"
+            );
+        }
+        for (name, args) in [
+            (
+                "peer_files",
+                json!({"op": "list", "peer": "mac-b", "path": "~"}),
+            ),
+            ("project_sync", json!({"op": "compare", "project": "site"})),
+        ] {
+            assert_eq!(validate(&reader, name, &args), Ok(()), "{name}");
+        }
+        let stranger = principal(&["app_observe"]);
+        for name in ours() {
+            assert!(
+                validate(&stranger, name, &json!({"op": "list"})).is_err(),
+                "{name}"
+            );
+        }
 
         let writer = principal(&["peer_read", "peer_write", "desktop_read", "desktop_control"]);
         let listed_w = catalog(&writer);
-        assert_eq!(listed_w.len(), 3);
-        for name in super::super::peer::TOOLS {
+        assert_eq!(listed_w.len(), 5);
+        for name in ours() {
             let tool = entry(&listed_w, name);
             assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name}");
             assert_eq!(tool["annotations"]["destructiveHint"], true, "{name}");
@@ -2258,6 +2331,29 @@ mod tests {
                 &writer,
                 "peer_desktop",
                 &json!({"peer": "mac-b", "op": "act_batch", "steps": [{"action": "press", "key": "Return"}], "stopOnError": true})
+            ),
+            Ok(())
+        );
+        let many = vec!["~/a.txt"; 120];
+        assert_eq!(
+            validate(
+                &writer,
+                "peer_files",
+                &json!({"op": "copy", "peer": "mac-b", "to": "there", "paths": many})
+            ),
+            Ok(())
+        );
+        assert!(validate(
+            &writer,
+            "peer_files",
+            &json!({"op": "copy", "peer": "mac-b", "to": "there", "paths": vec!["~/a"; 501]})
+        )
+        .is_err());
+        assert_eq!(
+            validate(
+                &writer,
+                "project_sync",
+                &json!({"op": "save", "project": "site", "ignore": [], "live": true})
             ),
             Ok(())
         );

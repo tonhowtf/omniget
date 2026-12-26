@@ -2,6 +2,7 @@ use tauri::ipc::Invoke;
 use tauri::Wry;
 
 const PREVIEW_COMMANDS: &[&str] = &["preview_report", "debug_report"];
+const COMPUTER_COMMANDS: &[&str] = &["debug_report", "reveal_file", "settings_get_v3"];
 
 pub fn allowed(label: &str, command: &str) -> bool {
     match label {
@@ -11,6 +12,9 @@ pub fn allowed(label: &str, command: &str) -> bool {
             command == "canvas_portal_report" || command == "debug_report"
         }
         l if l.starts_with("auth-") => command == "debug_report",
+        l if l.starts_with("computer-") => {
+            command.starts_with("link_") || COMPUTER_COMMANDS.contains(&command)
+        }
         _ => false,
     }
 }
@@ -51,6 +55,37 @@ mod tests {
         assert!(!allowed("auth-123", "open_auth_webview"));
         assert!(!allowed("auth-123", "preview_report"));
         assert!(!allowed("somewhere-else", "threads_import_external"));
+    }
+
+    #[test]
+    fn remote_control_windows_only_reach_remote_control() {
+        for l in [
+            "computer-view-1",
+            "computer-files-2",
+            crate::link::windows::GUESTS,
+            crate::link::windows::INK,
+        ] {
+            assert!(allowed(l, "link_seat"), "{l}");
+            for command in super::COMPUTER_COMMANDS {
+                assert!(allowed(l, command), "{l}: {command}");
+            }
+            assert!(!allowed(l, "settings_patch_v3"), "{l}");
+            assert!(!allowed(l, "threads_import_external"), "{l}");
+            assert!(!allowed(l, "open_auth_webview"), "{l}");
+        }
+        assert!(!allowed("computers", "link_seat"));
+    }
+
+    #[test]
+    fn the_commands_let_through_exist() {
+        let catalog = include_str!("mcp/command_catalog.json");
+        for command in super::COMPUTER_COMMANDS
+            .iter()
+            .chain(super::PREVIEW_COMMANDS)
+        {
+            let entry = format!("\"name\":\"{command}\",\"area\"");
+            assert!(catalog.contains(&entry), "{command}");
+        }
     }
 
     #[test]

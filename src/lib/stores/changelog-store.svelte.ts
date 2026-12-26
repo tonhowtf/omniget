@@ -43,7 +43,7 @@ export async function initChangelog(): Promise<void> {
   try {
     currentVersion = await getVersion();
   } catch {
-    currentVersion = "1.0.4";
+    currentVersion = "1.0.5";
   }
 
   const lastSeen = localStorage.getItem(STORAGE_KEY);

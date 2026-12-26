@@ -1,17 +1,28 @@
+mod uia;
+
 use std::collections::HashMap;
-use std::time::Instant;
+use std::mem::size_of;
+use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use image::GenericImageView;
 use sysinfo::System;
-use xxhash_rust::xxh3::xxh3_64;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowRect, IsIconic, SetForegroundWindow, ShowWindowAsync, SW_RESTORE,
+};
 
+use super::input::{modifiers_from_names, Button, Injector};
 use super::refs::{format_ref, ElementLocator, SnapshotRegistry};
+use super::screen::{self, DpiScope};
 use super::types::{
     ActRequest, ActResult, ActionMode, AppInfo, DesktopAction, DesktopError, ElementNode,
     PermissionsStatus, Rect, ScreenshotRequest, ScreenshotResult, SnapshotRequest,
     SnapshotResponse, WindowInfo,
 };
+
+const FOCUS_WAIT: Duration = Duration::from_millis(400);
 
 pub fn permissions() -> PermissionsStatus {
     PermissionsStatus {
@@ -24,17 +35,51 @@ pub fn permissions() -> PermissionsStatus {
     }
 }
 
+fn cloaked(hwnd: HWND) -> bool {
+    let mut state = 0u32;
+    // SAFETY: the pointer and size describe a live u32, the type of this attribute.
+    let status = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            (&mut state as *mut u32).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    status >= 0 && state != 0
+}
+
+fn frame_of(hwnd: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    // SAFETY: both calls write one RECT through a live pointer; IsIconic only reads window state.
+    unsafe {
+        let status = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut r as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        );
+        if status < 0 || IsIconic(hwnd) != 0 {
+            (GetWindowRect(hwnd, &mut r) != 0).then_some(r)
+        } else {
+            Some(r)
+        }
+    }
+}
+
 pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
     use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::LPARAM;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindowVisible,
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
     };
+
+    let _dpi = DpiScope::enter();
 
     struct Collect {
         fg: HWND,
-        items: Vec<(u64, u32, String, Rect, bool)>,
+        items: Vec<(u64, u32, String, Rect, bool, bool)>,
     }
 
     unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -42,7 +87,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
         let ctx = unsafe { &mut *(lparam as *mut Collect) };
         // SAFETY: Win32 window inspection calls on an HWND passed by EnumWindows.
         unsafe {
-            if IsWindowVisible(hwnd) == 0 {
+            if IsWindowVisible(hwnd) == 0 || cloaked(hwnd) {
                 return 1;
             }
             let len = GetWindowTextLengthW(hwnd);
@@ -55,15 +100,12 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
                 return 1;
             }
             let title = String::from_utf16_lossy(&buf[..got as usize]);
-            let mut r = RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            if GetWindowRect(hwnd, &mut r) == 0 {
+            if title == "Program Manager" {
                 return 1;
             }
+            let Some(r) = frame_of(hwnd) else {
+                return 1;
+            };
             let w = (r.right - r.left) as f64;
             let h = (r.bottom - r.top) as f64;
             if w < 20.0 || h < 20.0 {
@@ -85,6 +127,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
                     h,
                 },
                 hwnd == ctx.fg,
+                IsIconic(hwnd) == 0,
             ));
         }
         1
@@ -106,7 +149,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
     let windows = collect
         .items
         .into_iter()
-        .map(|(id, pid, title, bounds, focused)| {
+        .map(|(id, pid, title, bounds, focused, on_screen)| {
             let app = sys
                 .process(sysinfo::Pid::from_u32(pid))
                 .map(|p| p.name().to_string_lossy().into_owned())
@@ -117,7 +160,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DesktopError> {
                 app,
                 title,
                 bounds,
-                on_screen: true,
+                on_screen,
                 focused,
             }
         })
@@ -155,42 +198,7 @@ fn resolve_window(
     pid: Option<u32>,
     window_id: Option<u64>,
 ) -> Result<WindowInfo, DesktopError> {
-    let windows = list_windows()?;
-    if let Some(wid) = window_id {
-        return windows
-            .into_iter()
-            .find(|w| w.id == wid)
-            .ok_or_else(|| DesktopError::WindowNotFound(format!("window {wid} not found")));
-    }
-    if let Some(p) = pid {
-        return windows
-            .into_iter()
-            .find(|w| w.pid == p)
-            .ok_or_else(|| DesktopError::AppNotFound(format!("no window for pid {p}")));
-    }
-    if let Some(name) = app.map(str::trim).filter(|s| !s.is_empty()) {
-        let needle = name.to_ascii_lowercase();
-        if let Some(w) = windows
-            .iter()
-            .find(|w| {
-                w.app.eq_ignore_ascii_case(name)
-                    || w.app.to_ascii_lowercase().contains(&needle)
-                    || w.title.to_ascii_lowercase().contains(&needle)
-            })
-            .cloned()
-        {
-            return Ok(w);
-        }
-        return Err(DesktopError::AppNotFound(format!(
-            "no running window matches {name:?}"
-        )));
-    }
-    windows
-        .iter()
-        .find(|w| w.focused)
-        .cloned()
-        .or_else(|| windows.into_iter().next())
-        .ok_or_else(|| DesktopError::WindowNotFound("no visible window found".into()))
+    super::pick_window(list_windows()?, app, pid, window_id)
 }
 
 pub fn snapshot(
@@ -198,154 +206,42 @@ pub fn snapshot(
     reg: &SnapshotRegistry,
 ) -> Result<SnapshotResponse, DesktopError> {
     let start = Instant::now();
+    let _dpi = DpiScope::enter();
     let win = resolve_window(req.app.as_deref(), req.pid, req.window_id)?;
-    let max_depth = req.max_depth.clamp(1, 16);
-    let max_nodes = req.max_nodes.clamp(1, 400);
-    let query = req.query.as_deref().unwrap_or("").replace('\'', "''");
-
-    let script = format!(
-        r#"
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new({}))
-if ($null -eq $root) {{ '[]'; exit 0 }}
-$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-$q = New-Object System.Collections.Generic.Queue[object]
-$q.Enqueue(@($root, 0))
-$out = New-Object System.Collections.Generic.List[object]
-$scanned = 0
-$maxDepth = {}
-$maxNodes = {}
-$interactiveOnly = ${}
-$query = '{}'.ToLowerInvariant()
-while ($q.Count -gt 0 -and $scanned -lt 1500 -and $out.Count -lt $maxNodes) {{
-  $pair = $q.Dequeue()
-  $el = $pair[0]
-  $depth = [int]$pair[1]
-  $scanned++
-  if ($depth -gt 0) {{
-    try {{
-      $cur = $el.Current
-      $role = $cur.ControlType.ProgrammaticName
-      $name = $cur.Name
-      $isPw = $cur.IsPassword
-      $val = $null
-      if ($isPw) {{ $val = '[redacted]' }}
-      else {{
-        $vp = $null
-        if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {{
-          $val = $vp.Current.Value
-        }}
-      }}
-      $rect = $cur.BoundingRectangle
-      $acts = @()
-      $p = $null
-      if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) {{ $acts += 'Invoke' }}
-      if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) {{ $acts += 'Toggle' }}
-      if ($el.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) {{ $acts += 'Select' }}
-      if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) {{ $acts += 'SetValue' }}
-      $keep = (-not $interactiveOnly) -or ($acts.Count -gt 0) -or ($cur.IsKeyboardFocusable)
-      if ($keep -and $query.Length -gt 0) {{
-        $hay = (($role + ' ' + $name + ' ' + $(if ($isPw) {{ '' }} else {{ $val }})).ToLowerInvariant())
-        $keep = $hay.Contains($query)
-      }}
-      if ($keep) {{
-        $b = $null
-        if (-not [double]::IsInfinity($rect.Width) -and $rect.Width -gt 0 -and $rect.Height -gt 0) {{
-          $b = @{{ x = [math]::Round($rect.X,1); y = [math]::Round($rect.Y,1); w = [math]::Round($rect.Width,1); h = [math]::Round($rect.Height,1) }}
-        }}
-        $out.Add(@{{
-          role = $role; title = $name; value = $val; enabled = [bool]$cur.IsEnabled;
-          focused = [bool]$cur.HasKeyboardFocus; actions = $acts; bounds = $b; depth = $depth
-        }})
-      }}
-    }} catch {{}}
-  }}
-  if ($depth -lt $maxDepth) {{
-    try {{
-      $child = $walker.GetFirstChild($el)
-      $c = 0
-      while ($null -ne $child -and $c -lt 80) {{
-        $q.Enqueue(@($child, $depth + 1))
-        $child = $walker.GetNextSibling($child)
-        $c++
-      }}
-    }} catch {{}}
-  }}
-}}
-$out | ConvertTo-Json -Depth 5 -Compress
-"#,
+    let scan = uia::Session::open()?.scan(
         win.id,
-        max_depth,
-        max_nodes,
-        if req.interactive_only {
-            "true"
-        } else {
-            "false"
+        &uia::Limits {
+            max_depth: req.max_depth.clamp(1, 16),
+            max_nodes: req.max_nodes.clamp(1, 400),
+            interactive_only: req.interactive_only,
+            query: req.query.as_deref().unwrap_or(""),
         },
-        query
-    );
+    )?;
 
-    let out = crate::core::process::std_command("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
-        .map_err(|e| DesktopError::ActionFailed(format!("uia snapshot: {e}")))?;
-    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let parsed: Vec<serde_json::Value> = if raw.is_empty() || raw == "null" {
-        Vec::new()
-    } else if raw.starts_with('[') {
-        serde_json::from_str(&raw).unwrap_or_default()
-    } else {
-        serde_json::from_str::<serde_json::Value>(&raw)
-            .map(|v| vec![v])
-            .unwrap_or_default()
-    };
-
-    let mut locators = Vec::with_capacity(parsed.len());
-    let mut nodes = Vec::with_capacity(parsed.len());
-    for item in parsed {
-        let role = item["role"].as_str().unwrap_or("Control").to_string();
-        let title = item["title"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        let value = item["value"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        let actions: Vec<String> = item["actions"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let bounds = serde_json::from_value::<Rect>(item["bounds"].clone()).ok();
-        let depth = item["depth"].as_u64().unwrap_or(1) as u8;
+    let mut locators = Vec::with_capacity(scan.found.len());
+    let mut nodes = Vec::with_capacity(scan.found.len());
+    for item in scan.found {
         locators.push(ElementLocator {
             pid: win.pid,
             window_index: 0,
             window_id: Some(win.id),
-            path: Vec::new(),
-            role: role.clone(),
-            title: title.clone(),
-            bounds,
-            actions: actions.clone(),
+            path: item.path,
+            role: item.role.into(),
+            title: item.title.clone(),
+            bounds: item.bounds,
+            actions: item.actions.clone(),
         });
         nodes.push(ElementNode {
             ref_id: String::new(),
-            role,
-            title,
-            value,
+            role: item.role.into(),
+            title: item.title,
+            value: item.value,
             description: None,
-            enabled: item["enabled"].as_bool().unwrap_or(true),
-            focused: item["focused"].as_bool().unwrap_or(false),
-            actions,
-            bounds,
-            depth,
+            enabled: item.enabled,
+            focused: item.focused,
+            actions: item.actions,
+            bounds: item.bounds,
+            depth: item.depth,
         });
     }
 
@@ -354,7 +250,6 @@ $out | ConvertTo-Json -Depth 5 -Compress
         node.ref_id = format_ref(&snapshot_id, idx);
     }
 
-    let scanned = nodes.len();
     Ok(SnapshotResponse {
         snapshot_id,
         app: win.app,
@@ -363,138 +258,128 @@ $out | ConvertTo-Json -Depth 5 -Compress
         window_title: Some(win.title),
         bounds: Some(win.bounds),
         elements: nodes,
-        total_scanned: scanned,
-        truncated: scanned >= max_nodes,
+        total_scanned: scan.scanned,
+        truncated: scan.truncated,
         elapsed_ms: start.elapsed().as_millis() as u64,
         untrusted: true,
     })
 }
 
+fn bring_to_front(window: u64) -> bool {
+    let hwnd = window as usize as HWND;
+    // SAFETY: the calls accept any handle value and report failure for windows that are gone.
+    unsafe {
+        if GetForegroundWindow() == hwnd {
+            return true;
+        }
+        if IsIconic(hwnd) != 0 {
+            ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        super::input::allow_foreground_change();
+        SetForegroundWindow(hwnd);
+    }
+    let started = Instant::now();
+    while started.elapsed() < FOCUS_WAIT {
+        // SAFETY: GetForegroundWindow is read-only.
+        if unsafe { GetForegroundWindow() } == hwnd {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    false
+}
+
+struct Target {
+    locator: Option<ElementLocator>,
+    window: Option<u64>,
+}
+
+impl Target {
+    fn resolve(req: &ActRequest, reg: &SnapshotRegistry) -> Result<Self, DesktopError> {
+        let locator = req
+            .target_ref
+            .as_deref()
+            .map(|r| reg.resolve(r))
+            .transpose()?;
+        let asked = req.app.is_some() || req.pid.is_some() || req.window_id.is_some();
+        let window = match locator.as_ref().and_then(|l| l.window_id) {
+            Some(id) => Some(id),
+            None if asked => Some(resolve_window(req.app.as_deref(), req.pid, req.window_id)?.id),
+            None => None,
+        };
+        Ok(Self { locator, window })
+    }
+
+    fn front(&self) -> Result<(), DesktopError> {
+        match self.window {
+            Some(id) if !bring_to_front(id) => Err(DesktopError::ActionFailed(
+                "Windows did not let the target window come to the front".into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
 pub fn act(req: &ActRequest, reg: &SnapshotRegistry) -> Result<ActResult, DesktopError> {
     let start = Instant::now();
-    let loc = match req.target_ref.as_deref() {
-        Some(r) => Some(reg.resolve(r)?),
-        None => None,
-    };
-    let win_id = loc
-        .as_ref()
-        .and_then(|l| l.window_id)
-        .or(req.window_id)
-        .or_else(|| {
-            resolve_window(req.app.as_deref(), req.pid, req.window_id)
-                .ok()
-                .map(|w| w.id)
-        });
-
+    let _dpi = DpiScope::enter();
+    let target = Target::resolve(req, reg)?;
+    let mut warning = None;
     let delivery = match req.action {
         DesktopAction::Focus | DesktopAction::Raise => {
-            let wid =
-                win_id.ok_or_else(|| DesktopError::WindowNotFound("window required".into()))?;
-            // SAFETY: SetForegroundWindow accepts an HWND.
-            unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(
-                    wid as usize as windows_sys::Win32::Foundation::HWND,
-                );
+            let window = match target.window {
+                Some(id) => id,
+                None => resolve_window(None, None, None)?.id,
+            };
+            if !bring_to_front(window) {
+                return Err(DesktopError::ActionFailed(
+                    "Windows did not let the target window come to the front".into(),
+                ));
+            }
+            if let Some(locator) = &target.locator {
+                let session = uia::Session::open()?;
+                uia::focus(&session.find(locator)?);
             }
             "uia_background"
         }
         DesktopAction::Click | DesktopAction::DoubleClick | DesktopAction::RightClick => {
+            click(req, &target, &mut warning)?
+        }
+        DesktopAction::SetValue => set_value(req, &target)?,
+        DesktopAction::Type => {
+            let text = required_text(req)?;
             if req.mode == ActionMode::Background {
                 return Err(DesktopError::ActionUnsupported(
-                    "Windows background invoke requires mode=auto or mode=input for this target"
-                        .into(),
+                    "Windows types into the window in front; use set_value to change a field in background".into(),
                 ));
             }
-            let (cx, cy) = match (req.x, req.y) {
-                (Some(x), Some(y)) => (x, y),
-                _ => loc
-                    .as_ref()
-                    .and_then(|l| l.bounds)
-                    .map(|b| b.center())
-                    .ok_or_else(|| {
-                        DesktopError::InvalidInput("click needs ref with bounds or x/y".into())
-                    })?,
-            };
-            let btn = match req.action {
-                DesktopAction::RightClick => "right",
-                DesktopAction::DoubleClick => "double",
-                _ => "left",
-            };
-            let ps = format!(
-                "Add-Type -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);' -Name U -Namespace W; [W.U]::SetCursorPos({}, {}); {}",
-                cx.round() as i32,
-                cy.round() as i32,
-                match btn {
-                    "right" => "[W.U]::mouse_event(8,0,0,0,[UIntPtr]::Zero); [W.U]::mouse_event(16,0,0,0,[UIntPtr]::Zero)",
-                    "double" => "[W.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); [W.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero)",
-                    _ => "[W.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero)",
-                }
-            );
-            let out = crate::core::process::std_command("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
-            if !out.status.success() {
-                return Err(DesktopError::ActionFailed(
-                    "windows mouse click failed".into(),
-                ));
+            target.front()?;
+            if let Some(locator) = &target.locator {
+                let session = uia::Session::open()?;
+                uia::focus(&session.find(locator)?);
             }
-            "synthetic_input"
-        }
-        DesktopAction::Type | DesktopAction::SetValue => {
-            let text = req
-                .text
-                .as_deref()
-                .ok_or_else(|| DesktopError::InvalidInput("text is required".into()))?;
-            let escaped = text.replace('\'', "''");
-            let ps = format!(
-                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{escaped}')"
-            );
-            let out = crate::core::process::std_command("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
-            if !out.status.success() {
-                return Err(DesktopError::ActionFailed("windows type failed".into()));
-            }
+            hands()?.text(text)?;
             "synthetic_input"
         }
         DesktopAction::Press => {
-            let key = req
+            let name = req
                 .key
                 .as_deref()
                 .ok_or_else(|| DesktopError::InvalidInput("key is required".into()))?;
-            let lowered = key.to_ascii_lowercase();
-            let mapped = match lowered.as_str() {
-                "return" | "enter" => "{ENTER}",
-                "escape" | "esc" => "{ESC}",
-                "tab" => "{TAB}",
-                "backspace" => "{BACKSPACE}",
-                "up" | "arrowup" => "{UP}",
-                "down" | "arrowdown" => "{DOWN}",
-                "left" | "arrowleft" => "{LEFT}",
-                "right" | "arrowright" => "{RIGHT}",
-                other => other,
-            };
-            let ps = format!(
-                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{}')",
-                mapped.replace('\'', "''")
-            );
-            let _ = crate::core::process::std_command("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
+            let modifiers = modifiers_from_names(&req.modifiers)?;
+            target.front()?;
+            hands()?.press(&modifiers, name)?;
             "synthetic_input"
         }
         DesktopAction::Scroll => {
-            let dy = req.delta_y.unwrap_or(-240.0).clamp(-4000.0, 4000.0) as i32;
-            let ps = format!(
-                "Add-Type -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);' -Name U -Namespace W; [W.U]::mouse_event(2048,0,0,{dy},[UIntPtr]::Zero)"
-            );
-            let _ = crate::core::process::std_command("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-                .output()
-                .map_err(|e| DesktopError::ActionFailed(e.to_string()))?;
+            target.front()?;
+            let mut injector = hands()?;
+            if let Some((x, y)) = pointer(req, &target)? {
+                injector.move_to(x, y)?;
+            }
+            let dy = req.delta_y.unwrap_or(-240.0).clamp(-4000.0, 4000.0);
+            let dx = req.delta_x.unwrap_or(0.0).clamp(-4000.0, 4000.0);
+            injector.wheel(-dx, -dy)?;
             "synthetic_input"
         }
     };
@@ -504,8 +389,111 @@ pub fn act(req: &ActRequest, reg: &SnapshotRegistry) -> Result<ActResult, Deskto
         delivery: delivery.into(),
         ref_id: req.target_ref.clone(),
         elapsed_ms: start.elapsed().as_millis() as u64,
-        warning: None,
+        warning,
     })
+}
+
+fn hands() -> Result<Injector, DesktopError> {
+    if super::input::ignored_by_the_front_window() {
+        return Err(DesktopError::PermissionDenied(
+            "the window in front runs as administrator and ignores input from OmniGet; open OmniGet as administrator on that computer or use another window".into(),
+        ));
+    }
+    Injector::new()
+}
+
+fn required_text(req: &ActRequest) -> Result<&str, DesktopError> {
+    req.text
+        .as_deref()
+        .ok_or_else(|| DesktopError::InvalidInput("text is required".into()))
+}
+
+fn pointer(req: &ActRequest, target: &Target) -> Result<Option<(f64, f64)>, DesktopError> {
+    if let (Some(x), Some(y)) = (req.x, req.y) {
+        return Ok(Some((x, y)));
+    }
+    if let Some(locator) = &target.locator {
+        let session = uia::Session::open()?;
+        let element = session.find(locator)?;
+        return Ok(uia::bounds(&element).or(locator.bounds).map(|b| b.center()));
+    }
+    let Some(id) = target.window else {
+        return Ok(None);
+    };
+    Ok(Some(resolve_window(None, None, Some(id))?.bounds.center()))
+}
+
+fn click(
+    req: &ActRequest,
+    target: &Target,
+    warning: &mut Option<String>,
+) -> Result<&'static str, DesktopError> {
+    if req.action == DesktopAction::Click && req.mode != ActionMode::Input {
+        if let Some(locator) = &target.locator {
+            let session = uia::Session::open()?;
+            match uia::invoke(&session.find(locator)?) {
+                uia::Invoked::Done => return Ok("uia_background"),
+                uia::Invoked::Unconfirmed => {
+                    *warning = Some(
+                        "the app took too long to confirm; check the screen before repeating"
+                            .into(),
+                    );
+                    return Ok("uia_background");
+                }
+                uia::Invoked::Unsupported => {}
+            }
+        }
+    }
+    if req.mode == ActionMode::Background {
+        return Err(DesktopError::ActionUnsupported(
+            "this element has no background action; retry with mode=auto or mode=input".into(),
+        ));
+    }
+    target.front()?;
+    let explicit = req.x.is_some() && req.y.is_some();
+    if !explicit && target.locator.is_none() {
+        return Err(DesktopError::InvalidInput(
+            "click needs ref with bounds or x/y".into(),
+        ));
+    }
+    let (x, y) = pointer(req, target)?
+        .ok_or_else(|| DesktopError::InvalidInput("click needs ref with bounds or x/y".into()))?;
+    let mut injector = hands()?;
+    injector.move_to(x, y)?;
+    match req.action {
+        DesktopAction::RightClick => injector.click(Button::Right, 1)?,
+        DesktopAction::DoubleClick => injector.click(Button::Left, 2)?,
+        _ => injector.click(Button::Left, 1)?,
+    }
+    Ok("synthetic_input")
+}
+
+fn set_value(req: &ActRequest, target: &Target) -> Result<&'static str, DesktopError> {
+    let text = required_text(req)?;
+    let locator = target
+        .locator
+        .as_ref()
+        .ok_or_else(|| DesktopError::InvalidInput("ref is required for set_value".into()))?;
+    let session = uia::Session::open()?;
+    let element = session.find(locator)?;
+    if uia::set_value(&element, text) {
+        return Ok("uia_background");
+    }
+    if req.mode == ActionMode::Background {
+        return Err(DesktopError::ActionUnsupported(
+            "this element does not accept a value in background".into(),
+        ));
+    }
+    target.front()?;
+    if !uia::focus(&element) {
+        return Err(DesktopError::ActionUnsupported(
+            "this element can be neither changed nor focused".into(),
+        ));
+    }
+    let mut injector = hands()?;
+    injector.press(&modifiers_from_names(&["ctrl".into()])?, "a")?;
+    injector.text(text)?;
+    Ok("synthetic_input")
 }
 
 pub fn screenshot(
@@ -513,83 +501,18 @@ pub fn screenshot(
     reg: &SnapshotRegistry,
 ) -> Result<ScreenshotResult, DesktopError> {
     let start = Instant::now();
+    let _dpi = DpiScope::enter();
     let win = if req.window_id.is_some() || req.app.is_some() || req.pid.is_some() {
-        resolve_window(req.app.as_deref(), req.pid, req.window_id).ok()
+        Some(resolve_window(req.app.as_deref(), req.pid, req.window_id)?)
     } else {
         None
     };
-    let tmp_png = std::env::temp_dir().join(format!(
-        "omniget-cap-raw-{}.png",
-        uuid::Uuid::new_v4().simple()
-    ));
-    let out_str = tmp_png.display().to_string().replace('\'', "''");
-    let ps = if let Some(w) = &win {
-        format!(
-            "Add-Type -AssemblyName System.Drawing; $bmp = New-Object System.Drawing.Bitmap({}, {}); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen({}, {}, 0, 0, $bmp.Size); $bmp.Save('{out_str}', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()",
-            (w.bounds.w.max(1.0)) as i32,
-            (w.bounds.h.max(1.0)) as i32,
-            w.bounds.x as i32,
-            w.bounds.y as i32
-        )
-    } else {
-        format!(
-            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save('{out_str}', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()"
-        )
+    let pixels = match &win {
+        Some(w) => screen::grab_rect(w.bounds)?,
+        None => {
+            let displays = screen::displays()?;
+            screen::grab_once(&displays[0])?
+        }
     };
-    let out = crate::core::process::std_command("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-        .output()
-        .map_err(|e| DesktopError::CaptureFailed(e.to_string()))?;
-    if !out.status.success() || !tmp_png.is_file() {
-        let _ = std::fs::remove_file(&tmp_png);
-        return Err(DesktopError::CaptureFailed(
-            "windows screenshot failed".into(),
-        ));
-    }
-    let raw_bytes =
-        std::fs::read(&tmp_png).map_err(|e| DesktopError::CaptureFailed(e.to_string()))?;
-    let _ = std::fs::remove_file(&tmp_png);
-
-    let img = image::load_from_memory(&raw_bytes)
-        .map_err(|e| DesktopError::CaptureFailed(e.to_string()))?;
-    let (orig_w, orig_h) = img.dimensions();
-    let max_side = req.max_side.clamp(128, 4096);
-    let resized = if orig_w > max_side || orig_h > max_side {
-        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let (w, h) = resized.dimensions();
-    let (ext, encoded) = super::encode_image(&resized, req.format, req.quality)?;
-    let hash = format!("{:016x}", xxh3_64(&encoded));
-    let key = win
-        .as_ref()
-        .map(|x| format!("win:{}", x.id))
-        .unwrap_or_else(|| "screen:main".into());
-    let changed = reg.record_frame_hash(&key, &hash);
-    let (capture_id, out_path) = super::write_bounded_temp_capture(ext, &encoded)?;
-    let base64 = if req.inline_base64 && encoded.len() <= 2 * 1024 * 1024 {
-        Some(base64::engine::general_purpose::STANDARD.encode(&encoded))
-    } else {
-        None
-    };
-
-    Ok(ScreenshotResult {
-        capture_id,
-        hash,
-        changed,
-        width: w,
-        height: h,
-        original_width: orig_w,
-        original_height: orig_h,
-        format: ext.into(),
-        bytes: encoded.len(),
-        path: Some(out_path.display().to_string()),
-        base64,
-        window_id: win.as_ref().map(|x| x.id),
-        app: win.as_ref().map(|x| x.app.clone()),
-        bounds: win.as_ref().map(|x| x.bounds),
-        elapsed_ms: start.elapsed().as_millis() as u64,
-        untrusted: true,
-    })
+    super::finish_screenshot(req, reg, pixels.to_image(), win.as_ref(), start)
 }

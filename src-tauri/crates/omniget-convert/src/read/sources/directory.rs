@@ -159,12 +159,9 @@ pub async fn browse(
     if !username.is_empty() {
         req = req.basic_auth(username, Some(password));
     }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("{} from directory", resp.status()));
-    }
+    let resp = req.send().await.map_err(super::unreachable)?;
     let final_url = resp.url().to_string();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let body = super::read_page(resp, "directory").await?;
     Ok(parse_listing(&body, &final_url, source_id, query))
 }
 

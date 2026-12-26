@@ -548,6 +548,7 @@ var ctx = (function () {
     url: __target_url,
     tabId: __tab_id,
     options: JSON.parse(__options),
+    captionLocales: JSON.parse(__caption_locales),
     fetch: function (url, init) {
       init = init || {};
       return wrap(JSON.parse(__host_fetch(JSON.stringify({
@@ -1505,6 +1506,9 @@ fn run_blocking(
         g.set("__tab_id", tab_id.clone().unwrap_or_default())
             .map_err(js_err)?;
         g.set("__options", options.to_string()).map_err(js_err)?;
+        let locales = crate::core::ytdlp::requested_caption_locales();
+        g.set("__caption_locales", json!(locales).to_string())
+            .map_err(js_err)?;
 
         let (h, d) = (handle.clone(), domains.clone());
         g.set(

@@ -297,12 +297,28 @@ fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(src, dst)
 }
 
+// WHY: cmd expands %NAME% even inside quotes, so a name with it cannot be passed safely.
+#[cfg(any(windows, test))]
+fn junction_line(src: &str, dst: &str) -> std::io::Result<String> {
+    if [src, dst]
+        .iter()
+        .any(|p| p.contains(['"', '%', '\n', '\r']))
+    {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    Ok(format!("/D /V:OFF /S /C \"mklink /J \"{dst}\" \"{src}\"\""))
+}
+
 #[cfg(windows)]
 fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use crate::core::process::HideWindow;
+    use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("cmd")
-        .args(["/D", "/C", "mklink", "/J"])
-        .arg(dst)
-        .arg(src)
+        .hide_window()
+        .raw_arg(junction_line(
+            &src.to_string_lossy(),
+            &dst.to_string_lossy(),
+        )?)
         .output()?;
     if out.status.success() {
         Ok(())
@@ -596,4 +612,19 @@ pub fn empty_trash() -> usize {
     rd.flatten()
         .filter(|e| std::fs::remove_dir_all(e.path()).is_ok())
         .count()
+}
+
+#[cfg(test)]
+mod junction_tests {
+    use super::junction_line;
+
+    #[test]
+    fn a_junction_keeps_both_paths_quoted_and_refuses_what_cmd_would_expand() {
+        assert_eq!(
+            junction_line(r"C:\a&calc\src", r"C:\b (1)\dst").unwrap(),
+            r#"/D /V:OFF /S /C "mklink /J "C:\b (1)\dst" "C:\a&calc\src"""#
+        );
+        assert!(junction_line(r"C:\%PATH%", r"C:\b").is_err());
+        assert!(junction_line(r"C:\a", "C:\\b\"&calc").is_err());
+    }
 }

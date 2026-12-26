@@ -12,6 +12,7 @@ import { page, navigating } from '$app/state';
 
 const SELECTOR = 'button,a[href],input,textarea,select,[role],h1,h2,h3,canvas,[data-agent-region],[data-agent-actions]';
 const SENSITIVE_ROUTES = /^\/(settings|about\/debug)(\/|$)/;
+const PERSON_ONLY_ROUTES = /^\/computers(\/|$)/;
 const MAX_NODES = 10000;
 let epoch = '';
 let revision = 0;
@@ -32,8 +33,10 @@ function inspect(args: { cursor?: number; limit?: number; unguarded?: unknown })
   const unguarded = args.unguarded === true;
   const route = page.url.pathname;
   const blocker = document.querySelector('[data-agent-sensitive], input[type=password], [role=dialog], dialog[open]');
-  const sensitive = !unguarded && (SENSITIVE_ROUTES.test(route) || !!blocker);
+  const personOnly = PERSON_ONLY_ROUTES.test(route);
+  const sensitive = personOnly || (!unguarded && (SENSITIVE_ROUTES.test(route) || !!blocker));
   const sensitiveReason = !sensitive ? null
+    : personOnly ? 'only the person decides who controls this computer'
     : SENSITIVE_ROUTES.test(route) ? `route ${route} holds credentials`
     : blocker?.matches('input[type=password]') ? 'a password field is on screen'
     : blocker?.matches('[role=dialog], dialog[open]') ? `a dialog is open (${(blocker.getAttribute('aria-label') || blocker.querySelector('h1,h2,h3')?.textContent || 'untitled').trim().slice(0, 80)}); close it (Escape or its close button) and retry`

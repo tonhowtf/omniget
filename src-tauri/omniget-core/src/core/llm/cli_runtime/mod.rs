@@ -175,6 +175,9 @@ pub struct LaunchPlan {
     pub baseline_request: Option<String>,
     pub app_server: Option<AppServerTurn>,
     pub side: Option<SideLaunch>,
+    pub at_computer: bool,
+    pub strict_mcp: bool,
+    pub tool_server: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -377,8 +380,9 @@ impl CliRuntime {
                     }
                     None => (system_prompt, claude::render_prompt(&req.messages)),
                 };
+                let at_computer = launch.is_some_and(|l| l.at_computer);
                 let restrict = launch
-                    .map(|l| l.projectless && l.restrict_tools)
+                    .map(|l| (l.projectless || l.at_computer) && l.restrict_tools)
                     .unwrap_or(false);
                 let external = launch.map(|l| l.external).unwrap_or(false);
                 let mcp = launch
@@ -418,7 +422,7 @@ impl CliRuntime {
                         .filter(|_| !external)
                         .and_then(|l| l.hook_settings.as_ref())
                         .map(|p| p.display().to_string()),
-                    permission_mode: Some(if external {
+                    permission_mode: Some(if external || at_computer {
                         "default"
                     } else {
                         claude_permission
@@ -451,7 +455,10 @@ impl CliRuntime {
                     },
                     permission_prompt_tool: launch.and_then(|l| l.permission_prompt_tool.clone()),
                     restricted: external,
-                    strict_mcp: external || lean || side.is_some_and(|s| s.strict_mcp),
+                    strict_mcp: external
+                        || lean
+                        || side.is_some_and(|s| s.strict_mcp)
+                        || launch.is_some_and(|l| l.at_computer && l.strict_mcp),
                     exclude_dynamic: lean,
                     effort: launch
                         .filter(|l| l.effort_flag)
@@ -535,15 +542,25 @@ impl CliRuntime {
                     } else {
                         last
                     },
-                    effective: Some(l.run_mode.unwrap_or_default().under(if l.side.is_some() {
-                        accounts::SandboxMode::ReadOnly
-                    } else {
-                        account.sandbox
-                    })),
+                    effective: Some(l.run_mode.unwrap_or_default().under(
+                        if l.side.is_some() || l.at_computer {
+                            accounts::SandboxMode::ReadOnly
+                        } else {
+                            account.sandbox
+                        },
+                    )),
                 };
+                let (mut args, mut env) = (vec!["app-server".to_string()], env);
+                if l.at_computer {
+                    args.extend(codex::without_local_reach(&codex_settings(account)));
+                }
+                if let Some((url, token)) = &l.tool_server {
+                    args.extend(codex::tool_server(url));
+                    env.insert(codex::TOOL_SERVER_TOKEN.into(), token.clone());
+                }
                 let spec = SpawnSpec {
                     program: binary,
-                    args: vec!["app-server".into()],
+                    args,
                     env,
                     scrub,
                     cwd,
@@ -563,9 +580,15 @@ impl CliRuntime {
                 )
             }
             CliKind::Codex => {
+                let at_computer = launch.is_some_and(|l| l.at_computer);
                 let permission = launch.map(|l| {
+                    let ceiling = if at_computer {
+                        accounts::SandboxMode::ReadOnly
+                    } else {
+                        account.sandbox
+                    };
                     super::run_mode::codex_flags(
-                        l.run_mode.unwrap_or_default().under(account.sandbox),
+                        l.run_mode.unwrap_or_default().under(ceiling),
                         l.approve_for_me,
                     )
                 });
@@ -579,9 +602,17 @@ impl CliRuntime {
                         .map(|(flags, _)| flags.clone())
                         .unwrap_or_default(),
                 };
+                let (mut line, mut env) = (codex::argv(&args), env);
+                if at_computer {
+                    line.splice(1..1, codex::without_local_reach(&codex_settings(account)));
+                }
+                if let Some((url, token)) = launch.and_then(|l| l.tool_server.as_ref()) {
+                    line.splice(1..1, codex::tool_server(url));
+                    env.insert(codex::TOOL_SERVER_TOKEN.into(), token.clone());
+                }
                 let spec = SpawnSpec {
                     program: binary,
-                    args: codex::argv(&args),
+                    args: line,
                     env,
                     scrub,
                     cwd,
@@ -597,6 +628,18 @@ impl CliRuntime {
             }
         }
     }
+}
+
+fn codex_settings(account: &CliAccount) -> String {
+    let home = if account.config_dir.as_os_str().is_empty() {
+        std::env::var_os(CliKind::Codex.config_env())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
+    } else {
+        Some(account.config_dir.clone())
+    };
+    home.and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok())
+        .unwrap_or_default()
 }
 
 fn model_of(req: &TurnRequest) -> Option<String> {
@@ -656,6 +699,7 @@ impl AgentRuntime for CliRuntime {
         if let Some(turn) = &turn {
             let caps = self.caps_of(kind, &binary).await;
             let external = crate::core::assist::authority::external(&turn.conversation);
+            let at_computer = crate::core::assist::computer::bound(&turn.conversation);
             let workspace = if external {
                 None
             } else {
@@ -710,6 +754,11 @@ impl AgentRuntime for CliRuntime {
                         strict_mcp: caps.has_flag("--strict-mcp-config"),
                     },
                 ),
+                at_computer,
+                strict_mcp: caps.has_flag("--strict-mcp-config"),
+                tool_server: crate::core::assist::projection::current_turn()
+                    .filter(|_| at_computer && kind == CliKind::Codex)
+                    .map(|p| (p.url, p.token)),
             };
             let native_resume = match kind {
                 CliKind::Claude => caps.native_resume,
@@ -938,6 +987,72 @@ mod tests {
             cancel: CancellationToken::new(),
             agent_id: Some("worker".into()),
         }
+    }
+
+    #[test]
+    fn an_agent_at_another_computer_has_no_reach_on_this_one() {
+        let root = tmp("at-computer");
+        std::fs::write(
+            root.join("config.toml"),
+            "[mcp_servers.mail]\ncommand = \"mail\"\n",
+        )
+        .unwrap();
+        let launch = LaunchPlan {
+            cwd: None,
+            projectless: false,
+            resume: None,
+            resume_kind: crate::core::assist::runs::ResumeKind::New,
+            mcp_config: Some(root.join("mcp.json")),
+            permission_prompt_tool: Some("mcp__omniget__approve".into()),
+            restrict_tools: true,
+            external: false,
+            lean_project: true,
+            effort_flag: false,
+            run_mode: Some(crate::core::llm::run_mode::RunMode::FullAccess),
+            auto_mode: true,
+            approve_for_me: true,
+            hook_settings: None,
+            baseline_request: None,
+            app_server: None,
+            side: None,
+            at_computer: true,
+            strict_mcp: true,
+            tool_server: None,
+        };
+        let line = |cli: CliKind| {
+            let account = CliAccount {
+                id: "max-1".into(),
+                cli,
+                config_dir: root.clone(),
+                label: "Max #1".into(),
+                disabled: false,
+                sandbox: SandboxMode::Full,
+            };
+            let accounts = Arc::new(AccountStore::at(root.join("accounts.json")));
+            let runtime = CliRuntime::new(accounts, Arc::new(CliCapacity::new()));
+            let (spec, _) = runtime.plan_with(
+                &account,
+                PathBuf::from("agent"),
+                &request("sonnet"),
+                None,
+                Some(&launch),
+            );
+            spec.args.join(" ")
+        };
+
+        let claude = line(CliKind::Claude);
+        assert!(claude.contains("--permission-mode default"), "{claude}");
+        assert!(claude.contains("--strict-mcp-config"), "{claude}");
+        assert!(
+            claude.contains(&format!("--tools {}", claude::PROJECTLESS_TOOLS)),
+            "{claude}"
+        );
+
+        let codex = line(CliKind::Codex);
+        assert!(codex.contains("--sandbox read-only"), "{codex}");
+        assert!(codex.contains("features.shell_tool=false"), "{codex}");
+        assert!(codex.contains("mcp_servers.mail.enabled=false"), "{codex}");
+        assert!(!codex.contains("--approve-for-me"), "{codex}");
     }
 
     #[cfg(unix)]

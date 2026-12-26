@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::core::agent_rules;
 use crate::core::assist::db::AssistDb;
 
 pub const ERR_COMPANY: &str = "ERR_COMPANY";
@@ -107,6 +108,13 @@ impl Actor {
         match self {
             Actor::Agent { run_id, .. } => run_id.as_deref(),
             _ => None,
+        }
+    }
+    pub(crate) fn may_rule(&self) -> bool {
+        match self {
+            Actor::User { .. } => true,
+            Actor::Agent { .. } => !agent_rules::get().company_owner_only,
+            Actor::System { .. } => false,
         }
     }
     pub(crate) fn kind(&self) -> &'static str {
@@ -213,4 +221,136 @@ pub fn store() -> Result<Arc<CompanyStore>, String> {
         .ok_or_else(|| format!("{ERR_COMPANY}: no data folder"))?;
     let s = Arc::new(CompanyStore::open(&dir.join(DB_FILE))?);
     Ok(STORE.get_or_init(|| s).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::org::{CompanyPatch, NewCompany, NewStaff};
+    use super::*;
+    use crate::core::agent_rules::{with_rules, AgentRules, STRICT};
+
+    fn hire(
+        st: &CompanyStore,
+        c: &str,
+        name: &str,
+        boss: Option<&str>,
+        by: &Actor,
+    ) -> Result<org::Staff, String> {
+        st.staff_hire(
+            c,
+            NewStaff {
+                agent_id: format!("agent-{name}"),
+                name: name.into(),
+                role: "worker".into(),
+                reports_to: boss.map(str::to_string),
+                can_hire: true,
+                ..Default::default()
+            },
+            by,
+        )
+    }
+
+    #[test]
+    fn owner_rules_hold_by_default_and_each_one_can_be_relaxed() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = CompanyStore::open(&dir.path().join("c.db")).unwrap();
+        let owner = Actor::user();
+        let c = st
+            .company_create(
+                NewCompany {
+                    name: "Acme".into(),
+                    ..Default::default()
+                },
+                &owner,
+            )
+            .unwrap()
+            .id;
+        let ann = hire(&st, &c, "ann", None, &owner).unwrap();
+        let bob = hire(&st, &c, "bob", None, &owner).unwrap();
+        let me = Actor::agent(&ann.id, None);
+
+        assert!(st.company_delete(&c, &me).is_err());
+        assert!(hire(&st, &c, "cid", Some(&bob.id), &me).is_err());
+        assert!(st
+            .staff_set_status(&c, &bob.id, "pause", None, &me)
+            .is_err());
+        assert!(rpc::is_owner_only("company.update"));
+
+        let branch = AgentRules {
+            company_own_branch_only: false,
+            ..STRICT
+        };
+        with_rules(branch, || {
+            assert!(hire(&st, &c, "cid", Some(&bob.id), &me).is_ok());
+            assert!(st.staff_set_status(&c, &bob.id, "pause", None, &me).is_ok());
+            assert!(st
+                .staff_set_status(&c, &bob.id, "terminate", None, &me)
+                .is_err());
+            assert!(st.company_delete(&c, &me).is_err());
+        });
+
+        let rules = AgentRules {
+            company_owner_only: false,
+            ..STRICT
+        };
+        with_rules(rules, || {
+            assert!(!rpc::is_owner_only("company.update"));
+            for kept in ["approval.decide", "budget.resolve", "secret.set"] {
+                assert!(rpc::is_owner_only(kept));
+            }
+            assert!(st.company_update(&c, CompanyPatch::default(), &me).is_ok());
+            assert!(st.company_delete(&c, &Actor::system("test")).is_err());
+            assert!(st.company_delete(&c, &me).is_ok());
+        });
+    }
+
+    #[test]
+    fn an_agent_reviews_its_own_work_only_when_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = CompanyStore::open(&dir.path().join("c.db")).unwrap();
+        let owner = Actor::user();
+        let c = st
+            .company_create(
+                NewCompany {
+                    name: "Acme".into(),
+                    ..Default::default()
+                },
+                &owner,
+            )
+            .unwrap()
+            .id;
+        let ann = hire(&st, &c, "ann", None, &owner).unwrap();
+        let me = Actor::agent(&ann.id, None);
+        let review = |policy: &str| {
+            let i = st
+                .issue_create(
+                    &c,
+                    issues::NewIssue {
+                        title: format!("Task {policy}"),
+                        review_policy: Some(policy.into()),
+                        assignee_staff_id: Some(ann.id.clone()),
+                        status: Some("todo".into()),
+                        ..Default::default()
+                    },
+                    &owner,
+                )
+                .unwrap();
+            for s in ["in_progress", "in_review"] {
+                st.issue_transition(&c, &i.id, s, None, None, &owner)
+                    .unwrap();
+            }
+            i.id
+        };
+        let close = |id: &str| st.issue_transition(&c, id, "done", None, None, &me);
+        let (anyone, human) = (review("anyone"), review("human_only"));
+        assert!(close(&anyone).is_err());
+        let rules = AgentRules {
+            company_no_self_review: false,
+            ..STRICT
+        };
+        with_rules(rules, || {
+            assert!(close(&human).is_err());
+            assert!(close(&anyone).is_ok());
+        });
+    }
 }

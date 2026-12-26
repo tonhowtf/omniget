@@ -103,6 +103,7 @@ ChatGPT, Claude on the web and Grok connect too: **Settings → AI & agents → 
 | **Chats** | WhatsApp, Telegram and Discord: read, send, schedule a message, download media, export a conversation |
 | **Scraping** | A page as Markdown, a whole site crawled, a real browser with your session, the API behind a page, proxies. [More below](#scraping-and-research) |
 | **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
+| **Another PC** | On a computer of your network that allowed it: look at the screen, click, type, run commands, copy files, sync a project. [More below](#control-another-pc) |
 
 Results come back as structured data, and every error says what to do next.
 
@@ -141,6 +142,7 @@ OmniGet does not solve captchas or get around a login. When a page needs you, th
 - **Local only.** The server listens on `127.0.0.1` and refuses requests from web pages.
 - **A token per tool.** Each connection has its own token. Revoke one without touching the others.
 - **Your click, not the agent's.** New connections, cleanups and anything written to your Telegram account wait for you in the OmniGet window. Turn on **Ask me first** and other messages and posts on your accounts wait too; it is off by default. An agent can never approve its own request.
+- **Nobody gets into your computer without you.** Remote access starts off, works only on your local network and needs your OK, your password or a permission you gave. You see what is done and stop it with one click.
 - **Secrets stay put.** Cookies, tokens and keys are never returned to an agent.
 - **No account, no telemetry** about what you download. OmniGet goes online for the sites you ask for, for updates, and for the model provider you configured.
 
@@ -167,6 +169,18 @@ OmniGet can install and update yt-dlp, FFmpeg, aria2 and gallery-dl. Only want t
 
 OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
+## Control another PC
+
+See and use another computer on your network from the one you are on. Open **Tools → Control another PC** on both, click **Control** and allow it on the other screen. The two computers talk directly, with no account, no server in the middle and no time limit.
+
+- **The session.** Every monitor, sound, mouse and keyboard, shared clipboard, chat, recording, and the resolution of the other screen.
+- **Files and printing.** Two folders side by side, copies in both directions, and printing here a file that is there.
+- **When nobody is there.** A password with a code from your phone, or a permission given once to your own computers. Turn the other one on, lock it, restart it or turn it off.
+- **Your AI, over there.** Ask Claude Code, Codex or the model you connected to check, install or fix something on the other computer. It can ask you before each action.
+- **Projects.** The same folder on both computers. Only what changed is copied, Git history goes along, and a file changed on both sides waits for your choice.
+
+It works on the local network only. Administrator prompts and the Windows lock screen still need someone at that computer, and a Linux computer can be controlled in an X11 session only.
+
 <a id="the-canvas"></a>
 
 ## Canvas and tools
@@ -189,7 +203,7 @@ OmniGet started as a way to keep the courses people had paid for. Open the cours
 | **Design** | Colors, fonts, icons, motion curves, UI components, brand kits |
 | **Social and chats** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, public-data research |
 | **Developer** | Folder to prompt, scrape, crawl, HTTP, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **System** | A cleaner that shows a plan before it runs, a real uninstaller, startup items, battery, quick tools in the menu bar or tray |
+| **System** | A cleaner that shows a plan before it runs, a real uninstaller, startup items, battery, control of another PC, projects kept the same on two computers, quick tools in the menu bar or tray |
 
 Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 
@@ -199,7 +213,7 @@ Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 
 | System | File |
 |---|---|
-| **Windows 10 and 11** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
+| **Windows 10 and 11, 64-bit (x64)** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
 | **macOS 10.15+** | Choose the Apple Silicon or Intel `.dmg` for your Mac. Drag OmniGet into Applications. |
 | **Linux x86_64** | Choose `.deb` for Debian or Ubuntu, `.rpm` for Fedora or openSUSE, or `.AppImage` for other distributions. |
 

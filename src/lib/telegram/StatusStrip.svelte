@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import TgIcon from "./TgIcon.svelte";
+  import { floodWait } from "./session.svelte";
   import { netState, scanNet, isScanning, CLOCK_WARN_SECS } from "./net.svelte";
 
   let { onOpenConnection }: { onOpenConnection: () => void } = $props();
@@ -44,6 +45,14 @@
     </button>
   </span>
 </div>
+{#if floodWait.left > 0}
+  <div class="notice notice-warning clock" role="status">
+    <TgIcon name="clock" size={16} />
+    <div class="notice-body">
+      <div class="notice-text">{$t("telegram.status.flood_wait", { count: floodWait.left })}</div>
+    </div>
+  </div>
+{/if}
 {#if Math.abs(clockOff) > CLOCK_WARN_SECS}
   <div class="notice notice-warning clock">
     <TgIcon name="clock" size={16} />

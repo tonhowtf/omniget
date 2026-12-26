@@ -13,6 +13,7 @@ pub mod channel_picker;
 pub mod channels;
 pub mod cli_install;
 pub mod community;
+pub mod computers;
 pub mod converter;
 pub mod curl_import;
 pub mod cutout;

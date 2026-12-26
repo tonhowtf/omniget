@@ -1,3 +1,4 @@
+import type { GdTreeNode } from "$lib/global/platform-visuals";
 type Args = Record<string, unknown>;
 type Entry = Record<string, unknown> & { id: string };
 
@@ -200,6 +201,36 @@ function lookup(args: Args) {
   return { opted_out: false, installed, catalog: entry };
 }
 
+export const previewJobs: ReturnType<typeof finishedJob>[] = [];
+
+function finishedJob(id: number, tree: GdTreeNode, chosen: GdTreeNode[], outDir: string) {
+  const drm = chosen.filter((n) => n.drm).length;
+  return {
+    id,
+    title: tree.title,
+    out_dir: `${outDir}/${tree.title}`,
+    status: "done",
+    total: chosen.length,
+    done: chosen.length - drm,
+    skipped: 0,
+    drm,
+    failed: 0,
+    handed_off: 0,
+    cancelled: 0,
+    bytes: 0,
+    items: chosen.map((n) => ({ id: n.id, title: n.title, path: "", status: n.drm ? "drm" : "done", bytes: 0, error: null })),
+  };
+}
+
+function startPreviewJob(tree: GdTreeNode, selected: string[] | null, outDir: string) {
+  const leaves = (n: GdTreeNode): GdTreeNode[] => (n.children?.length ? n.children.flatMap(leaves) : [n]);
+  const chosen = leaves(tree).filter((n) => !selected || selected.includes(n.id));
+  if (!chosen.length) throw "nothing selected to download";
+  const job = finishedJob(previewJobs.length + 1, tree, chosen, outDir);
+  previewJobs.push(job);
+  return job;
+}
+
 export const marketFixtures: Record<string, (args: Args) => unknown> = {
   gd_market_list: list,
   gd_find: (args) => {
@@ -211,8 +242,8 @@ export const marketFixtures: Record<string, (args: Args) => unknown> = {
     return {
       connector,
       ms: 420,
-      items: 7,
-      drm: 1,
+      items: 8,
+      drm: 5,
       logs: [`preview: resolved ${url}`],
       tree: {
         id: "library",
@@ -257,6 +288,9 @@ export const marketFixtures: Record<string, (args: Args) => unknown> = {
                 children: [
                   { id: "c2-l1", title: "01. $state, $derived and $effect", kind: "video", source: { format: "hls", url: "https://example.com/4.m3u8" } },
                   { id: "c2-l2", title: "02. Building accessible Spotlight Cards", kind: "video", source: { format: "hls", url: "https://example.com/5.m3u8" } },
+                  { id: "c2-l3", title: "03. Snippets and slots", kind: "video", source: { format: "hls", url: "https://example.com/7.m3u8" } },
+                  { id: "c2-l4", title: "04. Protected live review", kind: "video", drm: true },
+                  { id: "c2-l5", title: "05. Protected closing session", kind: "video", drm: true },
                 ],
               },
             ],
@@ -276,9 +310,30 @@ export const marketFixtures: Record<string, (args: Args) => unknown> = {
               },
             ],
           },
+          {
+            id: "course-4",
+            title: "Fully Protected Masterclass",
+            kind: "folder",
+            children: [
+              {
+                id: "c4-m1",
+                title: "01. Sessions",
+                kind: "folder",
+                children: [
+                  { id: "c4-l1", title: "01. Protected session one", kind: "video", drm: true },
+                  { id: "c4-l2", title: "02. Protected session two", kind: "video", drm: true },
+                ],
+              },
+            ],
+          },
         ],
       },
     };
+  },
+  gd_download: ({ tree, selected, outDir }) => startPreviewJob(tree as GdTreeNode, selected as string[] | null, String(outDir ?? "")),
+  gd_jobs_clear: () => {
+    previewJobs.length = 0;
+    return null;
   },
   gd_market_install: install,
   gd_market_update: install,

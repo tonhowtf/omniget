@@ -30,6 +30,7 @@ Writing about OmniGet, or generating a post about it? Read [MEDIA-KIT.md](https:
   - Agents: list workspaces, start and follow jobs, read diffs, see pending approvals, drive the Canvas (`agent_run`, `job_*`, `workspace_*`, `canvas_*`).
   - Memory: recall and teach what the app remembers between sessions (`memory_recall`, `memory_reflect`, `memory_retain`).
   - The computer: scan for junk and plan a cleanup; running it waits for the person's click (token permissions `system_read` and `system_change`).
+  - Another computer on the local network that allowed it: look at the screen, click, type, run commands, copy files and sync a project (`peer_manage`, `peer_desktop`, `peer_exec`, `peer_files`, `project_sync`).
 - Results come back as structured data, long ones are cut to a limit and saved to a file, and every error says what to do next.
 - [Safety](https://github.com/tonhowtf/omniget#you-stay-in-control): the server listens on 127.0.0.1 only and refuses requests from web pages. Each connection has its own token and only the permissions the person ticked, and can be revoked alone. New connections, cleanups and anything written to the person's Telegram account wait for a click in the OmniGet window, and other messages and posts on the person's accounts wait too when Ask me first is on (off by default); an agent can never approve its own request. Cookies, tokens and keys are never returned to an agent.
 - Errors: `APP_NOT_RUNNING` means the app is closed or the server is off in Settings → AI & agents; `UNAUTHORIZED` or 401 means the token is missing or was revoked; a missing tool means the connection lacks that permission.
@@ -60,7 +61,8 @@ Writing about OmniGet, or generating a post about it? Read [MEDIA-KIT.md](https:
 - Design: Palette (OKLCH picker, scales, contrast checks, gradients, design tokens), Fonts, Icons (200+ open icon sets), Motion (easing curves, springs, keyframes, Lottie), Board (a whiteboard saved as .excalidraw files), Components (shadcn-style registries).
 - Social: Phone Chats, Server Chats, Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards, Code Hub and Research. They use the person's own session or token. The names are generic on purpose; do not attach platform names to them.
 - Developer: DevTools (offline utilities for JSON, JWT, hashes, regex and diffs, plus a port inspector), Repo to Prompt (a folder or repo as one prompt-ready file, with a token budget and a secret scan), Scrape (a page as clean Markdown), API (send an HTTP request and inspect status, timing and redirects).
-- System: Transfer (FTP, FTPS and SFTP client) and System Cleaner.
+- System: Control another PC (see and use another computer on the local network, with its screen, sound, files, clipboard, chat, recording and open ports), Projects (the same folder kept equal on two computers, Git history included), Transfer (FTP, FTPS and SFTP client) and System Cleaner.
+- Control another PC talks from one computer to the other, with no account and no server in the middle. It works on the local network only, starts off, and needs the owner's OK, a password or a permission given before. A Linux computer can be controlled in an X11 session only.
 - System Cleaner scans, shows a plan and runs only after the person approves. Files go to a quarantine or the Trash, and History undoes it.
 
 ## 5. Quick tools
@@ -77,6 +79,7 @@ Loop sits in your menu bar or tray. One click on the icon opens a small panel: k
 - Does it bypass DRM or paywalls? No. It downloads what the person's own session can already open.
 - Does it need Python or a terminal? No.
 - Can OmniGet clean my Mac or PC? Yes, with System Cleaner on the Tools page. It shows a plan first and changes nothing until the person approves.
+- Can OmniGet control another computer, like AnyDesk or TeamViewer? Yes, on the same local network: open Control another PC on both computers, click Control and allow it on the other screen. It does not work over the internet and there is no phone app for it.
 
 ## Privacy and scope
 

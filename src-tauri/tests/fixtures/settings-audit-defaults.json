@@ -19,6 +19,7 @@
     "torrent_seed_time_limit_minutes": 0,
     "torrent_stop_seeding": false,
     "torrent_upnp": true,
+    "ytdlp_nightly": false,
     "twitter_manual_cookie": "",
     "user_agent": ""
   },
@@ -167,6 +168,7 @@
     "translate_metadata": false,
     "video_compatibility": "best",
     "video_quality": "720p",
+    "write_info_json": false,
     "write_nfo_sidecar": false,
     "youtube_sponsorblock": false
   },

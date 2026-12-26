@@ -20,6 +20,7 @@ const targets = {
   "windows-x86_64": "omniget_1.0.4_x64-setup.exe",
   "windows-x86_64-msi": "omniget_1.0.4_x64_en-US.msi",
 };
+const fullControl = "omniget-fullcontrol_1.0.4_x64.exe";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "omniget signing test "));
@@ -67,18 +68,19 @@ function fixture(t) {
   return { input, output, calls, sums, stub, run };
 }
 
-test("stages all CI artifacts, signs exactly five updates and preserves the attested bytes", (t) => {
+test("stages all CI artifacts, signs five updates and the full control program and preserves the attested bytes", (t) => {
   const { input, output, sums, calls, run } = fixture(t);
-  assert.equal(new Set(names).size, 18);
+  assert.equal(new Set(names).size, 19);
   const original = readFileSync(sums);
   const result = run();
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n").sort(), Object.values(targets).sort());
+  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n").sort(), [...Object.values(targets), fullControl].sort());
   assert.deepEqual(readdirSync(input).sort(), [...names, "SHA256SUMS"].sort());
-  assert.equal(readdirSync(output).length, 25);
+  assert.equal(readdirSync(output).length, 27);
   assert.deepEqual(readFileSync(join(output, "SHA256SUMS")), original);
   assert.deepEqual(readFileSync(sums), original);
   for (const name of names) assert.deepEqual(readFileSync(join(input, name)), readFileSync(join(output, name)));
+  assert.equal(readFileSync(join(output, fullControl + ".sig"), "utf8"), "fixture-" + fullControl);
   const latest = JSON.parse(readFileSync(join(output, "latest.json")));
   assert.equal(latest.version, version);
   assert.equal(latest.notes, "Fixture notes");
@@ -90,7 +92,7 @@ test("stages all CI artifacts, signs exactly five updates and preserves the atte
 });
 
 test("invalid packages and occupied output fail before the signer runs", (t) => {
-  for (const problem of ["extra", "latest", "signature", "missing", "duplicate", "bad sum", "wrong version", "path", "link", "hardlink", "occupied"]) {
+  for (const problem of ["extra", "latest", "signature", "missing", "duplicate", "bad sum", "wrong version", "path", "link", "hardlink", "occupied", "no full control"]) {
     const { input, output, sums, calls, run } = fixture(t);
     const file = join(input, targets["windows-x86_64-msi"]);
     const lines = readFileSync(sums, "utf8").split("\r\n");
@@ -101,6 +103,7 @@ test("invalid packages and occupied output fail before the signer runs", (t) => 
     if (problem === "latest") writeFileSync(join(input, "latest.json"), "{}");
     if (problem === "signature") writeFileSync(file + ".sig", "old");
     if (problem === "missing") writeFileSync(sums, lines.slice(1).join("\n"));
+    if (problem === "no full control") rmSync(join(input, fullControl));
     if (problem === "duplicate") appendFileSync(sums, lines[0] + "\n");
     if (problem === "path") writeFileSync(sums, lines.join("\n").replace("  ", "  ./"));
     if (problem === "bad sum") appendFileSync(file, "changed");

@@ -30,6 +30,10 @@ pub fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
     trash_operation(|| trash::delete(path).map_err(|e| e.to_string()))
 }
 
+pub fn move_all_to_trash(paths: &[std::path::PathBuf]) -> Result<(), String> {
+    trash_operation(|| trash::delete_all(paths).map_err(|e| e.to_string()))
+}
+
 #[cfg(any(
     windows,
     all(

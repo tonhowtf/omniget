@@ -591,7 +591,6 @@ remote_zip_inspect
 remove_download
 reorder_queue
 research_key_status
-research_tool
 restore_recovery
 resume_all_downloads
 resume_download

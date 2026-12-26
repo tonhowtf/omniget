@@ -8,7 +8,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use omniget_core::core::desktop;
 use omniget_core::core::peer::local_exec;
-use omniget_core::core::peer::types::ExecRequest;
+use omniget_core::core::peer::relay::told;
+use omniget_core::core::peer::types::{ExecRequest, PeerError};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
@@ -19,6 +21,11 @@ pub const EVENT_PEER_ACTIVITY: &str = "peer://activity";
 pub const EVENT_PEER_KILL_SWITCH: &str = "peer://kill-switch";
 
 const MAX_PEER_BODY: usize = 6 * 1024 * 1024;
+const PING: &str = "/remote/api/peer/ping";
+const EXEC: &str = "/remote/api/peer/exec";
+const DESKTOP: &str = "/remote/api/peer/desktop";
+const MCP: &str = "/remote/api/peer/mcp";
+const PAUSED: &str = "remote peer control is paused by the kill switch on this computer";
 const BLOCKED_REMOTE_TOOLS: &[&str] = &[
     "remote_pair",
     "approval_respond",
@@ -26,6 +33,7 @@ const BLOCKED_REMOTE_TOOLS: &[&str] = &[
     "omniget_invoke",
     "omniget_commands",
     "diagnostic_bundle_create",
+    "project_sync",
 ];
 const BLOCKED_REMOTE_SCOPES: &[&str] = &[
     "peer_read",
@@ -63,6 +71,7 @@ pub fn set_kill_switch(app: Option<&AppHandle>, on: bool) -> bool {
             *g = CancellationToken::new();
         }
     }
+    crate::link::halt(app, on);
     if let Some(a) = app {
         let _ = a.emit(EVENT_PEER_KILL_SWITCH, json!({ "active": on }));
     }
@@ -71,17 +80,17 @@ pub fn set_kill_switch(app: Option<&AppHandle>, on: bool) -> bool {
 
 pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
-        .route("/remote/api/peer/ping", get(api_ping))
+        .route(PING, get(api_ping))
         .route(
-            "/remote/api/peer/exec",
+            EXEC,
             post(api_exec).layer(DefaultBodyLimit::max(MAX_PEER_BODY)),
         )
         .route(
-            "/remote/api/peer/desktop",
+            DESKTOP,
             post(api_desktop).layer(DefaultBodyLimit::max(MAX_PEER_BODY)),
         )
         .route(
-            "/remote/api/peer/mcp",
+            MCP,
             post(api_mcp).layer(DefaultBodyLimit::max(MAX_PEER_BODY)),
         )
 }
@@ -124,11 +133,7 @@ fn gate(
     })?;
     if check_kill_switch && kill_switch() {
         return Err(lbr::tag_device(
-            lbr::fail_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "PEER_KILL_SWITCH",
-                "remote peer control is paused by the kill switch on this computer",
-            ),
+            lbr::fail_response(StatusCode::SERVICE_UNAVAILABLE, "PEER_KILL_SWITCH", PAUSED),
             &dev,
         ));
     }
@@ -160,18 +165,10 @@ fn emit_activity(hub: &RemoteHub, dev: &RemoteDevice, area: &str, op: &str) {
     }
 }
 
-async fn api_ping(
-    Extension(hub): Extension<Arc<RemoteHub>>,
-    ConnectInfo(peer): ConnectInfo<Peer>,
-    req: Request,
-) -> Response {
-    let dev = match gate(&hub, req.headers(), req.uri(), &peer, false, false) {
-        Ok(d) => d,
-        Err(r) => return r,
-    };
+async fn machine(scope: Scope, device: &str) -> Value {
     let perms = desktop::permissions_cached().await;
     let info = local_exec::machine_info();
-    let resp = Json(json!({
+    json!({
         "ok": true,
         "hostname": info["hostname"],
         "os": info["os"],
@@ -181,11 +178,22 @@ async fn api_ping(
         "availableMemoryMb": info["availableMemoryMb"],
         "version": info["version"],
         "killSwitch": kill_switch(),
-        "scope": dev.scope,
-        "deviceId": dev.id,
+        "scope": scope,
+        "deviceId": device,
         "desktopPermissions": perms,
-    }))
-    .into_response();
+    })
+}
+
+async fn api_ping(
+    Extension(hub): Extension<Arc<RemoteHub>>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    req: Request,
+) -> Response {
+    let dev = match gate(&hub, req.headers(), req.uri(), &peer, false, false) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let resp = Json(machine(dev.scope, &dev.id).await).into_response();
     lbr::tag_device(resp, &dev)
 }
 
@@ -269,23 +277,32 @@ fn remote_principal(scope: Scope) -> crate::mcp::policy::Principal {
     p
 }
 
-async fn api_mcp(
-    Extension(hub): Extension<Arc<RemoteHub>>,
-    ConnectInfo(peer): ConnectInfo<Peer>,
-    uri: Uri,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Response {
-    let op = body["op"].as_str().unwrap_or("");
-    let need_drive = op == "mcp_call";
-    let dev = match gate(&hub, &headers, &uri, &peer, need_drive, true) {
-        Ok(d) => d,
-        Err(r) => return r,
-    };
-    let principal = remote_principal(dev.scope);
-    let resp = match op {
+struct Refusal {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+impl Refusal {
+    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+async fn mcp_answer(
+    app: Option<AppHandle>,
+    scope: Scope,
+    body: &Value,
+    seen: impl FnOnce(&str),
+) -> Result<Value, Refusal> {
+    let principal = remote_principal(scope);
+    match body["op"].as_str().unwrap_or("") {
         "mcp_list" => {
-            emit_activity(&hub, &dev, "mcp", "mcp_list");
+            seen("mcp_list");
             let query = body["text"]
                 .as_str()
                 .or_else(|| body["command"].as_str())
@@ -306,76 +323,121 @@ async fn api_mcp(
             let limit = body["limit"].as_u64().unwrap_or(60).clamp(1, 200) as usize;
             let truncated = total > limit;
             tools.truncate(limit);
-            Json(json!({
+            Ok(json!({
                 "tools": tools,
                 "total": total,
                 "truncated": truncated,
             }))
-            .into_response()
         }
         "mcp_call" => {
             let tool = body["tool"].as_str().unwrap_or("").trim();
             if tool.is_empty() {
-                return lbr::tag_device(
-                    lbr::fail_response(
-                        StatusCode::BAD_REQUEST,
-                        "PEER_INVALID_INPUT",
-                        "tool is required for op=mcp_call",
-                    ),
-                    &dev,
-                );
+                return Err(Refusal::new(
+                    StatusCode::BAD_REQUEST,
+                    "PEER_INVALID_INPUT",
+                    "tool is required for op=mcp_call",
+                ));
             }
             if !remote_tool_allowed(tool) {
-                return lbr::tag_device(
-                    lbr::fail_response(
-                        StatusCode::FORBIDDEN,
-                        "PEER_TOOL_BLOCKED",
-                        format!("tool {tool:?} cannot be called over peer proxy"),
-                    ),
-                    &dev,
-                );
+                return Err(Refusal::new(
+                    StatusCode::FORBIDDEN,
+                    "PEER_TOOL_BLOCKED",
+                    format!("tool {tool:?} cannot be called over peer proxy"),
+                ));
             }
-            let Some(app) = hub.app_handle() else {
-                return lbr::tag_device(
-                    lbr::fail_response(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "APP_NOT_READY",
-                        "target OmniGet app handle is not ready",
-                    ),
-                    &dev,
-                );
+            let Some(app) = app else {
+                return Err(Refusal::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "APP_NOT_READY",
+                    "target OmniGet app handle is not ready",
+                ));
             };
-            emit_activity(&hub, &dev, "mcp", tool);
+            seen(tool);
             let args = body
                 .get("args")
                 .cloned()
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({}));
             match Box::pin(crate::mcp::downloads::call(&app, &principal, tool, args)).await {
-                Ok(result) => Json(json!({
+                Ok(result) => Ok(json!({
                     "ok": true,
                     "tool": tool,
                     "result": result,
                     "untrusted": true,
-                }))
-                .into_response(),
+                })),
                 Err(e) => {
                     let status = if e.starts_with("TOOL_NOT_AUTHORIZED") {
                         StatusCode::FORBIDDEN
                     } else {
                         StatusCode::BAD_REQUEST
                     };
-                    lbr::fail_response(status, "PEER_MCP_CALL_FAILED", e)
+                    Err(Refusal::new(status, "PEER_MCP_CALL_FAILED", e))
                 }
             }
         }
-        other => lbr::fail_response(
+        other => Err(Refusal::new(
             StatusCode::BAD_REQUEST,
             "PEER_INVALID_INPUT",
             format!("unknown mcp op {other:?}"),
-        ),
+        )),
+    }
+}
+
+async fn api_mcp(
+    Extension(hub): Extension<Arc<RemoteHub>>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let need_drive = body["op"].as_str() == Some("mcp_call");
+    let dev = match gate(&hub, &headers, &uri, &peer, need_drive, true) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let seen = |what: &str| emit_activity(&hub, &dev, "mcp", what);
+    let resp = match mcp_answer(hub.app_handle(), dev.scope, &body, seen).await {
+        Ok(value) => Json(value).into_response(),
+        Err(no) => lbr::fail_response(no.status, no.code, no.message),
     };
     lbr::tag_device(resp, &dev)
+}
+
+pub async fn answer_link(
+    app: Option<AppHandle>,
+    guest: &str,
+    path: &str,
+    body: &Value,
+) -> Result<Value, String> {
+    if kill_switch() {
+        return Err(told(&PeerError::KillSwitchActive(PAUSED.into())));
+    }
+    match path {
+        PING => Ok(machine(Scope::Drive, guest).await),
+        EXEC => {
+            let request = ExecRequest::deserialize(body)
+                .map_err(|e| told(&PeerError::InvalidInput(e.to_string())))?;
+            local_exec::execute_local_cancellable(&request, Some(current_kill_token()))
+                .await
+                .map_err(|e| told(&e))
+        }
+        DESKTOP => desktop::dispatch_json(body)
+            .await
+            .map_err(|e| e.to_error_json().to_string()),
+        MCP => mcp_answer(app, Scope::Drive, body, |_| {})
+            .await
+            .map_err(|no| {
+                told(&PeerError::RemoteStructured {
+                    code: no.code.into(),
+                    message: no.message,
+                    retryable: no.status == StatusCode::SERVICE_UNAVAILABLE,
+                    next_step: String::new(),
+                })
+            }),
+        other => Err(told(&PeerError::InvalidInput(format!(
+            "unknown path {other:?}"
+        )))),
+    }
 }
 
 #[cfg(test)]
@@ -401,6 +463,12 @@ mod tests {
     fn blocks_recursive_and_privileged_remote_tools() {
         assert!(!remote_tool_allowed("peer_manage"));
         assert!(!remote_tool_allowed("peer_exec"));
+        for tool in crate::mcp::computers::TOOLS {
+            assert!(
+                !remote_tool_allowed(tool),
+                "{tool} would let a guest reach a third computer"
+            );
+        }
         assert!(!remote_tool_allowed("peer_desktop"));
         assert!(!remote_tool_allowed("remote_pair"));
         assert!(!remote_tool_allowed("approval_respond"));
@@ -411,11 +479,50 @@ mod tests {
         assert!(remote_tool_allowed("dev_ports"));
     }
 
+    async fn calls_from_the_network_link_pass_the_same_rules() {
+        let ask = |path: &'static str, body: Value| async move {
+            answer_link(None, "guest", path, &body).await
+        };
+        let code = |refused: Result<Value, String>| {
+            let text = refused.unwrap_err();
+            serde_json::from_str::<Value>(&text).unwrap()["error"]["code"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        let ping = ask(PING, Value::Null).await.unwrap();
+        assert_eq!(ping["ok"], true);
+        assert_eq!(ping["deviceId"], "guest");
+        let ran = ask(
+            EXEC,
+            json!({ "op": "shell", "command": "echo over-the-link" }),
+        )
+        .await
+        .unwrap();
+        assert!(ran["stdout"].as_str().unwrap().contains("over-the-link"));
+
+        let twice = ask(MCP, json!({ "op": "mcp_call", "tool": "peer_exec" })).await;
+        assert_eq!(code(twice), "PEER_TOOL_BLOCKED");
+        let approve = ask(MCP, json!({ "op": "mcp_call", "tool": "approval_respond" })).await;
+        assert_eq!(code(approve), "PEER_TOOL_BLOCKED");
+        assert_eq!(code(ask(EXEC, json!([1])).await), "PEER_INVALID_INPUT");
+        assert_eq!(code(ask("/mcp", json!({})).await), "PEER_INVALID_INPUT");
+        let empty = ask(DESKTOP, json!({ "op": "act_batch", "steps": [] })).await;
+        assert_eq!(code(empty), "DESKTOP_INVALID_INPUT");
+
+        set_kill_switch(None, true);
+        assert_eq!(code(ask(PING, Value::Null).await), "PEER_KILL_SWITCH");
+        set_kill_switch(None, false);
+    }
+
     #[tokio::test]
     async fn end_to_end_pinned_tls_peer_pair_exec_desktop_and_security_guards() {
         set_kill_switch(None, false);
         let host_dir = tempfile::tempdir().unwrap();
         let client_dir = tempfile::tempdir().unwrap();
+        crate::mcp::policy::set_test_dir(host_dir.path().join("policy"));
+        calls_from_the_network_link_pass_the_same_rules().await;
         let hub = RemoteHub::new(Some(host_dir.path().to_path_buf()));
         let addr = hub
             .start(Arc::new(DummyBackend), "127.0.0.1", 0)
@@ -557,6 +664,7 @@ mod tests {
         assert!(matches!(revoked, Err(PeerError::Unauthorized(_))));
 
         hub.stop();
+        crate::mcp::policy::close_test_db();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -27,6 +27,41 @@ pub fn client() -> reqwest::Client {
     .unwrap_or_default()
 }
 
+pub const BOT_CHECK: &str = "BOT_CHECK: this site blocks apps and asks for a check in the browser";
+
+pub(crate) fn unreachable(e: reqwest::Error) -> String {
+    omniget_core::core::errors::full_chain(&e.without_url())
+}
+
+pub fn is_bot_check(html: &str) -> bool {
+    let head: String = html.chars().take(20_000).collect::<String>().to_lowercase();
+    let title = head
+        .split_once("<title")
+        .and_then(|(_, rest)| rest.split_once('>'))
+        .and_then(|(_, rest)| rest.split_once("</title"))
+        .map(|(title, _)| title.trim())
+        .unwrap_or_default();
+    omniget_core::core::global_dl::page::is_cloudflare_title(title)
+        || title == "ddos-guard"
+        || head.contains("window._cf_chl_opt")
+        || head.contains("captcha-delivery.com")
+}
+
+pub(crate) async fn read_page(resp: reqwest::Response, from: &str) -> Result<String, String> {
+    let status = resp.status();
+    if resp.headers().contains_key("cf-mitigated") {
+        return Err(BOT_CHECK.into());
+    }
+    let text = resp.text().await.map_err(unreachable)?;
+    if is_bot_check(&text) {
+        return Err(BOT_CHECK.into());
+    }
+    if !status.is_success() {
+        return Err(format!("{status} from {from}"));
+    }
+    Ok(text)
+}
+
 pub async fn get_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
@@ -61,7 +96,7 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(
                 }
             }
             Err(e) => {
-                last_err = e.to_string();
+                last_err = unreachable(e);
             }
         }
     }
@@ -119,4 +154,55 @@ pub struct RemotePage {
     pub headers: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xor_key: Option<String>,
+}
+
+#[cfg(test)]
+mod bot_check_tests {
+    use super::*;
+
+    fn answer(status: u16, body: &str) -> reqwest::Response {
+        http::Response::builder()
+            .status(status)
+            .body(body.to_string())
+            .unwrap()
+            .into()
+    }
+
+    #[tokio::test]
+    async fn a_page_that_asks_for_a_check_is_not_an_empty_result() {
+        let check = "<html><head><title>Just a moment...</title></head><body></body></html>";
+        for status in [200, 403, 503] {
+            let error = read_page(answer(status, check), "x").await.unwrap_err();
+            assert!(error.starts_with("BOT_CHECK"), "{error}");
+        }
+        assert!(is_bot_check("<script>window._cf_chl_opt={}</script>"));
+        assert!(is_bot_check("<title>DDoS-Guard</title>"));
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_page_is_read() {
+        let page = "<title>Comics</title><p>Just a moment in time</p><script src=/cdn-cgi/challenge-platform/scripts/jsd/main.js></script>";
+        assert_eq!(read_page(answer(200, page), "x").await.unwrap(), page);
+        let error = read_page(answer(404, "gone"), "the site")
+            .await
+            .unwrap_err();
+        assert_eq!(error, "404 Not Found from the site");
+    }
+
+    #[tokio::test]
+    async fn a_site_out_of_reach_says_why() {
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get("http://127.0.0.1:1/private?key=1")
+            .send()
+            .await
+            .map(|_| ())
+            .map_err(unreachable)
+            .unwrap_err();
+        assert!(error.contains("error sending request"), "{error}");
+        assert!(error.to_lowercase().contains("refused"), "{error}");
+        assert!(!error.contains("key=1"));
+    }
 }

@@ -993,6 +993,7 @@ pub async fn shell_exec(a: Value) -> Result<Value, String> {
     #[cfg(windows)]
     let mut cmd = {
         let mut c = tokio::process::Command::new("cmd");
+        crate::core::process::HideWindow::hide_window(&mut c);
         c.arg("/C").arg(&command);
         c
     };
@@ -1099,12 +1100,24 @@ pub fn preview(tool: &str, input: &Value) -> String {
         ),
         _ => input.to_string(),
     };
-    cap(s, 2000)
+    let whole = tool.starts_with("computer_");
+    cap(s, if whole { 64 * 1024 } else { 2000 })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_approves_a_copy_sees_every_file() {
+        let paths: Vec<String> = (0..100)
+            .map(|n| format!("/home/me/{}/{n}.txt", "folder".repeat(8)))
+            .collect();
+        let asked = json!({ "to": "there", "paths": paths });
+        let seen: Value = serde_json::from_str(&preview("computer_copy", &asked)).unwrap();
+        assert_eq!(seen, asked);
+        assert!(preview("kb_write", &asked).ends_with("[truncated]"));
+    }
 
     #[test]
     fn git_dir_is_protected_in_any_letter_case() {

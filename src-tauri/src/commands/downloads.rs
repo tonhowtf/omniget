@@ -212,6 +212,7 @@ pub struct PlaylistEntryInfo {
     pub index: u32,
     pub title: String,
     pub url: String,
+    pub archived: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -274,18 +275,17 @@ pub async fn torrent_contents(
                 settings.download.default_output_dir.clone()
             };
             let listen_port = settings.advanced.torrent_listen_port.min(65525);
-            let session_opts = librqbit::SessionOptions {
-                listen_port_range: Some(listen_port..listen_port.saturating_add(10)),
-                enable_upnp_port_forwarding: settings.advanced.torrent_upnp,
-                ..Default::default()
-            };
-            let created = match librqbit::Session::new_with_opts(output_dir.clone(), session_opts)
-                .await
-            {
+            let upnp = settings.advanced.torrent_upnp;
+            let open = crate::platforms::magnet::open_session;
+            let created = match open(output_dir, listen_port, upnp).await {
                 Ok(s) => s,
-                Err(_) => librqbit::Session::new(std::env::temp_dir().join("omniget-torrent-list"))
-                    .await
-                    .map_err(|e| format!("Failed to init torrent session: {}", e))?,
+                Err(_) => open(
+                    std::env::temp_dir().join("omniget-torrent-list"),
+                    listen_port,
+                    upnp,
+                )
+                .await
+                .map_err(|e| format!("Failed to init torrent session: {}", e))?,
             };
             *guard = Some(created.clone());
             created
@@ -441,8 +441,32 @@ fn only_selected_items(mut info: MediaInfo, selected: &[u32]) -> Result<MediaInf
 }
 
 #[cfg(not(target_os = "android"))]
+fn mark_archived(
+    entries: &mut [PlaylistEntryInfo],
+    imported: &std::collections::HashSet<ytdlp::archive::ArchiveEntry>,
+) {
+    if imported.is_empty() {
+        return;
+    }
+    for entry in entries {
+        entry.archived = ytdlp::archive::archive_entry_for_url(&entry.url)
+            .is_some_and(|e| imported.contains(&e));
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command(root = "omniget_ipc")]
 pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, String> {
+    let mut entries = list_playlist(url).await?;
+    mark_archived(
+        &mut entries,
+        &crate::core::queue_history::imported_entries(),
+    );
+    Ok(entries)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn list_playlist(url: String) -> Result<Vec<PlaylistEntryInfo>, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     let ytdlp_path = ytdlp::find_ytdlp_cached()
@@ -465,6 +489,7 @@ pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, Str
                     .map(|(_, title)| title.to_string())
                     .unwrap_or_else(|| q.label.clone()),
                 url: q.url.clone(),
+                archived: false,
             })
             .collect();
         if let Ok(mut listed) = listed_playlists().lock() {
@@ -483,6 +508,7 @@ pub async fn playlist_entries(url: String) -> Result<Vec<PlaylistEntryInfo>, Str
             index: (i + 1) as u32,
             title: e.title,
             url: e.url,
+            archived: false,
         })
         .collect())
 }
@@ -555,6 +581,7 @@ pub async fn download_from_url(
         subtitle_lang,
         engine,
         None,
+        None,
     )
     .await
 }
@@ -579,6 +606,7 @@ pub(crate) async fn download_from_url_with_args(
     subtitle_lang: Option<String>,
     engine: Option<String>,
     extra_ytdlp_args: Option<Vec<String>>,
+    fixed_title: Option<String>,
 ) -> Result<DownloadStarted, String> {
     let url = crate::core::url_resolver::normalize_input_url(&url);
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
@@ -753,6 +781,9 @@ pub(crate) async fn download_from_url_with_args(
             scheduled_at,
             stop_at,
         );
+        if let Some(name) = fixed_title {
+            q.fix_title(download_id, name);
+        }
         if rule_max_connections.is_some() || rule_request_cap_bytes.is_some() {
             let ctrl = omniget_core::core::http_fetcher::control_for(download_id);
             if let Some(mc) = rule_max_connections {
@@ -1322,6 +1353,7 @@ pub async fn restore_recovery(
             None,
             None,
             None,
+            item.fixed_title,
         )
         .await
         {
@@ -1693,12 +1725,12 @@ pub async fn reveal_file(path: String) -> Result<(), String> {
 pub async fn open_path_default(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd")
-            .args(["/c", "start", "", &path])
-            .creation_flags(0x08000000)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        tokio::task::spawn_blocking(move || {
+            omniget_core::core::process::open_with_default_app(std::path::Path::new(&path))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     }
 
     #[cfg(target_os = "macos")]
@@ -2538,6 +2570,28 @@ mod playlist_selection_tests {
         for selected in [&[][..], &[0], &[9], &[1, 9]] {
             assert!(only_selected_items(list(3), selected).is_err());
         }
+    }
+
+    #[test]
+    fn a_playlist_marks_what_the_imported_archive_already_has() {
+        let entry = |index: u32, url: &str| PlaylistEntryInfo {
+            index,
+            title: index.to_string(),
+            url: url.to_string(),
+            archived: false,
+        };
+        let mut entries = vec![
+            entry(1, "https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+            entry(2, "https://youtu.be/bbbbbbbbbbb"),
+            entry(3, "https://www.youtube.com/watch?v=ccccccccccc"),
+        ];
+        let imported = ytdlp::archive::parse_archive("youtube aaaaaaaaaaa\nyoutube bbbbbbbbbbb\n")
+            .unwrap()
+            .into_iter()
+            .collect();
+        mark_archived(&mut entries, &imported);
+        let marked: Vec<bool> = entries.iter().map(|e| e.archived).collect();
+        assert_eq!(marked, [true, true, false]);
     }
 
     #[test]

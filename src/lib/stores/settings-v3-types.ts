@@ -142,6 +142,7 @@ export type SettingsPublicV3 = {
     playlist_number_files: boolean;
     video_compatibility: "best" | "compatible";
     write_nfo_sidecar: boolean;
+    write_info_json: boolean;
     clipboard_detection: boolean;
     auto_download_on_paste: boolean;
     filename_template: string;
@@ -205,6 +206,7 @@ export type SettingsPublicV3 = {
     torrent_listen_port: number;
     torrent_auto_trackers: boolean;
     torrent_upnp: boolean;
+    ytdlp_nightly: boolean;
     torrent_stop_seeding: boolean;
     torrent_seed_ratio_limit?: number;
     torrent_seed_time_limit_minutes?: number;

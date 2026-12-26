@@ -1,6 +1,7 @@
 //! Inventory steps follow Bulk Crap Uninstaller (Copyright (c) 2017 Marcin
 //! Szeniak, Apache License 2.0, see `data/washmybelly/bcu/NOTICE`), with
 
+use omniget_core::core::process::HideWindow;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -389,6 +390,7 @@ pub fn reg_export(key: &str, file: &Path) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let out = std::process::Command::new(reg_exe())
+        .hide_window()
         .arg("export")
         .arg(key)
         .arg(file)
@@ -407,6 +409,7 @@ pub fn reg_export(key: &str, file: &Path) -> Result<(), String> {
 
 pub fn reg_delete(key: &str) -> Result<(), String> {
     let out = std::process::Command::new(reg_exe())
+        .hide_window()
         .arg("delete")
         .arg(key)
         .args(["/f", "/reg:64"])
@@ -424,6 +427,7 @@ pub fn reg_delete(key: &str) -> Result<(), String> {
 
 pub fn reg_import(file: &Path) -> Result<(), String> {
     let out = std::process::Command::new(reg_exe())
+        .hide_window()
         .arg("import")
         .arg(file)
         .arg("/reg:64")

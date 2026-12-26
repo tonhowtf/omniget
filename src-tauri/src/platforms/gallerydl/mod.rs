@@ -114,6 +114,35 @@ pub fn is_bulk_media_url(url: &str) -> bool {
     false
 }
 
+const INSTAGRAM_LOGIN: &str =
+    "This video requires login. Import cookies for this site in Settings → Cookies, then retry.";
+
+fn is_instagram_story(url: &str) -> bool {
+    use omniget_core::platforms::instagram::{parse_link, InstagramLink};
+    url::Url::parse(url).is_ok_and(|url| parse_link(&url) == InstagramLink::Story)
+}
+
+fn has_instagram_login(cookies: Option<&Path>) -> bool {
+    cookies
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|text| text.contains("\tsessionid\t"))
+}
+
+fn cookies_of(url: &str) -> Option<PathBuf> {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .and_then(|host| omniget_core::platforms::cookie_provider::cookie_path_for(&host))
+        .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() > 0))
+}
+
+fn ensure_login(url: &str, cookies: Option<&Path>) -> anyhow::Result<()> {
+    if is_instagram_story(url) && !has_instagram_login(cookies) {
+        anyhow::bail!(INSTAGRAM_LOGIN);
+    }
+    Ok(())
+}
+
 pub struct GalleryDlDownloader;
 
 impl GalleryDlDownloader {
@@ -157,10 +186,11 @@ impl PlatformDownloader for GalleryDlDownloader {
     }
 
     fn can_handle(&self, url: &str) -> bool {
-        is_gallery_url(url) || is_bulk_media_url(url)
+        is_gallery_url(url) || is_bulk_media_url(url) || is_instagram_story(url)
     }
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
+        ensure_login(url, cookies_of(url).as_deref())?;
         let title = title_from_url(url);
         Ok(MediaInfo {
             title,
@@ -191,6 +221,8 @@ impl PlatformDownloader for GalleryDlDownloader {
             .first()
             .map(|q| q.url.clone())
             .ok_or_else(|| anyhow!("No gallery URL available"))?;
+        let cookies = cookies_of(&url);
+        ensure_login(&url, cookies.as_deref())?;
 
         let bin = omniget_core::core::dependencies::ensure_gallerydl()
             .await
@@ -217,12 +249,7 @@ impl PlatformDownloader for GalleryDlDownloader {
                     .arg(archive_dir.join("gallery-dl.txt"));
             }
         }
-        if let Some(cookie_file) = url::Url::parse(&url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .and_then(|host| omniget_core::platforms::cookie_provider::cookie_path_for(&host))
-            .filter(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false))
-        {
+        if let Some(cookie_file) = cookies {
             cmd.arg("--cookies").arg(&cookie_file);
         }
 
@@ -379,4 +406,28 @@ fn collect_new_files(dir: &Path, since: SystemTime) -> (PathBuf, u64) {
         dir.to_path_buf()
     };
     (file_path, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stories_and_highlights_come_here_and_need_a_login() {
+        let highlight = "https://www.instagram.com/stories/highlights/17900000000000000/";
+        let downloader = GalleryDlDownloader::new();
+        assert!(downloader.can_handle(highlight));
+        assert!(downloader.can_handle("https://www.instagram.com/stories/someone/123/"));
+        assert!(!downloader.can_handle("https://www.instagram.com/p/ABC123/"));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cookies.txt");
+        std::fs::write(&file, "csrftoken").unwrap();
+        for cookies in [None, Some(file.as_path())] {
+            let refused = ensure_login(highlight, cookies).unwrap_err().to_string();
+            assert!(refused.contains("requires login"), "{refused}");
+        }
+        std::fs::write(&file, ".instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tx\n").unwrap();
+        assert!(ensure_login(highlight, Some(&file)).is_ok());
+        assert!(ensure_login("https://imgur.com/a/x", None).is_ok());
+    }
 }

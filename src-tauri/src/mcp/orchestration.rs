@@ -266,6 +266,9 @@ fn summary(db: &AssistDb, p: &Principal, mission: &str) -> Result<Value, String>
     })))?;
     Ok(result)
 }
+fn time_limit() -> bool {
+    omniget_core::core::agent_rules::get().mission_time_limit
+}
 fn proposal(db: &AssistDb, p: &Principal, draft: &Create) -> Result<(), String> {
     for v in [
         &draft.grant_id,
@@ -281,7 +284,7 @@ fn proposal(db: &AssistDb, p: &Principal, draft: &Create) -> Result<(), String> 
         || draft.budget_tokens == 0
         || draft
             .max_minutes
-            .is_some_and(|m| !(1..=MAX_MISSION_MINUTES).contains(&m))
+            .is_some_and(|m| m == 0 || (time_limit() && m > MAX_MISSION_MINUTES))
         || !(1..=16).contains(&draft.criteria.len())
         || !(1..=8).contains(&draft.tasks.len())
     {
@@ -784,7 +787,7 @@ pub async fn call(
                 budget: missions::MissionBudget {
                     tokens: Some(request.budget_tokens),
                     turns: Some(32),
-                    max_minutes: Some(request.max_minutes.unwrap_or(15)),
+                    max_minutes: request.max_minutes.or(time_limit().then_some(15)),
                     ..Default::default()
                 },
                 criteria: request

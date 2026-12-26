@@ -17,6 +17,7 @@
     domain: string;
     platform_kind: string;
     accounts: Account[];
+    default_slug?: string | null;
   };
 
   type HealthItem = { status: string; age_days: number; expires_in_days: number };
@@ -30,6 +31,7 @@
     onRename: (domain: string, slug: string, currentAlias: string) => void;
     onClear: (domain: string, slug: string) => void;
     onAddAccount?: (domain: string) => void;
+    onSetDefault?: (domain: string, slug: string) => void;
     onTest?: (domain: string, slug: string) => void;
     selected?: Record<string, boolean>;
     onToggleSelection?: (domain: string, slug: string, checked: boolean) => void;
@@ -44,12 +46,13 @@
     onRename,
     onClear,
     onAddAccount,
+    onSetDefault,
     onTest,
     selected = {},
     onToggleSelection,
   }: Props = $props();
 
-  let primaryAccount = $derived(bucket.accounts.find((a) => a.slug === "_default") ?? bucket.accounts[0]);
+  let primaryAccount = $derived(bucket.accounts.find((a) => a.slug === bucket.default_slug) ?? bucket.accounts.find((a) => a.slug === "_default") ?? bucket.accounts[0]);
   let extraAccounts = $derived(bucket.accounts.filter((a) => a !== primaryAccount));
   let isEditing = $state(false);
   let editValue = $state("");
@@ -255,6 +258,9 @@
           </svg>
         </button>
       {/if}
+      {#if extraAccounts.length > 0}
+        <span class="default-tag">{$t("settings.downloads.cookies.is_default")}</span>
+      {/if}
     </div>
 
     <p class="platform-line">
@@ -357,6 +363,11 @@
             <span class="extra-alias">{account.alias}</span>
             <span class="extra-count">{$t("settings.cookies.count_cookies", { count: String(account.cookie_count) })}</span>
             <div class="extra-actions">
+              {#if onSetDefault}
+                <button type="button" class="ghost-btn" onclick={() => onSetDefault(bucket.domain, account.slug)}>
+                  {$t("settings.downloads.cookies.make_default")}
+                </button>
+              {/if}
               <button type="button" class="mini-btn" onclick={() => onView(bucket.domain, account.slug)} aria-label={$t("settings.cookies.action_view") as string}>
                 <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -413,6 +424,11 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+  .default-tag {
+    margin-inline-start: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
   .top-row {
     display: flex;

@@ -691,7 +691,7 @@ impl CompanyStore {
         p: NewPolicy,
         actor: &Actor,
     ) -> Result<BudgetPolicy, String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden("only the owner sets budgets"));
         }
         if !matches!(p.scope_type.as_str(), "company" | "agent" | "project") {
@@ -751,7 +751,7 @@ impl CompanyStore {
     }
 
     pub fn policy_delete(&self, company: &str, id: &str, actor: &Actor) -> Result<(), String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden("only the owner sets budgets"));
         }
         self.write(|tx, ch| {

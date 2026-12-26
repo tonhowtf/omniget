@@ -1,4 +1,7 @@
+#[cfg(windows)]
+pub mod access_rule;
 pub mod adaptive_concurrency;
+pub mod agent_rules;
 pub mod agentkit;
 pub mod agentkit_run;
 pub mod ai;

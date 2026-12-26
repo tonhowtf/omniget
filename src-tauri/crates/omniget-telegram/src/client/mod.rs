@@ -9,6 +9,7 @@ pub mod dedupe;
 pub mod downloader;
 pub mod events;
 pub mod export;
+pub mod flood;
 pub mod history;
 pub mod index;
 pub mod links;

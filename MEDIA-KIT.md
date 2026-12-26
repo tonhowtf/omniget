@@ -51,6 +51,7 @@ Each line can be checked in the README or the app.
 - Developer tools for agents: a folder as one prompt-ready file, a page as clean Markdown, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP.
 - An agent can read and reply in your linked chats and social feeds, with your own session.
 - An agent can list workspaces, start and follow jobs, read diffs, see pending approvals and drive the Canvas.
+- An agent can use another computer on the same local network that allowed it: look at the screen, click, type, run commands, copy files and sync a project.
 - New connections, cleanups and anything written to your Telegram account wait for your click in the OmniGet window. Other messages and posts on your accounts wait too when **Ask me first** is on; it is off by default. An agent can never approve its own request, and cookies, tokens and keys are never returned to it.
 - A Claude Code plugin (`claude-plugin/`) fetches and transcribes media from a link, with or without the desktop app.
 
@@ -74,6 +75,8 @@ Each line can be checked in the README or the app.
 - A **Tools** page with cards by category: Media, Download, Create, Design, Social, Developer and System.
 - The social tools are called Phone Chats, Server Chats, Short Posts, Photo Feed, Clip Feed, Forums, Pin Boards and Code Hub. Use those names.
 - **System Cleaner** scans, shows a plan and runs only after you approve. Files go to a quarantine or the Trash, and History undoes it.
+- **Control another PC** shows and controls another computer on the same local network, straight from one to the other, with no account. The other side allows it with a click, a password or a permission given before.
+- **Projects** keeps the same folder on two computers, Git history included. A file changed on both sides waits for your choice.
 
 **The app**
 - Windows 10/11, macOS 10.15+ (Apple Silicon and Intel), Linux (.deb, .rpm, AppImage; x86_64).
@@ -89,6 +92,7 @@ These are false today or cause legal trouble. An agent must not write them, even
 - **Anything about beating DRM, paywalls or "downloading anything"** (Netflix, Spotify tracks, paid streaming). OmniGet downloads what your own session can already open, and it does not bypass DRM.
 - **Piracy framing.** No "free movies", "never pay again", "hack", "crack".
 - **Invented numbers**: user counts, download counts, "most popular", "#1".
+- **Remote control over the internet or from a phone.** Control another PC works on the local network, between computers with OmniGet.
 - **Features "coming soon"** unless a release note on the [download page](https://getomniget.com/download) says they shipped.
 - **That it's made by a company.** It's one independent developer plus community contributors.
 

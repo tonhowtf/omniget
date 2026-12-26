@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,4 +21,16 @@ test("the store package drops permissions the store would reject", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the app carries every part of the extension except its development files", () => {
+  const config = JSON.parse(readFileSync(new URL("../../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  const source = "../browser-extension/chrome/";
+  const carried = Object.entries(config.bundle.resources).filter(([from]) => from.startsWith(source));
+  for (const [from, to] of carried) assert.equal(`../${to}`, from);
+  const parts = carried.map(([from]) => from.slice(source.length).replace(/\/$/, ""));
+  const useful = readdirSync(new URL("..", import.meta.url)).filter(
+    (name) => !name.startsWith(".") && !["tests", "scripts", "package.json"].includes(name),
+  );
+  assert.deepEqual(parts.sort(), useful.sort());
 });

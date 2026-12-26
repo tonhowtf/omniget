@@ -639,9 +639,22 @@ pub enum YtdlpChannel {
 }
 
 pub(super) fn ytdlp_channel() -> YtdlpChannel {
-    match std::env::var("OMNIGET_YTDLP_CHANNEL") {
-        Ok(v) if v.trim().eq_ignore_ascii_case("nightly") => YtdlpChannel::Nightly,
-        _ => YtdlpChannel::Stable,
+    channel_from(
+        std::env::var("OMNIGET_YTDLP_CHANNEL").ok().as_deref(),
+        super::ytdlp_nightly_setting(),
+    )
+}
+
+pub(super) fn channel_from(forced: Option<&str>, prefer_nightly: bool) -> YtdlpChannel {
+    let nightly = match forced.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("nightly") => true,
+        Some(v) if v.eq_ignore_ascii_case("stable") => false,
+        _ => prefer_nightly,
+    };
+    if nightly {
+        YtdlpChannel::Nightly
+    } else {
+        YtdlpChannel::Stable
     }
 }
 
@@ -695,12 +708,31 @@ pub(super) async fn download_ytdlp_onedir() -> anyhow::Result<PathBuf> {
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let bytes = fetch_verified_ytdlp_asset(asset, 300).await?;
-    crate::core::blocking::spawn_blocking(move || {
-        crate::core::dependencies::ytdlp_onedir::install_from_zip(&bytes, &dir, warm_ytdlp_onedir)
+    install_onedir_in_turn(&dir, || async {
+        let (bytes, dir) = (fetch_verified_ytdlp_asset(asset, 300).await?, dir.clone());
+        crate::core::blocking::spawn_blocking(move || {
+            use crate::core::dependencies::ytdlp_onedir;
+            ytdlp_onedir::install_from_zip(&bytes, &dir, warm_ytdlp_onedir)
+        })
+        .await
+        .map_err(|e| anyhow!("spawn_blocking failed: {}", e))?
     })
     .await
-    .map_err(|e| anyhow!("spawn_blocking failed: {}", e))?
+}
+
+async fn install_onedir_in_turn<F, W>(dir: &Path, install: F) -> anyhow::Result<PathBuf>
+where
+    F: FnOnce() -> W,
+    W: std::future::Future<Output = anyhow::Result<PathBuf>>,
+{
+    use crate::core::dependencies::ytdlp_onedir;
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let missing = !ytdlp_onedir::is_complete(dir);
+    let _turn = TURN.lock().await;
+    if missing && ytdlp_onedir::is_complete(dir) {
+        return Ok(ytdlp_onedir::exe_in(dir));
+    }
+    install().await
 }
 
 pub(super) async fn fetch_verified_ytdlp_asset(
@@ -1261,6 +1293,28 @@ mod cached_path_tests {
         for other in ["custom/yt-dlp", "/app/bin/yt-dlp", "managed/other.pyz"] {
             assert_eq!(repair_target(bin, Path::new(other), false), None);
         }
+    }
+
+    #[tokio::test]
+    async fn two_first_installs_at_once_become_one_and_an_update_still_runs() {
+        use crate::core::dependencies::ytdlp_onedir;
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(ytdlp_onedir::DIR_NAME);
+        let installs = std::sync::atomic::AtomicUsize::new(0);
+        let install = || async {
+            assert_eq!(installs.fetch_add(1, Ordering::SeqCst), 0);
+            tokio::task::yield_now().await;
+            std::fs::create_dir_all(dir.join("_internal"))?;
+            std::fs::write(ytdlp_onedir::exe_in(&dir), b"")?;
+            Ok(ytdlp_onedir::exe_in(&dir))
+        };
+        let (one, other) = tokio::join!(
+            install_onedir_in_turn(&dir, install),
+            install_onedir_in_turn(&dir, install)
+        );
+        assert_eq!(one.unwrap(), other.unwrap());
+        let updated = install_onedir_in_turn(&dir, || async { Err(anyhow!("asked again")) });
+        assert!(updated.await.is_err());
     }
 
     #[tokio::test]

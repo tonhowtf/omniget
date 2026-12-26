@@ -299,6 +299,17 @@ export function collectDownloadable(node: GdTreeNode): GdTreeNode[] {
   return node.children.flatMap(collectDownloadable);
 }
 
+export function protectedAlongside(node: GdTreeNode, chosen: Set<string>): string[] {
+  const leaves = collectDownloadable(node);
+  if (leaves.length && leaves.every((l) => chosen.has(l.id))) return protectedLeaves(node);
+  return (node.children ?? []).flatMap((child) => protectedAlongside(child, chosen));
+}
+
+function protectedLeaves(node: GdTreeNode): string[] {
+  if (!node.children?.length) return node.drm ? [node.id] : [];
+  return node.children.flatMap(protectedLeaves);
+}
+
 export function countDrm(node: GdTreeNode): number {
   if (!node.children?.length) return node.drm ? 1 : 0;
   return node.children.reduce((acc, child) => acc + countDrm(child), 0);
@@ -328,13 +339,18 @@ export function isLazyCourseCard(node: GdTreeNode): boolean {
   return Boolean(node.origin && !node.source && (!node.children || node.children.length === 0));
 }
 
+export function isClosedCourse(node: GdTreeNode): boolean {
+  return node.kind === "folder" && !node.source && !node.origin && !node.children?.length && Boolean(node.note);
+}
+
 export function libraryEntries(tree: GdTreeNode): GdTreeNode[] {
-  return (tree.children ?? []).filter((c) => isLazyCourseCard(c) || !!c.children?.length);
+  return (tree.children ?? []).filter((c) => isLazyCourseCard(c) || !!c.children?.length || isClosedCourse(c));
 }
 
 export function isCourseLibrary(tree: GdTreeNode): boolean {
   const children = tree.children ?? [];
   if (children.length === 0) return false;
+  if (children.every(isClosedCourse)) return true;
   const lazyCards = children.filter(isLazyCourseCard);
   if (lazyCards.length > 0 && lazyCards.length === children.length) {
     return true;
@@ -343,7 +359,8 @@ export function isCourseLibrary(tree: GdTreeNode): boolean {
   const populated = children.filter(
     (c) => isLazyCourseCard(c) || (!!c.children?.length && (collectDownloadable(c).length > 0 || countDrm(c) > 0)),
   );
-  if (populated.length < 2) return false;
+  const closed = children.filter((c) => isClosedCourse(c) && Boolean(c.thumbnail)).length;
+  if (populated.length + closed < 2) return false;
   return populated.some((c) => isLazyCourseCard(c) || Boolean(c.thumbnail) || countModules(c) > 0);
 }
 

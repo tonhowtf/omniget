@@ -4,9 +4,9 @@ import { failedBatchUrls, inputFromPrefill, instagramLinkHint, isUrl, selectionB
 describe("instagramLinkHint", () => {
   const link = { platform: "instagram", content_type: "unsupported", content_id: null, supported: false };
 
-  it("distinguishes an invalid link from Stories and unsupported sites", () => {
+  it("explains an invalid link and stays quiet for Stories and other sites", () => {
     expect(instagramLinkHint(link)).toBe("errors.unsupported_url");
-    expect(instagramLinkHint({ ...link, content_type: "story" })).toBe("omnibox.instagram_story_unsupported");
+    expect(instagramLinkHint({ ...link, content_type: "story", supported: true })).toBeUndefined();
     expect(instagramLinkHint({ ...link, platform: "generic" })).toBeUndefined();
     expect(instagramLinkHint({ ...link, content_type: "unknown", supported: true })).toBeUndefined();
   });

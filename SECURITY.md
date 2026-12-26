@@ -20,7 +20,7 @@ You will get an answer saying the report arrived, then a second one once it has 
 
 ## Scope
 
-In scope: the desktop app, the command-line tools and the MCP server in this repository, the browser extension, the updater, and the way OmniGet downloads and verifies the tools it manages (yt-dlp, FFmpeg, gallery-dl, aria2 and others).
+In scope: the desktop app, the command-line tools and the MCP server in this repository, remote access and project sync between two computers, the browser extension, the updater, and the way OmniGet downloads and verifies the tools it manages (yt-dlp, FFmpeg, gallery-dl, aria2 and others).
 
 Out of scope: vulnerabilities in those third-party tools themselves (report them upstream; tell us too if OmniGet makes them worse), sites OmniGet downloads from, and anything that needs an attacker who already controls your user account on the machine.
 

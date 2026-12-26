@@ -1,14 +1,14 @@
 const MODEL_HINTS: Record<string, string> = {
-  openai: "gpt-4o-mini",
+  openai: "gpt-6-luna",
   anthropic: "claude-sonnet-5-5",
-  deepseek: "deepseek-chat",
-  openrouter: "openai/gpt-4o-mini",
-  gemini: "gemini-2.5-flash",
-  groq: "llama-3.3-70b-versatile",
-  xai: "grok-3",
+  deepseek: "deepseek-flash",
+  openrouter: "openai/gpt-6-luna",
+  gemini: "gemini-3.5-flash-lite",
+  groq: "openai/gpt-oss-120b",
+  xai: "grok-4.7",
   mistral: "mistral-large-latest",
-  siliconflow: "deepseek-ai/DeepSeek-V3",
-  newapi: "gpt-4o-mini",
+  siliconflow: "deepseek-ai/DeepSeek-V4-Flash",
+  newapi: "gpt-6-luna",
   ollama: "llama3.2",
 };
 

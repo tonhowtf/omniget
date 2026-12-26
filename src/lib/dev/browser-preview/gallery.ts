@@ -104,5 +104,5 @@ export const galleryFixtures = {
     copied_to_clipboard: true,
   }),
   library_replay_url: ({ itemId }: Record<string, unknown>) =>
-    `http://127.0.0.1:47720/v1/replay/${String(itemId ?? 2)}?token=preview`,
+    `http://127.0.0.1:47720/v1/replay/preview/${String(itemId ?? 2)}/`,
 };

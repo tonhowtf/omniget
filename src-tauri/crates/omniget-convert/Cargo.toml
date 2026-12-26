@@ -70,3 +70,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 visioncortex = "0.8.10"
 walkdir = "2"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+http = "1"

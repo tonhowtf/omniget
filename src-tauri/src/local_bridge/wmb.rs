@@ -44,16 +44,20 @@ async fn run(app: &AppHandle, tool: &str, input: Value) -> Result<Value, String>
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let approval = crate::omniget_ipc::spawn_blocking(move || {
+        let submitted = crate::omniget_ipc::spawn_blocking(move || {
             let ctx = Ctx::app()?;
             if is_exec {
-                approvals::request_execute(&ctx, &target, "omniget CLI")
+                approvals::submit_execute(&ctx, &target, "omniget CLI")
             } else {
-                approvals::request_restore(&ctx, &target, "omniget CLI")
+                approvals::submit_restore(&ctx, &target, "omniget CLI")
             }
         })
         .await
         .map_err(|e| e.to_string())??;
+        let approval = match submitted {
+            approvals::Submitted::Waiting(approval) => approval,
+            approvals::Submitted::Done(done) => return Ok(done),
+        };
         let _ = app.emit("washmybelly-approval", &approval);
         return Ok(json!({ "status": "pending_approval", "approval_id": approval.id }));
     }

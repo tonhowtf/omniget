@@ -245,10 +245,10 @@ async fn make_output_compatible(path: &Path, mute: bool) -> anyhow::Result<PathB
             anyhow::bail!("ffmpeg returned {}", status);
         }
     }
-    if path != target {
-        let _ = std::fs::remove_file(path);
-    }
     std::fs::rename(&temp, &target)?;
+    if path != target {
+        leftovers::remove_when_free(vec![path.to_path_buf()], log_hook::current_download_id());
+    }
     Ok(target)
 }
 
@@ -394,9 +394,12 @@ pub async fn download_video(
     let compatible_output = !thumbnails_only
         && mode != "audio"
         && compatible_video_enabled()
-        && format_id.is_none_or(|f| matches!(f, "b" | "worst") || prefers_compatible_video(f));
-    let format_selector = if compatible_output && format_id.is_none() {
-        compatible_format_selector(quality_height, mode, ffmpeg_available)
+        && format_id.is_none_or(|f| {
+            matches!(f, "b" | "worst") || prefers_compatible_video(f) || height_ceiling(f).is_some()
+        });
+    let ceiling = format_id.and_then(height_ceiling);
+    let format_selector = if compatible_output && (format_id.is_none() || ceiling.is_some()) {
+        compatible_format_selector(ceiling.or(quality_height), mode, ffmpeg_available)
     } else {
         download_format_selector(format_id, quality_height, mode, ffmpeg_available)
     };
@@ -776,6 +779,7 @@ pub async fn download_video(
     let mut use_cfb = !cfb_setting.is_empty() && !explicit_cookie_header && !manual_cookie_enabled;
     let mut format_already_simplified = false;
     let mut drop_chunk_size = false;
+    let mut forbidden = ForbiddenRetry::default();
     let mut last_was_429 = false;
     let mut shortened_after_open_failure = false;
     let destinations: Arc<Mutex<Vec<PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1075,6 +1079,14 @@ pub async fn download_video(
                 file_path
             };
 
+            if !keeps_stream_files(&base_args) {
+                let written = destinations.lock().map(|d| d.clone()).unwrap_or_default();
+                leftovers::remove_when_free(
+                    leftovers::find_leftovers(&written, Some(&file_path)),
+                    log_hook::current_download_id(),
+                );
+            }
+
             let meta = std::fs::metadata(&file_path)?;
             record_throughput(
                 &tuner_host,
@@ -1098,6 +1110,14 @@ pub async fn download_video(
         if attempt == 0 && info_json.take().is_some() {
             forget_info_json(url);
             tracing::warn!("[yt-dlp] download from saved info JSON failed, retrying with the URL");
+            continue;
+        }
+
+        if attempt < max_attempts - 1
+            && forbidden.needs_account(&stderr_lower)
+            && forbidden.restore_account(&mut base_args, &mut use_cfb)
+        {
+            tracing::warn!("[yt-dlp] this video needs the account, using its cookies again");
             continue;
         }
 
@@ -1232,6 +1252,25 @@ pub async fn download_video(
             {
                 extra_args.push("--force-ipv4".to_string());
                 tracing::warn!("[yt-dlp] 403 forbidden, adding --force-ipv4");
+            }
+
+            if is_youtube && stderr_lower.contains("http error 403") {
+                let step = forbidden.advance(
+                    &mut base_args,
+                    &mut use_cfb,
+                    manual_cookie_header.as_deref(),
+                );
+                if step == Some(ForbiddenStep::SingleConnection) {
+                    yt_args.formats_dashy = false;
+                    use_aria2c = false;
+                }
+                if let Some(step) = step {
+                    let line = step.log_line();
+                    tracing::warn!("{}", line);
+                    if let Some(id) = log_hook::current_download_id() {
+                        log_hook::emit_log(id, line);
+                    }
+                }
             }
 
             if crate::core::impersonation::stderr_indicates_fingerprint_block(&stderr_lower)
@@ -1954,6 +1993,98 @@ pub(super) fn move_file_best_effort(from: &Path, to: &Path) -> bool {
     false
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ForbiddenStep {
+    SingleConnection,
+    WithoutAccount,
+}
+
+impl ForbiddenStep {
+    fn log_line(self) -> &'static str {
+        match self {
+            Self::SingleConnection => {
+                "[omniget] YouTube answered 403; trying again with a single connection"
+            }
+            Self::WithoutAccount => {
+                "[omniget] YouTube answered 403 again; trying without the account's cookies"
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct ForbiddenRetry {
+    single_connection: bool,
+    account_args: Vec<String>,
+    browser_cookies: bool,
+    account_dropped: bool,
+}
+
+impl ForbiddenRetry {
+    fn advance(
+        &mut self,
+        base_args: &mut Vec<String>,
+        use_cfb: &mut bool,
+        manual_cookie: Option<&str>,
+    ) -> Option<ForbiddenStep> {
+        if !self.single_connection {
+            self.single_connection = true;
+            strip_flag_with_value(base_args, "-N");
+            let sort = dashy_format_sort_args();
+            if let Some(at) = base_args.windows(sort.len()).position(|w| w == sort) {
+                base_args.drain(at..at + sort.len());
+            }
+            base_args.extend(["-N".to_string(), "1".to_string()]);
+            return Some(ForbiddenStep::SingleConnection);
+        }
+        if self.account_dropped {
+            return None;
+        }
+        let mut account = Vec::new();
+        if let Some(at) = base_args.iter().position(|a| a == "--cookies") {
+            account.extend(base_args.drain(at..(at + 2).min(base_args.len())));
+        }
+        if let Some(header) = manual_cookie {
+            let mut pair = Vec::new();
+            append_cookie_header(&mut pair, header);
+            if let Some(at) = base_args.windows(pair.len()).position(|w| w == pair) {
+                account.extend(base_args.drain(at..at + pair.len()));
+            }
+        }
+        if account.is_empty() && !*use_cfb {
+            return None;
+        }
+        self.account_dropped = true;
+        self.account_args = account;
+        self.browser_cookies = std::mem::take(use_cfb);
+        Some(ForbiddenStep::WithoutAccount)
+    }
+
+    fn needs_account(&self, stderr_lower: &str) -> bool {
+        self.account_dropped
+            && [
+                "sign in",
+                "log in",
+                "login required",
+                "private video",
+                "video is private",
+                "members-only",
+                "available to this channel's members",
+            ]
+            .iter()
+            .any(|p| stderr_lower.contains(p))
+    }
+
+    fn restore_account(&mut self, base_args: &mut Vec<String>, use_cfb: &mut bool) -> bool {
+        if self.account_args.is_empty() && !self.browser_cookies {
+            return false;
+        }
+        base_args.append(&mut self.account_args);
+        *use_cfb = std::mem::take(&mut self.browser_cookies);
+        true
+    }
+}
+
 fn strip_flag_with_value(args: &mut Vec<String>, flag: &str) {
     let mut i = 0;
     while i < args.len() {
@@ -1977,12 +2108,25 @@ fn append_download_diagnostic(buf: &mut String, line: &str) {
     buf.push('\n');
 }
 
+fn keeps_stream_files(args: &[String]) -> bool {
+    args.iter()
+        .any(|a| matches!(a.as_str(), "-k" | "--keep-video" | "--keep-fragments"))
+        || args
+            .windows(2)
+            .any(|w| matches!(w[0].as_str(), "-f" | "--format") && w[1].contains(','))
+}
+
 fn check_download_ffmpeg(
     stderr: &str,
     success: bool,
     mode: &str,
     thumbnails_only: bool,
 ) -> anyhow::Result<()> {
+    if !success && missing_only_ffprobe(stderr) {
+        return Err(anyhow!(
+            "ffprobe not found. FFmpeg is made of two programs and this one is missing. Install both in Settings."
+        ));
+    }
     if (!success && missing_postprocessor(stderr))
         || (!thumbnails_only && mode != "mute" && skipped_audio_merge(stderr))
     {
@@ -1991,6 +2135,16 @@ fn check_download_ffmpeg(
         ));
     }
     Ok(())
+}
+
+fn missing_only_ffprobe(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.contains("postprocessing:")
+            && line.contains("ffprobe not found")
+            && !line.contains("ffmpeg not found")
+            && !line.contains("ffmpeg and ffprobe")
+    })
 }
 
 fn missing_postprocessor(stderr: &str) -> bool {
@@ -2185,5 +2339,137 @@ mod tests {
         cleanup_part_files(&dir, &Mutex::new(Vec::new())).await;
         assert!(dir.join("B [y2].mp4.part").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    async fn commands_after(stderr: &str, url: &str) -> Vec<Vec<String>> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let calls = dir.path().join("calls");
+        let fake = dir.path().join("yt-dlp");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *--progress-template*) ;; *) exit 1 ;; esac\n{{ for a in \"$@\"; do printf '%s\\037' \"$a\"; done; printf '\\036'; }} >> '{}'\nif [ \"$(tr -cd '\\036' < '{}' | wc -c)\" -eq 3 ]; then echo 'ERROR: Sign in to confirm your age' >&2; else echo '{stderr}' >&2; fi\nexit 1\n",
+                calls.display(),
+                calls.display(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cookies = dir.path().join("cookies.txt");
+        std::fs::write(&cookies, "# Netscape HTTP Cookie File\n").unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let result = download_video(
+            &fake,
+            url,
+            &dir.path().join("out"),
+            None,
+            tx,
+            None,
+            None,
+            None,
+            None,
+            CancellationToken::new(),
+            Some(&cookies),
+            8,
+            false,
+            &[],
+            None,
+        )
+        .await;
+        assert!(result.is_err());
+        drain.await.unwrap();
+        std::fs::read_to_string(&calls)
+            .unwrap()
+            .split('\u{1e}')
+            .filter(|c| !c.is_empty())
+            .map(|c| c.split('\u{1f}').map(str::to_string).collect())
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_403_on_youtube_tries_one_connection_and_then_no_account() {
+        let calls = commands_after(
+            "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        .await;
+        let connections = |args: &[String]| {
+            let at = args.iter().rposition(|a| a == "-N").unwrap();
+            args[at + 1].clone()
+        };
+        let account = |args: &[String]| args.iter().any(|a| a == "--cookies");
+        assert_eq!(calls.len(), 4);
+        assert_ne!(connections(&calls[0]), "1");
+        assert!(account(&calls[0]));
+        assert_eq!(connections(&calls[1]), "1");
+        assert!(account(&calls[1]));
+        assert!(!calls[1].iter().any(|a| a.contains("formats=dashy")));
+        assert_eq!(connections(&calls[2]), "1");
+        assert!(!account(&calls[2]));
+        assert!(account(&calls[3]), "a login error brings the account back");
+    }
+
+    #[test]
+    fn a_403_without_an_account_only_changes_the_connections() {
+        let mut args = vec!["-N".to_string(), "8".to_string()];
+        let mut browser = false;
+        let mut retry = ForbiddenRetry::default();
+        assert_eq!(
+            retry.advance(&mut args, &mut browser, None),
+            Some(ForbiddenStep::SingleConnection)
+        );
+        assert_eq!(args, ["-N", "1"]);
+        assert_eq!(retry.advance(&mut args, &mut browser, None), None);
+        assert!(!retry.needs_account("error: sign in to confirm"));
+    }
+
+    #[test]
+    fn a_403_can_set_browser_and_typed_cookies_aside_and_bring_them_back() {
+        let mut args = vec!["-N".to_string(), "8".to_string()];
+        append_cookie_header(&mut args, "a=b");
+        let mut browser = true;
+        let mut retry = ForbiddenRetry::default();
+        retry.advance(&mut args, &mut browser, Some("a=b"));
+        assert_eq!(
+            retry.advance(&mut args, &mut browser, Some("a=b")),
+            Some(ForbiddenStep::WithoutAccount)
+        );
+        assert_eq!(args, ["-N", "1"]);
+        assert!(!browser);
+        assert!(retry.needs_account("error: private video. sign in"));
+        assert!(retry.restore_account(&mut args, &mut browser));
+        assert!(browser);
+        assert_eq!(args, ["-N", "1", "--add-headers", "Cookie:a=b"]);
+        assert!(!retry.restore_account(&mut args, &mut browser));
+    }
+
+    #[test]
+    fn the_missing_program_is_named() {
+        let check = |line: &str| {
+            check_download_ffmpeg(line, false, "auto", false)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(check("ERROR: Postprocessing: ffprobe not found. Please install or provide the path using --ffmpeg-location").starts_with("ffprobe not found."));
+        for both in [
+            "ERROR: Postprocessing: ffprobe and ffmpeg not found. Please install or provide the path using --ffmpeg-location",
+            "ERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location",
+        ] {
+            assert!(check(both).starts_with("FFmpeg not found."), "{both}");
+        }
+    }
+
+    #[test]
+    fn stream_files_the_person_asked_to_keep_are_left_alone() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(keeps_stream_files(&args(&["-f", "137,140"])));
+        assert!(keeps_stream_files(&args(&["--keep-video"])));
+        assert!(!keeps_stream_files(&args(&[
+            "-f", "137+140", "-S", "res,fps"
+        ])));
     }
 }

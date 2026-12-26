@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -293,6 +294,7 @@ pub async fn download_chrome_for_testing() -> Result<PathBuf, String> {
     std::fs::write(&zip, &bytes).map_err(|e| e.to_string())?;
     let status = if cfg!(windows) {
         std::process::Command::new("tar")
+            .hide_window()
             .args(["-xf"])
             .arg(&zip)
             .arg("-C")
@@ -387,6 +389,7 @@ pub async fn start(url: Option<String>, allow_download: bool) -> Result<Arc<Brow
     let headless = mode() != "window";
     emit(json!({ "kind": "browser", "state": "starting" }));
     let mut cmd = tokio::process::Command::new(&exe);
+    cmd.hide_window();
     if headless {
         cmd.arg("--headless=new");
         cmd.arg("--autoplay-policy=no-user-gesture-required");
@@ -596,6 +599,7 @@ async fn real_user_agent(exe: &Path) -> Option<String> {
     let tmp = std::env::temp_dir().join(format!("omniget-ua-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
     let mut child = tokio::process::Command::new(exe)
+        .hide_window()
         .arg("--headless=new")
         .arg(format!("--user-data-dir={}", tmp.display()))
         .arg("--remote-debugging-port=0")

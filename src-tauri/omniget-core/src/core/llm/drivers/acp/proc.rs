@@ -105,6 +105,7 @@ pub fn command(spec: &Spawn) -> tokio::process::Command {
     for name in &spec.env_remove {
         cmd.env_remove(name);
     }
+    cmd.envs(crate::core::http_client::cli_proxy_env());
     for (k, v) in &spec.env {
         cmd.env(k, v);
     }

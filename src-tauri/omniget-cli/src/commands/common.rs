@@ -147,6 +147,23 @@ pub async fn resolve_media_info(
     }
 }
 
+pub async fn download(
+    platform: &dyn PlatformDownloader,
+    info: &MediaInfo,
+    opts: &DownloadOptions,
+    progress: tokio::sync::mpsc::Sender<omniget_core::models::progress::ProgressUpdate>,
+) -> Result<omniget_core::models::media::DownloadResult> {
+    let saved = platform.download(info, opts, progress).await?;
+    omniget_core::core::media_processor::finish_download(
+        saved,
+        platform.name(),
+        opts.download_mode.as_deref(),
+        opts.audio_format.as_deref(),
+    )
+    .await
+    .map_err(anyhow::Error::msg)
+}
+
 pub fn download_options(
     output_dir: PathBuf,
     quality: Option<u32>,

@@ -13,7 +13,9 @@ fn folder(app: &AppHandle, node_id: &str) -> Result<std::path::PathBuf, String> 
 #[tauri::command(root = "omniget_ipc")]
 pub async fn canvas_checkpoints(app: AppHandle, node_id: String) -> Result<Value, String> {
     let cwd = folder(&app, &node_id)?;
-    checkpoints::list(&node_id, &cwd).await
+    let mut out = checkpoints::list(&node_id, &cwd).await?;
+    out["off"] = cords::host().checkpoints_off(&node_id).into();
+    Ok(out)
 }
 
 #[tauri::command(root = "omniget_ipc")]

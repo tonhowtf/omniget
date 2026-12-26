@@ -5,7 +5,11 @@
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { translateBackendError } from "$lib/error-translate";
+  import { getSettings, saveSettings } from "#components/settings/settings-helpers.ts";
+  import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
   import { classifyError } from "$lib/home/friendly-error";
+  import { guideSite } from "$lib/home/login-guide";
+  import LoginGuide from "./LoginGuide.svelte";
 
   type Remedy =
     | "import_cookies"
@@ -23,6 +27,7 @@
 
   let diagnosis = $state<Diagnosis | null>(null);
   let updating = $state(false);
+  let alreadyNewest = $state(false);
   let kind = $derived(classifyError(error));
   let workerFailure = $derived(kind.startsWith("worker_"));
 
@@ -32,6 +37,7 @@
   $effect(() => {
     const stderr = error;
     diagnosis = null;
+    alreadyNewest = false;
     if (!stderr || workerFailure) return;
     let active = true;
     invoke<Diagnosis | null>("diagnose_download_error", { stderr })
@@ -55,21 +61,29 @@
     diagnosis ? diagnosis.remedy === "import_cookies" || diagnosis.remedy === "set_up_pot_provider" : kind === "login" || kind === "age",
   );
 
+  let site = $derived(wantsLogin && !workerFailure ? guideSite(url) : null);
+
   async function openInBuiltinBrowser() {
     try {
-      const source = downloadId === undefined ? (browserUrl ?? "") : await invoke<string>("get_download_source_url", { id: downloadId });
+      const source = downloadId === undefined ? (url ?? "") : await invoke<string>("get_download_source_url", { id: downloadId });
       await goto(`/global?url=${encodeURIComponent(source)}`);
     } catch {
       showToast("error", $t("downloads.history_link_expired") as string);
     }
   }
 
-  async function updateAndRetry() {
+  async function updateAndRetry(useNightly = false) {
     if (updating) return;
     const target = { error, url, downloadId };
     updating = true;
     try {
-      await invoke("install_dependency", { name: "yt-dlp" });
+      if (useNightly && !(await saveSettings({ advanced: { ytdlp_nightly: true } }))) return;
+      const before = (await refreshEngineStatus())?.find((d) => d.name === "yt-dlp");
+      const version = await invoke<string>("install_dependency", { name: "yt-dlp", force: before?.installed ?? false });
+      if (before?.version === version && !getSettings()?.advanced.ytdlp_nightly) {
+        alreadyNewest = true;
+        return;
+      }
       if (error === target.error && url === target.url && downloadId === target.downloadId) onRetry?.();
     } catch (e) {
       showToast("error", $t("settings.dependencies.update_failed", { name: "yt-dlp", msg: String(e) }) as string);
@@ -86,15 +100,20 @@
       <a aria-describedby={describedBy} class="btn btn-secondary btn-sm" href={kind === "worker_files" ? "/settings?tab=advanced&section=dependencies" : "/"}>
         {$t(`omnibox.err.${kind}.action`)}
       </a>
-    {:else if wantsLogin}
+    {:else if wantsLogin && !site}
       <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={() => goto("/settings?tab=cookies")}>
         {$t("omnibox.err.login.action")}
       </button>
     {/if}
-    {#if wantsUpdate}
-      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" class:loading={updating} onclick={updateAndRetry} disabled={updating}>
+    {#if wantsUpdate && !alreadyNewest}
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" class:loading={updating} onclick={() => updateAndRetry()} disabled={updating}>
         {#if updating}<span class="spinner"></span>{/if}
         {$t("error.remedy.update_ytdlp")}
+      </button>
+    {:else if wantsUpdate}
+      <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" class:loading={updating} onclick={() => updateAndRetry(true)} disabled={updating}>
+        {#if updating}<span class="spinner"></span>{/if}
+        {$t("error.remedy.use_nightly")}
       </button>
     {:else if diagnosis && (RETRY_REMEDIES.includes(diagnosis.remedy) || diagnosis.remedy === "set_up_pot_provider") && onRetry}
       <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("error.remedy.retry")}</button>
@@ -105,6 +124,9 @@
       </a>
     {/if}
   </div>
+  {#if wantsUpdate && alreadyNewest}
+    <span class="root-cause-text" role="status">{$t("error.remedy.already_newest")}</span>
+  {/if}
   {#if diagnosis || showRaw}
     <details class="root-cause-details">
       <summary aria-describedby={describedBy}>{$t("downloads.error_details")}</summary>
@@ -116,7 +138,9 @@
       {/if}
     </details>
   {/if}
-  {#if browserUrl}
+  {#if site}
+    <LoginGuide {site} onBrowser={openInBuiltinBrowser} />
+  {:else if browserUrl}
     <div class="root-cause-row">
       <span class="root-cause-text">{$t("downloads.try_builtin_browser_hint")}</span>
       <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={openInBuiltinBrowser}>

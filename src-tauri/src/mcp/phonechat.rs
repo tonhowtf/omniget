@@ -235,6 +235,9 @@ async fn rules_call(
 ) -> Result<Value, String> {
     let e = |e: anyhow::Error| format!("{e:#}");
     if rule_op_asks_owner(a)
+        && super::access::get()
+            .effective_rules()
+            .approve_whatsapp_rules
         && !super::owner_ask(
             app,
             "wa_rules",

@@ -158,7 +158,12 @@ impl PlatformDownloader for VimeoDownloader {
             first
         };
 
-        let quality_height = Self::extract_quality_height(&selected.label);
+        let quality_height = Self::extract_quality_height(&selected.label).or_else(|| {
+            opts.quality
+                .as_deref()
+                .and_then(Self::extract_quality_height)
+        });
+        let extra_flags = opts.custom_ytdlp_args.clone().unwrap_or_default();
         let video_url = &selected.url;
 
         ytdlp::download_video(
@@ -175,7 +180,7 @@ impl PlatformDownloader for VimeoDownloader {
             None,
             opts.concurrent_fragments,
             false,
-            &[],
+            &extra_flags,
             opts.audio_format.as_deref(),
         )
         .await

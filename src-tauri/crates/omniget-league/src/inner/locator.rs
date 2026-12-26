@@ -167,24 +167,23 @@ pub fn default_lockfile_paths() -> Vec<PathBuf> {
 async fn read_process_command_lines() -> Result<String, String> {
     #[cfg(windows)]
     {
-        let probe = omniget_core::core::process::command("tasklist")
-            .args(["/FI", "IMAGENAME eq LeagueClientUx.exe", "/NH"])
-            .output()
-            .await
-            .map_err(|e| format!("failed to probe processes: {}", e))?;
-        if !String::from_utf8_lossy(&probe.stdout).contains("LeagueClientUx.exe") {
-            return Ok(String::new());
-        }
-        let output = omniget_core::core::process::command("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine",
-            ])
-            .output()
-            .await
-            .map_err(|e| format!("failed to query processes: {}", e))?;
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        tokio::task::spawn_blocking(|| {
+            let clients: Vec<u32> = omniget_core::core::process::process_rows(None, false)
+                .into_iter()
+                .filter(|row| row.name.eq_ignore_ascii_case("LeagueClientUx.exe"))
+                .map(|row| row.pid)
+                .collect();
+            if clients.is_empty() {
+                return String::new();
+            }
+            omniget_core::core::process::process_rows(Some(&clients), true)
+                .into_iter()
+                .map(|row| row.command)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .await
+        .map_err(|e| format!("failed to query processes: {e}"))
     }
     #[cfg(not(windows))]
     {

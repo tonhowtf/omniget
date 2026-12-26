@@ -3,8 +3,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
+use super::relay;
 use super::store::PeerStore;
-use super::tls::{normalize_pin, validate_lan_url};
+use super::tls::{normalize_pin, pin_at, validate_lan_url};
 use super::types::{ExecRequest, PeerError, PeerRecord, PeerView};
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -26,7 +27,7 @@ async fn read_json_bounded(resp: reqwest::Response) -> Result<(u16, Value), Peer
     Ok((status, val))
 }
 
-fn map_error(status: u16, body: &Value) -> PeerError {
+pub(super) fn map_error(status: u16, body: &Value) -> PeerError {
     if let Some(err_obj) = body.get("error").and_then(Value::as_object) {
         if let Some(code) = err_obj
             .get("code")
@@ -110,19 +111,13 @@ pub async fn pair_peer(
         .map(str::to_string)
         .unwrap_or_else(|| format!("OmniGet ({})", super::local_exec::hostname()));
 
-    let (pair_url, client) = if let Some(pin) = expected_pin.filter(|p| !p.trim().is_empty()) {
-        let client = store.pool().pinned(pin)?;
-        (format!("{https_base}/remote/api/pair"), client)
-    } else {
-        // WHY: initial LAN pairing without a pre-shared pin uses HTTP on the private LAN to fetch
-        // the Ed25519 SPKI pin, then immediately verifies it over pinned HTTPS before saving.
-        let http_base = https_base.replacen("https://", "http://", 1);
-        let client = store.pool().plain_lan()?;
-        (format!("{http_base}/remote/api/pair"), client)
+    let pin = match expected_pin.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(pin) => pin.to_string(),
+        None => pin_at(&https_base).await?,
     };
-
-    let resp = client
-        .post(&pair_url)
+    let pinned_client = store.pool().pinned(&pin)?;
+    let resp = pinned_client
+        .post(format!("{https_base}/remote/api/pair"))
         .timeout(Duration::from_secs(15))
         .json(&json!({ "secret": secret, "name": device_name }))
         .send()
@@ -142,12 +137,10 @@ pub async fn pair_peer(
         .as_str()
         .ok_or_else(|| PeerError::RemoteError("pair response missing tls.pin".into()))?;
     let norm_pin = normalize_pin(returned_pin)?;
-    if let Some(exp) = expected_pin.filter(|p| !p.trim().is_empty()) {
-        if normalize_pin(exp)? != norm_pin {
-            return Err(PeerError::TlsPinMismatch(
-                "host TLS pin did not match expected pin".into(),
-            ));
-        }
+    if normalize_pin(&pin)? != norm_pin {
+        return Err(PeerError::TlsPinMismatch(
+            "host TLS pin did not match expected pin".into(),
+        ));
     }
     let pin = format!("sha256/{norm_pin}");
     let scope = body["device"]["scope"]
@@ -155,7 +148,6 @@ pub async fn pair_peer(
         .unwrap_or("drive")
         .to_string();
 
-    let pinned_client = store.pool().pinned(&pin)?;
     let ping_resp = pinned_client
         .get(format!("{https_base}/remote/api/peer/ping"))
         .timeout(Duration::from_secs(10))
@@ -197,8 +189,40 @@ pub async fn pair_peer(
     store.upsert(record)
 }
 
+fn paired_or_known(
+    store: &PeerStore,
+    key: &str,
+) -> Result<Result<PeerRecord, relay::Route>, PeerError> {
+    match store.named(key) {
+        Err(PeerError::NotFound(_)) => match relay::route(key) {
+            Some(route) => Ok(Err(route)),
+            None => store.resolve(key).map(Ok),
+        },
+        found => found.map(Ok),
+    }
+}
+
 pub async fn ping_peer(store: &PeerStore, key: &str) -> Result<Value, PeerError> {
-    let rec = store.resolve(key)?;
+    let rec = match paired_or_known(store, key)? {
+        Ok(rec) => rec,
+        Err(route) => {
+            let (body, rtt_ms) = route
+                .ask(
+                    "/remote/api/peer/ping",
+                    &Value::Null,
+                    Duration::from_secs(10),
+                )
+                .await?;
+            return Ok(relay::stamp(
+                body,
+                &[
+                    ("rttMs", json!(rtt_ms)),
+                    ("peerId", json!(route.id)),
+                    ("peerName", json!(route.name)),
+                ],
+            ));
+        }
+    };
     let client = store.pool().pinned(&rec.pin)?;
     let start = Instant::now();
     let resp = client
@@ -234,7 +258,17 @@ pub async fn post_peer_json(
     payload: &Value,
     timeout_secs: u64,
 ) -> Result<Value, PeerError> {
-    let rec = store.resolve(key)?;
+    let rec = match paired_or_known(store, key)? {
+        Ok(rec) => rec,
+        Err(route) => {
+            let wait = Duration::from_secs(timeout_secs.clamp(5, 180));
+            let (body, rtt_ms) = route.ask(path, payload, wait).await?;
+            return Ok(relay::stamp(
+                body,
+                &[("peer", json!(route.name)), ("rttMs", json!(rtt_ms))],
+            ));
+        }
+    };
     let client = store.pool().pinned(&rec.pin)?;
     let start = Instant::now();
     let resp = client
@@ -378,4 +412,31 @@ pub async fn benchmark_peer(
         "burst16Rps": ((16.0 / burst_secs) * 10.0).round() / 10.0,
         "windowsMs": windows_ms,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn the_pairing_code_is_never_sent_in_the_clear() {
+        let there = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = there.local_addr().unwrap().to_string();
+        let heard = tokio::spawn(async move {
+            let (mut tcp, _) = there.accept().await.unwrap();
+            let mut heard = vec![0u8; 4096];
+            let got = tcp.read(&mut heard).await.unwrap();
+            heard.truncate(got);
+            heard
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = PeerStore::open(dir.path().join("peers.json"));
+        let paired = pair_peer(&store, &addr, "SECRET-CODE", None, None).await;
+        assert!(matches!(paired, Err(PeerError::Transport(_))));
+        let heard = heard.await.unwrap();
+        assert_eq!(heard[0], 0x16);
+        assert!(!heard.windows(6).any(|w| w == b"SECRET"));
+        assert!(store.list().is_empty());
+    }
 }

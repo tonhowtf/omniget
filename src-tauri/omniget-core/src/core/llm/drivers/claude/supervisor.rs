@@ -71,6 +71,7 @@ pub fn spawn(
     for key in &spec.scrub {
         cmd.env_remove(key);
     }
+    cmd.envs(crate::core::http_client::cli_proxy_env());
     for (k, v) in &spec.env {
         cmd.env(k, v);
     }

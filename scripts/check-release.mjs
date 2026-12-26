@@ -20,7 +20,7 @@ const versions = {
 };
 
 const cargo = text("src-tauri/Cargo.lock");
-for (const [name, file] of [["omniget", "src-tauri/Cargo.toml"], ["omniget-cli", "src-tauri/omniget-cli/Cargo.toml"]]) {
+for (const [name, file] of [["omniget", "src-tauri/Cargo.toml"], ["omniget-cli", "src-tauri/omniget-cli/Cargo.toml"], ["omniget-link", "src-tauri/crates/omniget-link/Cargo.toml"], ["omniget-fullcontrol", "src-tauri/crates/omniget-fullcontrol/Cargo.toml"]]) {
   const pkg = text(file).split(/^\[package\]$/m)[1]?.split(/^\[/m)[0];
   versions[file] = pkg?.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
   versions[name + " in Cargo.lock"] = cargo.split('[[package]]\nname = "' + name + '"\n')[1]?.match(/^version = "([^"]+)"/)?.[1];

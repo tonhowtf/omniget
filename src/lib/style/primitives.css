@@ -270,6 +270,20 @@ input[type="radio"]:not([class]):disabled {
   transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
+.segmented-fill {
+  display: flex;
+  align-items: stretch;
+}
+
+.segmented-fill > .segmented-btn {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 24px;
+  padding: 3px var(--space-2);
+  white-space: normal;
+  text-wrap: balance;
+}
+
 @media (hover: hover) {
   .segmented-btn:hover:not(.active):not(:disabled),
   .mac-segmented-btn:hover:not(.active):not(:disabled) {
@@ -679,6 +693,10 @@ input[type="radio"]:not([class]):disabled {
   outline: none;
   background: var(--accent);
   color: var(--on-accent);
+}
+
+.menu-item:focus-visible > svg {
+  color: inherit;
 }
 
 .menu-item:disabled {

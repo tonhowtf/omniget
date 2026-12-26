@@ -1,109 +1,16 @@
 use std::sync::{Arc, OnceLock};
 
 use base64::Engine as _;
+use omniget_core::core::peer::identity::Identity;
+use omniget_core::core::peer::tls::pin_of_cert;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tokio_rustls::rustls;
-
-const OID_ED25519: &[u8] = &[0x06, 0x03, 0x2B, 0x65, 0x70];
-const OID_CN: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x03];
-const OID_SAN: &[u8] = &[0x06, 0x03, 0x55, 0x1D, 0x11];
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
     seed: String,
     cert: String,
-}
-
-pub struct Identity {
-    pub cert_der: Vec<u8>,
-    pub key_pkcs8: Vec<u8>,
-    pub pin: String,
-    pub pin_hex: String,
-}
-
-fn der_len(n: usize) -> Vec<u8> {
-    if n < 0x80 {
-        vec![n as u8]
-    } else if n < 0x100 {
-        vec![0x81, n as u8]
-    } else {
-        vec![0x82, (n >> 8) as u8, n as u8]
-    }
-}
-
-fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
-    let mut v = vec![tag];
-    v.extend(der_len(body.len()));
-    v.extend_from_slice(body);
-    v
-}
-
-fn seq(parts: &[Vec<u8>]) -> Vec<u8> {
-    tlv(0x30, &parts.concat())
-}
-
-fn name(cn: &str) -> Vec<u8> {
-    let atv = seq(&[OID_CN.to_vec(), tlv(0x0C, cn.as_bytes())]);
-    seq(&[tlv(0x31, &atv)])
-}
-
-pub fn spki(public: &[u8; 32]) -> Vec<u8> {
-    let mut bits = vec![0u8];
-    bits.extend_from_slice(public);
-    seq(&[seq(&[OID_ED25519.to_vec()]), tlv(0x03, &bits)])
-}
-
-fn pkcs8(seed: &[u8; 32]) -> Vec<u8> {
-    seq(&[
-        vec![0x02, 0x01, 0x00],
-        seq(&[OID_ED25519.to_vec()]),
-        tlv(0x04, &tlv(0x04, seed)),
-    ])
-}
-
-fn build_cert(key: &ed25519_dalek::SigningKey) -> Vec<u8> {
-    use ed25519_dalek::Signer;
-    let public = key.verifying_key().to_bytes();
-    let mut serial = [0u8; 16];
-    rand::Rng::fill_bytes(&mut rand::rng(), &mut serial);
-    serial[0] &= 0x7F;
-    serial[0] |= 0x01;
-    let not_before = (chrono::Utc::now() - chrono::Duration::days(1))
-        .format("%y%m%d%H%M%SZ")
-        .to_string();
-    let validity = seq(&[
-        tlv(0x17, not_before.as_bytes()),
-        tlv(0x17, b"491231235959Z"),
-    ]);
-    let san = seq(&[tlv(0x82, b"localhost"), tlv(0x87, &[127, 0, 0, 1])]);
-    let ext = seq(&[OID_SAN.to_vec(), tlv(0x04, &san)]);
-    let exts = tlv(0xA3, &seq(&[ext]));
-    let alg = seq(&[OID_ED25519.to_vec()]);
-    let tbs = seq(&[
-        vec![0xA0, 0x03, 0x02, 0x01, 0x02],
-        tlv(0x02, &serial),
-        alg.clone(),
-        name("OmniGet Remote"),
-        validity,
-        name("OmniGet Remote"),
-        spki(&public),
-        exts,
-    ]);
-    let sig = key.sign(&tbs).to_bytes();
-    let mut bits = vec![0u8];
-    bits.extend_from_slice(&sig);
-    seq(&[tbs, alg, tlv(0x03, &bits)])
-}
-
-pub fn pin_of_cert(der: &[u8]) -> Option<String> {
-    let prefix = [
-        0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00,
-    ];
-    let at = der.windows(prefix.len()).position(|w| w == prefix)?;
-    let spki = der.get(at..at + 44)?;
-    Some(base64::engine::general_purpose::STANDARD.encode(Sha256::digest(spki)))
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -120,50 +27,29 @@ fn load_or_create() -> Result<Identity, String> {
     let stored: Option<Stored> = std::fs::read(&p)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
-    let (seed, cert) = match stored.and_then(|s| {
+    let restored = stored.and_then(|s| {
         let seed: [u8; 32] = b64.decode(&s.seed).ok()?.try_into().ok()?;
-        let cert = b64.decode(&s.cert).ok()?;
-        Some((seed, cert))
-    }) {
-        Some(v) => v,
-        None => {
-            let mut seed = [0u8; 32];
-            rand::Rng::fill_bytes(&mut rand::rng(), &mut seed);
-            let key = ed25519_dalek::SigningKey::from_bytes(&seed);
-            let cert = build_cert(&key);
-            if let Some(dir) = p.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let body = serde_json::to_vec(&Stored {
-                seed: b64.encode(seed),
-                cert: b64.encode(&cert),
-            })
-            .map_err(|e| e.to_string())?;
-            super::write_private(&p, &body).map_err(|e| format!("REMOTE_TLS: {e}"))?;
-            (seed, cert)
-        }
-    };
-    Ok(identity_from(&seed, cert))
-}
-
-fn identity_from(seed: &[u8; 32], cert: Vec<u8>) -> Identity {
-    let key = ed25519_dalek::SigningKey::from_bytes(seed);
-    let spki = spki(&key.verifying_key().to_bytes());
-    let digest = Sha256::digest(&spki);
-    Identity {
-        cert_der: cert,
-        key_pkcs8: pkcs8(seed),
-        pin: base64::engine::general_purpose::STANDARD.encode(digest),
-        pin_hex: hex::encode(digest),
+        Identity::restore(&seed, b64.decode(&s.cert).ok()?).ok()
+    });
+    if let Some(identity) = restored {
+        return Ok(identity);
     }
+    let (seed, identity) = Identity::generate().map_err(|e| format!("REMOTE_TLS: {e}"))?;
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let body = serde_json::to_vec(&Stored {
+        seed: b64.encode(seed),
+        cert: b64.encode(&identity.cert_der),
+    })
+    .map_err(|e| e.to_string())?;
+    super::write_private(&p, &body).map_err(|e| format!("REMOTE_TLS: {e}"))?;
+    Ok(identity)
 }
 
 #[cfg(test)]
 pub fn ephemeral() -> Identity {
-    let mut seed = [0u8; 32];
-    rand::Rng::fill_bytes(&mut rand::rng(), &mut seed);
-    let cert = build_cert(&ed25519_dalek::SigningKey::from_bytes(&seed));
-    identity_from(&seed, cert)
+    Identity::generate().expect("a fresh device key").1
 }
 
 pub fn identity() -> Result<&'static Identity, String> {

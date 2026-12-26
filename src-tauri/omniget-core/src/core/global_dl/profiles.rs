@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -269,6 +270,7 @@ fn is_running(exe: &Path) -> bool {
     }
     let out = if cfg!(windows) {
         std::process::Command::new("tasklist")
+            .hide_window()
             .args(["/FI", &format!("IMAGENAME eq {name}")])
             .output()
     } else {
@@ -367,6 +369,38 @@ fn copy_tree(from: &Path, to: &Path, bytes: &mut u64) -> std::io::Result<()> {
     Ok(())
 }
 
+fn count_cookies(profile: &Path) -> i64 {
+    for name in ["Network/Cookies", "Cookies"] {
+        let src = profile.join(name);
+        if !src.is_file() {
+            continue;
+        }
+        let tmp = std::env::temp_dir().join(format!("omniget-count-{}.sqlite", std::process::id()));
+        if std::fs::copy(&src, &tmp).is_err() {
+            continue;
+        }
+        for ext in ["-wal", "-shm"] {
+            let w = PathBuf::from(format!("{}{}", src.display(), ext));
+            if w.is_file() {
+                let _ = std::fs::copy(&w, format!("{}{}", tmp.display(), ext));
+            }
+        }
+        let n = rusqlite::Connection::open(&tmp)
+            .ok()
+            .and_then(|c| {
+                c.query_row("SELECT count(*) FROM cookies", [], |r| r.get::<_, i64>(0))
+                    .ok()
+            })
+            .unwrap_or(0);
+        let _ = std::fs::remove_file(&tmp);
+        for ext in ["-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{}", tmp.display(), ext));
+        }
+        return n;
+    }
+    0
+}
+
 pub async fn import(source_id: &str, profile: &str) -> Result<Value, String> {
     let src = sources()
         .into_iter()
@@ -417,10 +451,16 @@ async fn import_chromium(src: &Source, prof: &Profile) -> Result<Value, String> 
         src.data_dir.join(&prof.dir)
     };
     let started = std::time::Instant::now();
-    let (src_dir, dst_root) = (from.clone(), target.clone());
+    let src_cookies = count_cookies(&from);
+    let backup = target.with_file_name("browser-profile.pre-import");
+    let (src_dir, dst_root, bak) = (from.clone(), target.clone(), backup.clone());
     let data = src.data_dir.clone();
     let bytes = crate::core::blocking::spawn_blocking(move || -> Result<u64, String> {
-        let _ = std::fs::remove_dir_all(&dst_root);
+        // WHY: keep the current profile as a backup until the import is proven good.
+        let _ = std::fs::remove_dir_all(&bak);
+        if dst_root.exists() {
+            std::fs::rename(&dst_root, &bak).map_err(|e| e.to_string())?;
+        }
         std::fs::create_dir_all(&dst_root).map_err(|e| e.to_string())?;
         let mut bytes = 0u64;
         copy_tree(&src_dir, &dst_root.join("Default"), &mut bytes).map_err(|e| e.to_string())?;
@@ -470,12 +510,36 @@ async fn import_chromium(src: &Source, prof: &Profile) -> Result<Value, String> 
         .and_then(|r| r["cookies"].as_array().map(|a| a.len()))
         .unwrap_or(0);
     let _ = was_open;
+    if src_cookies > 0 && cookies == 0 {
+        // WHY: a copied Chromium profile can end up with cookies the browser cannot
+        // decrypt (0 live); restore the previous profile instead of claiming success.
+        let _ = browser::stop().await;
+        let (dst_root, bak) = (target.clone(), backup.clone());
+        let _ = crate::core::blocking::spawn_blocking(move || {
+            let _ = std::fs::remove_dir_all(&dst_root);
+            if bak.exists() {
+                let _ = std::fs::rename(&bak, &dst_root);
+            }
+        })
+        .await;
+        let _ = browser::start(None, true).await;
+        return Err(format!(
+            "import from {} carried no usable cookies ({src_cookies} in the source); the previous profile was restored. Sign in on the OmniGet browser instead.",
+            src.name
+        ));
+    }
+    let bak = backup.clone();
+    let _ = crate::core::blocking::spawn_blocking(move || {
+        let _ = std::fs::remove_dir_all(&bak);
+    })
+    .await;
     Ok(json!({
         "from": src.name,
         "profile": prof.name,
         "copied_mb": bytes / (1024 * 1024),
         "seconds": started.elapsed().as_secs(),
         "cookies": cookies,
+        "source_cookies": src_cookies,
         "browser": exe,
     }))
 }

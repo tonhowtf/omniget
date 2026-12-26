@@ -14,6 +14,13 @@
   let reporting = $state(false);
   let reportError = $state<string | null>(null);
 
+  const agent = navigator.userAgent;
+  const logFolder = /Windows/.test(agent)
+    ? "%APPDATA%\\wtf.tonho.omniget\\logs"
+    : /Macintosh/.test(agent)
+      ? "~/Library/Application Support/wtf.tonho.omniget/logs"
+      : "~/.local/share/wtf.tonho.omniget/logs";
+
   function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
   }
@@ -60,6 +67,10 @@
     </button>
   {/snippet}
 </SettingRow>
+<p class="muted log-where">
+  {$t("settings.advanced.report_log_where")}
+  <code dir="ltr">{logFolder}</code>
+</p>
 {#if reportError}
   <p class="state error" role="alert">
     <SettingsIcon name="alert" size={18} />
@@ -105,6 +116,8 @@
   .state.done :global(svg) { color: var(--success); flex: none; }
   .done-text { display: flex; flex-direction: column; gap: var(--space-1); min-inline-size: 0; }
   .done-text code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); word-break: break-all; }
+  .log-where { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+  .log-where code { display: block; font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .muted { color: var(--text-muted); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 </style>

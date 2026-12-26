@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { clipboardText } from "$lib/clipboard-text";
   import { t } from "$lib/i18n";
   import TgIcon from "./TgIcon.svelte";
   import { net, errText, NEEDS_CLASH, type AddLinksResult } from "./api";
@@ -37,11 +38,8 @@
   }
 
   async function pasteClipboard() {
-    try {
-      const clip = await navigator.clipboard.readText();
-      if (clip) text = text ? `${text}\n${clip}` : clip;
-    } catch {
-    }
+    const clip = await clipboardText();
+    if (clip) text = text ? `${text}\n${clip}` : clip;
   }
 </script>
 

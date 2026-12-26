@@ -232,12 +232,16 @@ function captionLang(c) {
   return (c.locale_id || c.srclang || c.language || "und").split("_")[0].toLowerCase();
 }
 
+function captionLangs(captions) {
+  return captions.map(captionLang).filter(function (l, i, all) { return all.indexOf(l) === i; }).sort();
+}
+
 function captionMode(opts) {
   return String(opts.captions == null ? "auto" : opts.captions).toLowerCase().trim();
 }
 
 function preferredLocales(ctx, courseLocale) {
-  var out = [];
+  var out = (ctx.captionLocales || []).map(function (l) { return String(l).replace("-", "_").toLowerCase(); });
   try {
     var browser = ctx.page.eval("navigator.language");
     if (browser) out.push(String(browser).replace("-", "_").toLowerCase());
@@ -539,19 +543,26 @@ function resolve(url, ctx) {
       if (isDrm && !sources.length && checkBulkMediaOmitted(it.id)) {
         isDrm = false;
       }
+      var lecture = null;
       if (isDrm) {
         stats.drm++;
         add({ title: lt, kind: "video", drm: true, note: "DRM protected", source: { format: "lazy", filename: num + " - " + lt + ".mp4" } });
       } else {
-        add({ title: lt, kind: "video", key: "lecture:" + cid + ":" + it.id, source: { format: "lazy", filename: num + " - " + lt + ".mp4" } });
+        lecture = { title: lt, kind: "video", key: "lecture:" + cid + ":" + it.id, source: { format: "lazy", filename: num + " - " + lt + ".mp4" } };
+        add(lecture);
       }
-      var lectureCaptions = (a.captions || []).filter(function (c) { return !c._class || c._class === "caption"; });
+      var offered = (a.captions || []).filter(function (c) { return !c._class || c._class === "caption"; });
+      var lectureCaptions;
       if (captionMode(opts) === "auto") {
-        var chosen = autoCaption(lectureCaptions, prefs);
+        var chosen = autoCaption(offered, prefs);
         lectureCaptions = chosen ? [chosen] : [];
+      } else {
+        lectureCaptions = offered.filter(function (c) { return wantCaption(opts, c); });
+      }
+      if (!lectureCaptions.length && offered.length && captionMode(opts) !== "none" && captionMode(opts) !== "" && !isDrm) {
+        lecture.note = "Captions only in: " + captionLangs(offered).join(", ") + ". Choose them in the helper's caption languages.";
       }
       lectureCaptions.forEach(function (c) {
-        if (captionMode(opts) !== "auto" && !wantCaption(opts, c)) return;
         var lang = captionLang(c) + (c.source === "auto" ? ".auto" : "");
         add({
           title: lt + " (" + lang + ")",

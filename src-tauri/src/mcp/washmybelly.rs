@@ -17,16 +17,20 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if target.is_empty() {
                 return Err("INVALID_ARGUMENTS".into());
             }
-            let approval = crate::omniget_ipc::spawn_blocking(move || {
+            let submitted = crate::omniget_ipc::spawn_blocking(move || {
                 let ctx = Ctx::app()?;
                 if is_exec {
-                    approvals::request_execute(&ctx, &target, &client)
+                    approvals::submit_execute(&ctx, &target, &client)
                 } else {
-                    approvals::request_restore(&ctx, &target, &client)
+                    approvals::submit_restore(&ctx, &target, &client)
                 }
             })
             .await
             .map_err(|e| e.to_string())??;
+            let approval = match submitted {
+                approvals::Submitted::Waiting(approval) => approval,
+                approvals::Submitted::Done(done) => return Ok(done),
+            };
             let _ = app.emit("washmybelly-approval", &approval);
             Ok(json!({
                 "status": "pending_approval",

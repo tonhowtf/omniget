@@ -149,6 +149,7 @@ async fn start(
             cmd.env("CLAUDE_CODE_EXECUTABLE", claude);
         }
     }
+    cmd.envs(crate::core::http_client::cli_proxy_env());
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("could not start `{command}`: {e}"))?;

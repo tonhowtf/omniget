@@ -29,6 +29,97 @@ pub struct AiConfig {
     pub kind: String,
     #[serde(default)]
     pub key_id: String,
+    #[serde(skip)]
+    pub replaced_model: Option<String>,
+}
+
+type Retired = (&'static str, &'static str, (i32, u32, u32), &'static str);
+const RETIRED: &[Retired] = &[
+    (
+        "anthropic",
+        "claude-sonnet-4-5",
+        (2026, 11, 30),
+        "claude-sonnet-5-5",
+    ),
+    (
+        "anthropic",
+        "claude-sonnet-4-5-20250929",
+        (2026, 11, 30),
+        "claude-sonnet-5-5",
+    ),
+    (
+        "anthropic",
+        "claude-opus-4-1",
+        (2026, 8, 5),
+        "claude-opus-4-8",
+    ),
+    (
+        "anthropic",
+        "claude-opus-4-1-20250805",
+        (2026, 8, 5),
+        "claude-opus-4-8",
+    ),
+    (
+        "anthropic",
+        "claude-sonnet-4-20250514",
+        (2026, 6, 15),
+        "claude-sonnet-5-5",
+    ),
+    (
+        "anthropic",
+        "claude-3-7-sonnet-20250219",
+        (2026, 2, 19),
+        "claude-sonnet-5-5",
+    ),
+    (
+        "anthropic",
+        "claude-3-5-haiku-20241022",
+        (2026, 2, 19),
+        "claude-haiku-4-5",
+    ),
+    (
+        "gemini",
+        "gemini-2.0-flash",
+        (2026, 6, 1),
+        "gemini-3.6-flash",
+    ),
+    (
+        "gemini",
+        "gemini-2.5-flash",
+        (2026, 12, 1),
+        "gemini-3.5-flash-lite",
+    ),
+    (
+        "gemini",
+        "gemini-2.5-pro",
+        (2026, 12, 1),
+        "gemini-3.8-flash",
+    ),
+    ("openai", "gpt-5", (2026, 12, 11), "gpt-6.2-sol"),
+    ("openai", "gpt-5-mini", (2026, 12, 11), "gpt-6.1-terra"),
+    ("openai", "gpt-5-nano", (2026, 12, 11), "gpt-6-luna"),
+    ("openai", "gpt-4o", (2027, 1, 14), "gpt-6-luna"),
+    ("openai", "gpt-4o-mini", (2027, 1, 14), "gpt-6-luna"),
+    ("openai", "gpt-4.1", (2027, 1, 14), "gpt-6-luna"),
+    ("openai", "gpt-4.1-mini", (2027, 1, 14), "gpt-6-luna"),
+    ("deepseek", "deepseek-chat", (2026, 7, 24), "deepseek-flash"),
+    (
+        "groq",
+        "llama-3.3-70b-versatile",
+        (2026, 8, 16),
+        "openai/gpt-oss-120b",
+    ),
+];
+
+fn successor(kind: &str, model: &str, today: chrono::NaiveDate) -> Option<&'static str> {
+    let model = model.trim();
+    RETIRED
+        .iter()
+        .find(|(k, old, _, _)| *k == kind && *old == model)
+        .filter(|(_, _, (y, m, d), _)| {
+            chrono::NaiveDate::from_ymd_opt(*y, *m, *d).is_some_and(|gone| today >= gone)
+        })
+        .map(|(_, _, _, next)| *next)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -36,6 +127,7 @@ pub struct AiConfigView {
     pub provider: AiProvider,
     pub kind: String,
     pub model: String,
+    pub replaced_model: Option<String>,
     pub local_base_url: String,
     pub has_openai_key: bool,
     pub has_anthropic_key: bool,
@@ -43,19 +135,25 @@ pub struct AiConfigView {
 
 impl AiConfig {
     fn refresh_retired_model(&mut self) {
-        use crate::core::llm::providers::anthropic::DEFAULT_BASE_URL;
-        if self.provider == AiProvider::Anthropic
-            && matches!(
-                self.local_base_url.trim().trim_end_matches('/'),
-                "" | DEFAULT_BASE_URL
-            )
-            && matches!(
-                self.model.trim(),
-                "claude-sonnet-4-5" | "claude-sonnet-4-5-20250929"
-            )
-        {
-            self.model = "claude-sonnet-5-5".into();
+        self.replace_retired_model(chrono::Utc::now().date_naive());
+    }
+
+    fn replace_retired_model(&mut self, today: chrono::NaiveDate) {
+        let kind = self.provider_id();
+        if !self.uses_official_address(&kind) {
+            return;
         }
+        if let Some(next) = successor(&kind, &self.model, today) {
+            self.replaced_model = Some(std::mem::replace(&mut self.model, next.into()));
+        }
+    }
+
+    fn uses_official_address(&self, kind: &str) -> bool {
+        use crate::core::llm::providers::anthropic::DEFAULT_BASE_URL;
+        let base = self.local_base_url.trim().trim_end_matches('/');
+        base.is_empty()
+            || (kind == "anthropic" && base == DEFAULT_BASE_URL)
+            || base == crate::core::tools::ai_keys::app_base_url(kind, "")
     }
 
     pub fn view(&self) -> AiConfigView {
@@ -63,6 +161,7 @@ impl AiConfig {
             provider: self.provider,
             kind: self.provider_id(),
             model: self.model.clone(),
+            replaced_model: self.replaced_model.clone(),
             local_base_url: self.local_base_url.clone(),
             has_openai_key: !self.openai_key.is_empty(),
             has_anthropic_key: !self.anthropic_key.is_empty(),
@@ -236,6 +335,7 @@ pub fn set(
     let mut next = previous.clone();
     next.provider = provider;
     next.model = model.trim().to_string();
+    next.replaced_model = None;
     next.local_base_url = local_base_url.trim().trim_end_matches('/').to_string();
     next.refresh_retired_model();
     if let Some(k) = openai_key {
@@ -279,6 +379,7 @@ fn apply_kind(
     let mut next = previous.clone();
     next.provider = provider;
     next.model = model.trim().to_string();
+    next.replaced_model = None;
     next.local_base_url = match provider {
         AiProvider::Openai | AiProvider::Anthropic | AiProvider::None => String::new(),
         AiProvider::Local
@@ -610,5 +711,44 @@ mod tests {
             None,
         );
         assert_eq!(pinned.model, "claude-sonnet-4-6");
+    }
+
+    #[test]
+    fn a_saved_model_that_was_retired_becomes_its_successor_and_says_so() {
+        let day = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let saved = |kind: &str, model: &str, base: &str| AiConfig {
+            provider: provider_for_kind(kind),
+            kind: kind.into(),
+            model: model.into(),
+            local_base_url: base.into(),
+            ..Default::default()
+        };
+        let official = crate::core::tools::ai_keys::app_base_url("gemini", "");
+        let mut cfg = saved("gemini", "gemini-2.5-flash", &official);
+        cfg.replace_retired_model(day(2026, 12, 25));
+        assert_eq!(cfg.model, "gemini-3.5-flash-lite");
+        assert_eq!(
+            cfg.view().replaced_model.as_deref(),
+            Some("gemini-2.5-flash")
+        );
+
+        let mut relay = saved("gemini", "gemini-2.5-flash", "https://relay.example.com");
+        relay.replace_retired_model(day(2026, 12, 25));
+        assert_eq!(relay.model, "gemini-2.5-flash");
+        assert_eq!(relay.replaced_model, None);
+
+        let mut early = saved("openai", "gpt-4o-mini", "");
+        early.replace_retired_model(day(2027, 1, 13));
+        assert_eq!(early.model, "gpt-4o-mini");
+        early.replace_retired_model(day(2027, 1, 14));
+        assert_eq!(early.model, "gpt-6-luna");
+    }
+
+    #[test]
+    fn no_successor_is_itself_retired() {
+        let far = chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
+        for (kind, _, _, next) in RETIRED {
+            assert_eq!(successor(kind, next, far), None, "{next}");
+        }
     }
 }

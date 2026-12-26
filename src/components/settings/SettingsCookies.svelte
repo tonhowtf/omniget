@@ -30,7 +30,7 @@
     cookie_count: number;
     last_used_at_ms: number | null;
   };
-  type BucketEntry = { platform_kind: string; accounts: Account[] };
+  type BucketEntry = { platform_kind: string; accounts: Account[]; default_slug?: string | null };
   type Registry = { buckets: Record<string, BucketEntry> };
   type ListResponse = { registry: Registry; cookies_dir: string };
   type ImportResponse = {
@@ -198,7 +198,34 @@
     }
   }
 
-  async function importContent(content: string, sourceUrl: string, alias: string, label: string) {
+  type SecondAccount = "replace" | "keep_both";
+  let secondAccount = $state<{ sites: string; run: (choice: SecondAccount) => Promise<void> } | null>(null);
+  let secondAccountOpen = $state(false);
+
+  function askAboutSecondAccount(e: unknown, again: (choice: SecondAccount) => Promise<void>): boolean {
+    if (typeof e !== "string" || !e.startsWith("ACCOUNT_EXISTS|")) return false;
+    secondAccount = { sites: e.slice("ACCOUNT_EXISTS|".length), run: again };
+    secondAccountOpen = true;
+    return true;
+  }
+
+  async function chooseSecondAccount(choice: SecondAccount) {
+    const pending = secondAccount;
+    secondAccountOpen = false;
+    secondAccount = null;
+    await pending?.run(choice);
+  }
+
+  async function handleSetDefault(domain: string, slug: string) {
+    try {
+      await invoke("cookies_set_default", { domain, slug });
+      await reload();
+    } catch (e) {
+      showToast("error", safeErrorText(e));
+    }
+  }
+
+  async function importContent(content: string, sourceUrl: string, alias: string, label: string, existing: SecondAccount | null = null) {
     try {
       const res = await invoke<ImportResponse>("cookies_import", {
         request: {
@@ -206,6 +233,7 @@
           source_url: sourceUrl || null,
           source_label: label,
           alias: alias || null,
+          existing,
         },
       });
       const total = res.buckets_written.reduce((s, b) => s + b.cookie_count, 0);
@@ -219,14 +247,18 @@
       pasteOpen = false;
       await reload();
     } catch (e) {
+      if (askAboutSecondAccount(e, (choice) => importContent(content, sourceUrl, alias, label, choice))) {
+        pasteOpen = false;
+        return;
+      }
       showToast("error", safeErrorText(e));
     }
   }
 
-  async function handleImportFile(path: string) {
+  async function handleImportFile(path: string, existing: SecondAccount | null = null) {
     try {
       const res = await invoke<ImportResponse>("cookies_import_file", {
-        request: { path, alias: null },
+        request: { path, alias: null, existing },
       });
       const total = res.buckets_written.reduce((s, b) => s + b.cookie_count, 0);
       showToast(
@@ -238,6 +270,7 @@
       );
       await reload();
     } catch (e) {
+      if (askAboutSecondAccount(e, (choice) => handleImportFile(path, choice))) return;
       showToast("error", safeErrorText(e));
     }
   }
@@ -503,7 +536,7 @@
 <SettingGroup id="cookies" icon="cookie" title={$t("settings.downloads.cookies.title")} description={$t("settings.cookies.intro")}>
   {#snippet actions()}
     <span data-setting-key="settings.cookies.import_trigger">
-      <CookieImportMenu onImportFile={handleImportFile} onImportPaste={() => pasteOpen = true} />
+      <CookieImportMenu onImportFile={(path) => handleImportFile(path)} onImportPaste={() => pasteOpen = true} />
     </span>
   {/snippet}
 
@@ -548,6 +581,7 @@
           onRename={handleRename}
           onClear={askClear}
           onAddAccount={openAddAccount}
+          onSetDefault={handleSetDefault}
           onTest={handleTest}
           selected={selectedCookies}
           onToggleSelection={selectMode ? toggleCookieSelection : undefined}
@@ -659,6 +693,24 @@
       </button>
       <button type="button" class="danger-btn" onclick={confirmClear}>
         {$t("settings.cookies.confirm_clear_action")}
+      </button>
+    </div>
+  </div>
+</DialogContainer>
+
+<DialogContainer bind:isOpen={secondAccountOpen} titleId="cookies-second-account-title">
+  <div class="confirm">
+    <h3 id="cookies-second-account-title">{$t("settings.downloads.cookies.second_title")}</h3>
+    <p>{$t("settings.downloads.cookies.second_body", { sites: secondAccount?.sites ?? "" })}</p>
+    <div class="confirm-actions">
+      <button type="button" class="ghost-btn" onclick={() => secondAccountOpen = false}>
+        {$t("settings.cookies.confirm_clear_cancel")}
+      </button>
+      <button type="button" class="danger-btn" onclick={() => chooseSecondAccount("replace")}>
+        {$t("settings.downloads.cookies.second_replace")}
+      </button>
+      <button type="button" class="ghost-btn" onclick={() => chooseSecondAccount("keep_both")}>
+        {$t("settings.downloads.cookies.second_keep")}
       </button>
     </div>
   </div>

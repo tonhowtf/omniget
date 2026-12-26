@@ -549,6 +549,32 @@ pub fn get_updater_proxy_url() -> Result<Option<String>, String> {
     ))
 }
 
+#[tauri::command(root = "omniget_ipc")]
+pub async fn log_update_check_failure(message: String) -> Result<(), String> {
+    let cause = update_server_error("https://getomniget.com/update/latest.json").await;
+    tracing::warn!(
+        "[updater] check failed: {}; {}",
+        crate::core::flight_recorder::redact(&message),
+        cause.unwrap_or_else(|| "the update server answers now".into())
+    );
+    Ok(())
+}
+
+async fn update_server_error(url: &str) -> Option<String> {
+    let client = omniget_core::core::http_client::apply_global_proxy(
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)),
+    )
+    .build();
+    let answer = match client {
+        Ok(client) => client.get(url).send().await,
+        Err(e) => Err(e),
+    };
+    match answer.and_then(|r| r.error_for_status()) {
+        Ok(_) => None,
+        Err(e) => Some(omniget_core::core::errors::full_chain(&e)),
+    }
+}
+
 pub fn updater_proxy_url(proxy: &ProxySettings) -> Option<String> {
     if !proxy.enabled || proxy.host.is_empty() || proxy.port == 0 {
         return None;
@@ -680,6 +706,20 @@ pub fn rotate_aria2_rpc_secret(app: tauri::AppHandle) -> Result<Aria2RpcInfo, St
 #[cfg(test)]
 mod aria2_secret_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_failed_update_check_says_the_cause() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let cause = update_server_error(&format!("http://127.0.0.1:{port}/latest.json"))
+            .await
+            .unwrap()
+            .to_lowercase();
+        assert!(cause.contains("refused"), "{cause}");
+    }
 
     #[test]
     fn enabling_aria2_rpc_auto_provisions_non_empty_secret() {

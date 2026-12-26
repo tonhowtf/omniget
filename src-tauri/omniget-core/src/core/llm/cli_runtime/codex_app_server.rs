@@ -26,6 +26,7 @@ const ID_TURN: i64 = 4;
 const ID_INTERRUPT: i64 = 5;
 
 const OUTPUT_CLIP: usize = 16 * 1024;
+const MCP_CLIP: usize = 256 * 1024;
 
 pub fn version_supports(version: &str) -> bool {
     let mut parts = version
@@ -705,6 +706,10 @@ fn tool_of(item: &Value) -> Option<(String, String, Value)> {
 }
 
 fn output_of(item: &Value) -> Option<String> {
+    if let Some(parts) = item["result"]["content"].as_array() {
+        let said: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
+        return Some(ending(said.join("\n"), MCP_CLIP));
+    }
     let text = item
         .get("aggregatedOutput")
         .and_then(Value::as_str)
@@ -716,15 +721,18 @@ fn output_of(item: &Value) -> Option<String> {
                 .map(str::to_string)
         })
         .or_else(|| item.get("result").map(Value::to_string))?;
-    let mut text = text;
-    if text.len() > OUTPUT_CLIP {
-        let mut cut = text.len() - OUTPUT_CLIP;
+    Some(ending(text, OUTPUT_CLIP))
+}
+
+fn ending(mut text: String, most: usize) -> String {
+    if text.len() > most {
+        let mut cut = text.len() - most;
         while !text.is_char_boundary(cut) {
             cut += 1;
         }
         text = text.split_off(cut);
     }
-    Some(text)
+    text
 }
 
 impl LineParser for AppServerParser {
@@ -776,5 +784,29 @@ impl LineParser for AppServerParser {
                 )
             })),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_mcp_result_is_told_in_words_and_without_its_pictures() {
+        let seen = json!({ "type": "mcpToolCall", "error": null, "result": {
+            "_meta": null,
+            "structuredContent": null,
+            "content": [
+                { "type": "text", "text": "{\"exitCode\":0}" },
+                { "type": "image", "data": "aGk=", "mimeType": "image/png" },
+                { "type": "text", "text": "seen" }
+            ]
+        }});
+        assert_eq!(output_of(&seen).as_deref(), Some("{\"exitCode\":0}\nseen"));
+        let long = "x".repeat(OUTPUT_CLIP * 2);
+        let whole = json!({ "result": { "content": [{ "type": "text", "text": long }] } });
+        assert_eq!(output_of(&whole).map(|t| t.len()), Some(OUTPUT_CLIP * 2));
+        let failed = json!({ "error": { "message": "no such tool" }, "result": null });
+        assert_eq!(output_of(&failed).as_deref(), Some("no such tool"));
     }
 }

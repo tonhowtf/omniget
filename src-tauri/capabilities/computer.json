@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "computer",
+  "description": "Capability for the remote control windows: a session with another computer, its files, the permission window of the controlled computer and the drawing overlay. They listen on the `link://` events and open links in the browser; everything else goes through the link_* commands.",
+  "windows": ["computer-*"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:allow-close",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-title",
+    "core:window:allow-start-dragging",
+    "dialog:allow-open",
+    "shell:allow-open"
+  ]
+}

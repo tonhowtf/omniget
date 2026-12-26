@@ -1,5 +1,5 @@
 import { loadOpenAppState, isOpenAppEnabled, setOpenAppEnabled } from "../src/open-app-toggle.js";
-import { getHlsGroupKey } from "../src/hls-grouping.js";
+import { dropLooseTracks, getHlsGroupKey, mainPlaylistCandidates, playlistTracks } from "../src/hls-grouping.js";
 import { normalizePageKey } from "../src/sniffer-storage.js";
 import { formatCookieSummary } from "../src/cookie-summary.js";
 import { extractSendableHeaders } from "../src/header-allowlist.js";
@@ -38,6 +38,7 @@ const SVG = {
 };
 
 let currentData = null;
+const playlistTexts = new Map();
 let currentActiveTab = null;
 let pageTitle = "";
 let pageThumbnail = "";
@@ -94,6 +95,7 @@ async function init() {
     if (snifferToggle) snifferToggle.checked = Boolean(mediaRes.snifferEnabled);
     renderContextualBanners();
     renderPageTab();
+    void readMainPlaylists();
   }
 
   if (statusRes) {
@@ -115,6 +117,7 @@ async function init() {
       if (!response) return;
       currentData = response;
       renderPageTab();
+      void readMainPlaylists();
     });
   });
 }
@@ -1337,8 +1340,26 @@ async function sendBatch(groups) {
   return { sent, failed, ok: failed === 0 };
 }
 
+async function readMainPlaylists() {
+  const hls = (currentData?.media || []).filter((m) => m.mediaType === "hls");
+  if (hls.length < 2) return;
+  const unread = mainPlaylistCandidates(hls).filter((m) => !playlistTexts.has(m.url)).slice(0, 6);
+  const read = await Promise.all(unread.map(async (m) => {
+    try {
+      const response = await fetch(m.url, { signal: AbortSignal.timeout(4000) });
+      const text = response.ok ? await response.text() : "";
+      playlistTexts.set(m.url, text);
+      return playlistTracks(text, m.url).length > 0;
+    } catch {
+      playlistTexts.set(m.url, "");
+      return false;
+    }
+  }));
+  if (read.some(Boolean)) renderPageTab();
+}
+
 function groupHlsManifests(media) {
-  const hlsItems = (media || []).filter((m) => m.mediaType === "hls");
+  const hlsItems = dropLooseTracks((media || []).filter((m) => m.mediaType === "hls"), playlistTexts);
   const groups = new Map();
 
   for (const item of hlsItems) {

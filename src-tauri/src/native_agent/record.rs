@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use crate::mcp::{
     artifacts,
     policy::{self, Principal},
@@ -120,13 +121,13 @@ pub async fn call(app: &AppHandle, p: &Principal, args: Value) -> Result<Value, 
             std::fs::write(partial.join("frames.txt"),concat).map_err(|_|"RECORDING_FAILED: concat")?;
             update(&job_id,json!({"status":"finalizing","frames":timestamps.len()}));
             let mut command=tokio::process::Command::new(&ffmpeg);
-            command.kill_on_drop(true).args(["-nostdin","-v","error","-f","concat","-safe","1","-i"]).arg(partial.join("frames.txt"))
+            command.hide_window().kill_on_drop(true).args(["-nostdin","-v","error","-f","concat","-safe","1","-i"]).arg(partial.join("frames.txt"))
                 .args(["-an","-c:v","libx264","-pix_fmt","yuv420p","-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-fps_mode","vfr","-movflags","+faststart"]).arg(&output)
                 .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             let status=tokio::time::timeout(Duration::from_secs(60),command.status()).await.map_err(|_|"TIMEOUT: video encoder")?.map_err(|_|"RECORDING_FAILED: encoder")?;
             if !status.success(){return Err("RECORDING_FAILED: encoder exit".into());}
             let mut decoder=tokio::process::Command::new(&ffmpeg);
-            decoder.kill_on_drop(true).args(["-nostdin","-v","error","-xerror","-i"]).arg(&output)
+            decoder.hide_window().kill_on_drop(true).args(["-nostdin","-v","error","-xerror","-i"]).arg(&output)
                 .args(["-map","0:v:0","-f","null","-"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             let decoded=tokio::time::timeout(Duration::from_secs(60),decoder.status()).await.map_err(|_|"TIMEOUT: video validation")?.map_err(|_|"RECORDING_FAILED: video validation")?;
             if !decoded.success(){return Err("RECORDING_FAILED: invalid final video".into());}

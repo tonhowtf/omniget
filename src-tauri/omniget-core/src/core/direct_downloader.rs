@@ -45,6 +45,17 @@ fn idle_timeout_error(idle: Duration) -> anyhow::Error {
     )
 }
 
+fn keep_transfer_headers(headers: &mut reqwest::header::HeaderMap) {
+    let mut kept = super::redirect::filter_cross_origin_headers(headers);
+    kept.remove(reqwest::header::REFERER);
+    for name in [reqwest::header::ACCEPT_ENCODING, reqwest::header::IF_RANGE] {
+        if let Some(value) = headers.get(&name) {
+            kept.insert(name, value.clone());
+        }
+    }
+    *headers = kept;
+}
+
 fn build_worker_client() -> anyhow::Result<reqwest::Client> {
     Ok(crate::core::http_client::apply_global_proxy(
         reqwest::Client::builder()
@@ -127,6 +138,49 @@ pub async fn download_direct_with_options(
         pause_flag,
         preserve_last_modified,
         None,
+    )
+    .await
+}
+
+// WHY: the client is built here so headers meant for one site stay on it when it redirects elsewhere.
+#[allow(clippy::too_many_arguments)]
+pub async fn download_direct_from_builder(
+    builder: reqwest::ClientBuilder,
+    url: &str,
+    output: &Path,
+    progress_tx: mpsc::Sender<ProgressUpdate>,
+    headers: reqwest::header::HeaderMap,
+    cancel: Option<&CancellationToken>,
+    pause_flag: Option<Arc<AtomicBool>>,
+    preserve_last_modified: bool,
+) -> anyhow::Result<u64> {
+    let confined = super::redirect::has_sensitive_headers(&headers)
+        && !crate::core::dependencies::worker_mode();
+    let (client, guard) = if confined {
+        let mut defaults = reqwest::header::HeaderMap::new();
+        defaults.insert(
+            reqwest::header::ACCEPT_ENCODING,
+            reqwest::header::HeaderValue::from_static("identity"),
+        );
+        let client = builder
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(defaults)
+            .build()?;
+        let guard: RedirectGuard = Arc::new(|_| Ok(()));
+        (client, Some(guard))
+    } else {
+        (builder.build()?, None)
+    };
+    download_direct_with_redirect_guard(
+        &client,
+        url,
+        output,
+        progress_tx,
+        Some(headers),
+        cancel,
+        pause_flag,
+        preserve_last_modified,
+        guard,
     )
     .await
 }
@@ -963,13 +1017,7 @@ async fn stream_once(
             if previous.host_str() != next.host_str()
                 || previous.port_or_known_default() != next.port_or_known_default()
             {
-                for header in [
-                    reqwest::header::AUTHORIZATION,
-                    reqwest::header::COOKIE,
-                    reqwest::header::REFERER,
-                ] {
-                    next_request.headers_mut().remove(header);
-                }
+                keep_transfer_headers(next_request.headers_mut());
             }
             next_request
                 .headers_mut()
@@ -1106,7 +1154,10 @@ async fn stream_once(
                 file.flush()?;
                 state.written = downloaded;
                 state.transient = true;
-                return Err(anyhow!("Download stream error: {}", e));
+                return Err(anyhow!(
+                    "Download stream error: {}",
+                    crate::core::errors::full_chain(&e)
+                ));
             }
             Ok(None) => {
                 file.flush()?;
@@ -1933,5 +1984,75 @@ mod tests {
             .to_string(),
             "HTTP 429 rate limited"
         );
+    }
+}
+
+#[cfg(test)]
+mod private_header_tests {
+    use super::*;
+    use crate::core::http_fetcher::test_server::{serve_bytes, spawn, Reply};
+
+    #[tokio::test]
+    async fn headers_of_one_site_do_not_follow_a_redirect_to_another() {
+        let body: Vec<u8> = (0u8..=250).cycle().take(300_000).collect();
+        let served = body.clone();
+        let (edge, edge_log) = spawn(move |_, req| serve_bytes(&served, req)).await;
+        let target = format!("{edge}/movie.bin");
+        let (site, site_log) = spawn(move |_, _| {
+            let mut reply = Reply::new(302, Vec::new());
+            reply.headers.push(("Location".into(), target.clone()));
+            reply
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("movie.bin");
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-course-token", "secret".parse().unwrap());
+        headers.insert(reqwest::header::COOKIE, "sid=1".parse().unwrap());
+        headers.insert(reqwest::header::USER_AGENT, "Test/1".parse().unwrap());
+        let (tx, _rx) = mpsc::channel(256);
+        let bytes = download_direct_from_builder(
+            reqwest::Client::builder().no_proxy(),
+            &format!("{site}/movie"),
+            &out,
+            tx,
+            headers,
+            None,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+        let first = site_log.lock().unwrap();
+        assert_eq!(first[0].header("x-course-token"), Some("secret"));
+        let after = edge_log.lock().unwrap();
+        assert!(!after.is_empty());
+        for request in after.iter() {
+            assert_eq!(request.header("x-course-token"), None);
+            assert_eq!(request.header("cookie"), None);
+            assert_eq!(request.header("user-agent"), Some("Test/1"));
+        }
+    }
+
+    #[test]
+    fn the_isolated_worker_keeps_only_what_the_transfer_needs() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        for (name, value) in [
+            ("x-course-token", "secret"),
+            ("authorization", "secret"),
+            ("cookie", "sid=1"),
+            ("referer", "https://site.example/"),
+            ("range", "bytes=5-"),
+            ("if-range", "\"v1\""),
+            ("accept-encoding", "identity"),
+        ] {
+            headers.insert(name, value.parse().unwrap());
+        }
+        keep_transfer_headers(&mut headers);
+        let mut kept: Vec<_> = headers.keys().map(|k| k.as_str()).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, ["accept-encoding", "if-range", "range"]);
     }
 }

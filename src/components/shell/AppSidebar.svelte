@@ -16,6 +16,7 @@
     badgeCount?: number;
     collapsed?: boolean;
     onToggleCollapsed?: () => void;
+    onShowTools?: () => void;
   }
 
   let {
@@ -25,6 +26,7 @@
     badgeCount = 0,
     collapsed = false,
     onToggleCollapsed,
+    onShowTools,
   }: Props = $props();
 
   const shortcutLabel = isMac() ? "⌃⌘S" : "Ctrl+Shift+S";
@@ -226,6 +228,22 @@
       {#each mainRail as item (item.href)}
         {@render navLink(item)}
       {/each}
+      {#if onShowTools}
+        {@const title = $t("nav.show_tools")}
+        <button
+          type="button"
+          class="mac-nav-item show-tools"
+          aria-label={title}
+          onclick={onShowTools}
+          onmouseenter={(e) => showTip(e, title)}
+          onmouseleave={hideTip}
+          onfocus={(e) => showTip(e, title)}
+          onblur={hideTip}
+        >
+          <SidebarGlyph icon="superpowers" size={18} active={false} />
+          <span class="mac-nav-label">{title}</span>
+        </button>
+      {/if}
     </nav>
   </div>
 
@@ -244,6 +262,16 @@
 {/if}
 
 <style>
+  .show-tools {
+    width: 100%;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
   .sidebar-brand-row {
     display: flex;
     align-items: center;

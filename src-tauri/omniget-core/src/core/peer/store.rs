@@ -55,6 +55,26 @@ impl PeerStore {
     }
 
     pub fn resolve(&self, key: &str) -> Result<PeerRecord, PeerError> {
+        match self.named(key) {
+            Err(PeerError::NotFound(_)) => self.only(key, |r, needle| {
+                r.hostname
+                    .as_deref()
+                    .is_some_and(|h| h.eq_ignore_ascii_case(needle))
+            }),
+            found => found,
+        }
+    }
+
+    pub fn named(&self, key: &str) -> Result<PeerRecord, PeerError> {
+        self.only(key, |r, needle| r.id == needle)
+            .or_else(|_| self.only(key, |r, needle| r.name.eq_ignore_ascii_case(needle)))
+    }
+
+    fn only(
+        &self,
+        key: &str,
+        matches: impl Fn(&PeerRecord, &str) -> bool,
+    ) -> Result<PeerRecord, PeerError> {
         let needle = key.trim();
         if needle.is_empty() {
             return Err(PeerError::InvalidInput(
@@ -62,25 +82,15 @@ impl PeerStore {
             ));
         }
         let g = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(exact) = g.iter().find(|r| r.id == needle) {
-            return Ok(exact.clone());
-        }
-        let matches: Vec<&PeerRecord> = g
-            .iter()
-            .filter(|r| {
-                r.name.eq_ignore_ascii_case(needle)
-                    || r.hostname
-                        .as_deref()
-                        .is_some_and(|h| h.eq_ignore_ascii_case(needle))
-            })
-            .collect();
-        match matches.len() {
-            1 => Ok(matches[0].clone()),
-            0 => Err(PeerError::NotFound(format!(
+        let found: Vec<&PeerRecord> = g.iter().filter(|r| matches(r, needle)).collect();
+        match found.as_slice() {
+            [one] => Ok((*one).clone()),
+            [] => Err(PeerError::NotFound(format!(
                 "no paired peer named {needle:?}"
             ))),
-            n => Err(PeerError::InvalidInput(format!(
-                "{n} peers match {needle:?}; pass the peer id"
+            many => Err(PeerError::InvalidInput(format!(
+                "{} peers match {needle:?}; pass the peer id",
+                many.len()
             ))),
         }
     }
@@ -237,6 +247,27 @@ mod tests {
         assert_eq!(found.token, "secret-bearer-token-never-exposed");
         assert!(reopened.remove("MacBook B").unwrap());
         assert!(reopened.list().is_empty());
+    }
+
+    #[test]
+    fn the_name_the_owner_gave_comes_before_what_a_computer_says_of_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PeerStore::open(dir.path().join("peers.json"));
+        store.upsert(sample_record("Office", 'A')).unwrap();
+        let other = store.upsert(sample_record("Old laptop", 'B')).unwrap();
+        store.touch_seen(&other.id, Some("Office".into()), None, None);
+        assert_eq!(store.resolve("office").unwrap().name, "Office");
+        assert_eq!(store.resolve(&other.id).unwrap().name, "Old laptop");
+        assert_eq!(store.resolve("NOTEBOOK-B").unwrap().name, "Office");
+        assert!(matches!(
+            store.named("notebook-b"),
+            Err(PeerError::NotFound(_))
+        ));
+        store.upsert(sample_record("Third", 'C')).unwrap();
+        assert!(matches!(
+            store.resolve("notebook-b"),
+            Err(PeerError::InvalidInput(_))
+        ));
     }
 
     #[test]

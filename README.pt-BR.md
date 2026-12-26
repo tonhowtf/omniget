@@ -102,6 +102,7 @@ O ChatGPT, o Claude na web e o Grok também se conectam: **Configurações → I
 | **Conversas** | WhatsApp, Telegram e Discord: ler, enviar, agendar mensagem, baixar mídia, exportar uma conversa |
 | **Raspagem** | Uma página em Markdown, um site inteiro rastreado, um navegador de verdade com a sua sessão, a API por trás de uma página, proxies. [Mais abaixo](#raspagem-e-pesquisa) |
 | **Seu computador** | Procurar lixo e montar um plano de limpeza; a execução espera o seu clique |
+| **Outro PC** | Em um computador da sua rede que permitiu: ver a tela, clicar, digitar, rodar comandos, copiar arquivos, sincronizar um projeto. [Mais abaixo](#controlar-outro-pc) |
 
 Os resultados voltam como dados estruturados, e todo erro diz o que fazer em seguida.
 
@@ -140,6 +141,7 @@ O OmniGet não resolve captcha nem contorna login. Quando a página precisa de v
 - **Só local.** O servidor escuta em `127.0.0.1` e recusa requisições vindas de páginas web.
 - **Um token por ferramenta.** Cada conexão tem o próprio token. Revogue uma sem mexer nas outras.
 - **O clique é seu, não do agente.** Conexões novas, limpezas e tudo que é escrito na sua conta do Telegram esperam por você na janela do OmniGet. Ligue **Perguntar antes** e as outras mensagens e publicações nas suas contas também esperam; a opção vem desligada. Um agente nunca aprova o próprio pedido.
+- **Ninguém entra no seu computador sem você.** O acesso remoto vem desligado, funciona só na sua rede local e precisa do seu OK, da sua senha ou de uma permissão que você deu. Você vê o que é feito e encerra com um clique.
 - **Segredos ficam onde estão.** Cookies, tokens e chaves nunca são devolvidos a um agente.
 - **Sem conta e sem telemetria** sobre o que você baixa. O OmniGet acessa a internet para os sites que você pede, para atualizações e para o provedor de modelo que você configurou.
 
@@ -166,6 +168,18 @@ O OmniGet pode instalar e atualizar o yt-dlp, o FFmpeg, o aria2 e o gallery-dl. 
 
 O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos, para uma pasta que você escolhe. Aulas com proteção contra cópia são marcadas como **Protegido** e puladas. O passo a passo está no [guia de Cursos e Sites](https://getomniget.com/docs/global-downloader).
 
+## Controlar outro PC
+
+Veja e use outro computador da sua rede a partir deste. Abra **Ferramentas → Controlar outro PC** nos dois, clique em **Controlar** e permita na outra tela. Os dois computadores conversam direto, sem conta, sem servidor no meio e sem limite de tempo.
+
+- **A sessão.** Todos os monitores, som, mouse e teclado, área de transferência compartilhada, chat, gravação e a resolução da outra tela.
+- **Arquivos e impressão.** Duas pastas lado a lado, cópia nos dois sentidos e impressão aqui de um arquivo que está lá.
+- **Quando não há ninguém lá.** Uma senha com um código do celular, ou uma permissão dada uma vez aos seus próprios computadores. Ligue o outro, bloqueie, reinicie ou desligue.
+- **A sua IA, lá.** Peça ao Claude Code, ao Codex ou ao modelo que você conectou para conferir, instalar ou consertar algo no outro computador. Ela pode perguntar antes de cada ação.
+- **Projetos.** A mesma pasta nos dois computadores. Só o que mudou é copiado, o histórico do Git vai junto, e um arquivo alterado nos dois lados espera a sua escolha.
+
+Funciona só na rede local. Avisos de administrador e a tela de bloqueio do Windows ainda precisam de alguém naquele computador, e um computador com Linux só pode ser controlado em uma sessão X11.
+
 <a id="o-canvas"></a>
 
 ## Canvas e ferramentas
@@ -188,7 +202,7 @@ O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o cur
 | **Design** | Cores, fontes, ícones, curvas de movimento, componentes de interface, kits de marca |
 | **Redes e conversas** | X, Instagram, TikTok, Reddit, Pinterest, GitHub, WhatsApp, Telegram, Discord, pesquisa de dados públicos |
 | **Desenvolvimento** | Pasta para prompt, raspagem, rastreamento, HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
-| **Sistema** | Um limpador que mostra o plano antes de rodar, desinstalador de verdade, itens de inicialização, bateria, ferramentas rápidas na barra de menus ou na bandeja |
+| **Sistema** | Um limpador que mostra o plano antes de rodar, desinstalador de verdade, itens de inicialização, bateria, controle de outro PC, projetos iguais em dois computadores, ferramentas rápidas na barra de menus ou na bandeja |
 
 Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 
@@ -198,7 +212,7 @@ Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 
 | Sistema | Arquivo |
 |---|---|
-| **Windows 10 e 11** | Execute o instalador `.exe` ou `.msi`. Para a versão portátil, extraia o `.zip` primeiro. |
+| **Windows 10 e 11, 64 bits (x64)** | Execute o instalador `.exe` ou `.msi`. Para a versão portátil, extraia o `.zip` primeiro. |
 | **macOS 10.15+** | Escolha o `.dmg` para Apple Silicon ou Intel, conforme o seu Mac. Arraste o OmniGet para Aplicativos. |
 | **Linux x86_64** | Use `.deb` no Debian ou Ubuntu, `.rpm` no Fedora ou openSUSE e `.AppImage` nas demais distribuições. |
 

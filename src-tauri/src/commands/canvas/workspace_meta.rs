@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -373,7 +374,10 @@ pub fn open_in_ide(workspace_id: &str, ide: Option<&str>) -> Result<Value, Strin
             .args(["-a", app, &dir])
             .spawn()
     } else if on_path(cli) {
-        std::process::Command::new(cli).arg(&dir).spawn()
+        std::process::Command::new(cli)
+            .hide_window()
+            .arg(&dir)
+            .spawn()
     } else {
         return Err(format!("IDE_NOT_FOUND: {app} is not installed"));
     };

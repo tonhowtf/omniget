@@ -115,6 +115,29 @@ pub fn std_command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Comma
     cmd
 }
 
+pub trait HideWindow {
+    fn hide_window(&mut self) -> &mut Self;
+}
+
+impl HideWindow for std::process::Command {
+    fn hide_window(&mut self) -> &mut Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            self.creation_flags(CREATE_NO_WINDOW);
+        }
+        self
+    }
+}
+
+impl HideWindow for tokio::process::Command {
+    fn hide_window(&mut self) -> &mut Self {
+        #[cfg(windows)]
+        self.creation_flags(CREATE_NO_WINDOW);
+        self
+    }
+}
+
 pub fn is_text_file_busy(err: &std::io::Error) -> bool {
     cfg!(unix) && err.raw_os_error() == Some(26)
 }
@@ -505,6 +528,54 @@ fn start_time(pid: i32) -> Option<u64> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessRow {
+    pub pid: u32,
+    pub parent: Option<u32>,
+    pub name: String,
+    pub command: String,
+}
+
+fn join_args(args: &[std::ffi::OsString]) -> String {
+    args.iter()
+        .map(|arg| {
+            let arg = arg.to_string_lossy();
+            if arg.is_empty() || arg.contains([' ', '\t']) {
+                format!("\"{arg}\"")
+            } else {
+                arg.into_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn process_rows(only: Option<&[u32]>, with_command: bool) -> Vec<ProcessRow> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let pids: Option<Vec<Pid>> = only.map(|p| p.iter().copied().map(Pid::from_u32).collect());
+    let mut kind = ProcessRefreshKind::nothing();
+    if with_command {
+        kind = kind.with_cmd(UpdateKind::Always);
+    }
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        pids.as_deref()
+            .map_or(ProcessesToUpdate::All, ProcessesToUpdate::Some),
+        true,
+        kind,
+    );
+    sys.processes()
+        .iter()
+        .filter(|(pid, _)| pids.as_ref().is_none_or(|wanted| wanted.contains(pid)))
+        .map(|(pid, p)| ProcessRow {
+            pid: pid.as_u32(),
+            parent: p.parent().map(Pid::as_u32),
+            name: p.name().to_string_lossy().into_owned(),
+            command: join_args(p.cmd()),
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaleProcess {
     Gone,
@@ -672,5 +743,385 @@ pub(crate) mod test_exec {
         if std::fs::hard_link(&launcher, path).is_err() {
             std::fs::copy(&launcher, path).unwrap();
         }
+    }
+}
+
+#[cfg(windows)]
+fn integrity(
+    process: windows_sys::Win32::Foundation::HANDLE,
+) -> std::result::Result<u32, std::io::Error> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
+        TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::OpenProcessToken;
+    let mut token: HANDLE = std::ptr::null_mut();
+    let mut label = [0u64; 16];
+    let mut size = 0u32;
+    // SAFETY: the token is closed below; the buffer is aligned, larger than the label with its
+    // SID, and the SID inside it is read before the buffer goes away.
+    unsafe {
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let read = GetTokenInformation(
+            token,
+            TokenIntegrityLevel,
+            label.as_mut_ptr().cast(),
+            std::mem::size_of_val(&label) as u32,
+            &mut size,
+        );
+        let error = std::io::Error::last_os_error();
+        CloseHandle(token);
+        if read == 0 {
+            return Err(error);
+        }
+        let sid = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        let last = u32::from((*GetSidSubAuthorityCount(sid)).max(1)) - 1;
+        Ok(*GetSidSubAuthority(sid, last))
+    }
+}
+
+#[cfg(windows)]
+fn integrity_of(pid: u32) -> std::result::Result<u32, std::io::Error> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: the handle is checked and closed here.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let level = integrity(process);
+        CloseHandle(process);
+        level
+    }
+}
+
+#[cfg(windows)]
+fn kept_away(e: &std::io::Error) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+    e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
+}
+
+#[cfg(windows)]
+pub fn stands_above(pid: u32) -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: the current process needs no closing.
+    let ours = integrity(unsafe { GetCurrentProcess() });
+    match (ours, integrity_of(pid)) {
+        (Ok(ours), Ok(theirs)) => theirs > ours,
+        (_, Err(e)) => kept_away(&e),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+pub fn runs_as_administrator(pid: u32) -> bool {
+    const HIGH: u32 = 0x3000;
+    match integrity_of(pid) {
+        Ok(level) => level >= HIGH,
+        Err(e) => kept_away(&e),
+    }
+}
+
+#[cfg(windows)]
+pub fn sid_of(token: std::os::windows::io::BorrowedHandle<'_>) -> std::io::Result<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_USER};
+    let mut user = [0u64; 16];
+    let mut used = 0u32;
+    let mut text: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the buffer is aligned and larger than TOKEN_USER with its SID, which points inside
+    // it; the text ends in a zero and is freed after it is copied.
+    unsafe {
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            user.as_mut_ptr().cast(),
+            std::mem::size_of_val(&user) as u32,
+            &mut used,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let sid = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        if ConvertSidToStringSidW(sid, &mut text) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let long = (0..).take_while(|at| *text.add(*at) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, long));
+        LocalFree(text.cast());
+        Ok(sid)
+    }
+}
+
+#[cfg(windows)]
+pub fn own_sid() -> std::io::Result<String> {
+    use std::os::windows::io::{AsHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token = std::ptr::null_mut();
+    // SAFETY: the token is owned as soon as it is open.
+    let token = unsafe {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        OwnedHandle::from_raw_handle(token)
+    };
+    sid_of(token.as_handle())
+}
+
+#[cfg(windows)]
+pub fn run_as_administrator(program: &std::path::Path, args: &str) -> std::io::Result<i32> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, WaitForSingleObject, INFINITE,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    };
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
+    let (verb, args) = (wide("runas".as_ref()), wide(args.as_ref()));
+    let program = wide(program.as_os_str());
+    let mut code = 1u32;
+    // SAFETY: the structure is plain data, valid when zeroed; every text ends in a zero and
+    // outlives the call; the process handle is owned as soon as it exists.
+    unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = program.as_ptr();
+        info.lpParameters = args.as_ptr();
+        if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let process = OwnedHandle::from_raw_handle(info.hProcess);
+        WaitForSingleObject(process.as_raw_handle(), INFINITE);
+        if GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(code as i32)
+}
+
+#[cfg(windows)]
+pub fn open_with_default_app(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    if !path.try_exists()? {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+    }
+    let path = std::path::absolute(path)?;
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut request = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpFile: file.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the path ends in zero and outlives the call, the other pointers may be null, and COM
+    // is only closed when this call opened it on this thread.
+    unsafe {
+        let opened = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let done = if ShellExecuteExW(&mut request) == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        };
+        if opened.is_ok() {
+            CoUninitialize();
+        }
+        done
+    }
+}
+
+#[cfg(windows)]
+pub fn elevated() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+    let mut size = 0u32;
+    // SAFETY: the token is closed below and the output buffer matches the length passed.
+    unsafe {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let read = GetTokenInformation(
+            token,
+            TokenElevation,
+            std::ptr::from_mut(&mut elevation).cast(),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        );
+        CloseHandle(token);
+        read != 0 && elevation.TokenIsElevated != 0
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use std::path::{Path, PathBuf};
+
+    const NEVER_A_WINDOWS_CONSOLE: &[&str] = &[
+        "open",
+        "xdg-open",
+        "pgrep",
+        "ps",
+        "kill",
+        "ditto",
+        "unzip",
+        "xattr",
+        "gdbus",
+        "dbus-send",
+        "dpkg",
+        "rpm",
+        "sw_vers",
+        "sh",
+        "say",
+        "systemd-inhibit",
+        "gsettings",
+        "explorer",
+        "pkexec",
+    ];
+
+    const REVIEWED: &[(&str, &str)] = &[
+        (
+            "omniget-canvas-core/src/canvas/client.rs",
+            "Command::new(next)",
+        ),
+        ("omniget-video/src/inner/mod.rs", "Command::new(&bin)"),
+        (
+            "omniget-washmybelly/src/clean/mod.rs",
+            "Command::new(system_program(program)?)",
+        ),
+        (
+            "omniget-washmybelly/src/packages/mod.rs",
+            "Command::new(&path)",
+        ),
+    ];
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("target" | "tests" | "examples" | "benches")
+                ) {
+                    sources(&path, out);
+                }
+            } else if path.extension().is_some_and(|e| e == "rs")
+                && !path.ends_with("core/process.rs")
+                && !path.to_string_lossy().contains("tests.rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    fn may_flash(source: &str) -> Vec<(usize, String)> {
+        let source = source
+            .find("\n#[cfg(test)]")
+            .or_else(|| source.find("\n#[cfg(all(test"))
+            .map_or(source, |at| &source[..at]);
+        let lines: Vec<&str> = source.lines().collect();
+        let mut found = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let Some((_, rest)) = line.split_once("Command::new(") else {
+                continue;
+            };
+            if let Some(name) = rest.strip_prefix('"').and_then(|r| r.split('"').next()) {
+                if name.starts_with('/') || NEVER_A_WINDOWS_CONSOLE.contains(&name) {
+                    continue;
+                }
+            }
+            let near = &lines[i.saturating_sub(3)..(i + 25).min(lines.len())];
+            if !near
+                .iter()
+                .any(|l| l.contains("hide_window") || l.contains("creation_flags"))
+            {
+                found.push((i + 1, line.trim().to_string()));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn no_file_path_is_opened_through_the_windows_shell() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+        let downloads = read("src/commands/downloads.rs");
+        assert!(!downloads.contains("Command::new(\"cmd\")"));
+        assert!(downloads.contains("open_with_default_app"));
+        let worktree = read("omniget-core/src/core/vcs/job_worktree.rs");
+        assert!(worktree.contains("raw_arg(junction_line("));
+        let mut files = Vec::new();
+        for dir in ["src", "omniget-core/src", "crates"] {
+            sources(&root.join(dir), &mut files);
+        }
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(!text.contains("open::that("), "{}", file.display());
+        }
+    }
+
+    #[test]
+    fn a_program_opened_without_hiding_its_window_is_noticed() {
+        assert_eq!(
+            may_flash("let c = Command::new(\"git\").output();").len(),
+            1
+        );
+        assert!(may_flash("Command::new(\"git\")\n.hide_window()\n.output();").is_empty());
+        assert!(may_flash("Command::new(\"/usr/bin/security\")").is_empty());
+    }
+
+    #[test]
+    fn no_program_flashes_a_console_on_windows() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root");
+        let mut files = Vec::new();
+        for dir in ["src", "omniget-core/src", "crates"] {
+            sources(&root.join(dir), &mut files);
+        }
+        assert!(
+            files.len() > 100,
+            "sources not found from {}",
+            root.display()
+        );
+        let mut found = Vec::new();
+        for file in files {
+            let name = file.to_string_lossy().replace('\\', "/");
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            for (line, code) in may_flash(&text) {
+                let reviewed = REVIEWED
+                    .iter()
+                    .any(|(path, call)| name.ends_with(path) && code.contains(call));
+                if !reviewed {
+                    found.push(format!("{name}:{line}: {code}"));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "use process::command or hide_window:\n{}",
+            found.join("\n")
+        );
     }
 }

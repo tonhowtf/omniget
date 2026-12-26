@@ -4238,6 +4238,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "inotify"
+version = "0.11.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4cc00ea907cab49550b7da656f80ebb97be1b997d931fbcd28d39734e17ce592"
+dependencies = [
+ "bitflags 2.13.2",
+ "inotify-sys",
+ "libc",
+]
+
+[[package]]
+name = "inotify-sys"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4848,6 +4868,26 @@ dependencies = [
  "windows-sys 0.60.2",
  "zbus 4.4.0",
  "zeroize",
+]
+
+[[package]]
+name = "kqueue"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d763e5b24120b4ddf50de6c92308156765aabfbbccebf401da7cff2d70a41ea"
+dependencies = [
+ "kqueue-sys",
+ "libc",
+]
+
+[[package]]
+name = "kqueue-sys"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
 ]
 
 [[package]]
@@ -5602,6 +5642,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
 dependencies = [
  "libc",
+ "log",
  "wasi",
  "windows-sys 0.61.2",
 ]
@@ -5883,6 +5924,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38bf9645c8b145698bb0b18a4637dcacbc421ea49bef2317e4fd8065a387cf21"
 
 [[package]]
+name = "notify"
+version = "8.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab"
+dependencies = [
+ "bitflags 2.13.2",
+ "inotify",
+ "kqueue",
+ "libc",
+ "log",
+ "mio",
+ "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
+ "walkdir",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "notify-rust"
 version = "4.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5894,6 +5954,15 @@ dependencies = [
  "serde",
  "tauri-winrt-notification",
  "zbus 6.3.0",
+]
+
+[[package]]
+name = "notify-types"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
+dependencies = [
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -6184,6 +6253,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "objc2-core-text"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6421,7 +6500,7 @@ dependencies = [
 
 [[package]]
 name = "omniget"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6458,6 +6537,7 @@ dependencies = [
  "omniget-devtools",
  "omniget-guildchat",
  "omniget-league",
+ "omniget-link",
  "omniget-music",
  "omniget-phonechat",
  "omniget-read",
@@ -6600,7 +6680,7 @@ dependencies = [
 
 [[package]]
 name = "omniget-cli"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -6652,6 +6732,7 @@ dependencies = [
  "futures",
  "heic-rs",
  "hex 0.4.3",
+ "http",
  "image",
  "jxl-oxide",
  "kamadak-exif",
@@ -6698,6 +6779,7 @@ dependencies = [
  "aes 0.9.4",
  "aes-gcm",
  "anyhow",
+ "arboard",
  "async-trait",
  "base64 0.23.1",
  "blake3",
@@ -6765,6 +6847,7 @@ dependencies = [
  "webpki-roots",
  "windows 0.61.3",
  "windows-sys 0.61.2",
+ "x11rb",
  "xxhash-rust",
  "xz2",
  "zip",
@@ -6845,6 +6928,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "omniget-fullcontrol"
+version = "1.0.5"
+dependencies = [
+ "futures",
+ "omniget-core",
+ "omniget-link",
+ "omniget-workspace-hack",
+ "serde",
+ "serde_json",
+ "tauri-winres",
+ "tempfile",
+ "tokio",
+ "uuid 1.29.3",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "omniget-guildchat"
 version = "1.0.2"
 dependencies = [
@@ -6891,6 +6992,49 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "urlencoding",
+]
+
+[[package]]
+name = "omniget-link"
+version = "1.0.5"
+dependencies = [
+ "arboard",
+ "base64 0.23.1",
+ "blake3",
+ "block2",
+ "chrono",
+ "dirs 6.0.0",
+ "dispatch2",
+ "futures",
+ "hex 0.4.3",
+ "ignore",
+ "image",
+ "notify",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "omniget-core",
+ "omniget-workspace-hack",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "socket2",
+ "spake2",
+ "sysinfo",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "unicode-normalization",
+ "uuid 1.29.3",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -7140,6 +7284,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.11.3",
  "sysinfo",
+ "tauri-winres",
  "tempfile",
  "uuid 1.29.3",
  "walkdir",
@@ -8230,7 +8375,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

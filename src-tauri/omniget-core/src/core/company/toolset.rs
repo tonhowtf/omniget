@@ -8,6 +8,7 @@ use super::issues::{IssueFilter, IssuePatch, NewIssue, NewWorkProduct};
 use super::org::{Adapter, NewStaff, Staff};
 use super::routines::NewRoutine;
 use super::{store, Actor, CompanyStore, ERR_COMPANY_FORBIDDEN};
+use crate::core::agent_rules;
 use crate::core::assist::ctx::AssistCtx;
 use crate::core::assist::tools::AssistToolset;
 use crate::core::llm::types::ToolSpec;
@@ -57,6 +58,18 @@ fn spec(name: &str, description: &str, props: Value, required: &[&str]) -> ToolS
 }
 
 fn specs() -> Vec<ToolSpec> {
+    let mut list = base_specs();
+    if !agent_rules::get().company_own_branch_only {
+        if let Some(hire) = list.iter_mut().find(|s| s.name == "company_hire") {
+            hire.description =
+                "Hire someone (needs hiring rights; may wait for the owner's approval).".into();
+            hire.input_schema["properties"]["reports_to"] = json!({"type": "string", "description": "Optional manager: name, role or id. Default: you"});
+        }
+    }
+    list
+}
+
+fn base_specs() -> Vec<ToolSpec> {
     let id = json!({"type": "string", "description": "Issue id or identifier like ACME-12"});
     vec![
         spec("company_whoami", "Who you are in the company: your role, manager, reports, the mission and your budget.", json!({}), &[]),
@@ -472,6 +485,10 @@ pub fn call(
                 &super::new_id()[..4]
             );
             let instructions = s(input, "instructions").unwrap_or_default();
+            let manager = match s(input, "reports_to") {
+                Some(m) if !agent_rules::get().company_own_branch_only => person(st, c, &m)?.id,
+                _ => me.id.clone(),
+            };
             provision(&ProvisionRequest {
                 agent_id: agent_id.clone(),
                 name: name.clone(),
@@ -487,7 +504,7 @@ pub fn call(
                     name,
                     role: req(input, "role")?,
                     title: s(input, "title").unwrap_or_default(),
-                    reports_to: Some(me.id.clone()),
+                    reports_to: Some(manager),
                     capabilities: req(input, "responsibilities")?,
                     instructions,
                     adapter: Adapter::Roster,

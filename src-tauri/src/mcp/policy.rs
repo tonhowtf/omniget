@@ -395,6 +395,7 @@ pub fn scope(name: &str) -> Option<&'static str> {
         n if crate::commands::transfer::mcp::TOOLS.contains(&n) => "transfer_read",
         n if crate::commands::research::mcp::TOOLS.contains(&n) => "research_read",
         "peer_manage" | "peer_exec" => "peer_read",
+        n if super::computers::TOOLS.contains(&n) => "peer_read",
         "peer_desktop" => "desktop_read",
         n if n.starts_with("gd_") => "global_downloader",
         n if super::canvas::owns(n) => return super::canvas::scope(n),

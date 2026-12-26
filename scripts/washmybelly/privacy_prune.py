@@ -99,6 +99,23 @@ def strip_tree(node):
     return strip_elevation(node) if isinstance(node, str) else node
 
 
+REFERENCE = re.compile(r"^(\[\d+\]): .*$", re.M)
+REFERENCES_LEFT_OUT = re.compile(r"mimikatz", re.I)
+
+
+def drop_references(node):
+    """Drop links to attack tutorials from the notes shown with a script, and the marks that cite them."""
+    if isinstance(node, dict):
+        return {k: drop_references(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [drop_references(v) for v in node]
+    if not isinstance(node, str):
+        return node
+    for line in [m for m in REFERENCE.finditer(node) if REFERENCES_LEFT_OUT.search(m.group())]:
+        node = node.replace(line.group() + "\n", "").replace(" " + line.group(1), "")
+    return node
+
+
 def count(node):
     return sum(count(c) for c in node["children"]) if "children" in node else 1
 
@@ -108,6 +125,7 @@ def main(path):
         data = yaml.safe_load(f)
     banned = banned_functions(data["functions"])
     data["actions"], removed = prune(data["actions"], banned)
+    data["actions"] = drop_references(data["actions"])
     used = set()
     pending = [c for a in data["actions"] for c in walk_calls(a)]
     by_name = {f["name"]: f for f in data["functions"]}

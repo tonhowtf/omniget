@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::time::Duration;
 
 use serde::Serialize;
 
+#[cfg(not(windows))]
 use omniget_core::core::process;
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,6 +76,7 @@ fn finish(path: &Path) -> Result<Captured, String> {
     })
 }
 
+#[cfg(not(windows))]
 async fn run_status(program: &str, args: &[String]) -> Result<String, String> {
     let mut cmd = process::command(program);
     cmd.args(args)
@@ -324,54 +327,26 @@ pub async fn list_windows() -> Result<WindowList, String> {
     }
     #[cfg(windows)]
     {
-        let script = "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle,@{n='Handle';e={[int64]$_.MainWindowHandle}} | ConvertTo-Json -Compress";
-        let out = run_status(
-            "powershell",
-            &[
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                script.into(),
-            ],
-        )
-        .await?;
-        let v: serde_json::Value =
-            serde_json::from_str(out.trim()).unwrap_or(serde_json::Value::Null);
-        let items = match v {
-            serde_json::Value::Array(a) => a,
-            serde_json::Value::Object(_) => vec![v],
-            _ => vec![],
-        };
         let own = std::process::id();
+        let found = omniget_core::core::desktop::list_windows()
+            .await
+            .map_err(|e| format!("SNAPSHOT_LIST: {e}"))?;
         let mut windows = vec![screen];
-        for it in items {
-            let pid = it.get("Id").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-            if pid == own {
-                continue;
-            }
-            windows.push(WindowInfo {
-                id: it
-                    .get("Handle")
-                    .and_then(|x| x.as_i64())
-                    .unwrap_or(0)
-                    .to_string(),
-                app: it
-                    .get("ProcessName")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                title: it
-                    .get("MainWindowTitle")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                pid: Some(pid),
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            });
-        }
+        windows.extend(
+            found
+                .into_iter()
+                .filter(|w| w.pid != own)
+                .map(|w| WindowInfo {
+                    id: w.id.to_string(),
+                    app: w.app,
+                    title: w.title,
+                    pid: Some(w.pid),
+                    x: w.bounds.x,
+                    y: w.bounds.y,
+                    width: w.bounds.w,
+                    height: w.bounds.h,
+                }),
+        );
         return Ok(WindowList {
             windows,
             permission: true,
@@ -438,6 +413,7 @@ pub async fn capture_rect(
     prefix: &str,
 ) -> Result<Captured, String> {
     let path = new_png_path(prefix)?;
+    #[cfg(not(windows))]
     let p = path.to_string_lossy().into_owned();
     #[cfg(target_os = "macos")]
     {
@@ -454,20 +430,23 @@ pub async fn capture_rect(
     }
     #[cfg(windows)]
     {
-        let script = format!(
-            "Add-Type -AssemblyName System.Drawing; $b = New-Object System.Drawing.Bitmap {w},{h}; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen({x},{y},0,0,$b.Size); $b.Save('{}', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()",
-            p.replace('\'', "''")
-        );
-        run_status(
-            "powershell",
-            &[
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                script,
-            ],
-        )
-        .await?;
+        use omniget_core::core::desktop::{screen, Rect};
+        let target = path.clone();
+        crate::omniget_ipc::spawn_blocking(move || {
+            let area = Rect {
+                x: f64::from(x),
+                y: f64::from(y),
+                w: f64::from(w),
+                h: f64::from(h),
+            };
+            let pixels = screen::grab_rect(area).map_err(|e| format!("SNAPSHOT_FAILED: {e}"))?;
+            pixels
+                .to_image()
+                .save_with_format(&target, image::ImageFormat::Png)
+                .map_err(|e| format!("SNAPSHOT_FAILED: {e}"))
+        })
+        .await
+        .map_err(|e| format!("SNAPSHOT_FAILED: {e}"))??;
         return finish(&path);
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -493,7 +472,10 @@ pub async fn capture_rect(
         return finish(&path);
     }
     #[allow(unreachable_code)]
-    Err(format!("SNAPSHOT_UNSUPPORTED: {x} {y} {w} {h} {p}"))
+    Err(format!(
+        "SNAPSHOT_UNSUPPORTED: {x} {y} {w} {h} {}",
+        path.display()
+    ))
 }
 
 #[cfg(target_os = "macos")]

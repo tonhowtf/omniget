@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
@@ -121,6 +122,7 @@ async fn git_io(
 ) -> Result<Vec<u8>, String> {
     use tokio::io::AsyncWriteExt;
     let mut cmd = tokio::process::Command::new("git");
+    cmd.hide_window();
     cmd.arg("--git-dir")
         .arg(dir)
         .arg("--work-tree")

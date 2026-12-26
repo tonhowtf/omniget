@@ -94,14 +94,29 @@ fn status_for(target: Option<&Path>, binary: Option<&Path>) -> CliInstallStatus 
 }
 
 #[tauri::command(root = "omniget_ipc")]
-pub fn cli_install_status() -> CliInstallStatus {
-    let target = default_install_target();
-    let binary = find_cli_binary();
-    status_for(target.as_deref(), binary.as_deref())
+pub async fn cli_install_status() -> Result<CliInstallStatus, String> {
+    apart(|| {
+        let target = default_install_target();
+        let binary = find_cli_binary();
+        Ok(status_for(target.as_deref(), binary.as_deref()))
+    })
+    .await
+}
+
+async fn apart(
+    work: impl FnOnce() -> Result<CliInstallStatus, String> + Send + 'static,
+) -> Result<CliInstallStatus, String> {
+    crate::omniget_ipc::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command(root = "omniget_ipc")]
-pub fn install_cli_to_path() -> Result<CliInstallStatus, String> {
+pub async fn install_cli_to_path() -> Result<CliInstallStatus, String> {
+    apart(install).await
+}
+
+fn install() -> Result<CliInstallStatus, String> {
     let binary = find_cli_binary()
         .ok_or_else(|| "CLI binary not found next to the application bundle".to_string())?;
     let target = default_install_target()
@@ -115,7 +130,11 @@ pub fn install_cli_to_path() -> Result<CliInstallStatus, String> {
 }
 
 #[tauri::command(root = "omniget_ipc")]
-pub fn uninstall_cli_from_path() -> Result<CliInstallStatus, String> {
+pub async fn uninstall_cli_from_path() -> Result<CliInstallStatus, String> {
+    apart(uninstall).await
+}
+
+fn uninstall() -> Result<CliInstallStatus, String> {
     let target = default_install_target()
         .ok_or_else(|| "Unable to determine PATH install directory".to_string())?;
     let binary = find_cli_binary().ok_or("CLI binary unavailable")?;
@@ -252,25 +271,91 @@ fn copy_cli(binary: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+fn path_with(current: &str, dir: &str) -> Option<String> {
+    let same = |entry: &str| {
+        entry
+            .trim()
+            .trim_end_matches('\\')
+            .eq_ignore_ascii_case(dir.trim_end_matches('\\'))
+    };
+    if current.split(';').any(same) {
+        return None;
+    }
+    let kept = current.trim_end_matches(';');
+    Some(if kept.is_empty() {
+        dir.to_string()
+    } else {
+        format!("{kept};{dir}")
+    })
+}
+
 #[cfg(windows)]
 fn add_windows_user_path(dir: &Path) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let dir_str = dir.to_string_lossy().to_string();
-    let script = format!(
-        "$p=[Environment]::GetEnvironmentVariable('Path','User'); if ($p -notlike '*{}*') {{ [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + '{}'), 'User') }}",
-        dir_str.replace('\'', "''"),
-        dir_str.replace('\'', "''")
-    );
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
+    use windows::core::w;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+    };
+    use winreg::enums::{RegType, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+    use winreg::{RegKey, RegValue};
+
+    let Ok(environment) = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags("Environment", KEY_READ | KEY_SET_VALUE)
+    else {
+        return;
+    };
+    let current = match environment.get_value::<String, _>("Path") {
+        Ok(value) => value,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(_) => return,
+    };
+    let Some(updated) = path_with(&current, &dir.to_string_lossy()) else {
+        return;
+    };
+    let bytes: Vec<u8> = updated
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let value = RegValue {
+        bytes,
+        vtype: RegType::REG_EXPAND_SZ,
+    };
+    if environment.set_raw_value("Path", &value).is_err() {
+        return;
+    }
+    // SAFETY: the broadcast carries a static string that stays valid for the whole call.
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(w!("Environment").as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            2000,
+            None,
+        );
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_is_added_to_path_only_once() {
+        let dir = r"C:\Users\me\AppData\Local\OmniGet\bin";
+        assert_eq!(path_with("", dir).as_deref(), Some(dir));
+        assert_eq!(
+            path_with(r"C:\Tools;%USERPROFILE%\go\bin;", dir).unwrap(),
+            format!(r"C:\Tools;%USERPROFILE%\go\bin;{dir}")
+        );
+        assert_eq!(
+            path_with(r"C:\Tools;c:\users\me\appdata\local\omniget\bin\", dir),
+            None
+        );
+    }
 
     #[test]
     fn installer_only_picks_the_cli_next_to_the_windows_app() -> std::io::Result<()> {

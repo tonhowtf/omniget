@@ -67,6 +67,33 @@ pub struct HlsDownloadResult {
 // instead of being default headers on the client.
 pub type RequestHeaders = Arc<dyn Fn(&str) -> reqwest::header::HeaderMap + Send + Sync>;
 
+pub struct Captions {
+    pub found: Vec<(String, String)>,
+    pub offered: Vec<String>,
+}
+
+fn is_webvtt(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}').starts_with("WEBVTT")
+}
+
+// WHY: a caption that crosses the end of a part comes again in the next one.
+fn join_webvtt(parts: &[String]) -> String {
+    let mut cues: Vec<String> = Vec::new();
+    for part in parts {
+        let text = part.replace("\r\n", "\n");
+        for block in text.split("\n\n").map(str::trim) {
+            let Some(at) = block.lines().position(|l| l.contains("-->")) else {
+                continue;
+            };
+            let cue = block.lines().skip(at).collect::<Vec<_>>().join("\n");
+            if !cues.contains(&cue) {
+                cues.push(cue);
+            }
+        }
+    }
+    format!("WEBVTT\n\n{}\n", cues.join("\n\n"))
+}
+
 pub struct HlsDownloader {
     client: Client,
     request_headers: Option<RequestHeaders>,
@@ -234,6 +261,65 @@ impl HlsDownloader {
         }
 
         anyhow::bail!("Failed to parse m3u8: neither master nor media playlist")
+    }
+
+    pub async fn captions(
+        &self,
+        m3u8_url: &str,
+        referer: &str,
+        extra: &[(String, String)],
+        wanted: &[String],
+    ) -> anyhow::Result<Captions> {
+        let text = self.fetch_m3u8_with_retry(m3u8_url, referer, 3).await?;
+        let mut tracks: Vec<(String, String)> = match parse_master_playlist(text.as_bytes()) {
+            Ok((_, master)) => master
+                .alternatives
+                .iter()
+                .filter(|a| a.media_type == AlternativeMediaType::Subtitles)
+                .filter_map(|a| {
+                    let lang = a.language.clone().unwrap_or_else(|| a.name.clone());
+                    Some((lang, resolve_url(m3u8_url, a.uri.as_deref()?)))
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        tracks.extend(extra.iter().cloned());
+        let offered: Vec<String> = tracks.iter().map(|(lang, _)| lang.clone()).collect();
+        let mut found: Vec<(String, String)> = Vec::new();
+        for want in wanted {
+            let Some(lang) = crate::core::ytdlp::matching_subtitle_lang(want, &offered) else {
+                continue;
+            };
+            if found.iter().any(|(known, _)| *known == lang) {
+                continue;
+            }
+            let url = tracks.iter().find(|(l, _)| *l == lang).map(|(_, url)| url);
+            let Some(url) = url else { continue };
+            match self.caption_text(url, referer).await {
+                Ok(text) => found.push((lang, text)),
+                Err(e) => tracing::warn!("[hls] no {lang} subtitle: {e:#}"),
+            }
+        }
+        Ok(Captions { found, offered })
+    }
+
+    async fn caption_text(&self, url: &str, referer: &str) -> anyhow::Result<String> {
+        let text = self.fetch_m3u8_with_retry(url, referer, 1).await?;
+        if is_webvtt(&text) {
+            return Ok(text);
+        }
+        let Ok((_, list)) = parse_media_playlist(text.as_bytes()) else {
+            anyhow::bail!("the subtitle address did not answer with a subtitle");
+        };
+        let mut parts = Vec::with_capacity(list.segments.len());
+        for segment in &list.segments {
+            let part = self
+                .fetch_m3u8_with_retry(&resolve_url(url, &segment.uri), referer, 3)
+                .await?;
+            anyhow::ensure!(is_webvtt(&part), "a part of the subtitle is not WebVTT");
+            parts.push(part);
+        }
+        Ok(join_webvtt(&parts))
     }
 
     async fn fetch_m3u8_with_retry(
@@ -1998,6 +2084,16 @@ v_0_720p.m3u8
         assert_eq!(best.audio.as_deref(), Some("audio_128k"));
         let audio = select_audio_rendition(&master, best).unwrap();
         assert_eq!(audio.uri.as_deref(), Some("a_0_en_128k.m3u8"));
+    }
+
+    #[test]
+    fn a_caption_repeated_between_parts_is_kept_once() {
+        let first = "WEBVTT\r\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\r\n\r\n1\r\n00:01.000 --> 00:02.000\r\nOne\r\n\r\n00:05.000 --> 00:07.000\r\nTwo\r\n";
+        let second = "WEBVTT\n\n00:05.000 --> 00:07.000\nTwo\n\n00:08.000 --> 00:09.000\nThree\n";
+        assert_eq!(
+            join_webvtt(&[first.into(), second.into()]),
+            "WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n\n00:05.000 --> 00:07.000\nTwo\n\n00:08.000 --> 00:09.000\nThree\n"
+        );
     }
 
     #[test]

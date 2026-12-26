@@ -4,6 +4,7 @@ use std::sync::{Mutex, OnceLock};
 struct Held {
     downloads: bool,
     manual: bool,
+    sessions: std::collections::BTreeSet<String>,
     guard: Option<(Box<dyn Send>, bool)>,
 }
 
@@ -13,8 +14,8 @@ fn cell() -> &'static Mutex<Held> {
 }
 
 fn apply(held: &mut Held) -> bool {
-    let display = held.manual;
-    if !held.downloads && !held.manual {
+    let display = held.manual || !held.sessions.is_empty();
+    if !held.downloads && !display {
         if held.guard.take().is_some() {
             tracing::debug!("[awake] sleep prevention released");
         }
@@ -70,4 +71,18 @@ pub fn set_manual(on: bool) -> bool {
         apply(&mut held);
     }
     ok
+}
+
+pub fn set_session(who: &str, on: bool) {
+    let Ok(mut held) = cell().lock() else {
+        return;
+    };
+    let changed = if on {
+        held.sessions.insert(who.to_string())
+    } else {
+        held.sessions.remove(who)
+    };
+    if changed {
+        apply(&mut held);
+    }
 }

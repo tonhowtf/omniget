@@ -1523,7 +1523,8 @@ async fn approve(
     summary: String,
     details: Value,
 ) -> Result<(), String> {
-    if matches!(caller, Caller::Screen) {
+    if matches!(caller, Caller::Screen) || !omniget_core::core::agent_rules::get().approve_telegram
+    {
         return Ok(());
     }
     approvals::request(tool, summary, details, &caller.label()).await
@@ -1600,8 +1601,7 @@ async fn send_message(caller: &Caller, a: &Value) -> Result<Value, String> {
         allow_paid_stars: None,
         suggested_post: None,
     };
-    let updates = client
-        .invoke(&req)
+    let updates = crate::client::flood::patiently(|| client.invoke(&req))
         .await
         .map_err(|e| format!("messages.sendMessage: {e}"))?;
     Ok(json!({ "ok": true, "chat": t, "message_id": sent_id(&updates) }))

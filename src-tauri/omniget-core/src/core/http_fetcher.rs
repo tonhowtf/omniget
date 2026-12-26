@@ -2371,6 +2371,8 @@ async fn stream_into_planner(
     let mut last_flush = Instant::now();
     let mut silent_for = Duration::ZERO;
     let mut last_working_note: u32 = 0;
+    // WHY: a chunk can cross into a segment this connection takes over; dropping its tail shifts every byte after it.
+    let mut carried = None;
 
     loop {
         if ctx
@@ -2443,9 +2445,12 @@ async fn stream_into_planner(
         }
 
         let step = ctx.cfg.read_timeout.min(LOOK_UP_EVERY);
-        let item = tokio::select! {
-            () = ctx.cancel.cancelled() => return SegmentOutcome::Retire,
-            r = tokio::time::timeout(step, stream.next()) => r,
+        let item = match carried.take() {
+            Some(rest) => Ok(Some(Ok(rest))),
+            None => tokio::select! {
+                () = ctx.cancel.cancelled() => return SegmentOutcome::Retire,
+                r = tokio::time::timeout(step, stream.next()) => r,
+            },
         };
 
         match item {
@@ -2524,6 +2529,7 @@ async fn stream_into_planner(
                                 can_absorb && p.absorb_next(ctx.worker_id)
                             };
                             if absorbed {
+                                carried = Some(chunk.slice(chunk.len() - slice.len()..));
                                 continue;
                             }
                         }
@@ -2557,6 +2563,9 @@ async fn stream_into_planner(
                     Err(e) => return SegmentOutcome::Fatal(e),
                 };
                 pos += take as u64;
+                if take < slice.len() {
+                    carried = Some(chunk.slice(chunk.len() - slice.len() + take..));
+                }
                 resp_bytes += take as u64;
                 ctx.speed.note_bytes(take as u64);
 
@@ -3562,6 +3571,81 @@ mod tests {
         );
         let _ = stream.write_all(head.as_bytes()).await;
         let _ = stream.write_all(&body).await;
+    }
+
+    #[tokio::test]
+    async fn a_chunk_that_crosses_into_an_absorbed_segment_is_written_whole() {
+        use tokio::io::AsyncReadExt;
+        let payload: Arc<Vec<u8>> = Arc::new((0u8..=250).cycle().take(2 * 1024 * 1024).collect());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = payload.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let body = served.clone();
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => raw.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+                    let spec = text
+                        .lines()
+                        .find_map(|l| l.strip_prefix("range: bytes="))
+                        .unwrap_or("0-")
+                        .trim()
+                        .to_string();
+                    let (from, to) = spec.split_once('-').unwrap();
+                    let from: usize = from.parse().unwrap();
+                    let open_ended = to.is_empty();
+                    let to: usize = to.parse().unwrap_or(body.len() - 1);
+                    if !open_ended {
+                        tokio::time::sleep(Duration::from_millis(1500)).await;
+                    }
+                    let head = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                        to + 1 - from,
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    let slice = &body[from..=to];
+                    let first = slice.len().min(60_001);
+                    let _ = stream.write_all(&slice[..first]).await;
+                    let _ = stream.flush().await;
+                    if open_ended {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                    }
+                    let _ = stream.write_all(&slice[first..]).await;
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("file.bin");
+        let cfg = HttpFetcherConfig {
+            min_size_for_chunked: 256 * 1024,
+            segment_size_hint: 256 * 1024,
+            concurrent_segments: 4,
+            use_sidecar_resume: false,
+            host_limits: None,
+            ..Default::default()
+        };
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<ProgressUpdate>(64);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        HttpFetcher::new(client, format!("http://{addr}/file.bin"), output.clone())
+            .with_config(cfg)
+            .download(tx)
+            .await
+            .unwrap();
+        let saved = std::fs::read(&output).unwrap();
+        assert_eq!(saved.len(), payload.len());
+        let wrong = saved.iter().zip(payload.iter()).position(|(a, b)| a != b);
+        assert_eq!(wrong, None, "first wrong byte");
     }
 
     #[tokio::test]

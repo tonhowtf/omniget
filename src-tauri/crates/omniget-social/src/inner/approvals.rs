@@ -11,7 +11,6 @@ use super::model::Platform;
 
 pub const TTL_SECS: i64 = 300;
 const WINDOW: Duration = Duration::from_secs(600);
-const MAX_PER_WINDOW: usize = 20;
 const MIN_GAP: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,14 +51,21 @@ fn now() -> i64 {
 }
 
 pub fn pace(p: Platform) -> Result<(), String> {
+    pace_with(
+        p,
+        omniget_core::core::agent_rules::get().social_actions_per_window,
+    )
+}
+
+fn pace_with(p: Platform, max: u32) -> Result<(), String> {
     let mut w = writes().lock().unwrap_or_else(|e| e.into_inner());
     let q = w.entry(p).or_default();
     while q.front().is_some_and(|t| t.elapsed() > WINDOW) {
         q.pop_front();
     }
-    if q.len() >= MAX_PER_WINDOW {
+    if max > 0 && q.len() >= max as usize {
         return Err(format!(
-            "RATE_LIMITED: OmniGet allows at most {MAX_PER_WINDOW} agent actions on {} every 10 minutes, to keep the account safe; wait and try again",
+            "RATE_LIMITED: OmniGet allows at most {max} agent actions on {} every 10 minutes, to keep the account safe; wait and try again",
             p.label()
         ));
     }
@@ -166,6 +172,24 @@ mod tests {
         assert!(pace(p).is_ok());
         record(p);
         assert!(pace(p).unwrap_err().starts_with("RATE_LIMITED"));
+        writes().lock().unwrap().remove(&p);
+    }
+
+    #[test]
+    fn the_window_limit_is_adjustable_and_zero_removes_it() {
+        let p = Platform::PinBoard;
+        let Some(old) = Instant::now().checked_sub(MIN_GAP + Duration::from_secs(1)) else {
+            return;
+        };
+        writes()
+            .lock()
+            .unwrap()
+            .insert(p, VecDeque::from(vec![old; 20]));
+        assert!(pace(p).unwrap_err().contains("at most 20"));
+        assert!(pace_with(p, 21).is_ok());
+        assert!(pace_with(p, 0).is_ok());
+        record(p);
+        assert!(pace_with(p, 0).unwrap_err().contains("few seconds"));
         writes().lock().unwrap().remove(&p);
     }
 

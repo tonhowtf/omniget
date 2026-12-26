@@ -317,6 +317,13 @@ pub fn import_archive(entries: &[ArchiveEntry]) -> usize {
     db::with_conn(|c| db_import_archive(c, entries)).unwrap_or(0)
 }
 
+pub fn imported_entries() -> std::collections::HashSet<ArchiveEntry> {
+    db::with_conn(db_imported_archive)
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 pub fn imported_archive_count() -> usize {
     db::with_conn(|c| {
         c.query_row("SELECT COUNT(*) FROM imported_archive", [], |r| {

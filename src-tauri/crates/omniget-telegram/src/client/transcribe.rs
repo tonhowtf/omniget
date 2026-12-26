@@ -365,14 +365,16 @@ pub async fn native(
         peer,
         msg_id: message_id,
     };
-    let res = client.invoke(&req).await.map_err(|e| {
-        let s = e.to_string();
-        if s.contains("PREMIUM_ACCOUNT_REQUIRED") || s.contains("TRANSCRIPTION_FAILED") {
-            format!("Telegram transcription needs Telegram Premium ({})", s)
-        } else {
-            s
-        }
-    })?;
+    let res = super::flood::patiently(|| client.invoke(&req))
+        .await
+        .map_err(|e| {
+            let s = e.to_string();
+            if s.contains("PREMIUM_ACCOUNT_REQUIRED") || s.contains("TRANSCRIPTION_FAILED") {
+                format!("Telegram transcription needs Telegram Premium ({})", s)
+            } else {
+                s
+            }
+        })?;
     let tl::enums::messages::TranscribedAudio::Audio(a) = res;
     Ok(json!({
         "text": a.text,

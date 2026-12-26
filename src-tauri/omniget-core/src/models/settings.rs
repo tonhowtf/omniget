@@ -1025,6 +1025,8 @@ pub struct DownloadSettings {
     #[serde(default)]
     pub write_nfo_sidecar: bool,
     #[serde(default)]
+    pub write_info_json: bool,
+    #[serde(default)]
     pub clipboard_detection: bool,
     #[serde(default)]
     pub auto_download_on_paste: bool,
@@ -1192,6 +1194,8 @@ pub struct AdvancedSettings {
     pub torrent_seed_time_limit_minutes: u64,
     #[serde(default)]
     pub menu_bar_speed: bool,
+    #[serde(default)]
+    pub ytdlp_nightly: bool,
 }
 
 fn default_concurrent_fragments() -> u32 {
@@ -1453,6 +1457,7 @@ impl Default for AppSettings {
                 playlist_number_files: false,
                 video_compatibility: default_video_compatibility(),
                 write_nfo_sidecar: false,
+                write_info_json: false,
                 clipboard_detection: false,
                 auto_download_on_paste: false,
                 filename_template: default_filename_template(),
@@ -1511,6 +1516,7 @@ impl Default for AppSettings {
                 torrent_listen_port: 6881,
                 torrent_auto_trackers: true,
                 torrent_upnp: true,
+                ytdlp_nightly: false,
                 torrent_stop_seeding: false,
                 prevent_sleep: true,
                 cookies_from_browser: String::new(),

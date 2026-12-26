@@ -7,7 +7,7 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>OmniGet pastes dictated text into the app you are using.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>OmniGet uses the local network so the phone app and other paired devices on the same Wi-Fi can find and reach this computer.</string>
+	<string>OmniGet uses the local network so your computers and your phone on the same Wi-Fi can find and reach each other.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_omniget._tcp</string>

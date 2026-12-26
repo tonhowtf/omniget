@@ -265,17 +265,6 @@ fn launch_elevated(helper: &Path, plan: &Path, out: &Path, plan_sha: &str) -> Re
 
 #[cfg(windows)]
 fn launch_elevated(helper: &Path, plan: &Path, out: &Path, plan_sha: &str) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, WaitForSingleObject, INFINITE,
-    };
-    use windows_sys::Win32::UI::Shell::{
-        ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-    };
-    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-        s.encode_wide().chain(std::iter::once(0)).collect()
-    }
     let params = format!(
         "--plan \"{}\" --out \"{}\" --plan-sha256 {plan_sha}",
         plan.display(),
@@ -284,30 +273,10 @@ fn launch_elevated(helper: &Path, plan: &Path, out: &Path, plan_sha: &str) -> Re
     if params.matches('"').count() != 4 {
         return Err("unexpected quote in a data path".into());
     }
-    let verb = wide(std::ffi::OsStr::new("runas"));
-    let file = wide(helper.as_os_str());
-    let params = wide(std::ffi::OsStr::new(&params));
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = file.as_ptr();
-    info.lpParameters = params.as_ptr();
-    info.nShow = 0;
-    let ok = unsafe { ShellExecuteExW(&mut info) };
-    if ok == 0 {
-        return Err("CANCELLED: the UAC prompt was closed".into());
-    }
-    let mut code = 1u32;
-    unsafe {
-        WaitForSingleObject(info.hProcess, INFINITE);
-        GetExitCodeProcess(info.hProcess, &mut code);
-        CloseHandle(info.hProcess);
-    }
-    if code == 0 {
-        Ok(())
-    } else {
-        Err("the helper failed".into())
+    match omniget_core::core::process::run_as_administrator(helper, &params) {
+        Ok(0) => Ok(()),
+        Ok(_) => Err("the helper failed".into()),
+        Err(_) => Err("CANCELLED: the UAC prompt was closed".into()),
     }
 }
 
@@ -398,10 +367,12 @@ fn windows_maintenance(id: &str) -> Result<(String, u64), String> {
         .ok_or_else(|| format!("unknown maintenance step {id}"))?;
     for argv in steps {
         let (prog, args) = argv.split_first().ok_or("empty step")?;
-        let out = std::process::Command::new(prog)
-            .args(args)
-            .output()
-            .map_err(|e| format!("{prog}: {e}"))?;
+        let out = omniget_core::core::process::HideWindow::hide_window(
+            &mut std::process::Command::new(prog),
+        )
+        .args(args)
+        .output()
+        .map_err(|e| format!("{prog}: {e}"))?;
         if !out.status.success() && !String::from_utf8_lossy(&out.stdout).contains("not started") {
             return Err(format!(
                 "{id}: {}",

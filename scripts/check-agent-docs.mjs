@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { missingCrates, wrongCounts } from './lib/crate-counts.mjs';
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const appRoot = resolve(scriptsDir, '..');
@@ -44,6 +45,10 @@ function looksLikeRepoPath(token) {
   return KNOWN_PATH_PREFIXES.some((p) => token.startsWith(p));
 }
 
+const manifest = readFileSync(join(appRoot, 'src-tauri/Cargo.toml'), 'utf8');
+const members = [...(manifest.match(/^members = \[([^\]]*)\]/m)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const crates = members.filter((m) => m.startsWith('crates/'));
+
 const strict = process.argv.includes('--strict');
 const fallbackBases = [
   wsRoot,
@@ -74,6 +79,10 @@ for (const { file, base, altBase, isAgents } of targets) {
     }
   }
 
+  for (const { said, real } of wrongCounts(content, members.length, crates.length)) {
+    errors.push(`${file}: says "${said}" but the workspace has ${real}`);
+  }
+
   const matches = content.matchAll(/`([^`\n]+)`/g);
   for (const m of matches) {
     const raw = m[1].trim().replace(/#.*$/, '');
@@ -86,6 +95,9 @@ for (const { file, base, altBase, isAgents } of targets) {
     }
   }
 }
+
+const missing = missingCrates(readFileSync(join(appRoot, 'ARCHITECTURE.md'), 'utf8'), crates);
+if (missing.length > 0) errors.push(`ARCHITECTURE.md: crates not listed: ${missing.join(', ')}`);
 
 const commandsDir = join(appRoot, 'src-tauri/src/commands');
 if (existsSync(commandsDir)) {

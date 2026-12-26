@@ -1,0 +1,82 @@
+[package]
+name = "omniget-link"
+version = "1.0.5"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[package.metadata.cargo-machete]
+ignored = ["omniget-workspace-hack"]
+
+[dependencies]
+arboard = { version = "3.6", features = ["wayland-data-control"] }
+base64 = "0.23.1"
+blake3 = "1"
+chrono = "0.4"
+dirs = "6"
+futures = "0.3"
+ignore = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+notify = "8.2"
+omniget-core = { path = "../../omniget-core" }
+omniget-workspace-hack = { path = "../omniget-workspace-hack" }
+ring = "0.17"
+rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
+sysinfo = "0.39.6"
+tempfile = "=3.27.0"
+thiserror = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tracing = "0.1"
+tokio-util = { version = "0.7", features = ["rt"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+xxhash-rust = { version = "0.8.18", features = ["xxh3"] }
+
+[dev-dependencies]
+hex = "0.4"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSProcessInfo", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

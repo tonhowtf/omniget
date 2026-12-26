@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use futures::future::BoxFuture;
 use futures::StreamExt;
 use serde::Serialize;
 use serde_json::json;
@@ -11,9 +12,21 @@ use tokio_util::sync::CancellationToken;
 
 use super::{emit, Node, Source};
 use crate::core::filename::sanitize_path_component;
+use crate::core::http_client::apply_global_proxy;
 use crate::core::platform_optout;
 
-pub type Handoff = Box<dyn Fn(String) + Send + Sync>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffRequest {
+    pub url: String,
+    pub title: String,
+    pub out_dir: PathBuf,
+    pub referer: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub max_height: Option<u32>,
+}
+
+pub type Handoff =
+    Box<dyn Fn(HandoffRequest) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
 
 fn handoff() -> &'static OnceLock<Handoff> {
     static H: OnceLock<Handoff> = OnceLock::new();
@@ -181,6 +194,8 @@ impl Job {
 fn final_status(cancelled: bool, s: &JobState) -> &'static str {
     if cancelled {
         "cancelled"
+    } else if s.drm > 0 && s.failed + s.done + s.skipped + s.handed_off == 0 {
+        "failed"
     } else if s.failed == 0 {
         "done"
     } else if s.done + s.skipped + s.handed_off == 0 {
@@ -195,6 +210,7 @@ struct Planned {
     path: PathBuf,
     base: String,
     number: usize,
+    limit: usize,
     who: String,
 }
 
@@ -240,14 +256,30 @@ fn ext_for(node: &Node, src: &Source) -> String {
     })
 }
 
-fn clip(name: &str) -> String {
+fn clip(name: &str, limit: usize) -> String {
     let s = sanitize_path_component(name.trim());
-    let s: String = s.chars().take(120).collect();
-    if s.trim().is_empty() {
+    let s: String = s.chars().take(limit).collect();
+    let s = s.trim().trim_end_matches([' ', '.']);
+    if s.is_empty() {
         "untitled".into()
     } else {
-        s.trim().to_string()
+        safe_device_name(s.to_string())
     }
+}
+
+fn safe_device_name(name: String) -> String {
+    if crate::core::conflict::is_windows_device_name(&name) {
+        format!("_{name}")
+    } else {
+        name
+    }
+}
+
+fn folder_error(dir: &Path, e: &std::io::Error) -> String {
+    format!(
+        "Cannot write to \"{}\": {e}. Choose another folder.",
+        dir.display()
+    )
 }
 
 fn name_ext(name: &str) -> Option<&str> {
@@ -259,24 +291,24 @@ fn name_ext(name: &str) -> Option<&str> {
     .then_some(e)
 }
 
-fn clip_file(name: &str) -> String {
+fn clip_file(name: &str, limit: usize) -> String {
     let s = sanitize_path_component(name.trim());
-    if s.chars().count() <= 120 {
-        return clip(&s);
+    if s.chars().count() <= limit {
+        return clip(&s, limit);
     }
     match name_ext(&s).map(|e| e.len() + 1) {
         Some(keep) => {
-            let stem: String = s[..s.len() - keep].chars().take(120 - keep).collect();
-            format!("{}{}", stem.trim_end(), &s[s.len() - keep..])
+            let stem: String = s[..s.len() - keep].chars().take(limit - keep).collect();
+            safe_device_name(format!("{}{}", stem.trim_end(), &s[s.len() - keep..]))
         }
-        None => clip(&s),
+        None => clip(&s, limit),
     }
 }
 
-fn file_name(number: usize, title: &str, node: &Node, src: &Source) -> String {
+fn file_name(number: usize, title: &str, node: &Node, src: &Source, limit: usize) -> String {
     let mut name = match &src.filename {
         Some(f) => {
-            let mut name = clip_file(f);
+            let mut name = clip_file(f, limit);
             if name_ext(&name).is_none() {
                 if let Some(e) = known_ext(src) {
                     name = format!("{name}.{e}");
@@ -285,7 +317,7 @@ fn file_name(number: usize, title: &str, node: &Node, src: &Source) -> String {
             name
         }
         None => {
-            let title = clip(title);
+            let title = clip(title, limit);
             let ext = ext_for(node, src);
             if title
                 .to_ascii_lowercase()
@@ -373,19 +405,93 @@ fn hands_off(src: Option<&Source>) -> bool {
     src.is_some_and(|s| matches!(s.format.as_str(), "ytdlp" | "dash"))
 }
 
-fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, out: &mut Vec<Planned>) {
+fn handoff_request(
+    path: &Path,
+    url: String,
+    mut headers: BTreeMap<String, String>,
+    page: Option<&str>,
+    max_height: Option<u32>,
+) -> HandoffRequest {
+    let name = path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let title = match name_ext(&name) {
+        Some(e) => name[..name.len() - e.len() - 1].to_string(),
+        None => name,
+    };
+    let given = headers
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case("referer"))
+        .cloned()
+        .and_then(|k| headers.remove(&k));
+    let on_youtube = super::host_of(&url).is_some_and(|h| {
+        ["youtube.com", "youtube-nocookie.com", "youtu.be"]
+            .iter()
+            .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    });
+    // WHY: YouTube refuses some pages as origin, and Vimeo only opens an embed-only video from its page.
+    let referer = given.or_else(|| {
+        page.filter(|p| !on_youtube && !p.is_empty())
+            .map(String::from)
+    });
+    HandoffRequest {
+        url,
+        title,
+        out_dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        referer,
+        headers,
+        max_height,
+    }
+}
+
+const NAME_LIMIT: usize = 120;
+const SHORTER_NAMES: [usize; 5] = [90, 70, 50, 35, 24];
+// WHY: FFmpeg refuses Windows paths over 259 units; temporary, numbering and subtitle suffixes need 40.
+const WINDOWS_PATH_ROOM: usize = 219;
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+fn longest_path(node: &Node, dir: usize, limit: usize) -> usize {
+    node.children
+        .iter()
+        .map(|child| {
+            if child.is_folder() {
+                let sub = dir + "\\00 - ".len() + units(&clip(&child.title, limit));
+                longest_path(child, sub, limit)
+            } else {
+                let src = child.source.clone().unwrap_or_default();
+                dir + 1 + units(&file_name(10, &child.title, child, &src, limit))
+            }
+        })
+        .max()
+        .unwrap_or(dir)
+}
+
+fn name_limit(tree: &Node, out_dir: &Path, room: usize) -> usize {
+    let base = units(&out_dir.to_string_lossy()) + 1;
+    let shortest = SHORTER_NAMES[SHORTER_NAMES.len() - 1];
+    std::iter::once(NAME_LIMIT)
+        .chain(SHORTER_NAMES)
+        .find(|&limit| longest_path(tree, base + units(&clip(&tree.title, limit)), limit) <= room)
+        .unwrap_or(shortest)
+}
+
+fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, limit: usize, out: &mut Vec<Planned>) {
     let mut occurrences = HashMap::new();
     let mut n_folder = 0;
     let mut n_item = 0;
     for child in &node.children {
         if child.is_folder() {
             n_folder += 1;
-            let sub = dir.join(format!("{:02} - {}", n_folder, clip(&child.title)));
-            plan(child, &sub, origin, out);
+            let sub = dir.join(format!("{:02} - {}", n_folder, clip(&child.title, limit)));
+            plan(child, &sub, origin, limit, out);
         } else {
             n_item += 1;
             let src = child.source.clone().unwrap_or_default();
-            let base = file_name(n_item, &child.title, child, &src);
+            let base = file_name(n_item, &child.title, child, &src, limit);
             let wanted = dir.join(&base);
             let who = identity(child, origin, &base, &mut occurrences);
             let path = if hands_off(Some(&src)) {
@@ -398,6 +504,7 @@ fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, out: &mut Vec<Planned>
                 path,
                 base,
                 number: n_item,
+                limit,
                 who,
             });
         }
@@ -405,7 +512,7 @@ fn plan(node: &Node, dir: &Path, origin: Option<&Origin>, out: &mut Vec<Planned>
 }
 
 fn final_name(p: &Planned, title: &str, src: &Source) -> String {
-    let name = file_name(p.number, title, &p.node, src);
+    let name = file_name(p.number, title, &p.node, src, p.limit);
     let planned = p
         .path
         .file_name()
@@ -621,8 +728,7 @@ fn job_client(
             Err(e) => attempt.error(e),
         }
     });
-    builder
-        .use_rustls_tls()
+    apply_global_proxy(builder)
         .redirect(policy)
         .cookie_provider(cookies)
         .build()
@@ -667,9 +773,14 @@ pub fn start(
         }),
         None => None,
     };
-    let root = out_dir.join(clip(&tree.title));
+    let limit = if cfg!(windows) {
+        name_limit(&tree, &out_dir, WINDOWS_PATH_ROOM)
+    } else {
+        NAME_LIMIT
+    };
+    let root = out_dir.join(clip(&tree.title, limit));
     let mut planned = Vec::new();
-    plan(&tree, &root, origin.as_ref(), &mut planned);
+    plan(&tree, &root, origin.as_ref(), limit, &mut planned);
     if let Some(selected) = selected {
         let selected = selected.into_iter().collect::<HashSet<_>>();
         planned.retain(|p| selected.contains(&p.node.id));
@@ -871,13 +982,16 @@ async fn one(
         .as_ref()
         .map(|s| s.format.as_str())
         .unwrap_or("");
-    if known != "ytdlp" && known != "dash" && exists_with_content(&p.path) {
+    if known != "ytdlp"
+        && known != "dash"
+        && (exists_with_content(&p.path) || converted_earlier(&p.path, &job.snapshot().items))
+    {
         return Ok("skipped");
     }
     job.update(idx, |it| it.status = "active".into());
     job.emit(true);
     if let Some(parent) = p.path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent).map_err(|e| folder_error(parent, &e))?;
     }
     let mut node = p.node.clone();
     let mut target = p.path.clone();
@@ -911,7 +1025,9 @@ async fn one(
                     if claimed != target {
                         target = claimed;
                         job.update(idx, |it| it.path = target.display().to_string());
-                        if exists_with_content(&target) {
+                        if exists_with_content(&target)
+                            || converted_earlier(&target, &job.snapshot().items)
+                        {
                             return Ok("skipped");
                         }
                     }
@@ -921,7 +1037,15 @@ async fn one(
         }
         let mut src = node.source.clone().ok_or("item has no source")?;
         check_source(&src, domains)?;
-        let cookies = if matches!(src.format.as_str(), "text" | "link" | "ytdlp" | "dash") {
+        let cookies = if matches!(src.format.as_str(), "text" | "link") {
+            Arc::default()
+        } else if hands_off(Some(&src))
+            && src
+                .url
+                .as_deref()
+                .is_some_and(|u| reach_for(u, domains) != Ok(Reach::Credentials))
+        {
+            keep_anonymous_headers(&mut src.headers);
             Arc::default()
         } else {
             with_browser_session(&mut src, max_height, domains).await
@@ -982,8 +1106,7 @@ async fn download_track(
             reqwest::header::ACCEPT_ENCODING,
             reqwest::header::HeaderValue::from_static("identity"),
         );
-        reqwest::Client::builder()
-            .use_rustls_tls()
+        apply_global_proxy(reqwest::Client::builder())
             .redirect(reqwest::redirect::Policy::none())
             .default_headers(defaults)
             .build()
@@ -1020,7 +1143,7 @@ async fn download_track(
             guard,
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("{e:#}"))
     })
     .await;
     let _ = counter.await;
@@ -1040,23 +1163,35 @@ async fn stop_on_cancel<T>(
     }
 }
 
-fn converts_in_place(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+fn is_video_file(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["mp4", "m4v", "mov", "webm", "mkv"]
+            .iter()
+            .any(|v| e.eq_ignore_ascii_case(v))
+    })
+}
+
+fn converted_earlier(path: &Path, items: &[ItemState]) -> bool {
+    let mp4 = path.with_extension("mp4");
+    mp4 != path
+        && is_video_file(path)
+        && exists_with_content(&mp4)
+        && !items.iter().any(|it| Path::new(&it.path) == mp4)
 }
 
 async fn settle_video(job: &Arc<Job>, idx: usize, path: &Path, bytes: u64) -> Result<(), String> {
-    let size = if converts_in_place(path) {
-        stop_on_cancel(job, async {
-            Ok(crate::core::ytdlp::finish_direct_video(path.to_path_buf(), bytes, None).await)
-        })
-        .await?
-        .1
-    } else {
-        bytes
-    };
-    job.update(idx, |it| it.bytes = size);
+    if !is_video_file(path) {
+        job.update(idx, |it| it.bytes = bytes);
+        return Ok(());
+    }
+    let (saved, size) = stop_on_cancel(job, async {
+        Ok(crate::core::ytdlp::finish_direct_video(path.to_path_buf(), bytes, None).await)
+    })
+    .await?;
+    job.update(idx, |it| {
+        it.bytes = size;
+        it.path = saved.display().to_string();
+    });
     Ok(())
 }
 
@@ -1087,7 +1222,16 @@ async fn fetch(
             let f = handoff()
                 .get()
                 .ok_or("the Downloads queue is not available here")?;
-            f(url);
+            let mut headers = src.headers;
+            let session = url::Url::parse(&url)
+                .ok()
+                .and_then(|u| reqwest::cookie::CookieStore::cookies(cookies.as_ref(), &u))
+                .and_then(|c| c.to_str().ok().map(String::from));
+            if let Some(session) = session {
+                headers.insert("Cookie".into(), session);
+            }
+            let page = job.origin.as_ref().map(|o| o.page.as_str());
+            f(handoff_request(path, url, headers, page, max_height)).await?;
             Ok("handed_off")
         }
         "hls" => {
@@ -1126,10 +1270,11 @@ async fn fetch(
                 .find(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
                 .map(|(_, v)| v.clone())
                 .unwrap_or_else(|| format!("OmniGet/{}", env!("CARGO_PKG_VERSION")));
+            let downloader = crate::core::hls_downloader::HlsDownloader::with_client(client)
+                .with_request_headers(request_headers)
+                .with_user_agent_override(Some(ua));
             let r = stop_on_cancel(job, async {
-                crate::core::hls_downloader::HlsDownloader::with_client(client)
-                    .with_request_headers(request_headers)
-                    .with_user_agent_override(Some(ua))
+                downloader
                     .download_with_quality(
                         &url,
                         &out,
@@ -1141,11 +1286,29 @@ async fn fetch(
                         max_height,
                     )
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             })
             .await;
             let _ = counter.await;
             let r = r?;
+            if crate::core::ytdlp::download_subtitles_setting() {
+                let wanted = crate::core::ytdlp::requested_caption_locales();
+                let vtt = crate::core::ytdlp::keep_vtt_setting();
+                stop_on_cancel(job, async {
+                    save_captions(
+                        &downloader,
+                        &url,
+                        &referer,
+                        &src.subtitles,
+                        &wanted,
+                        vtt,
+                        path,
+                    )
+                    .await;
+                    Ok(())
+                })
+                .await?;
+            }
             settle_video(job, idx, path, r.file_size).await?;
             Ok("done")
         }
@@ -1202,6 +1365,49 @@ async fn fetch(
             }
             settle_video(job, idx, path, n).await?;
             Ok("done")
+        }
+    }
+}
+
+async fn save_captions(
+    downloader: &crate::core::hls_downloader::HlsDownloader,
+    url: &str,
+    referer: &str,
+    extra: &[super::Subtitle],
+    wanted: &[String],
+    keep_vtt: bool,
+    video: &Path,
+) {
+    let extra: Vec<_> = extra
+        .iter()
+        .map(|s| (s.lang.clone(), s.url.clone()))
+        .collect();
+    let captions = match downloader.captions(url, referer, &extra, wanted).await {
+        Ok(captions) => captions,
+        Err(e) => {
+            tracing::warn!("[global-dl] the subtitles were not saved: {e:#}");
+            return;
+        }
+    };
+    if captions.found.is_empty() && !captions.offered.is_empty() {
+        tracing::info!(
+            "[global-dl] no subtitle in {}; this lesson has {}",
+            wanted.join(", "),
+            captions.offered.join(", ")
+        );
+    }
+    for (lang, vtt) in captions.found {
+        let lang: String = lang
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
+        let (ext, text) = if keep_vtt {
+            ("vtt", vtt)
+        } else {
+            ("srt", vtt_to_srt(&vtt))
+        };
+        if let Err(e) = std::fs::write(video.with_extension(format!("{lang}.{ext}")), text) {
+            tracing::warn!("[global-dl] the {lang} subtitle was not saved: {e}");
         }
     }
 }
@@ -1359,13 +1565,31 @@ mod job_tests {
     }
 
     #[test]
-    fn only_a_file_that_keeps_its_name_is_made_compatible() {
-        assert!(converts_in_place(Path::new("/c/01 Lesson.mp4")));
-        assert!(converts_in_place(Path::new("/c/01 Lesson.MP4")));
+    fn a_lesson_already_converted_is_not_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let webm = dir.path().join("01 - Lesson.webm");
+        let mp4 = dir.path().join("01 - Lesson.mp4");
+        assert!(!converted_earlier(&webm, &[]));
+        std::fs::write(&mp4, b"x").unwrap();
+        assert!(converted_earlier(&webm, &[]));
+        assert!(!converted_earlier(&mp4, &[]));
+        let other = ItemState {
+            id: "b".into(),
+            title: String::new(),
+            path: mp4.display().to_string(),
+            status: "queued".into(),
+            bytes: 0,
+            error: None,
+        };
+        assert!(!converted_earlier(&webm, &[other]));
+    }
+
+    #[test]
+    fn every_video_file_of_a_course_is_made_compatible() {
+        for name in ["01 Lesson.mp4", "01 Lesson.MP4", "a.webm", "a.mkv", "a.mov"] {
+            assert!(is_video_file(Path::new(name)), "{name}");
+        }
         for name in [
-            "lesson.webm",
-            "lesson.mkv",
-            "lesson.mov",
             "slides.pdf",
             "files.zip",
             "captions.srt",
@@ -1374,7 +1598,7 @@ mod job_tests {
             "shortcut.url",
             "no_extension",
         ] {
-            assert!(!converts_in_place(Path::new(name)), "{name}");
+            assert!(!is_video_file(Path::new(name)), "{name}");
         }
     }
 
@@ -1385,6 +1609,187 @@ mod job_tests {
         assert_eq!(final_status(false, &state(2, 0, 0, 1)), "partial");
         assert_eq!(final_status(false, &state(0, 1, 0, 1)), "partial");
         assert_eq!(final_status(true, &state(0, 0, 0, 3)), "cancelled");
+    }
+
+    #[test]
+    fn a_course_with_only_protected_lessons_is_not_a_success() {
+        let mut s = state(0, 0, 0, 0);
+        s.drm = 2;
+        assert_eq!(final_status(false, &s), "failed");
+        s.done = 3;
+        assert_eq!(final_status(false, &s), "done");
+    }
+
+    #[test]
+    fn a_course_name_windows_refuses_is_changed() {
+        assert_eq!(clip("CON", NAME_LIMIT), "_CON");
+        assert_eq!(clip_file("nul.pdf", NAME_LIMIT), "_nul.pdf");
+        assert_eq!(clip("Console", NAME_LIMIT), "Console");
+        let long = format!("{}. rest of the name", "a".repeat(119));
+        assert_eq!(clip(&long, NAME_LIMIT), "a".repeat(119));
+    }
+
+    #[test]
+    fn a_course_too_deep_for_windows_gets_shorter_names() {
+        let folder = |title: String, children: Vec<Node>| Node {
+            title,
+            kind: "folder".into(),
+            children,
+            ..Default::default()
+        };
+        let lessons = (0..12)
+            .map(|n| item(&"lição ".repeat(30), &format!("https://a.test/{n}.mp4")))
+            .collect();
+        let mut course = tree(vec![folder(
+            "module. ".repeat(20),
+            vec![folder("section ".repeat(20), lessons)],
+        )]);
+        course.title = "CON".into();
+        course.assign_ids("0");
+        let out_dir = Path::new("C:/Users/Somebody/Downloads/Courses");
+
+        let limit = name_limit(&course, out_dir, WINDOWS_PATH_ROOM);
+        assert!(limit < NAME_LIMIT);
+        let root = out_dir.join(clip(&course.title, limit));
+        let mut planned = Vec::new();
+        plan(&course, &root, None, limit, &mut planned);
+
+        let paths: HashSet<_> = planned.iter().map(|p| p.path.clone()).collect();
+        assert_eq!(paths.len(), 12);
+        for path in &paths {
+            let length = units(&path.to_string_lossy());
+            assert!(length <= WINDOWS_PATH_ROOM, "{length} {path:?}");
+            for part in path.components() {
+                let part = part.as_os_str().to_string_lossy();
+                assert!(!part.ends_with(['.', ' ']), "{part:?}");
+            }
+        }
+        assert!(planned[0].path.to_string_lossy().contains("_CON"));
+
+        let short = tree(vec![item("Lesson", "https://a.test/1.mp4")]);
+        assert_eq!(name_limit(&short, out_dir, WINDOWS_PATH_ROOM), NAME_LIMIT);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_is_named() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let inside = file.path().join("Course");
+        let e = std::fs::create_dir_all(&inside).unwrap_err();
+        let text = folder_error(&inside, &e);
+        assert!(text.contains(&inside.display().to_string()), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_closed_port_says_the_cause() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let e = reqwest::Client::builder()
+            .use_rustls_tls()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(format!("http://127.0.0.1:{port}/a.mp4"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(!e.to_string().to_lowercase().contains("refused"));
+        let text = crate::core::errors::full_chain(&e).to_lowercase();
+        assert!(text.contains("refused"), "{text}");
+    }
+
+    #[test]
+    fn a_handed_off_lesson_keeps_its_name_folder_and_page() {
+        let headers = BTreeMap::from([("User-Agent".to_string(), "x".to_string())]);
+        let r = handoff_request(
+            Path::new("/c/Course/01 - Start/02 - Lesson 1.5.mp4"),
+            "https://player.vimeo.com/video/1".into(),
+            headers.clone(),
+            Some("https://school.test/course"),
+            Some(720),
+        );
+        assert_eq!(r.title, "02 - Lesson 1.5");
+        assert_eq!(r.out_dir, Path::new("/c/Course/01 - Start"));
+        assert_eq!(r.referer.as_deref(), Some("https://school.test/course"));
+        assert_eq!(r.headers, headers);
+        assert_eq!(r.max_height, Some(720));
+
+        let own = BTreeMap::from([("referer".to_string(), "https://own.test/".to_string())]);
+        let r = handoff_request(
+            Path::new("/c/a.mp4"),
+            "https://vimeo.com/1".into(),
+            own,
+            Some("https://school.test/course"),
+            None,
+        );
+        assert_eq!(r.referer.as_deref(), Some("https://own.test/"));
+        assert!(r.headers.is_empty());
+
+        let r = handoff_request(
+            Path::new("/c/a.mp4"),
+            "https://www.youtube.com/watch?v=1".into(),
+            BTreeMap::new(),
+            Some("https://school.test/course"),
+            None,
+        );
+        assert_eq!(r.referer, None);
+    }
+
+    #[tokio::test]
+    async fn a_lesson_only_counts_as_sent_after_the_queue_accepts_it() {
+        static SEEN: Mutex<Vec<HandoffRequest>> = Mutex::new(Vec::new());
+        set_handoff(Box::new(|r| {
+            Box::pin(async move {
+                tokio::task::yield_now().await;
+                if r.url.contains("refused") {
+                    return Err("No downloader available for this URL".into());
+                }
+                SEEN.lock().unwrap().push(r);
+                Ok(())
+            })
+        }));
+        let dir = temp_dir("handoff");
+        let lesson = |title: &str, url: &str| Node {
+            title: title.into(),
+            kind: "video".into(),
+            source: Some(Source {
+                format: "ytdlp".into(),
+                url: Some(url.into()),
+                headers: BTreeMap::from([
+                    ("Cookie".to_string(), "session=1".to_string()),
+                    ("User-Agent".to_string(), "x".to_string()),
+                ]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut t = tree(vec![
+            lesson("Welcome", "https://player.vimeo.com/video/1"),
+            lesson("Lost", "https://player.vimeo.com/video/refused"),
+        ]);
+        let conn = temp_connector(&["school.test"], "function resolve(){return {}}");
+        t.connector = Some("test-conn".into());
+        t.connector_dir = Some(conn.display().to_string());
+        t.origin = Some("https://school.test/course".into());
+        let j = finished(start(t, None, dir.clone(), Some(720)).unwrap().id).await;
+        assert_eq!((j.handed_off, j.failed), (1, 1), "{:?}", j.items);
+        assert_eq!(
+            j.items[1].error.as_deref(),
+            Some("No downloader available for this URL")
+        );
+        let seen = SEEN.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].title, "01 - Welcome");
+        assert_eq!(seen[0].out_dir, dir.join("Course"));
+        assert_eq!(
+            seen[0].referer.as_deref(),
+            Some("https://school.test/course")
+        );
+        assert!(!seen[0].headers.contains_key("Cookie"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&conn);
     }
 
     #[tokio::test]
@@ -1438,7 +1843,13 @@ mod job_tests {
             named(item("c", "https://a.test/3"), "Notes.pdf"),
         ]);
         let mut planned = Vec::new();
-        plan(&t, &dir, Some(&origin(&["a.test"])), &mut planned);
+        plan(
+            &t,
+            &dir,
+            Some(&origin(&["a.test"])),
+            NAME_LIMIT,
+            &mut planned,
+        );
         assert_eq!(
             names(&planned),
             vec!["Notes.pdf", "notes (2).PDF", "Notes (3).pdf"]
@@ -1455,10 +1866,10 @@ mod job_tests {
         ]);
         let o = origin(&["a.test"]);
         let mut first = Vec::new();
-        plan(&t, &dir, Some(&o), &mut first);
+        plan(&t, &dir, Some(&o), NAME_LIMIT, &mut first);
         std::fs::write(&first[0].path, b"first").unwrap();
         let mut again = Vec::new();
-        plan(&t, &dir, Some(&o), &mut again);
+        plan(&t, &dir, Some(&o), NAME_LIMIT, &mut again);
         assert_eq!(names(&again), vec!["Notes.pdf", "Notes (2).pdf"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1472,7 +1883,7 @@ mod job_tests {
             named(item("d", "https://a.test/2"), "Description.html"),
         ]);
         let mut first = Vec::new();
-        plan(&before, &dir, Some(&o), &mut first);
+        plan(&before, &dir, Some(&o), NAME_LIMIT, &mut first);
         std::fs::write(&first[1].path, b"saved").unwrap();
         let after = tree(vec![
             named(item("a", "https://a.test/1"), "A.pdf"),
@@ -1480,7 +1891,7 @@ mod job_tests {
             named(item("d", "https://a.test/2"), "Description.html"),
         ]);
         let mut again = Vec::new();
-        plan(&after, &dir, Some(&o), &mut again);
+        plan(&after, &dir, Some(&o), NAME_LIMIT, &mut again);
         assert_eq!(names(&again), vec!["A.pdf", "New.docx", "Description.html"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1527,27 +1938,33 @@ mod job_tests {
             filename: Some("Material".into()),
             ..Default::default()
         };
-        assert_eq!(file_name(1, "x", &node, &by_url), "Material.pdf");
+        assert_eq!(
+            file_name(1, "x", &node, &by_url, NAME_LIMIT),
+            "Material.pdf"
+        );
         let by_ext = Source {
             ext: Some("zip".into()),
             filename: Some("Archive".into()),
             ..Default::default()
         };
-        assert_eq!(file_name(1, "x", &node, &by_ext), "Archive.zip");
+        assert_eq!(file_name(1, "x", &node, &by_ext, NAME_LIMIT), "Archive.zip");
         let dotted = Source {
             url: Some("https://a.test/f.pdf".into()),
             filename: Some("Aula 1.5".into()),
             ..Default::default()
         };
-        assert_eq!(file_name(1, "x", &node, &dotted), "Aula 1.5.pdf");
+        assert_eq!(
+            file_name(1, "x", &node, &dotted, NAME_LIMIT),
+            "Aula 1.5.pdf"
+        );
         let script = Source {
             url: Some("https://a.test/get.php?id=1".into()),
             filename: Some("Material".into()),
             ..Default::default()
         };
-        assert_eq!(file_name(1, "x", &node, &script), "Material");
+        assert_eq!(file_name(1, "x", &node, &script, NAME_LIMIT), "Material");
         let long = format!("{}.pdf", "n".repeat(200));
-        let clipped = clip_file(&long);
+        let clipped = clip_file(&long, NAME_LIMIT);
         assert!(clipped.ends_with(".pdf"));
         assert_eq!(clipped.chars().count(), 120);
     }
@@ -1560,7 +1977,10 @@ mod job_tests {
             filename: Some("Book.pdf".into()),
             ..Default::default()
         };
-        assert_eq!(file_name(1, "x", &Node::default(), &src), "Book.pdf.url");
+        assert_eq!(
+            file_name(1, "x", &Node::default(), &src, NAME_LIMIT),
+            "Book.pdf.url"
+        );
     }
 
     fn temp_connector(domains: &[&str], script: &str) -> PathBuf {
@@ -1887,6 +2307,51 @@ mod job_tests {
         let at = |u: &str| secure.header_for(&url::Url::parse(u).unwrap());
         assert_eq!(at("https://a.test/x").as_deref(), Some("s=1"));
         assert_eq!(at("http://a.test/x"), None);
+    }
+
+    #[tokio::test]
+    async fn the_chosen_subtitle_is_saved_beside_the_lesson() {
+        let (base, _) = test_server::spawn(|_, r| {
+            let body = match r.path.as_str() {
+                "/m.m3u8" => "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"en.m3u8\",GROUP-ID=\"s\",LANGUAGE=\"en\",NAME=\"English\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,SUBTITLES=\"s\"\nv.m3u8\n",
+                "/en.m3u8" => "#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\na.vtt\n#EXTINF:9,\nb.vtt\n#EXT-X-ENDLIST\n",
+                "/a.vtt" => "WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n",
+                "/b.vtt" => "WEBVTT\n\n00:10.000 --> 00:11.000\nTwo\n",
+                "/pt.vtt" => "WEBVTT\n\n00:01.000 --> 00:02.000\nUm\n",
+                _ => return test_server::Reply::new(404, Vec::new()),
+            };
+            test_server::Reply::new(200, body.as_bytes().to_vec())
+        })
+        .await;
+        let dir = temp_dir("captions");
+        let video = dir.join("01 - v1.5.mp4");
+        let extra = ["pt-BR", "fr"].map(|lang| crate::core::global_dl::Subtitle {
+            lang: lang.into(),
+            url: format!("{base}/{}.vtt", &lang[..2]),
+        });
+        let save = |wanted: &'static str, keep_vtt| {
+            let (video, extra, url) = (video.clone(), extra.clone(), format!("{base}/m.m3u8"));
+            async move {
+                let downloader =
+                    crate::core::hls_downloader::HlsDownloader::with_client(reqwest::Client::new());
+                let wanted: Vec<String> = wanted.split(',').map(String::from).collect();
+                save_captions(&downloader, &url, "", &extra, &wanted, keep_vtt, &video).await;
+            }
+        };
+        save("fr,en-US", false).await;
+        save("pt", true).await;
+        save("fr", false).await;
+        save("ja", false).await;
+        let mut saved: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|f| f.file_name().into_string().unwrap())
+            .collect();
+        saved.sort();
+        assert_eq!(saved, ["01 - v1.5.en.srt", "01 - v1.5.pt-BR.vtt"]);
+        let srt = std::fs::read_to_string(dir.join("01 - v1.5.en.srt")).unwrap();
+        assert!(srt.contains("One") && srt.contains("2\n00:00:10,000 --> 00:00:11,000\nTwo"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

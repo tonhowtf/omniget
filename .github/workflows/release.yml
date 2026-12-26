@@ -368,6 +368,8 @@ jobs:
           const staged = readdirSync('out');
           assert.deepEqual(staged.filter(f => !f.endsWith('.sig')).sort(), files.sort());
           for (const name of files) assert(statSync('out/' + name).size > 0, name);
+          const program = files.find(f => f.startsWith('omniget-fullcontrol_'));
+          if (process.env.OMNIGET_UPDATER_SIGNING === 'ci') assert(staged.includes(program + '.sig'), program + '.sig');
           if (process.env.OMNIGET_UPDATER_SIGNING === 'offline') assert.equal(staged.length, files.length);
           JS
           (cd out && find . -maxdepth 1 -type f ! -name '*.sig' ! -name latest.json ! -name SHA256SUMS -printf '%f\0' | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/sums")

@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use crate::core::http_client;
+use crate::core::log_hook;
 use crate::core::ytdlp;
 use crate::models::media::{
     DownloadOptions, DownloadResult, MediaInfo, MediaType, VideoQuality as MediaVideoQuality,
@@ -31,6 +32,24 @@ impl DouyinDownloader {
 
     fn extra_flags() -> Vec<String> {
         vec!["--referer".to_string(), DOUYIN_REFERER.to_string()]
+    }
+
+    fn attempts(heights: &[u32], wanted: Option<u32>, fixed: bool) -> Vec<(Option<u32>, bool)> {
+        let mut attempts = vec![(wanted, false), (wanted, true)];
+        let ceiling = heights
+            .iter()
+            .copied()
+            .filter(|h| wanted.is_none_or(|w| *h <= w))
+            .max();
+        let below = heights
+            .iter()
+            .copied()
+            .filter(|h| ceiling.is_some_and(|c| *h < c))
+            .max();
+        if let Some(height) = below.filter(|_| !fixed) {
+            attempts.push((Some(height), true));
+        }
+        attempts
     }
 
     fn host_matches(host: &str) -> bool {
@@ -265,25 +284,68 @@ impl PlatformDownloader for DouyinDownloader {
             .as_ref()
             .and_then(|q| q.trim_end_matches('p').parse::<u32>().ok());
 
-        let extra = Self::extra_flags();
+        let heights: Vec<u32> = info.available_qualities.iter().map(|q| q.height).collect();
+        let fixed = opts.format_id.as_deref().is_some_and(|id| !id.is_empty());
+        let mut refused = anyhow!("No URL available");
+        for (height, as_browser) in Self::attempts(&heights, quality_height, fixed) {
+            let mut extra = Self::extra_flags();
+            if as_browser {
+                extra.extend(["--user-agent".to_string(), DOUYIN_UA.to_string()]);
+            }
+            if height != quality_height {
+                if let (Some(id), Some(h)) = (log_hook::current_download_id(), height) {
+                    log_hook::emit_log(
+                        id,
+                        &format!("[omniget] Douyin refused the best quality, trying {h}p"),
+                    );
+                }
+            }
+            let result = ytdlp::download_video(
+                &ytdlp_path,
+                &canonical,
+                &opts.output_dir,
+                height,
+                progress.clone(),
+                opts.download_mode.as_deref(),
+                opts.format_id.as_deref(),
+                opts.filename_template.as_deref(),
+                opts.referer.as_deref().or(Some(DOUYIN_REFERER)),
+                opts.cancel_token.clone(),
+                None,
+                opts.concurrent_fragments,
+                opts.download_subtitles,
+                &extra,
+                opts.audio_format.as_deref(),
+            )
+            .await;
+            match result {
+                Err(e) if e.to_string().contains("403") && !opts.cancel_token.is_cancelled() => {
+                    refused = e;
+                }
+                done => return done,
+            }
+        }
+        Err(refused)
+    }
+}
 
-        ytdlp::download_video(
-            &ytdlp_path,
-            &canonical,
-            &opts.output_dir,
-            quality_height,
-            progress,
-            opts.download_mode.as_deref(),
-            opts.format_id.as_deref(),
-            opts.filename_template.as_deref(),
-            opts.referer.as_deref().or(Some(DOUYIN_REFERER)),
-            opts.cancel_token.clone(),
-            None,
-            opts.concurrent_fragments,
-            opts.download_subtitles,
-            &extra,
-            opts.audio_format.as_deref(),
-        )
-        .await
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_video_is_tried_as_a_browser_and_then_one_step_lower() {
+        let heights = [720, 1080, 540];
+        assert_eq!(
+            DouyinDownloader::attempts(&heights, None, false),
+            [(None, false), (None, true), (Some(720), true)]
+        );
+        assert_eq!(
+            DouyinDownloader::attempts(&heights, Some(720), false),
+            [(Some(720), false), (Some(720), true), (Some(540), true)]
+        );
+        for (heights, fixed) in [(&heights[..], true), (&[1080][..], false), (&[][..], false)] {
+            assert_eq!(DouyinDownloader::attempts(heights, None, fixed).len(), 2);
+        }
     }
 }

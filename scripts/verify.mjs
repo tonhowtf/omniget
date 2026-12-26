@@ -230,8 +230,13 @@ function extraChecks() {
   const jobs = [nodeCheck("test:updater", [
     "--test",
     join("scripts", "updater-signature.test.mjs"),
+    join("scripts", "lib", "crate-counts.test.mjs"),
+    join("scripts", "lib", "content-policy.test.mjs"),
     join("scripts", "package-mcpb.test.mjs"),
+    join("scripts", "package-manifests.test.mjs"),
+    join("scripts", "winget-manifest.test.mjs"),
     join("scripts", "release", "sign-updater.test.mjs"),
+    join("scripts", "release", "windows-hooks.test.mjs"),
     join("scripts", "release", "appimage-update.test.mjs"),
   ])];
   if (wants("ipc")) {

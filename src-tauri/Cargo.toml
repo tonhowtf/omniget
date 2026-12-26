@@ -21,6 +21,8 @@ members = [
     "crates/omniget-canvas-core",
     "crates/omniget-audio",
     "crates/omniget-music",
+    "crates/omniget-link",
+    "crates/omniget-fullcontrol",
     "crates/omniget-dev-dylib",
 ]
 exclude = ["fuzz"]
@@ -28,7 +30,7 @@ resolver = "2"
 
 [package]
 name = "omniget"
-version = "1.0.4"
+version = "1.0.5"
 description = "Desktop app with a local MCP server that gives coding agents a toolbox for downloads, media, files, chats and system cleanup, plus a downloader for YouTube, Instagram, TikTok, X, torrents, the sites yt-dlp supports and the online courses you bought, and a Canvas for agent terminals"
 authors = ["tonhowtf"]
 license = "GPL-3.0"
@@ -126,6 +128,7 @@ omniget-guildchat = { path = "crates/omniget-guildchat" }
 omniget-canvas-core = { path = "crates/omniget-canvas-core" }
 omniget-audio = { path = "crates/omniget-audio" }
 omniget-music = { path = "crates/omniget-music" }
+omniget-link = { path = "crates/omniget-link" }
 omniget-dev-dylib = { path = "crates/omniget-dev-dylib", optional = true }
 discord-rich-presence = "0.2"
 once_cell = "1"
@@ -234,6 +237,9 @@ codegen-units = 16
 strip = true
 
 [profile.release.package.ring]
+opt-level = 3
+
+[profile.release.package.omniget-link]
 opt-level = 3
 
 [profile.release.package.blake3]

@@ -498,6 +498,17 @@ async fn run(r: Request) -> Result<(), &'static str> {
     });
     let result = platform.download(&info, &opts, tx).await;
     progress.await.map_err(|_| "PROGRESS_FAILED")??;
+    let result = match result {
+        Ok(saved) => omniget_core::core::media_processor::finish_download(
+            saved,
+            platform.name(),
+            opts.download_mode.as_deref(),
+            opts.audio_format.as_deref(),
+        )
+        .await
+        .map_err(anyhow::Error::msg),
+        Err(error) => Err(error),
+    };
     match result {
         Ok(result) => emit(
             json!({"type":"result","version":1,"success":true,"platform":platform.name(),"result":result}),
@@ -675,6 +686,11 @@ fn classify(raw: &str, rate_limit_error: bool) -> (&'static str, &'static str, &
             "FFmpeg is required for this download.",
         ),
         "ytdlp_needed" => ("YTDLP_REQUIRED", "ytdlp_needed", "yt-dlp is required."),
+        "folder_permission" => (
+            "OUTPUT_PERMISSION_DENIED",
+            "folder_permission",
+            "The output folder does not allow writing.",
+        ),
         "postprocess_failed" => (
             "POSTPROCESS_FAILED",
             "postprocess_failed",

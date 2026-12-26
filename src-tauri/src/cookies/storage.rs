@@ -30,6 +30,26 @@ pub struct AccountEntry {
 pub struct BucketEntry {
     pub platform_kind: String,
     pub accounts: Vec<AccountEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_slug: Option<String>,
+}
+
+impl BucketEntry {
+    pub fn default_account(&self) -> Option<&AccountEntry> {
+        let saved = |slug: &str| {
+            self.accounts
+                .iter()
+                .find(|a| a.slug == slug && a.cookie_count > 0)
+        };
+        self.default_slug
+            .as_deref()
+            .and_then(saved)
+            .or_else(|| saved(DEFAULT_SLUG))
+            .or(match self.accounts.as_slice() {
+                [only] if only.cookie_count > 0 && only.slug != "_anonymous" => Some(only),
+                _ => None,
+            })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -191,6 +211,7 @@ fn normalize_source_url(source_url: Option<&str>, root: &str) -> Option<String> 
     site_source_url(&root)
 }
 
+#[derive(Clone)]
 pub struct IngestSource {
     pub source_url: Option<String>,
     pub source_label: String,
@@ -272,6 +293,7 @@ pub fn ingest_batch(
             .or_insert_with(|| BucketEntry {
                 platform_kind: platform.as_str().to_string(),
                 accounts: Vec::new(),
+                default_slug: None,
             });
         bucket.platform_kind = platform.as_str().to_string();
 
@@ -427,6 +449,7 @@ pub fn ingest_to_account(
         BucketEntry {
             platform_kind: platform.as_str().to_string(),
             accounts: Vec::new(),
+            default_slug: None,
         }
     });
 
@@ -471,6 +494,84 @@ pub fn ingest_to_account(
     Ok((final_slug, count))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecondAccount {
+    Replace,
+    KeepBoth,
+}
+
+pub const ACCOUNT_EXISTS: &str = "ACCOUNT_EXISTS|";
+
+fn split_by_existing(
+    registry: &CookieRegistry,
+    cookies: &[ExtensionCookie],
+) -> (BTreeMap<String, Vec<ExtensionCookie>>, Vec<ExtensionCookie>) {
+    let mut taken: BTreeMap<String, Vec<ExtensionCookie>> = BTreeMap::new();
+    let mut fresh = Vec::new();
+    for cookie in cookies {
+        let root = root_domain_of(&cookie.domain);
+        let exists = registry.buckets.get(&root).is_some_and(|b| {
+            b.accounts
+                .iter()
+                .any(|a| a.slug == DEFAULT_SLUG && a.cookie_count > 0)
+        });
+        if exists {
+            taken.entry(root).or_default().push(cookie.clone());
+        } else {
+            fresh.push(cookie.clone());
+        }
+    }
+    (taken, fresh)
+}
+
+pub fn import_accounts(
+    cookies: &[ExtensionCookie],
+    source: IngestSource,
+    choice: Option<SecondAccount>,
+) -> anyhow::Result<Vec<(String, usize)>> {
+    if choice == Some(SecondAccount::Replace) {
+        return ingest_batch(cookies, source);
+    }
+    let (taken, fresh) = split_by_existing(&load_registry(), cookies);
+    if choice.is_none() && !taken.is_empty() {
+        let sites: Vec<&str> = taken.keys().map(String::as_str).collect();
+        anyhow::bail!("{ACCOUNT_EXISTS}{}", sites.join(", "));
+    }
+    let mut written = if fresh.is_empty() {
+        Vec::new()
+    } else {
+        ingest_batch(&fresh, source.clone())?
+    };
+    for (root, group) in taken {
+        let (_, count) = ingest_to_account(&root, "", &group, source.clone())?;
+        written.push((root, count));
+    }
+    Ok(written)
+}
+
+pub fn set_default_account(domain: &str, slug: &str) -> anyhow::Result<()> {
+    let _guard = lock_registry();
+    let mut registry = load_registry();
+    let bucket = registry
+        .buckets
+        .get_mut(domain)
+        .ok_or_else(|| anyhow::anyhow!("bucket not found: {domain}"))?;
+    if !bucket.accounts.iter().any(|a| a.slug == slug) {
+        anyhow::bail!("account not found: {slug}");
+    }
+    bucket.default_slug = (slug != DEFAULT_SLUG).then(|| slug.to_string());
+    save_registry(&registry)
+}
+
+pub fn default_account_slug(domain: &str) -> Option<String> {
+    let registry = load_registry();
+    let account = registry.buckets.get(domain)?.default_account()?;
+    account_file(domain, &account.slug)
+        .exists()
+        .then(|| account.slug.clone())
+}
+
 pub fn rename_account(domain: &str, slug: &str, new_alias: &str) -> anyhow::Result<()> {
     let _guard = lock_registry();
     let mut registry = load_registry();
@@ -489,6 +590,18 @@ pub fn rename_account(domain: &str, slug: &str, new_alias: &str) -> anyhow::Resu
 }
 
 pub fn account_path_for_consumer(domain: &str, slug: Option<&str>) -> Option<PathBuf> {
+    if slug.is_none() {
+        let registry = load_registry();
+        let chosen = registry
+            .buckets
+            .get(domain)
+            .and_then(|b| b.default_slug.as_deref())
+            .map(|slug| account_file(domain, slug))
+            .filter(|path| path.exists());
+        if chosen.is_some() {
+            return chosen;
+        }
+    }
     let slug = slug.unwrap_or(DEFAULT_SLUG);
     let path = account_file(domain, slug);
     if path.exists() {
@@ -552,6 +665,58 @@ mod tests {
             host_only: None,
             same_site: None,
         }
+    }
+
+    fn account(slug: &str, cookies: usize) -> AccountEntry {
+        AccountEntry {
+            slug: slug.into(),
+            alias: slug.into(),
+            source_url: None,
+            source_label: None,
+            captured_at_ms: 1,
+            cookie_count: cookies,
+            last_used_at_ms: None,
+        }
+    }
+
+    #[test]
+    fn a_second_account_is_noticed_before_the_first_is_lost() {
+        let mut registry = CookieRegistry::default();
+        registry.buckets.insert(
+            "instagram.com".into(),
+            BucketEntry {
+                platform_kind: "instagram".into(),
+                accounts: vec![account(DEFAULT_SLUG, 3)],
+                default_slug: None,
+            },
+        );
+        let cookies = [
+            fake_cookie(".instagram.com", "sessionid", "b"),
+            fake_cookie(".example.org", "id", "1"),
+        ];
+        let (taken, fresh) = split_by_existing(&registry, &cookies);
+        assert_eq!(taken.keys().collect::<Vec<_>>(), ["instagram.com"]);
+        assert_eq!(fresh.len(), 1);
+        assert!(split_by_existing(&CookieRegistry::default(), &cookies)
+            .0
+            .is_empty());
+    }
+
+    #[test]
+    fn the_default_account_is_the_chosen_one_then_the_first_import_then_the_only_one() {
+        let mut bucket = BucketEntry {
+            platform_kind: "instagram".into(),
+            accounts: vec![account(DEFAULT_SLUG, 3), account("work", 2)],
+            default_slug: Some("work".into()),
+        };
+        let slug = |b: &BucketEntry| b.default_account().map(|a| a.slug.clone());
+        assert_eq!(slug(&bucket).as_deref(), Some("work"));
+        bucket.default_slug = Some("deleted".into());
+        assert_eq!(slug(&bucket).as_deref(), Some(DEFAULT_SLUG));
+        bucket.accounts.remove(0);
+        assert_eq!(slug(&bucket).as_deref(), Some("work"));
+        bucket.accounts = vec![account("a", 1), account("b", 1)];
+        assert_eq!(slug(&bucket), None);
     }
 
     #[test]

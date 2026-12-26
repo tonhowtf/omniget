@@ -45,6 +45,7 @@
     instructions: string;
     instructionsLoaded: string;
     syncAgentFiles: boolean;
+    checkpoints: boolean;
   }
 
   let form = $state<Form | null>(null);
@@ -289,6 +290,7 @@
       instructions: "",
       instructionsLoaded: "",
       syncAgentFiles: false,
+      checkpoints: true,
     };
     await focusName();
   }
@@ -309,6 +311,7 @@
       instructions: "",
       instructionsLoaded: "",
       syncAgentFiles: !!ws.syncAgentFiles,
+      checkpoints: !ws.noCheckpoints,
     };
     await focusName();
     if (ws.workingDirectory) {
@@ -353,6 +356,7 @@
       ide: f.ide || null,
       jumpNumber: f.jumpNumber ? Number(f.jumpNumber) : null,
       syncAgentFiles: f.syncAgentFiles,
+      noCheckpoints: !f.checkpoints,
     };
     if (f.workingDirectory.trim() && f.instructions !== f.instructionsLoaded) patch.instructions = f.instructions;
     return patch;
@@ -386,7 +390,7 @@
       return;
     }
     const more = extras(f);
-    if (more.groupName || more.folderName || more.ide || more.jumpNumber || more.syncAgentFiles || more.instructions) {
+    if (more.groupName || more.folderName || more.ide || more.jumpNumber || more.syncAgentFiles || more.noCheckpoints || more.instructions) {
       await workspaces.update(ws.id, more as Partial<WorkspaceSummary>);
     }
     form = null;
@@ -983,6 +987,10 @@
           <label class="check">
             <input type="checkbox" bind:checked={form.syncAgentFiles} />
             <span>{tr("canvas.sidebar.syncAgentFiles", "Keep AGENTS.md and GEMINI.md the same")}</span>
+          </label>
+          <label class="check">
+            <input type="checkbox" bind:checked={form.checkpoints} />
+            <span>{tr("canvas.sidebar.checkpoints", "Save a return point before each turn")}</span>
           </label>
         {/if}
         {#if error}<p class="error">{error}</p>{/if}

@@ -26,6 +26,7 @@
     type SessionStatus,
     type UrlLookup,
   } from "$lib/global/connector-market";
+  import { keepJobOrigins, keptJobOrigins } from "$lib/global/job-origins";
   import {
     collectDownloadable,
     detectPlatformIdFromUrl,
@@ -35,6 +36,7 @@
     platformLibraryUrl,
     platformName,
     platformVisual,
+    protectedAlongside,
     sessionPlatformId,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
@@ -65,7 +67,7 @@
   type LoginProfile = { dir: string; name: string; email: string | null };
   type LoginSource = { id: string; name: string; profiles: LoginProfile[]; running: boolean };
   type Imported = { from: string; profile: string } | null;
-  type JobOrigin = { tree: GdTreeNode; outDir: string; maxHeight: number | null };
+  type JobOrigin = import("$lib/global/job-origins").JobOrigin;
   type LibrarySnapshot = { resolved: Resolved; url: string };
 
   const KINDS = new Set(["folder", "video", "audio", "file", "subtitle", "text", "link", "hls", "dash", "document", "image", "quiz"]);
@@ -112,7 +114,7 @@
   let importResult = $state<Imported>(null);
   let loginNote = $state("");
   let syncingSession = $state(false);
-  let jobOrigins = $state<Record<number, JobOrigin>>({});
+  let jobOrigins = $state.raw<Record<number, JobOrigin>>(keptJobOrigins());
   let jobSpeeds = $state<Record<number, number>>({});
   let handledParam = "";
   let findSerial = 0;
@@ -693,20 +695,22 @@
     await run("download", async () => {
       const job = await invoke<Job>("gd_download", { tree, selected: ids, outDir: dir, maxHeight: height });
       jobOrigins = { ...jobOrigins, [job.id]: { tree, outDir: dir, maxHeight: height } };
+      keepJobOrigins(jobOrigins);
       await refresh();
     }, () => startJob(tree, ids, dir, height));
   }
 
   async function downloadCourse(course: GdTreeNode) {
     if (!resolved) return;
-    await startJob(resolved.tree, leafIds(course), outDir, maxHeight);
+    const ids = leafIds(course);
+    await startJob(resolved.tree, [...ids, ...protectedAlongside(course, new Set(ids))], outDir, maxHeight);
   }
 
   async function downloadFocused() {
     if (!resolved || !focusedCourse) return;
     const scopeIds = leafIds(focusedCourse).filter((id) => selected.has(id));
     if (!scopeIds.length) return;
-    await startJob(resolved.tree, scopeIds, outDir, maxHeight);
+    await startJob(resolved.tree, [...scopeIds, ...protectedAlongside(focusedCourse, selected)], outDir, maxHeight);
   }
 
   async function retryItems(j: Job, ids: string[]) {
@@ -763,7 +767,7 @@
   }
 
   function itemError(raw: string | undefined) {
-    return raw ? translateBackendError(raw, (k) => $t(k) as string) : "";
+    return raw ? translateBackendError(raw, (k) => $t(k) as string, (k, vars) => $t(k, vars) as string) : "";
   }
 
   function sampleJobSpeed(job: Job) {
@@ -1415,6 +1419,7 @@
           {@const finished = j.done + j.skipped + j.drm + j.failed + j.handed_off}
           {@const pct = j.total ? Math.round((finished / j.total) * 100) : 0}
           {@const failedItems = j.items.filter((i) => i.status === "failed")}
+          {@const protectedItems = j.items.filter((i) => i.status === "drm")}
           {@const speed = jobSpeeds[j.id] ?? 0}
           <li class="job">
             <div class="job-row">
@@ -1448,6 +1453,14 @@
                 {/if}
               </div>
             {/each}
+            {#if protectedItems.length && j.status !== "running"}
+              <details class="note">
+                <summary>{$t("global_dl.drm_skipped", { count: protectedItems.length })}</summary>
+                <ul class="drm-names">
+                  {#each protectedItems as p (p.id)}<li>{p.title}</li>{/each}
+                </ul>
+              </details>
+            {/if}
             {#if j.status !== "running"}
               <div class="row">
                 {#if j.done + j.skipped > 0}
@@ -2438,6 +2451,11 @@
   @keyframes job-flow {
     from { background-position: 200% 0; }
     to { background-position: -200% 0; }
+  }
+
+  .drm-names {
+    margin: var(--space-1) 0 0;
+    padding-inline-start: var(--space-4);
   }
 
   .fail {

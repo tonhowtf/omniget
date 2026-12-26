@@ -1,0 +1,62 @@
+{
+  "en": {
+    "crash": "OmniGet had to close while opening.\n\nThe record of what happened is in this file:\n{path}\n\nSend it to us at getomniget.com/contact.",
+    "last_time": "Last time, OmniGet closed before it finished opening.\n\nThe record of what happened is in this file:\n{path}\n\nIf it keeps happening, send it to us at getomniget.com/contact.",
+    "stuck": "OmniGet is already open, but it is not responding.\n\nEnd it in Task Manager and open it again. The record is in this file:\n{path}"
+  },
+  "pt": {
+    "crash": "O OmniGet precisou fechar enquanto abria.\n\nO registro do que aconteceu está neste arquivo:\n{path}\n\nEnvie para nós em getomniget.com/contact.",
+    "last_time": "Da última vez, o OmniGet fechou antes de terminar de abrir.\n\nO registro do que aconteceu está neste arquivo:\n{path}\n\nSe continuar acontecendo, envie para nós em getomniget.com/contact.",
+    "stuck": "O OmniGet já está aberto, mas não responde.\n\nEncerre o OmniGet no Gerenciador de Tarefas e abra de novo. O registro está neste arquivo:\n{path}"
+  },
+  "es": {
+    "crash": "OmniGet tuvo que cerrarse al abrir.\n\nEl registro de lo que pasó está en este archivo:\n{path}\n\nEnvíanoslo en getomniget.com/contact.",
+    "last_time": "La última vez, OmniGet se cerró antes de terminar de abrirse.\n\nEl registro de lo que pasó está en este archivo:\n{path}\n\nSi sigue pasando, envíanoslo en getomniget.com/contact.",
+    "stuck": "OmniGet ya está abierto, pero no responde.\n\nFinalízalo en el Administrador de tareas y ábrelo de nuevo. El registro está en este archivo:\n{path}"
+  },
+  "fr": {
+    "crash": "OmniGet a dû se fermer pendant son ouverture.\n\nLe journal de ce qui s’est passé est dans ce fichier :\n{path}\n\nEnvoyez-le-nous sur getomniget.com/contact.",
+    "last_time": "La dernière fois, OmniGet s’est fermé avant la fin de son ouverture.\n\nLe journal de ce qui s’est passé est dans ce fichier :\n{path}\n\nSi cela se répète, envoyez-le-nous sur getomniget.com/contact.",
+    "stuck": "OmniGet est déjà ouvert, mais ne répond pas.\n\nArrêtez-le dans le Gestionnaire des tâches et rouvrez-le. Le journal est dans ce fichier :\n{path}"
+  },
+  "it": {
+    "crash": "OmniGet si è dovuto chiudere durante l’apertura.\n\nIl registro di ciò che è successo è in questo file:\n{path}\n\nInviacelo su getomniget.com/contact.",
+    "last_time": "L’ultima volta OmniGet si è chiuso prima di finire di aprirsi.\n\nIl registro di ciò che è successo è in questo file:\n{path}\n\nSe continua a succedere, inviacelo su getomniget.com/contact.",
+    "stuck": "OmniGet è già aperto, ma non risponde.\n\nTerminalo in Gestione attività e riaprilo. Il registro è in questo file:\n{path}"
+  },
+  "el": {
+    "crash": "Το OmniGet έκλεισε ενώ άνοιγε.\n\nΗ καταγραφή του τι συνέβη βρίσκεται σε αυτό το αρχείο:\n{path}\n\nΣτείλτε το στο getomniget.com/contact.",
+    "last_time": "Την τελευταία φορά το OmniGet έκλεισε πριν ανοίξει πλήρως.\n\nΗ καταγραφή του τι συνέβη βρίσκεται σε αυτό το αρχείο:\n{path}\n\nΑν συνεχιστεί, στείλτε το στο getomniget.com/contact.",
+    "stuck": "Το OmniGet είναι ήδη ανοιχτό, αλλά δεν αποκρίνεται.\n\nΤερματίστε το από τη Διαχείριση Εργασιών και ανοίξτε το ξανά. Η καταγραφή βρίσκεται σε αυτό το αρχείο:\n{path}"
+  },
+  "ja": {
+    "crash": "OmniGet は起動中に終了しました。\n\n記録はこのファイルにあります:\n{path}\n\ngetomniget.com/contact から送ってください。",
+    "last_time": "前回、OmniGet は起動が終わる前に終了しました。\n\n記録はこのファイルにあります:\n{path}\n\n繰り返す場合は getomniget.com/contact から送ってください。",
+    "stuck": "OmniGet はすでに開いていますが、応答していません。\n\nタスク マネージャーで終了してから、もう一度開いてください。記録はこのファイルにあります:\n{path}"
+  },
+  "zh": {
+    "crash": "OmniGet 在打开时关闭了。\n\n记录保存在此文件中：\n{path}\n\n请通过 getomniget.com/contact 发送给我们。",
+    "last_time": "上次 OmniGet 在完全打开前就关闭了。\n\n记录保存在此文件中：\n{path}\n\n如果反复出现，请通过 getomniget.com/contact 发送给我们。",
+    "stuck": "OmniGet 已经打开，但没有响应。\n\n请在任务管理器中结束它，然后重新打开。记录保存在此文件中：\n{path}"
+  },
+  "zh-TW": {
+    "crash": "OmniGet 在開啟時關閉了。\n\n記錄儲存在此檔案中：\n{path}\n\n請透過 getomniget.com/contact 傳送給我們。",
+    "last_time": "上次 OmniGet 在完全開啟前就關閉了。\n\n記錄儲存在此檔案中：\n{path}\n\n如果反覆發生，請透過 getomniget.com/contact 傳送給我們。",
+    "stuck": "OmniGet 已經開啟，但沒有回應。\n\n請在工作管理員中結束它，然後重新開啟。記錄儲存在此檔案中：\n{path}"
+  },
+  "ru": {
+    "crash": "OmniGet закрылся во время запуска.\n\nЗапись о случившемся находится в этом файле:\n{path}\n\nОтправьте его нам на getomniget.com/contact.",
+    "last_time": "В прошлый раз OmniGet закрылся, не успев запуститься.\n\nЗапись о случившемся находится в этом файле:\n{path}\n\nЕсли это повторяется, отправьте его нам на getomniget.com/contact.",
+    "stuck": "OmniGet уже открыт, но не отвечает.\n\nЗавершите его в Диспетчере задач и откройте снова. Запись находится в этом файле:\n{path}"
+  },
+  "fa": {
+    "crash": "OmniGet هنگام باز شدن بسته شد.\n\nگزارش آنچه رخ داد در این فایل است:\n{path}\n\nآن را از getomniget.com/contact برای ما بفرستید.",
+    "last_time": "دفعهٔ پیش OmniGet پیش از باز شدن کامل بسته شد.\n\nگزارش آنچه رخ داد در این فایل است:\n{path}\n\nاگر تکرار شد، آن را از getomniget.com/contact برای ما بفرستید.",
+    "stuck": "OmniGet از قبل باز است، اما پاسخ نمی‌دهد.\n\nآن را در Task Manager ببندید و دوباره باز کنید. گزارش در این فایل است:\n{path}"
+  },
+  "lo": {
+    "crash": "OmniGet ປິດລົງໃນຂະນະທີ່ກຳລັງເປີດ.\n\nບັນທຶກສິ່ງທີ່ເກີດຂຶ້ນຢູ່ໃນໄຟລ໌ນີ້:\n{path}\n\nສົ່ງໃຫ້ພວກເຮົາທີ່ getomniget.com/contact.",
+    "last_time": "ເທື່ອກ່ອນ OmniGet ປິດລົງກ່ອນເປີດສຳເລັດ.\n\nບັນທຶກສິ່ງທີ່ເກີດຂຶ້ນຢູ່ໃນໄຟລ໌ນີ້:\n{path}\n\nຖ້າຍັງເກີດຂຶ້ນອີກ, ສົ່ງໃຫ້ພວກເຮົາທີ່ getomniget.com/contact.",
+    "stuck": "OmniGet ເປີດຢູ່ແລ້ວ ແຕ່ບໍ່ຕອບສະໜອງ.\n\nປິດມັນໃນ Task Manager ແລ້ວເປີດໃໝ່. ບັນທຶກຢູ່ໃນໄຟລ໌ນີ້:\n{path}"
+  }
+}

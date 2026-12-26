@@ -15,7 +15,7 @@
     total: number;
     folder: string | null;
   };
-  type SyncResult = { profile: Profile; new_files: number; skipped: number; first_sync: boolean };
+  type SyncResult = { profile: Profile; new_files: number; skipped: number; first_sync: boolean; stopped_early: boolean };
 
   let url = $state("");
   let profiles = $state<Profile[]>([]);
@@ -66,6 +66,10 @@
     try {
       const r = await invoke<SyncResult>("profile_sync_run", { url: target, outputDir });
       profiles = profiles.map((p) => (p.url === r.profile.url ? r.profile : p));
+      if (r.stopped_early) {
+        showToast("error", $t(pluralKey("downloads.tools.profile_sync.stopped_early", r.new_files), { count: r.new_files }));
+        return;
+      }
       showToast(
         "success",
         r.new_files

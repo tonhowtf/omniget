@@ -26,6 +26,10 @@ pub const ERR_LLM_CONVERSATION: &str = "ERR_LLM_CONVERSATION";
 pub const DEFAULT_MAX_TOOL_CALLS: u8 = 48;
 const CHANNEL_CAP: usize = 64;
 
+fn is_picture(part: &ContentPart) -> bool {
+    matches!(part, ContentPart::Image { .. })
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConversationRecord {
     pub ts: String,
@@ -620,7 +624,7 @@ impl Coordinator {
             &runs,
             crate::core::assist::projection::endpoint(),
         ) {
-            (super::agent::RuntimeKind::Cli { .. }, Some(reg), Some(url)) => {
+            (super::agent::RuntimeKind::Cli { cli, .. }, Some(reg), Some(url)) => {
                 let tools = if crate::core::assist::authority::external(&conversation_id) {
                     crate::core::assist::projection::granted_tools_external(
                         &self.broker,
@@ -635,7 +639,7 @@ impl Coordinator {
                     &conversation_id,
                     Some(&request_id),
                     &tools,
-                    true,
+                    cli == super::cli_runtime::accounts::CliKind::Claude.bin(),
                     crate::core::assist::projection::DEFAULT_TTL_MS,
                 ) {
                     Ok(issued) => {
@@ -906,6 +910,15 @@ impl Coordinator {
                         content,
                         is_error,
                     } => {
+                        if calls.iter().any(|c| c.id == id) {
+                            let _ = tx
+                                .send(TurnEvent::ToolResult {
+                                    id: id.clone(),
+                                    content: content.clone(),
+                                    is_error,
+                                })
+                                .await;
+                        }
                         cli_results.push((id, content, is_error));
                     }
                     TurnEvent::Usage { usage } => {
@@ -1118,6 +1131,13 @@ impl Coordinator {
                         }),
                     );
                 }
+                let _ = tx
+                    .send(TurnEvent::ToolResult {
+                        id: c.id.clone(),
+                        content: content.clone(),
+                        is_error,
+                    })
+                    .await;
                 let msg = Message {
                     role: Role::Tool,
                     parts: vec![ContentPart::ToolResult {
@@ -1129,6 +1149,14 @@ impl Coordinator {
                 self.persist(&conversation_id, &agent.id, &msg);
                 history.push(msg);
                 tool_calls_used += 1;
+            }
+            let pictures = crate::core::assist::computer::take_pictures(&conversation_id);
+            if !pictures.is_empty() {
+                history.retain(|m| !m.parts.iter().all(is_picture));
+                history.push(Message {
+                    role: Role::User,
+                    parts: pictures,
+                });
             }
         };
 
@@ -1402,5 +1430,195 @@ mod policy_gate_tests {
             resolved |= matches!(e, BusEvent::ToolAskResolved { ref request_id, .. } if request_id == "r-gate");
         }
         assert!(resolved, "the window must be told the question is gone");
+    }
+}
+
+#[cfg(test)]
+mod computer_tests {
+    use super::super::agent::{AgentRole, Budget, RuntimeKind};
+    use super::super::broker::ToolExecutor;
+    use super::super::types::ProviderId;
+    use super::*;
+    use crate::core::assist::{computer, ctx::AssistCtx};
+    use std::sync::Mutex;
+
+    struct Tools(String);
+
+    #[async_trait::async_trait]
+    impl ToolExecutor for Tools {
+        async fn execute(&self, name: &str, input: Value) -> Result<String, LlmError> {
+            let ctx = AssistCtx {
+                principal: crate::core::assist::ctx::LOCAL_USER.into(),
+                bot_id: None,
+                conversation_id: Some(self.0.clone()),
+                run_id: None,
+                readable: Vec::new(),
+                writable: Vec::new(),
+            };
+            computer::toolset()
+                .call(&ctx, name, input)
+                .await
+                .map(|v| v.to_string())
+                .map_err(|e| LlmError::new("TOOL", e))
+        }
+    }
+
+    struct Scripted {
+        rounds: Vec<Vec<TurnEvent>>,
+        seen: Mutex<Vec<Vec<Message>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl AgentRuntime for Scripted {
+        async fn turn(
+            &self,
+            _agent: &AgentDef,
+            req: TurnRequest,
+        ) -> Result<BoxStream<'static, TurnEvent>, LlmError> {
+            let mut seen = self.seen.lock().unwrap();
+            let events = self.rounds[seen.len()].clone();
+            seen.push(req.messages);
+            Ok(futures::stream::iter(events).boxed())
+        }
+    }
+
+    fn look(id: &str, what: &str) -> [TurnEvent; 3] {
+        [
+            TurnEvent::ToolCallStart {
+                id: id.into(),
+                name: computer::LOOK.into(),
+            },
+            TurnEvent::ToolCallDelta {
+                id: id.into(),
+                input_json_delta: serde_json::json!({ "what": what }).to_string(),
+            },
+            TurnEvent::ToolCallEnd { id: id.into() },
+        ]
+    }
+
+    fn end(reason: FinishReason) -> TurnEvent {
+        TurnEvent::Finished { reason }
+    }
+
+    async fn play(
+        talk: &str,
+        runtime: RuntimeKind,
+        rounds: Vec<Vec<TurnEvent>>,
+    ) -> (Vec<TurnEvent>, Vec<Vec<Message>>, Vec<Message>) {
+        crate::core::peer::relay::use_test_desk();
+        computer::bind(talk, "assist test desk");
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Arc::new(Bus::new());
+        let scripted = Arc::new(Scripted {
+            rounds,
+            seen: Mutex::default(),
+        });
+        let coordinator = Arc::new(
+            Coordinator::new(
+                scripted.clone(),
+                Arc::new(ToolBroker::new(
+                    computer::toolset().specs(),
+                    Arc::new(Tools(talk.into())),
+                    bus.clone(),
+                )),
+                Arc::new(BudgetStore::at(dir.path().join("pool.json"))),
+                bus,
+            )
+            .with_dir(Some(dir.path().to_path_buf())),
+        );
+        let agent = AgentDef {
+            id: "helper".into(),
+            name: "Helper".into(),
+            role: AgentRole::Worker,
+            system_prompt: String::new(),
+            model: ModelPolicy::Fixed {
+                model: ModelRef {
+                    provider: ProviderId::new("test"),
+                    model: "test".into(),
+                },
+            },
+            tools: computer::grants(false),
+            skills: Vec::new(),
+            budget: Budget::default(),
+            runtime,
+            skin: None,
+        };
+        let events: Vec<TurnEvent> = coordinator
+            .run_turn(talk, &agent, "look", CancellationToken::new())
+            .collect()
+            .await;
+        computer::release(talk);
+        assert_eq!(events.last(), Some(&end(FinishReason::Stop)), "{events:?}");
+        let seen = scripted.seen.lock().unwrap().clone();
+        (events, seen, coordinator.history(talk).unwrap())
+    }
+
+    fn pictures(messages: &[Message]) -> Vec<usize> {
+        messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.parts.iter().any(is_picture))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    fn results(events: &[TurnEvent]) -> Vec<(&str, bool)> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                TurnEvent::ToolResult { id, is_error, .. } => Some((id.as_str(), *is_error)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_model_sees_the_screen_it_asked_for_and_only_the_newest_one() {
+        let once = |id: &str| {
+            let mut round = look(id, "picture").to_vec();
+            round.push(end(FinishReason::ToolUse));
+            round
+        };
+        let (_, seen, kept) = play(
+            "computer-pictures",
+            RuntimeKind::Native,
+            vec![once("1"), once("2"), vec![end(FinishReason::Stop)]],
+        )
+        .await;
+        assert_eq!(seen.len(), 3);
+        assert!(pictures(&seen[0]).is_empty());
+        for round in &seen[1..] {
+            assert_eq!(pictures(round), [round.len() - 1]);
+        }
+        assert!(pictures(&kept).is_empty(), "screens never reach the disk");
+    }
+
+    #[tokio::test]
+    async fn whoever_listens_learns_how_each_tool_ended() {
+        let mut both = [look("1", "picture"), look("2", "nothing")].concat();
+        both.push(end(FinishReason::ToolUse));
+        let (events, ..) = play(
+            "computer-results",
+            RuntimeKind::Native,
+            vec![both, vec![end(FinishReason::Stop)]],
+        )
+        .await;
+        assert_eq!(results(&events), [("1", false), ("2", true)]);
+
+        let mut own = look("1", "picture").to_vec();
+        for (id, is_error) in [("1", true), ("of-a-helper", false)] {
+            own.push(TurnEvent::ToolResult {
+                id: id.into(),
+                content: "said".into(),
+                is_error,
+            });
+        }
+        own.push(end(FinishReason::Stop));
+        let cli = RuntimeKind::Cli {
+            cli: "claude".into(),
+            account: String::new(),
+        };
+        let (events, ..) = play("computer-own-results", cli, vec![own]).await;
+        assert_eq!(results(&events), [("1", true)]);
     }
 }

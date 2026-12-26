@@ -5,12 +5,14 @@ import {
   detectPlatformIdFromUrl,
   isCourseLibrary,
   isKnownCoursePlatform,
+  isClosedCourse,
   isLazyCourseCard,
   libraryEntries,
   nodeCategory,
   platformLibraryUrl,
   platformName,
   platformVisual,
+  protectedAlongside,
   sessionPlatformId,
   summarizeCurriculum,
   type GdTreeNode,
@@ -133,6 +135,29 @@ describe("platform-visuals", () => {
     expect(isCourseLibrary(singleCourseLibrary)).toBe(true);
   });
 
+  it("shows a purchase that has no lessons with the reason", () => {
+    const lesson: GdTreeNode = { id: "l", title: "L", kind: "video", source: { format: "hls" } };
+    const open: GdTreeNode = {
+      id: "a", title: "A", kind: "folder", children: [{ id: "m", title: "M", kind: "folder", children: [lesson] }],
+    };
+    const closed: GdTreeNode = {
+      id: "b", title: "External Platform", kind: "folder", children: [], thumbnail: "https://img.example/b.jpg", note: "why",
+    };
+    const library: GdTreeNode = { id: "r", title: "Hotmart", kind: "folder", children: [open, closed] };
+    expect(isClosedCourse(closed)).toBe(true);
+    expect(isClosedCourse(open)).toBe(false);
+    expect(isCourseLibrary(library)).toBe(true);
+    expect(libraryEntries(library).map((c) => c.id)).toEqual(["a", "b"]);
+    expect(isCourseLibrary({ ...library, children: [closed] })).toBe(true);
+    const course: GdTreeNode = {
+      id: "c", title: "C", kind: "folder", children: [
+        { id: "m1", title: "M1", kind: "folder", children: [lesson] },
+        { id: "m2", title: "M2", kind: "folder", children: [], note: "Locked" },
+      ],
+    };
+    expect(isCourseLibrary(course)).toBe(false);
+  });
+
   it("categorizes and summarizes curriculum nodes accurately", () => {
     const tree: GdTreeNode = {
       id: "course",
@@ -160,5 +185,28 @@ describe("platform-visuals", () => {
       drm: 1,
       total: 5,
     });
+  });
+
+  it("keeps the protected lessons of what was chosen in the job, with their names", () => {
+    const leaf = (id: string, drm = false): GdTreeNode => ({ id, title: id, kind: "video", drm, source: drm ? undefined : { format: "hls" } });
+    const course: GdTreeNode = {
+      id: "c", title: "C", kind: "folder", children: [
+        { id: "m1", title: "M1", kind: "folder", children: [leaf("a"), leaf("b"), leaf("p1", true)] },
+        { id: "m2", title: "M2", kind: "folder", children: [leaf("d"), leaf("p2", true)] },
+      ],
+    };
+    expect(protectedAlongside(course, new Set(["a", "b", "d"]))).toEqual(["p1", "p2"]);
+    expect(protectedAlongside(course, new Set(["d"]))).toEqual(["p2"]);
+    expect(protectedAlongside(course, new Set(["a"]))).toEqual([]);
+    expect(protectedAlongside({ ...course, children: [leaf("x", true)] }, new Set())).toEqual([]);
+  });
+
+  it("remembers how a course was started after the page is left", async () => {
+    const { keepJobOrigins, keptJobOrigins } = await import("./job-origins");
+    const tree: GdTreeNode = { id: "c", title: "C", kind: "folder" };
+    keepJobOrigins(Object.fromEntries(Array.from({ length: 25 }, (_, i) => [i + 1, { tree, outDir: "/d", maxHeight: null }])));
+    expect(Object.keys(keptJobOrigins())).toHaveLength(20);
+    expect(keptJobOrigins()[25]?.outDir).toBe("/d");
+    expect(keptJobOrigins()[1]).toBeUndefined();
   });
 });

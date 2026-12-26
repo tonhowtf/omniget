@@ -315,7 +315,10 @@ async fn main() -> Result<(), String> {
                     .unwrap_or(50)
                     * 1024
                     * 1024;
-                jobs::set_handoff(Box::new(|u| println!("handoff → yt-dlp: {u}")));
+                jobs::set_handoff(Box::new(|r| {
+                    println!("handoff → yt-dlp: {}", r.url);
+                    Box::pin(async { Ok(()) })
+                }));
                 let only: Vec<String> = r
                     .tree
                     .children

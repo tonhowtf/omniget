@@ -86,6 +86,7 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
     };
   } catch (error) {
     if (isUpdateSignatureError(error)) return blockedUpdate(info.download_url);
+    void invoke("log_update_check_failure", { message: String(error) }).catch(() => {});
     return { available: false };
   }
 }

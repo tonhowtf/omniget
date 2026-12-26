@@ -123,6 +123,12 @@ fn power_status() -> Option<SYSTEM_POWER_STATUS> {
     (unsafe { GetSystemPowerStatus(&mut s) } != 0).then_some(s)
 }
 
+pub fn has_battery() -> bool {
+    const NONE: u8 = 128;
+    const UNKNOWN: u8 = 255;
+    power_status().is_some_and(|s| s.BatteryFlag != UNKNOWN && s.BatteryFlag & NONE == 0)
+}
+
 pub fn battery() -> Result<Battery, String> {
     let st = power_status();
     let no_battery = st.map(|s| s.BatteryFlag == 128).unwrap_or(false);

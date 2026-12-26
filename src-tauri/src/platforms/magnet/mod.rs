@@ -32,6 +32,35 @@ fn folder_for_torrent(session_dir: &Path, listed_dir: &Path, output_dir: &Path) 
     }
 }
 
+pub async fn open_session(
+    output_dir: PathBuf,
+    listen_port: u16,
+    upnp: bool,
+) -> anyhow::Result<Arc<Session>> {
+    let make_opts = |disable_dht_persistence: bool, disable_dht: bool| SessionOptions {
+        listen_port_range: Some(listen_port..listen_port.saturating_add(10)),
+        disable_dht,
+        disable_dht_persistence,
+        enable_upnp_port_forwarding: upnp,
+        ..Default::default()
+    };
+    match Session::new_with_opts(output_dir.clone(), make_opts(false, false)).await {
+        Ok(s) => return Ok(s),
+        Err(e) => tracing::warn!(
+            "[magnet] persistent DHT init failed ({}); retrying without DHT persistence",
+            e
+        ),
+    }
+    match Session::new_with_opts(output_dir.clone(), make_opts(true, false)).await {
+        Ok(s) => return Ok(s),
+        Err(e) => tracing::warn!(
+            "[magnet] DHT init failed ({}); retrying with DHT disabled (trackers/PEX only)",
+            e
+        ),
+    }
+    Session::new_with_opts(output_dir, make_opts(true, true)).await
+}
+
 fn torrent_progress(stats: &librqbit::TorrentStats) -> Option<ProgressUpdate> {
     use librqbit::TorrentStatsState;
 
@@ -176,38 +205,10 @@ impl MagnetDownloader {
                     listen_port,
                     output_dir.display()
                 );
-                let enable_upnp = opts.torrent_upnp;
-                let make_opts = |disable_dht_persistence: bool, disable_dht: bool| SessionOptions {
-                    listen_port_range: Some(listen_port..listen_port.saturating_add(10)),
-                    disable_dht,
-                    disable_dht_persistence,
-                    enable_upnp_port_forwarding: enable_upnp,
-                    ..Default::default()
-                };
                 let cancel_rx = opts.cancel_token.clone();
                 let output_pb: PathBuf = output_dir.into();
                 let s = tokio::select! {
-                    result = async {
-                        match Session::new_with_opts(output_pb.clone(), make_opts(false, false)).await {
-                            Ok(s) => Ok(s),
-                            Err(e) => {
-                                tracing::warn!(
-                                    "[magnet] persistent DHT init failed ({}); retrying without DHT persistence",
-                                    e
-                                );
-                                match Session::new_with_opts(output_pb.clone(), make_opts(true, false)).await {
-                                    Ok(s) => Ok(s),
-                                    Err(e2) => {
-                                        tracing::warn!(
-                                            "[magnet] DHT init failed ({}); retrying with DHT disabled (trackers/PEX only)",
-                                            e2
-                                        );
-                                        Session::new_with_opts(output_pb, make_opts(true, true)).await
-                                    }
-                                }
-                            }
-                        }
-                    } => {
+                    result = open_session(output_pb, listen_port, opts.torrent_upnp) => {
                         result.map_err(|e| anyhow::anyhow!("Failed to initialize torrent session: {}", e))?
                     }
                     _ = cancel_rx.cancelled() => {

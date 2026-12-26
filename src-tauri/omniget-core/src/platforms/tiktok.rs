@@ -295,17 +295,22 @@ impl TikTokDownloader {
     }
 
     async fn fallback_ytdlp(&self, url: &str) -> anyhow::Result<MediaInfo> {
+        let engine_url = engine_address(url);
         let ytdlp_path = crate::core::ytdlp::ensure_ytdlp().await?;
         let extra_flags = vec![
             "--referer".to_string(),
             "https://www.tiktok.com/".to_string(),
         ];
-        let json = crate::core::ytdlp::get_video_info(&ytdlp_path, url, &extra_flags).await?;
+        let json =
+            crate::core::ytdlp::get_video_info(&ytdlp_path, &engine_url, &extra_flags).await?;
         let mut info =
             crate::platforms::generic_ytdlp::GenericYtdlpDownloader::parse_video_info(&json)?;
         for q in &mut info.available_qualities {
-            q.url = url.to_string();
+            q.url = engine_url.clone();
             q.format = "ytdlp".to_string();
+        }
+        if engine_url != url {
+            info.media_type = MediaType::Audio;
         }
         Ok(info)
     }
@@ -315,6 +320,7 @@ impl TikTokDownloader {
         url: &str,
         post_id: &str,
     ) -> anyhow::Result<MediaInfo> {
+        let engine_url = engine_address(url);
         let ytdlp_path = crate::core::ytdlp::find_ytdlp_cached()
             .await
             .ok_or_else(|| anyhow!("yt-dlp not found — install it in Settings"))?;
@@ -324,7 +330,8 @@ impl TikTokDownloader {
             "https://www.tiktok.com/".to_string(),
         ];
 
-        let json = crate::core::ytdlp::get_video_info(&ytdlp_path, url, &extra_flags).await?;
+        let json =
+            crate::core::ytdlp::get_video_info(&ytdlp_path, &engine_url, &extra_flags).await?;
 
         let title = json
             .get("title")
@@ -356,10 +363,14 @@ impl TikTokDownloader {
                 label: "original".to_string(),
                 width: 0,
                 height: 0,
-                url: url.to_string(),
+                url: engine_url.clone(),
                 format: "ytdlp".to_string(),
             }],
-            media_type: MediaType::Video,
+            media_type: if engine_url == url {
+                MediaType::Video
+            } else {
+                MediaType::Audio
+            },
             file_size_bytes: None,
         })
     }
@@ -401,7 +412,7 @@ impl TikTokDownloader {
                         .host_str()
                         .is_some_and(|host| host == "tiktok.com" || host.ends_with(".tiktok.com"))
                 {
-                    return Some(page.to_string());
+                    return Some(engine_address(page));
                 }
             }
         }
@@ -414,10 +425,6 @@ impl TikTokDownloader {
             .map(|(_, id)| id)
             .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
         if let Some(id) = post_id {
-            let kind = match info.media_type {
-                MediaType::Photo | MediaType::Carousel => "photo",
-                _ => "video",
-            };
             let author = if !info.author.is_empty()
                 && info
                     .author
@@ -428,7 +435,7 @@ impl TikTokDownloader {
             } else {
                 "i"
             };
-            return Some(format!("https://www.tiktok.com/@{author}/{kind}/{id}"));
+            return Some(format!("https://www.tiktok.com/@{author}/video/{id}"));
         }
         (mode == Some("audio") && quality.format == "tiktok_direct").then(|| quality.url.clone())
     }
@@ -561,6 +568,11 @@ impl PlatformDownloader for TikTokDownloader {
         opts: &DownloadOptions,
         progress: mpsc::Sender<ProgressUpdate>,
     ) -> anyhow::Result<DownloadResult> {
+        if only_sound_is_left(info, opts.download_mode.as_deref()) {
+            return Err(anyhow!(
+                "TikTok did not send the photos of this post. Try again later, or choose audio only to save its sound."
+            ));
+        }
         if let Some(target) = Self::ytdlp_target(
             info,
             opts.download_mode.as_deref(),
@@ -746,6 +758,24 @@ impl PlatformDownloader for TikTokDownloader {
     }
 }
 
+// WHY: yt-dlp only accepts /video/, which also serves the sound of a photo post.
+fn engine_address(url: &str) -> String {
+    if TikTokDownloader::extract_post_id(url).is_some() {
+        url.replacen("/photo/", "/video/", 1)
+    } else {
+        url.to_string()
+    }
+}
+
+fn only_sound_is_left(info: &MediaInfo, mode: Option<&str>) -> bool {
+    info.media_type == MediaType::Audio
+        && mode != Some("audio")
+        && info
+            .available_qualities
+            .first()
+            .is_some_and(|quality| quality.format == "ytdlp")
+}
+
 fn fallback_error(native: anyhow::Error, engine: anyhow::Error) -> anyhow::Error {
     if engine.to_string().starts_with("yt-dlp not found") {
         native
@@ -796,9 +826,15 @@ mod fallback_tests {
         assert_eq!(manual(&info), None);
         assert_eq!(
             target(&info, Some("audio"), None).as_deref(),
-            Some("https://www.tiktok.com/@example_user/photo/123456")
+            Some("https://www.tiktok.com/@example_user/video/123456")
         );
         assert_eq!(target(&info, Some("auto"), None), None);
+        let photo_page = "https://www.tiktok.com/@example_user/photo/123456?lang=en";
+        assert_eq!(
+            target(&info, Some("audio"), Some(photo_page)).as_deref(),
+            Some("https://www.tiktok.com/@example_user/video/123456?lang=en")
+        );
+        assert_eq!(target(&info, Some("auto"), Some(photo_page)), None);
 
         info.media_type = MediaType::Video;
         info.available_qualities[0].format = "tiktok_direct".into();
@@ -818,6 +854,46 @@ mod fallback_tests {
         info.available_qualities[0].url = page.into();
         assert_eq!(target(&info, Some("audio"), None).as_deref(), Some(page));
         assert_eq!(target(&info, Some("auto"), None).as_deref(), Some(page));
+    }
+
+    #[test]
+    fn a_photo_post_reaches_the_engine_by_an_address_it_accepts() {
+        assert_eq!(
+            engine_address("https://www.tiktok.com/@example_user/photo/123456?lang=en"),
+            "https://www.tiktok.com/@example_user/video/123456?lang=en"
+        );
+        for kept in [
+            "https://www.tiktok.com/@example_user/video/123456",
+            "https://vm.tiktok.com/photo/",
+        ] {
+            assert_eq!(engine_address(kept), kept);
+        }
+    }
+
+    #[test]
+    fn photos_the_site_did_not_hand_over_are_not_replaced_by_the_sound() {
+        let info = MediaInfo {
+            title: "tiktok_example_user_123456".into(),
+            author: "example_user".into(),
+            platform: "tiktok".into(),
+            duration_seconds: None,
+            thumbnail_url: None,
+            available_qualities: vec![VideoQuality {
+                label: "original".into(),
+                width: 0,
+                height: 0,
+                url: "https://www.tiktok.com/@example_user/video/123456".into(),
+                format: "ytdlp".into(),
+            }],
+            media_type: MediaType::Audio,
+            file_size_bytes: None,
+        };
+        assert!(only_sound_is_left(&info, Some("auto")));
+        assert!(only_sound_is_left(&info, None));
+        assert!(!only_sound_is_left(&info, Some("audio")));
+        let mut video = info;
+        video.media_type = MediaType::Video;
+        assert!(!only_sound_is_left(&video, Some("auto")));
     }
 
     #[test]

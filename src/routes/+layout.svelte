@@ -10,7 +10,7 @@
     let stop: (() => void) | undefined;
     // WHY: Defer native agent bridge setup until after first paint so boot stays instant.
     const timer = setTimeout(() => {
-      if (disposed) return;
+      if (disposed || computerWindow) return;
       startNativeAgentBridge().then((cleanup) => {
         if (disposed) cleanup();
         else stop = cleanup;
@@ -76,12 +76,20 @@
   import { paletteNavEntries } from "$lib/command-palette-nav";
   import { SUPERPOWERS } from "$lib/superpowers/catalog";
   import { currentPins, pinnedNavItems } from "$lib/superpowers/pins";
-  import { isBareWindow } from "$lib/bare-window";
+  import { isBareWindow, isComputerWindow } from "$lib/bare-window";
   import type { Snippet } from "svelte";
 
   holdFocusUntilNavigated();
   afterNavigate(() => { setTimeout(releaseFocusAfterNavigation, 0); });
 
+
+  async function showTools() {
+    try {
+      await updateSettings({ appearance: { downloads_only: false } });
+    } catch (e) {
+      showToast("error", typeof e === "string" ? e : get(t)("settings.dependencies.load_failed"));
+    }
+  }
 
   let coreNavItems = $derived(
     visibleCoreNav({
@@ -132,6 +140,12 @@
       engineInstalling = false;
     }
   }
+  $effect(() => {
+    if (bareWindow || engineInstalling || missingTools.length === 0) return;
+    const again = () => void refreshEngineStatus();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  });
   let showOnboarding = $derived(needsOnboarding());
 
   let counts = $derived(getCounts());
@@ -140,6 +154,7 @@
 
   let lastSyncedLocaleKey = "";
   $effect(() => {
+    if (computerWindow) return;
     const lang = $locale || "en";
     const dict = $rawTranslations;
     const loaded = Boolean(dict && lang in dict);
@@ -165,6 +180,7 @@
   });
 
   const bareWindow = isBareWindow(page.url.pathname);
+  const computerWindow = isComputerWindow(page.url.pathname);
   let isCoreRoute = $derived(
     page.url.pathname === "/" ||
     page.url.pathname.startsWith("/downloads") ||
@@ -175,6 +191,7 @@
     page.url.pathname.startsWith("/video") ||
     page.url.pathname.startsWith("/youtube") ||
     page.url.pathname.startsWith("/washmybelly") ||
+    page.url.pathname.startsWith("/computers") ||
     page.url.pathname.startsWith("/read") ||
     page.url.pathname.startsWith("/converter") ||
     page.url.pathname.startsWith("/pdf") ||
@@ -510,7 +527,8 @@
   {@render children()}
 {:else}
 <div class="shell" data-reduce-motion={settings?.accessibility?.reduce_motion} data-reduce-transparency={settings?.accessibility?.reduce_transparency}>
-  <AppSidebar {primaryNav} {appNav} {badgeLabel} badgeCount={counts.badge} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} />
+  <AppSidebar {primaryNav} {appNav} {badgeLabel} badgeCount={counts.badge} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar}
+    onShowTools={getSettings()?.appearance?.downloads_only ? showTools : undefined} />
 
   <div class="shell-body" style:--shell-bottom-inset={`${shellLayout.bottomInset}px`}>
     <AppToolbar />

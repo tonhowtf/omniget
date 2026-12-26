@@ -1,3 +1,17 @@
+pub fn full_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(e) = cause {
+        let part = e.to_string();
+        if !text.contains(&part) {
+            text.push_str(": ");
+            text.push_str(&part);
+        }
+        cause = e.source();
+    }
+    text
+}
+
 pub fn is_terminal_category(category: &str) -> bool {
     matches!(
         category,
@@ -8,6 +22,7 @@ pub fn is_terminal_category(category: &str) -> bool {
             | "auth_required"
             | "access_denied"
             | "invalid_output"
+            | "folder_permission"
     )
 }
 
@@ -142,6 +157,38 @@ pub fn classify_download_error(error: &str) -> (&str, &str) {
         );
     }
 
+    if lower.contains("yt-dlp --version timed out") {
+        return (
+            "ytdlp_slow",
+            "yt-dlp is installed but took too long to answer. The computer may be busy; try again.",
+        );
+    }
+    let ytdlp_did_not_open = [
+        "failed to start yt-dlp",
+        "failed to spawn yt-dlp",
+        "yt-dlp not found",
+        "yt-dlp is not installed",
+        "yt-dlp not installed",
+        "yt-dlp is required",
+        "yt-dlp unavailable",
+        "could not find yt-dlp",
+        "no downloader",
+    ]
+    .iter()
+    .any(|m| lower.contains(m));
+    if ytdlp_did_not_open {
+        return (
+            "ytdlp_needed",
+            "yt-dlp is required. Install it from Settings.",
+        );
+    }
+    if lower.contains("ffmpeg not found") || lower.contains("ffprobe not found") {
+        return (
+            "ffmpeg_needed",
+            "FFmpeg is required for this download. Install it from Settings.",
+        );
+    }
+
     if (lower.contains("unable to download video data")
         || lower.contains("refused part of the download"))
         && (lower.contains("403") || lower.contains("forbidden"))
@@ -261,23 +308,19 @@ pub fn classify_download_error(error: &str) -> (&str, &str) {
         );
     }
 
-    let names_ytdlp = lower.contains("yt-dlp") || lower.contains("ytdlp");
-    let missing = [
-        "not found",
-        "no such file",
-        "not installed",
-        "could not find",
-        "failed to spawn",
+    let no_permission = [
         "permission denied",
-        "cannot execute",
-        "is required",
+        "access is denied",
+        "(os error 5)",
+        "(os error 13)",
+        "read-only file system",
     ]
     .iter()
     .any(|m| lower.contains(m));
-    if (names_ytdlp && missing) || lower.contains("no downloader") {
+    if no_permission && !lower.contains("cookie") {
         return (
-            "ytdlp_needed",
-            "yt-dlp is required. Install it from Settings.",
+            "folder_permission",
+            "OmniGet is not allowed to write in this folder. Choose another download folder or change its permissions.",
         );
     }
 
@@ -335,4 +378,54 @@ pub fn classify_download_error_action(error: &str) -> (&str, &str, ErrorAction) 
         _ => ErrorAction::None,
     };
     (cat, msg, action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_download_error;
+
+    #[test]
+    fn a_folder_without_permission_is_not_a_missing_engine() {
+        for message in [
+            "yt-dlp: ERROR: unable to open for writing: [Errno 13] Permission denied: '/Volumes/Disk/Clip.mp4.part'",
+            "Permission denied (os error 13)",
+            "Access is denied. (os error 5)",
+        ] {
+            assert_eq!(classify_download_error(message).0, "folder_permission", "{message}");
+        }
+    }
+
+    #[test]
+    fn an_engine_that_did_not_open_is_still_missing() {
+        for message in [
+            "Failed to start yt-dlp: No such file or directory (os error 2)",
+            "Failed to start yt-dlp: Permission denied (os error 13)",
+            "yt-dlp not found",
+            "yt-dlp unavailable: no space left on device",
+        ] {
+            assert_eq!(
+                classify_download_error(message).0,
+                "ytdlp_needed",
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_ffmpeg_is_not_missing_content() {
+        for message in [
+            "FFmpeg not found. Install FFmpeg to download this format.",
+            "ffprobe not found. FFmpeg is made of two programs and this one is missing. Install both in Settings.",
+        ] {
+            assert_eq!(classify_download_error(message).0, "ffmpeg_needed", "{message}");
+        }
+    }
+
+    #[test]
+    fn an_engine_that_was_slow_is_not_missing() {
+        assert_eq!(
+            classify_download_error("yt-dlp unavailable: yt-dlp --version timed out").0,
+            "ytdlp_slow"
+        );
+    }
 }

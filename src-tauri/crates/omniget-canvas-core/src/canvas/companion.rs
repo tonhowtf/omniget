@@ -1,3 +1,4 @@
+use omniget_core::core::process::HideWindow;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -812,6 +813,7 @@ pub async fn cli_generate(
         .ok()
         .unwrap_or_default();
     let mut cmd = tokio::process::Command::new(bin);
+    cmd.hide_window();
     cmd.args(cli_args(agent, system, &out, &prompt))
         .current_dir(&dir)
         .env("PATH", path)

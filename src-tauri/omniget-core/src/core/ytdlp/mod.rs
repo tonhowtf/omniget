@@ -47,6 +47,8 @@ static EXT_REFERER_FN: OnceLock<ExtRefererFn> = OnceLock::new();
 static INCLUDE_AUTO_SUBS_FN: OnceLock<IncludeAutoSubsFn> = OnceLock::new();
 static CAPTION_LOCALE_FN: OnceLock<CaptionLocaleFn> = OnceLock::new();
 static KEEP_VTT_FN: OnceLock<KeepVttFn> = OnceLock::new();
+static SUBTITLES_FN: OnceLock<KeepVttFn> = OnceLock::new();
+static NIGHTLY_FN: OnceLock<KeepVttFn> = OnceLock::new();
 static PER_DOMAIN_COOKIE_FN: OnceLock<PerDomainCookieFn> = OnceLock::new();
 static MANAGED_COOKIES_ONLY_FN: OnceLock<ManagedCookiesOnlyFn> = OnceLock::new();
 static TRANSLATE_METADATA_FN: OnceLock<TranslateMetadataFn> = OnceLock::new();
@@ -148,6 +150,15 @@ pub(crate) fn compatible_format_selector(
     } else {
         format!("b[vcodec^=avc1][acodec^=mp4a]{cap}/b[vcodec^=avc1]{cap}/b{cap}/b")
     }
+}
+
+pub(crate) fn height_ceiling(format_id: &str) -> Option<u32> {
+    format_id
+        .strip_prefix("bv*[height<=")?
+        .split(']')
+        .next()?
+        .parse()
+        .ok()
 }
 
 pub(crate) fn prefers_compatible_video(format_id: &str) -> bool {
@@ -687,7 +698,15 @@ fn caption_locale_setting() -> String {
     }
 }
 
-fn requested_caption_locales() -> Vec<String> {
+pub fn set_download_subtitles_fn(f: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = SUBTITLES_FN.set(Box::new(f));
+}
+
+pub fn download_subtitles_setting() -> bool {
+    SUBTITLES_FN.get().is_some_and(|f| f())
+}
+
+pub fn requested_caption_locales() -> Vec<String> {
     caption_locale_setting()
         .split(',')
         .map(str::trim)
@@ -700,8 +719,16 @@ pub fn set_keep_vtt_fn(f: impl Fn() -> bool + Send + Sync + 'static) {
     let _ = KEEP_VTT_FN.set(Box::new(f));
 }
 
-fn keep_vtt_setting() -> bool {
+pub fn keep_vtt_setting() -> bool {
     KEEP_VTT_FN.get().map(|f| f()).unwrap_or(false)
+}
+
+pub fn set_ytdlp_nightly_fn(f: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = NIGHTLY_FN.set(Box::new(f));
+}
+
+fn ytdlp_nightly_setting() -> bool {
+    NIGHTLY_FN.get().map(|f| f()).unwrap_or(false)
 }
 
 pub fn set_translate_metadata_fn(f: impl Fn() -> Option<String> + Send + Sync + 'static) {

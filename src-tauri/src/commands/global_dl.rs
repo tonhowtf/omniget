@@ -162,11 +162,9 @@ pub fn start_background(app: AppHandle) {
             }
         }
     });
-    jobs::set_handoff(Box::new(move |url| {
+    jobs::set_handoff(Box::new(move |lesson| {
         let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::external_url::handle_external_url(&app, url, "global-dl").await;
-        });
+        Box::pin(async move { crate::external_url::queue_lesson(&app, lesson).await })
     }));
 }
 

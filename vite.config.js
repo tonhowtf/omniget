@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 
 import { runI18nCheck } from "./scripts/check-i18n.js";
 import { devRevisionPlugin, previewDefaultsPlugin } from './scripts/dev/vite-plugin.mjs';
+import { contentPolicy } from './scripts/lib/content-policy.mjs';
 import { setupPdfjs } from './scripts/setup-pdfjs.mjs';
 
 const host = process.env.TAURI_DEV_HOST;
@@ -83,6 +84,7 @@ export default defineConfig(({ command }) => {
         version: {
           pollInterval: 0,
         },
+        csp: { mode: "hash", directives: contentPolicy },
       }),
     ],
 

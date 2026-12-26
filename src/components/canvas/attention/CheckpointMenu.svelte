@@ -7,7 +7,7 @@
   let { nodeId, working = false }: { nodeId: string; working?: boolean } = $props();
 
   type Item = { turn: number; atMs: number };
-  type Listing = { repository: boolean; items: Item[] };
+  type Listing = { repository: boolean; off?: boolean; items: Item[] };
   type Changes = { turn: number; total: number; files: string[]; truncated: boolean };
 
   let open = $state(false);
@@ -201,8 +201,9 @@
         {:else if listing && !listing.repository}
           <p class="cp-body">{$t("canvas.checkpoint.none_repo")}</p>
         {:else if listing && !listing.items.length}
-          <p class="cp-body">{$t("canvas.checkpoint.none_yet")}</p>
+          <p class="cp-body">{listing.off ? $t("canvas.checkpoint.off") : $t("canvas.checkpoint.none_yet")}</p>
         {:else if listing}
+          {#if listing.off}<p class="cp-body">{$t("canvas.checkpoint.off")}</p>{/if}
           <ul class="cp-list">
             {#each listing.items as item (item.turn)}
               <li>

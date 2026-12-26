@@ -61,7 +61,10 @@ pub async fn detect_all() -> Vec<Detected> {
         }
     };
 
-    for d in env_proxies() {
+    for d in app_proxy(&crate::core::http_client::get_proxy_snapshot())
+        .into_iter()
+        .chain(env_proxies())
+    {
         push(d, &mut out);
     }
     for d in crate::core::blocking::spawn_blocking(system_proxies)
@@ -106,6 +109,27 @@ pub async fn detect_all() -> Vec<Detected> {
         }
     }
     out
+}
+
+fn app_proxy(proxy: &crate::models::settings::ProxySettings) -> Option<Detected> {
+    let host = proxy.host.trim();
+    if !proxy.enabled || host.is_empty() || proxy.port == 0 {
+        return None;
+    }
+    let kind = if proxy.proxy_type == "socks5" {
+        RouteKind::Socks5
+    } else {
+        RouteKind::Http
+    };
+    let mut r = Route::new(kind, host, proxy.port, RouteSource::System);
+    r.username = Some(proxy.username.clone()).filter(|v| !v.is_empty());
+    r.password = Some(proxy.password.clone()).filter(|v| !v.is_empty());
+    r.name = format!("OmniGet {} · {host}:{}", kind.label(), proxy.port);
+    r.finish();
+    Some(Detected {
+        route: r,
+        hint: "OmniGet proxy".into(),
+    })
 }
 
 fn env_proxies() -> Vec<Detected> {
@@ -458,4 +482,31 @@ async fn sniff_http(addr: SocketAddr) -> bool {
         tokio::time::timeout(Duration::from_millis(1500), fut).await,
         Ok(Some(true))
     )
+}
+
+#[cfg(test)]
+mod app_proxy_tests {
+    use super::*;
+    use crate::models::settings::ProxySettings;
+
+    #[test]
+    fn the_proxy_of_the_settings_is_a_route_only_when_it_is_on() {
+        let mut proxy = ProxySettings {
+            enabled: true,
+            proxy_type: "socks5".into(),
+            host: "proxy.example".into(),
+            port: 1080,
+            username: "ana".into(),
+            ..Default::default()
+        };
+        let route = app_proxy(&proxy).unwrap().route;
+        assert_eq!(
+            (route.kind, route.host.as_str(), route.port),
+            (RouteKind::Socks5, "proxy.example", 1080)
+        );
+        assert_eq!(route.username.as_deref(), Some("ana"));
+        assert_eq!(route.password, None);
+        proxy.enabled = false;
+        assert!(app_proxy(&proxy).is_none());
+    }
 }

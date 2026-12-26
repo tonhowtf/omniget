@@ -12,6 +12,8 @@ export type ErrorKind =
   | "network"
   | "unsupported"
   | "ffmpeg"
+  | "folder"
+  | "slow"
   | "generic";
 
 const RULES: [ErrorKind, RegExp][] = [
@@ -20,6 +22,8 @@ const RULES: [ErrorKind, RegExp][] = [
   ["geo", /available in your country|geo[- ]?restrict|geo[- ]?block|your region/i],
   ["rate", /\b429\b|too many requests|rate[- ]?limit/i],
   ["unsupported", /unsupported url|no suitable extractor/i],
+  ["slow", /yt-dlp --version timed out|took too long to answer/i],
+  ["folder", /^(?!.*(failed to (start|spawn) yt-dlp)).*(permission denied|access is denied|\(os error (5|13)\)|read-only file system|not allowed to write in this folder)/is],
   ["ffmpeg", /ffmpeg|ffprobe|merging formats|postprocess/i],
   ["removed", /video unavailable|has been removed|was deleted|does not exist|\b404\b|no longer available/i],
   ["network", /timed out|timeout|connection (refused|reset|aborted)|network is unreachable|getaddrinfo|name resolution|ssl/i],

@@ -1,5 +1,6 @@
 //! date, entities, vector and links. Adapted from Hindsight's concise
 
+use crate::core::process::HideWindow;
 use std::sync::Arc;
 
 use chrono::{Local, NaiveDate, TimeZone};
@@ -111,6 +112,7 @@ pub(crate) async fn claude_cli(system: &str, user: &str) -> Option<Result<String
     let bin = find_claude()?;
     let cwd = std::env::temp_dir();
     let mut child = tokio::process::Command::new(bin)
+        .hide_window()
         .args([
             "-p",
             "--model",

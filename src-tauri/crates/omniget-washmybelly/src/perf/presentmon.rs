@@ -368,21 +368,46 @@ mod win {
         if !valid_sid(sid) {
             return Err("invalid SID".into());
         }
-        let o = omniget_core::core::process::std_command("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "(New-Object System.Security.Principal.SecurityIdentifier($env:WMB_SID)).Translate([System.Security.Principal.NTAccount]).Value",
-            ])
-            .env("WMB_SID", sid)
-            .output()
-            .map_err(|e| format!("powershell: {e}"))?;
-        let name = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        if !o.status.success() || name.is_empty() || name.contains(['\n', '"']) {
-            return Err(format!("could not resolve {sid}"));
-        }
-        Ok(name)
+        lookup(sid)
+            .filter(|name| !name.contains(['\n', '"']))
+            .ok_or_else(|| format!("could not resolve {sid}"))
+    }
+
+    fn lookup(sid: &str) -> Option<String> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+        use windows_sys::Win32::Security::{LookupAccountSidW, PSID, SID_NAME_USE};
+        const LONGEST: usize = 256;
+        let text: Vec<u16> = sid.encode_utf16().chain([0]).collect();
+        let (mut name, mut domain) = ([0u16; LONGEST], [0u16; LONGEST]);
+        let (mut name_len, mut domain_len) = (LONGEST as u32, LONGEST as u32);
+        let mut kind: SID_NAME_USE = 0;
+        let mut binary: PSID = std::ptr::null_mut();
+        // SAFETY: the text ends in zero, both buffers match the lengths passed and the SID is freed once.
+        let found = unsafe {
+            if ConvertStringSidToSidW(text.as_ptr(), &mut binary) == 0 {
+                return None;
+            }
+            let found = LookupAccountSidW(
+                std::ptr::null(),
+                binary,
+                name.as_mut_ptr(),
+                &mut name_len,
+                domain.as_mut_ptr(),
+                &mut domain_len,
+                &mut kind,
+            );
+            LocalFree(binary);
+            found != 0
+        };
+        let read = |buffer: &[u16], len: u32| String::from_utf16_lossy(&buffer[..len as usize]);
+        let name = found
+            .then(|| read(&name, name_len))
+            .filter(|n| !n.is_empty())?;
+        Some(match read(&domain, domain_len) {
+            domain if domain.is_empty() => name,
+            domain => format!("{domain}\\{name}"),
+        })
     }
 }
 

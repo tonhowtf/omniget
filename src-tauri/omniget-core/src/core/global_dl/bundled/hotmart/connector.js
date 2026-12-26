@@ -147,6 +147,17 @@ function slugOf(product) {
   return (product.club && (product.club.slug || product.club.subdomain)) || product.slug || product.subdomain || null;
 }
 
+function outsideSite(product) {
+  var link = (product.hotmartClub && product.hotmartClub.link) || (product.club && product.club.link) || product.link || "";
+  return /^https?:\/\//i.test(link) ? link : null;
+}
+
+function outsideNote(course) {
+  return "Hotmart does not say where this course is hosted. " +
+    (course.site ? "Open " + course.site + " in the browser" : "Open it from your purchases at consumer.hotmart.com") +
+    " and paste the address of the course page here.";
+}
+
 function purchasePage(body) {
   if (!body || typeof body !== "object") return null;
   var rows, size = body.size;
@@ -188,7 +199,7 @@ function purchases(ctx, token, productId) {
       page.products.forEach(function (p) {
         if (out.some(function (x) { return String(x.id) === String(p.id); })) return;
         var thumb = p.cover || p.image || p.thumbnail || (p.hotmartClub && p.hotmartClub.cover) || undefined;
-        out.push({ id: p.id, name: p.name || "Course " + p.id, slug: slugOf(p), thumbnail: thumb });
+        out.push({ id: p.id, name: p.name || "Course " + p.id, slug: slugOf(p), site: outsideSite(p), thumbnail: thumb });
       });
       if (page.products.length < page.size) break;
       if (n === MAX_PAGES) warning = "The purchase list reached the page limit. Open a direct course link if your course is missing.";
@@ -439,6 +450,11 @@ function pandaPlaylist(src) {
   return id && base ? base + "/" + id[1] + "/playlist.m3u8" : null;
 }
 
+function pandaCaptions(playlist) {
+  var m = /^https:\/\/b-(vz-[^.\/]+)\.tv\.pandavideo\.com\.br\/([^\/]+)\//.exec(playlist);
+  return m ? [{ lang: "pt-BR", url: "https://subtitles.tv.pandavideo.com.br/" + m[1] + "/" + m[2] + "/pt-BR.vtt" }] : null;
+}
+
 function youtubeId(src) {
   var m = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/|v\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/.exec(src);
   return m ? m[1] : null;
@@ -580,7 +596,8 @@ function lessonNode(ctx, token, slug, productId, pageInfo, opts, stats) {
     }
   });
 
-  var extra = lesson.attachments && lesson.complementaryReadings ? null : complementaryOf(ctx, token, slug, productId, hash);
+  var filled = function (list) { return list && list.length > 0; };
+  var extra = filled(lesson.attachments) && filled(lesson.complementaryReadings) ? null : complementaryOf(ctx, token, slug, productId, hash);
   if (extra) {
     if (!lesson.attachments || !lesson.attachments.length) lesson.attachments = extra.attachments || [];
     if (!lesson.complementaryReadings || !lesson.complementaryReadings.length) lesson.complementaryReadings = extra.complementaryReadings || [];
@@ -674,7 +691,7 @@ function resolve(url, ctx) {
     if (listing.warning) notes.push(listing.warning);
     title = "Hotmart";
     children = owned.map(function (c) {
-      if (!c.slug) return { title: c.name, kind: "folder", thumbnail: c.thumbnail, children: [], note: "Hosted outside Hotmart Club" };
+      if (!c.slug) return { title: c.name, kind: "folder", thumbnail: c.thumbnail, children: [], note: outsideNote(c) };
       try {
         return { title: c.name, kind: "folder", thumbnail: c.thumbnail, children: courseChildren(ctx, token, c.slug, c.id, opts, stats) };
       } catch (e) {
@@ -771,7 +788,10 @@ function resolveItem(key, ctx) {
     if (!playlist) throw new Error("this lesson no longer has that player");
     var headers = { Referer: originOf(playlist) };
     if (hlsIsDrm(ctx, playlist, headers)) return { drm: true };
-    return { format: "hls", url: playlist, headers: headers };
+    var source = { format: "hls", url: playlist, headers: headers };
+    var captions = pandaCaptions(playlist);
+    if (captions) source.subtitles = captions;
+    return source;
   }
 
   throw new Error("unknown item key " + key);

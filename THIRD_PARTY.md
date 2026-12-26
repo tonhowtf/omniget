@@ -40,11 +40,8 @@ Every embedded source keeps its license file and a `SOURCE.md` with the upstream
 - **Stats** by Serhiy Mytrovtsiy. License: **MIT**.
   - What: the table of SMC sensor keys per Mac chip (`Modules/Sensors/values.swift`).
   - Where: `src-tauri/omniget-core/src/core/washmybelly/monitor/smc_keys.rs`, with the full notice in the file header.
-- **AdAway** default hosts list by the AdAway contributors. License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/).
-  - What: `hosts.txt`, unmodified (commit `7b5368f03b35ec74e3984a8958494c6b88aa256b`), used by the tracker block.
-  - Where: `data/washmybelly/hosts/adaway/`.
 - **WindowsSpyBlocker** by CrazyMax. License: **MIT**.
-  - What: `data/hosts/spy.txt`, unmodified (commit `2c945aef4dd59573d3401cca21a3a8610bc0f632`), used by the tracker block.
+  - What: `data/hosts/spy.txt` without the address column (commit `2c945aef4dd59573d3401cca21a3a8610bc0f632`), used by the tracker block.
   - Where: `data/washmybelly/hosts/windowsspyblocker/`.
 
 ### Designs ported to our own code

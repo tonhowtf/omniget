@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open as openUrl } from '@tauri-apps/plugin-shell';
+import { clipboardText } from '$lib/clipboard-text';
 import {
   MOD_ALT,
   MOD_CTRL,
@@ -185,19 +186,6 @@ async function smartCopy(id: string): Promise<void> {
   await writeClipboard(smartClean(text, termHub.grid(id)?.cols ?? 80));
 }
 
-async function readClipboard(): Promise<string> {
-  try {
-    const { readText } = await import('@tauri-apps/plugin-clipboard-manager');
-    return (await readText()) ?? '';
-  } catch {
-    try {
-      return await navigator.clipboard.readText();
-    } catch {
-      return '';
-    }
-  }
-}
-
 function report(id: string, e: unknown): void {
   termLive(id).error = errorText(e);
 }
@@ -253,7 +241,7 @@ export function attachTermInput(ta: HTMLTextAreaElement, opts: TermInputOptions)
       case 'paste':
         if (!IS_MAC) {
           e.preventDefault();
-          void readClipboard().then((t) => t && send(termPaste(id, t)));
+          void clipboardText().then((t) => t && send(termPaste(id, t)));
         }
         return;
       case 'select-all':

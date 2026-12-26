@@ -10,6 +10,7 @@ use super::{
     audit, changed, conflict, forbidden, invalid, new_id, not_found, now_ms, sql, Actor, Change,
     CompanyStore,
 };
+use crate::core::agent_rules;
 
 pub const MAX_REQUEST_DEPTH: i64 = 8;
 pub const LEASE_MS: i64 = 30 * 60 * 1000;
@@ -781,7 +782,7 @@ impl CompanyStore {
                 if !matches!(v.as_str(), "none" | "anyone" | "not_creator" | "human_only") {
                     return Err(invalid("unknown review policy"));
                 }
-                if !actor.is_user() && i.review_policy != "none" && v != i.review_policy {
+                if !actor.may_rule() && i.review_policy != "none" && v != i.review_policy {
                     return Err(forbidden("only the owner changes a review policy"));
                 }
                 i.review_policy = v;
@@ -992,7 +993,7 @@ impl CompanyStore {
         locked: bool,
         actor: &Actor,
     ) -> Result<(), String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden("only the owner locks documents"));
         }
         self.write(|tx, ch| {
@@ -1193,7 +1194,10 @@ impl CompanyStore {
                 .map_err(sql)?
                 .ok_or_else(|| not_found("work product", id))?;
             let i = get_issue(tx, company, &issue)?;
-            if actor.staff_id().is_some() && actor.staff_id() == i.assignee_staff_id.as_deref() {
+            if agent_rules::get().company_no_self_review
+                && actor.staff_id().is_some()
+                && actor.staff_id() == i.assignee_staff_id.as_deref()
+            {
                 return Err(forbidden("the author does not review its own work"));
             }
             tx.execute(
@@ -1422,7 +1426,7 @@ impl CompanyStore {
     }
 
     pub fn issue_delete(&self, company: &str, id: &str, actor: &Actor) -> Result<(), String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden(
                 "agents cancel issues; only the owner deletes them",
             ));
@@ -1715,18 +1719,19 @@ pub(crate) fn transition_tx(
         target = "in_review".into();
     }
     if from == "in_review" && matches!(target.as_str(), "done") {
+        let not_own = |staff_id: &str| {
+            !agent_rules::get().company_no_self_review
+                || Some(staff_id) != i.assignee_staff_id.as_deref()
+        };
         let allowed = match (i.review_policy.as_str(), actor) {
             ("none", _) => true,
             (_, Actor::User { .. }) => true,
             (_, Actor::System { .. }) => false,
             ("human_only", _) => false,
             ("not_creator", Actor::Agent { staff_id, .. }) => {
-                Some(staff_id.as_str()) != i.created_by_staff_id.as_deref()
-                    && Some(staff_id.as_str()) != i.assignee_staff_id.as_deref()
+                Some(staff_id.as_str()) != i.created_by_staff_id.as_deref() && not_own(staff_id)
             }
-            (_, Actor::Agent { staff_id, .. }) => {
-                Some(staff_id.as_str()) != i.assignee_staff_id.as_deref()
-            }
+            (_, Actor::Agent { staff_id, .. }) => not_own(staff_id),
         };
         if !allowed {
             return Err(forbidden(format!(

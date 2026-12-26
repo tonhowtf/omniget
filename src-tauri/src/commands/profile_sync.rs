@@ -18,6 +18,8 @@ pub struct SyncedProfile {
     pub total: usize,
     #[serde(default)]
     pub folder: Option<String>,
+    #[serde(default)]
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +28,7 @@ pub struct SyncResult {
     pub new_files: usize,
     pub skipped: usize,
     pub first_sync: bool,
+    pub stopped_early: bool,
 }
 
 fn store_dir() -> Result<PathBuf, String> {
@@ -116,6 +119,7 @@ pub fn profile_sync_add(url: String) -> Result<Vec<SyncedProfile>, String> {
             last_new: 0,
             total: 0,
             folder: None,
+            incomplete: false,
         });
         save(&dir, &list)?;
     }
@@ -141,8 +145,6 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
     omniget_core::core::platform_optout::ensure_allowed(&url)?;
     std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
     let dir = store_dir()?;
-    let archive = dir.join(archive_name(&url));
-    let first = !archive.exists();
     let bin = omniget_core::core::dependencies::ensure_gallerydl()
         .await
         .ok_or_else(|| "gallery-dl is not available on this computer".to_string())?;
@@ -152,12 +154,55 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
         .and_then(|u| u.host_str().map(str::to_string))
         .and_then(|host| omniget_core::platforms::cookie_provider::cookie_path_for(&host))
         .filter(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false));
-    let output = omniget_core::core::process::command(&bin)
+    sync_with(&dir, &bin, &url, &output_dir, cookies).await
+}
+
+fn update_profile(
+    dir: &Path,
+    url: &str,
+    change: impl FnOnce(&mut SyncedProfile),
+) -> Result<SyncedProfile, String> {
+    let mut list = load(dir);
+    let key = normalize_url(url);
+    let at = match list.iter().position(|p| normalize_url(&p.url) == key) {
+        Some(at) => at,
+        None => {
+            list.push(SyncedProfile {
+                url: url.to_string(),
+                added_at: now(),
+                last_sync_at: None,
+                last_new: 0,
+                total: 0,
+                folder: None,
+                incomplete: false,
+            });
+            list.len() - 1
+        }
+    };
+    change(&mut list[at]);
+    let profile = list[at].clone();
+    save(dir, &list)?;
+    Ok(profile)
+}
+
+async fn sync_with(
+    dir: &Path,
+    bin: &Path,
+    url: &str,
+    output_dir: &str,
+    cookies: Option<PathBuf>,
+) -> Result<SyncResult, String> {
+    let archive = dir.join(archive_name(url));
+    let new_archive = !archive.exists();
+    // WHY: Saved before the run, so closing the app halfway still leads to a full pass next time.
+    let full_pass =
+        update_profile(dir, url, |p| p.incomplete = p.incomplete || new_archive)?.incomplete;
+    let output = omniget_core::core::process::command(bin)
         .args(sync_args(
-            &url,
-            &output_dir,
+            url,
+            output_dir,
             &archive,
-            first,
+            full_pass,
             cookies.as_deref(),
         ))
         .stdout(Stdio::piped())
@@ -193,35 +238,22 @@ pub async fn profile_sync_run(url: String, output_dir: String) -> Result<SyncRes
         return Err(error.unwrap_or_else(|| "gallery-dl could not read this profile".to_string()));
     }
 
-    let mut list = load(&dir);
-    let key = normalize_url(&url);
-    if !list.iter().any(|p| normalize_url(&p.url) == key) {
-        list.push(SyncedProfile {
-            url: url.clone(),
-            added_at: now(),
-            last_sync_at: None,
-            last_new: 0,
-            total: 0,
-            folder: None,
-        });
-    }
-    let entry = list
-        .iter_mut()
-        .find(|p| normalize_url(&p.url) == key)
-        .ok_or("Profile not found")?;
-    entry.last_sync_at = Some(now());
-    entry.last_new = saved;
-    entry.total += saved;
-    if folder.is_some() {
-        entry.folder = folder;
-    }
-    let profile = entry.clone();
-    save(&dir, &list)?;
+    let finished = status.success();
+    let profile = update_profile(dir, url, |entry| {
+        entry.last_sync_at = Some(now());
+        entry.last_new = saved;
+        entry.total += saved;
+        entry.incomplete = !finished && (entry.incomplete || saved > 0);
+        if folder.is_some() {
+            entry.folder = folder;
+        }
+    })?;
     Ok(SyncResult {
         profile,
         new_files: saved,
         skipped,
-        first_sync: first,
+        first_sync: full_pass,
+        stopped_early: !finished,
     })
 }
 
@@ -254,5 +286,48 @@ mod tests {
                 assert_eq!(args, expected);
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_interrupted_first_sync_is_reported_and_reads_everything_next_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("gallery-dl");
+        let fake = |body: &str| {
+            std::fs::write(
+                &bin,
+                format!(
+                    "#!/bin/sh\necho \"$*\" > '{}/args'\n{body}\n",
+                    dir.path().display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
+        let url = "https://example.test/profile";
+        let archive = dir.path().join(archive_name(url));
+
+        fake("printf '/m/a.jpg\n/m/b.jpg\n/m/c.jpg\n'; exit 4");
+        let first = sync_with(dir.path(), &bin, url, "/m", None).await.unwrap();
+        std::fs::write(&archive, b"x").unwrap();
+        assert_eq!((first.new_files, first.stopped_early), (3, true));
+        assert!(first.profile.incomplete);
+
+        fake("printf '# /m/a.jpg\n/m/old.jpg\n'");
+        let second = sync_with(dir.path(), &bin, url, "/m", None).await.unwrap();
+        assert!(!args().contains("--abort"));
+        assert_eq!((second.new_files, second.stopped_early), (1, false));
+        assert!(!second.profile.incomplete);
+        assert_eq!(second.profile.total, 4);
+
+        fake("printf '# /m/a.jpg\n'");
+        sync_with(dir.path(), &bin, url, "/m", None).await.unwrap();
+        assert!(args().contains("--abort 20"));
+
+        fake("printf '/m/new.jpg\n'; exit 4");
+        let broken = sync_with(dir.path(), &bin, url, "/m", None).await.unwrap();
+        assert!(broken.stopped_early && broken.profile.incomplete);
     }
 }

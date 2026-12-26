@@ -11,7 +11,7 @@ import { studioDialog, studioFixtures, studioSaveDialog } from "./studio";
 import { dictationDialog, dictationFixtures } from "./dictation";
 import { componentsDialog, componentsFixtures } from "./components";
 import { phonechatDialog, phonechatFixtures, phonechatSaveDialog } from "./phonechat";
-import { marketFixtures } from "./connector-market";
+import { marketFixtures, previewJobs } from "./connector-market";
 import { downloadsFixtures } from "./downloads";
 import { guildchatFixtures } from "./guildchat";
 import { socialFixtures } from "./social";
@@ -22,6 +22,7 @@ import { stemsFixtures } from "./stems";
 import { devtoolsFixtures } from "./devtools";
 import { proxyPoolFixtures } from "./proxy-pool";
 import { transferFixtures } from "./transfer";
+import { computersDialog, computersFixtures } from "./computers";
 import { researchFixtures } from "./research";
 import { quickPanelFixtures } from "./quick-panel";
 import { galleryFixtures } from "./gallery";
@@ -233,7 +234,7 @@ export const fixtures: Record<string, Fixture> = {
       { manifest: { id: "bunkr", name: "Bunkr", version: "0.1.0", domains: ["bunkr.cr"] }, dir: "/preview/connectors/bunkr", dev: false },
     ],
     invalid_connectors: [],
-    jobs: [],
+    jobs: [...previewJobs],
     out_dir: "/preview/Downloads",
   }),
   gd_sniffed: () => [],
@@ -636,6 +637,7 @@ export const fixtures: Record<string, Fixture> = {
   "plugin:app|name": () => "OmniGet",
   "plugin:app|tauri_version": () => "2.0.0",
   get_updater_proxy_url: empty,
+  log_update_check_failure: empty,
   "plugin:resources|close": empty,
   "plugin:updater|check": () => {
     const mode = localStorage.getItem("omniget.preview.update");
@@ -654,7 +656,7 @@ export const fixtures: Record<string, Fixture> = {
   "plugin:window|available_monitors": () => [],
   "plugin:dialog|open": ({ options }) => {
     const o = options as Record<string, unknown> | undefined;
-    for (const dialog of [converterDialog, paletteDialog, fontsDialog, iconsDialog, motionDialog, boardDialog, captureDialog, studioDialog, dictationDialog, componentsDialog, phonechatDialog, pdfDialog, photosDialog, cutoutDialog]) {
+    for (const dialog of [computersDialog, converterDialog, paletteDialog, fontsDialog, iconsDialog, motionDialog, boardDialog, captureDialog, studioDialog, dictationDialog, componentsDialog, phonechatDialog, pdfDialog, photosDialog, cutoutDialog]) {
       const picked = dialog(o);
       if (picked !== undefined) return picked;
     }
@@ -714,6 +716,7 @@ export const fixtures: Record<string, Fixture> = {
   ...devtoolsFixtures,
   ...proxyPoolFixtures,
   ...transferFixtures,
+  ...computersFixtures,
   ...researchFixtures,
   ...quickPanelFixtures,
   phone_status: () => ({

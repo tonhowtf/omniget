@@ -1,5 +1,6 @@
 pub mod authority;
 pub mod bots;
+pub mod computer;
 pub mod ctx;
 pub mod db;
 pub mod external_config;

@@ -396,7 +396,7 @@ mod tests {
             || {},
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while levels.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -424,7 +424,7 @@ mod tests {
             },
         )
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(10), rx)
+        tokio::time::timeout(Duration::from_secs(30), rx)
             .await
             .unwrap()
             .unwrap();

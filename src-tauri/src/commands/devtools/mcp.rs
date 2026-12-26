@@ -246,11 +246,11 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
             "Pack a folder or repository into one prompt-ready text file: op=plan lists per-file token estimates and every exclusion with its reason (gitignored, binary, lockfile, too_large, secret, excluded), op=build writes the pack to a file and returns its path and manifest, never the text itself. Use it to hand a codebase to a model inside a token budget, planning first; for a few known files, read them directly instead.",
             json!({
                 "op": {"type": "string", "enum": ["plan", "build"]},
-                "path": text("Folder to pack"),
+                "path": text("Folder to pack; one that is not open in the World waits for the owner to allow it"),
                 "include": globs("Only files matching these gitignore-style globs, such as src/** or *.rs"),
                 "exclude": globs("Leave out files matching these globs"),
                 "maxTokens": count("Budget; over it the largest files drop to an outline, then to their path only", 1, 2_000_000),
-                "output": text("build: file to create, which must not exist yet; default is a new file in the temp folder"),
+                "output": text("build: file to create, inside the OmniGet download folder or the temp folder, which must not exist yet; default is a new file in the temp folder"),
                 "limit": count("Rows listed per section of the manifest (default 100)", 1, 1000),
             }),
             json!(["op", "path"]),

@@ -128,7 +128,7 @@ function xwinEnv(target) {
   const llvm = ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"].find((p) => existsSync(join(p, "clang-cl")));
   if (!llvm) fail("windows-x64 needs LLVM with clang-cl (brew install llvm lld)");
   if (!capture("which", ["makensis"])) fail("windows-x64 needs makensis (brew install makensis)");
-  const base = { ...process.env, PATH: `${llvm}:${process.env.PATH}` };
+  const base = { LC_ALL: "en_US.UTF-8", ...process.env, PATH: `${llvm}:${process.env.PATH}` };
   const out = capture("cargo", ["xwin", "env", "--target", target], { env: base });
   if (out === null) fail("cargo xwin env failed (cargo install cargo-xwin)");
   const env = { ...base };

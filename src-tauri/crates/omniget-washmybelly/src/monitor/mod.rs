@@ -10,7 +10,7 @@ mod macos;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod smc_keys;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

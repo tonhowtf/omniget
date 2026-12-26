@@ -31,6 +31,7 @@ export const downloadsNav: SettingsNavPart = {
     "settings.download.embed_metadata": { tab: "downloads", section: "quality" },
     "settings.download.embed_thumbnail": { tab: "downloads", section: "quality" },
     "settings.download.write_nfo_sidecar": { tab: "downloads", section: "quality" },
+    "settings.download.write_info_json": { tab: "downloads", section: "quality" },
     "settings.downloads.subtitles.title": { tab: "downloads", section: "subtitles" },
     "settings.download.download_subtitles": { tab: "downloads", section: "subtitles" },
     "settings.download.include_auto_subtitles": { tab: "downloads", section: "subtitles" },

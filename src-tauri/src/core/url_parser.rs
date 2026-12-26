@@ -26,7 +26,7 @@ pub enum ParsedContentType {
 
 impl ParsedContentType {
     pub fn is_supported(&self) -> bool {
-        !matches!(self, Self::Story | Self::Unsupported)
+        !matches!(self, Self::Unsupported)
     }
 }
 
@@ -370,15 +370,16 @@ mod link_shape_tests {
     }
 
     #[test]
-    fn instagram_stories_and_highlights_are_not_downloadable_images() {
+    fn instagram_stories_and_highlights_are_told_apart_from_posts() {
         for path in [
             "stories/example/123",
             "stories/highlights/456/",
+            "stories/reel/ABC",
             "STORIES/HIGHLIGHTS/789",
         ] {
             let parsed = parse_url(&format!("https://www.instagram.com/{path}")).unwrap();
             assert_eq!(parsed.content_type, ParsedContentType::Story);
-            assert!(!parsed.content_type.is_supported());
+            assert!(parsed.content_type.is_supported());
             assert_eq!(parsed.content_id, None);
         }
         for (path, expected) in [
@@ -435,7 +436,6 @@ mod link_shape_tests {
             "share/reel/",
             "share/ABC/embed/",
             "share/reel/ABC/embed/captioned/",
-            "stories/reel/ABC",
             "share/stories/ABC",
             "direct/p/ABC",
         ] {

@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
@@ -21,7 +21,7 @@ use crate::extension_storage::ExtensionCookie;
 
 const PAGE_BODY_LIMIT: usize = 32 * 1024 * 1024;
 const SITE_BODY_LIMIT: usize = 64 * 1024 * 1024;
-const REPLAY_COOKIE_NAME: &str = "omniget_replay_tok";
+const REPLAY_ISOLATION: &str = "sandbox allow-popups allow-popups-to-escape-sandbox";
 
 static REPLAY_TOKEN: OnceLock<String> = OnceLock::new();
 
@@ -35,7 +35,7 @@ pub fn replay_token() -> &'static str {
 
 pub fn replay_url_for(port: u16, item_id: i64) -> String {
     format!(
-        "http://127.0.0.1:{port}/v1/replay/{item_id}?token={}",
+        "http://127.0.0.1:{port}/v1/replay/{}/{item_id}/",
         replay_token()
     )
 }
@@ -388,25 +388,27 @@ async fn login_cookies_post(
     Json(serde_json::json!({ "ok": true, "cookieCount": cookie_count })).into_response()
 }
 
-#[derive(Deserialize)]
-struct ReplayQuery {
-    token: Option<String>,
+fn replay_allowed(token: &str) -> bool {
+    constant_time_eq::constant_time_eq(token.as_bytes(), replay_token().as_bytes())
 }
 
-fn has_valid_replay_cookie(headers: &HeaderMap) -> bool {
-    let expected = replay_token();
-    let Some(raw) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) else {
-        return false;
-    };
-    for part in raw.split(';') {
-        let kv = part.trim();
-        if let Some(val) = kv.strip_prefix(&format!("{REPLAY_COOKIE_NAME}=")) {
-            if constant_time_eq::constant_time_eq(val.as_bytes(), expected.as_bytes()) {
-                return true;
-            }
-        }
-    }
-    false
+// WHY: A saved page is someone else's code. Isolated, its scripts never run and it has no origin,
+// so the address carries the permission instead of a cookie and must not reach other sites.
+fn isolated(mut resp: Response) -> Response {
+    let h = resp.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(REPLAY_ISOLATION),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp
 }
 
 pub(crate) fn guess_content_type(path: &Path) -> &'static str {
@@ -511,23 +513,10 @@ async fn serve_file_with_range(path: &Path, headers: &HeaderMap) -> Response {
 }
 
 async fn replay_root(
-    AxumPath(id): AxumPath<i64>,
+    AxumPath((token, id)): AxumPath<(String, i64)>,
     headers: HeaderMap,
-    Query(q): Query<ReplayQuery>,
 ) -> Response {
-    if let Some(ref tok) = q.token {
-        if constant_time_eq::constant_time_eq(tok.as_bytes(), replay_token().as_bytes()) {
-            let mut resp = Redirect::temporary(&format!("/v1/replay/{id}")).into_response();
-            if let Ok(cookie) = HeaderValue::from_str(&format!(
-                "{REPLAY_COOKIE_NAME}={tok}; HttpOnly; SameSite=Strict; Path=/v1/replay/{id}"
-            )) {
-                resp.headers_mut().insert(header::SET_COOKIE, cookie);
-            }
-            return resp;
-        }
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    if !has_valid_replay_cookie(&headers) {
+    if !replay_allowed(&token) {
         return StatusCode::FORBIDDEN.into_response();
     }
 
@@ -541,20 +530,22 @@ async fn replay_root(
     };
 
     match item.kind {
-        MediaKind::Page => serve_file_with_range(Path::new(&item.file_path), &headers).await,
+        MediaKind::Page => {
+            isolated(serve_file_with_range(Path::new(&item.file_path), &headers).await)
+        }
         MediaKind::Site => {
             let index = Path::new(&item.file_path).join("files").join("index.html");
-            serve_file_with_range(&index, &headers).await
+            isolated(serve_file_with_range(&index, &headers).await)
         }
         _ => StatusCode::BAD_REQUEST.into_response(),
     }
 }
 
 async fn replay_asset(
-    AxumPath((id, rel_path)): AxumPath<(i64, String)>,
+    AxumPath((token, id, rel_path)): AxumPath<(String, i64, String)>,
     headers: HeaderMap,
 ) -> Response {
-    if !has_valid_replay_cookie(&headers) {
+    if !replay_allowed(&token) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Ok(safe_rel) = media_library::sanitize_archive_relpath(&rel_path) else {
@@ -575,7 +566,7 @@ async fn replay_asset(
     }
     let root = Path::new(&item.file_path).join("files");
     let target = root.join(safe_rel);
-    serve_file_with_range(&target, &headers).await
+    isolated(serve_file_with_range(&target, &headers).await)
 }
 
 #[derive(Deserialize)]
@@ -695,8 +686,8 @@ pub fn router(app: AppHandle, token: Arc<String>) -> Router {
         .route("/v1/library/share-ai", post(share_ai_endpoint))
         .route("/v1/login/session", get(login_session_get))
         .route("/v1/login/cookies", post(login_cookies_post))
-        .route("/v1/replay/{id}", get(replay_root))
-        .route("/v1/replay/{id}/{*rel_path}", get(replay_asset))
+        .route("/v1/replay/{token}/{id}/", get(replay_root))
+        .route("/v1/replay/{token}/{id}/{*rel_path}", get(replay_asset))
         .with_state(state)
 }
 
@@ -759,20 +750,30 @@ mod tests {
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
-    #[test]
-    fn replay_cookie_matches_only_current_token() {
-        let mut h = HeaderMap::new();
-        h.insert(
-            header::COOKIE,
-            HeaderValue::from_str(&format!("{REPLAY_COOKIE_NAME}={}", replay_token())).unwrap(),
-        );
-        assert!(has_valid_replay_cookie(&h));
+    #[tokio::test]
+    async fn a_saved_page_opens_without_running_its_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("index.html");
+        std::fs::write(&page, "<img src=a.png><script>fetch('/v1/health')</script>").unwrap();
+        let resp = isolated(serve_file_with_range(&page, &HeaderMap::new()).await);
+        assert_eq!(resp.status(), StatusCode::OK);
+        let policy = resp.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let rules: Vec<&str> = policy.split_whitespace().collect();
+        assert_eq!(rules[0], "sandbox");
+        assert!(!rules.contains(&"allow-scripts"));
+        assert!(!rules.contains(&"allow-same-origin"));
+        assert_eq!(resp.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 
-        let mut wrong = HeaderMap::new();
-        wrong.insert(
-            header::COOKIE,
-            HeaderValue::from_str(&format!("{REPLAY_COOKIE_NAME}=wrong")).unwrap(),
-        );
-        assert!(!has_valid_replay_cookie(&wrong));
+    #[test]
+    fn a_saved_page_needs_the_current_permission_in_its_address() {
+        assert!(replay_allowed(replay_token()));
+        assert!(!replay_allowed("wrong"));
+        let url = replay_url_for(47720, 7);
+        assert!(url.ends_with(&format!("/v1/replay/{}/7/", replay_token())));
+        assert!(!url.contains('?'));
     }
 }

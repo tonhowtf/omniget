@@ -1,4 +1,5 @@
 use super::db::{AssistDb, Migration};
+use crate::core::process::HideWindow;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -215,6 +216,7 @@ impl Cli {
             }
             None => tokio::process::Command::new(&self.path),
         };
+        cmd.hide_window();
         let search_path = std::env::join_paths([
             self.interpreter
                 .as_deref()

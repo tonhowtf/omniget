@@ -65,7 +65,8 @@
         const amount = new Intl.NumberFormat($locale, { style: "currency", currency: "USD" }).format(c.usd);
         return $t("canvas.engine.costEstimated", { amount }) as string;
       }
-      return $t("canvas.budget.tokens", { count: new Intl.NumberFormat($locale, { notation: "compact", maximumFractionDigits: 1 }).format(c.tokens) }) as string;
+      const tokens = $t("canvas.budget.tokens", { count: new Intl.NumberFormat($locale, { notation: "compact", maximumFractionDigits: 1 }).format(c.tokens) }) as string;
+      return c.unpriced ? `${tokens} · ${$t("canvas.engine.costUnknown")}` : tokens;
     } catch {
       return "";
     }

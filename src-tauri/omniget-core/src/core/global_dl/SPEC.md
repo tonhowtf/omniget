@@ -80,6 +80,7 @@ function resolve(url, ctx) {
 
 - `ctx.url`, `ctx.tabId`: the page being resolved and its browser tab.
 - `ctx.options`: the option values (defaults, then what the person saved).
+- `ctx.captionLocales`: the subtitle languages chosen in the app settings, in order (`["pt-BR"]`).
 - `ctx.fetch(url, { method, headers, body })` → `{ status, ok, url, headers, text(), json() }`.
   Synchronous. When a tab of the same origin is open, the request runs inside
   it: the site's cookies, TLS and bot checks are the browser's own. Otherwise
@@ -114,6 +115,9 @@ A node is a folder (`children`) or an item (`source`).
 - `source.ext`: extension when the URL does not show it.
 - `source.audio`: URL of a separate audio track; it is joined with the video
   into one file (needs FFmpeg).
+- `source.subtitles`: for `hls`, subtitles kept outside the playlist: `[{ lang, url }]`
+  (WebVTT). When the person asks for subtitles in the settings, the chosen languages
+  are saved beside the video, along with the ones the playlist itself offers.
 - `source.filename`: exact file name; otherwise `NN - title.ext`, numbered
   within its folder. Folders are named `NN - title`. A name without an
   extension gets the one from `ext` or the URL. Items with the same name in one

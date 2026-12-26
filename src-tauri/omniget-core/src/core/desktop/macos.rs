@@ -1579,7 +1579,10 @@ pub fn screenshot(
         base64,
         window_id: target_win.as_ref().map(|x| x.id),
         app: target_win.as_ref().map(|x| x.app.clone()),
-        bounds: target_win.as_ref().map(|x| x.bounds),
+        bounds: target_win
+            .as_ref()
+            .map(|x| x.bounds)
+            .or_else(super::main_screen),
         elapsed_ms: start.elapsed().as_millis() as u64,
         untrusted: true,
     })

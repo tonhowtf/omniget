@@ -55,6 +55,7 @@ What is using port 3000? Stop it.
 | **Agents** | List workspaces, start and follow jobs, read diffs, see pending approvals, drive the Canvas |
 | **Memory** | Recall and teach what the app remembers between sessions |
 | **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
+| **Another PC** | On a computer of your network that allowed it: look at the screen, click, type, run commands, copy files, sync a project |
 
 Results come back as structured data, long ones are cut to a limit and saved to a file, and every error says what to do next.
 
@@ -139,6 +140,7 @@ http_headers = { Authorization = "Bearer YOUR_TOKEN" }
 - **Local only.** The server listens on `127.0.0.1` and refuses requests from web pages.
 - **A token per tool.** Each connection has its own token and only the permissions you tick. Revoke one without touching the others.
 - **Your click, not the agent's.** New connections, cleanups and anything written to your Telegram account wait for you in the OmniGet window. Other messages and posts on your accounts wait too when **Ask me first** is on; it is off by default. An agent can never approve its own request.
+- **Nobody gets into your computer without you.** Remote access starts off, works only on your local network and needs your OK, your password or a permission you gave. You see what is done and stop it with one click.
 - **Secrets stay put.** Cookies, tokens and keys are never returned to an agent.
 - **No account, no telemetry** about what you download. OmniGet goes online for the sites you ask for, for updates, and for the model provider you configured.
 
@@ -167,6 +169,20 @@ yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, n
 
 ---
 
+## Control another PC
+
+See and use another computer on your network from the one you are on. Open **Tools → Control another PC** on both, click **Control** and allow it on the other screen. The two computers talk directly, with no account, no server in the middle and no time limit.
+
+- **The session.** Every monitor, sound, mouse and keyboard, shared clipboard, chat, recording, and the resolution of the other screen.
+- **Files and printing.** Two folders side by side, copies in both directions, and printing here a file that is there.
+- **When nobody is there.** A password with a code from your phone, or a permission given once to your own computers. Turn the other one on, lock it, restart it or turn it off.
+- **Your AI, over there.** Ask Claude Code, Codex or the model you connected to check, install or fix something on the other computer. It can ask you before each action.
+- **Projects.** The same folder on both computers. Only what changed is copied, Git history goes along, and a file changed on both sides waits for your choice.
+
+It works on the local network only. Administrator prompts and the Windows lock screen still need someone at that computer, and a Linux computer can be controlled in an X11 session only.
+
+---
+
 ## Tools
 
 | | |
@@ -177,7 +193,7 @@ yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, n
 | **Design** | Palette · Fonts · Icons · Motion · Board · Components |
 | **Social** | Phone Chats · Server Chats · Short Posts · Photo Feed · Clip Feed · Forums · Pin Boards · Code Hub · Research |
 | **Developer** | DevTools · Repo to Prompt · Scrape · API |
-| **System** | Transfer · System Cleaner |
+| **System** | Control another PC · Projects · Transfer · System Cleaner |
 
 System Cleaner scans, shows a plan, and runs only after you approve. Files go to a quarantine or the Trash, and **History** undoes it.
 

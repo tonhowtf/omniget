@@ -64,8 +64,21 @@ pub const OWNER_ONLY: &[&str] = &[
     "secret.unbind",
 ];
 
+pub const ALWAYS_OWNER: &[&str] = &[
+    "approval.decide",
+    "budget.resolve",
+    "secret.set",
+    "secret.bind",
+    "secret.unbind",
+];
+
 pub fn is_owner_only(method: &str) -> bool {
-    OWNER_ONLY.contains(&method)
+    let methods = if crate::core::agent_rules::get().company_owner_only {
+        OWNER_ONLY
+    } else {
+        ALWAYS_OWNER
+    };
+    methods.contains(&method)
 }
 
 pub fn dispatch_external(

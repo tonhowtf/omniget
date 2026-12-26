@@ -6,6 +6,16 @@ import { browserMayHelp, classifyError } from "./home/friendly-error";
 const t = (key: string) => key;
 const withValues = (key: string, vars: Record<string, string | number>) => `${key}:${JSON.stringify(vars)}`;
 
+describe("a tool blocked by Windows", () => {
+  it.each([
+    ["Failed to start yt-dlp: blocked (os error 4551)", "windows_ytdlp_blocked"],
+    ["Failed to run ffmpeg: blocked (os error 4551)", "windows_ffmpeg_blocked"],
+  ])("explains %s", (message, key) => {
+    expect(translateBackendError(message, t)).toBe(`settings.dependencies.${key}`);
+    expect(translateBackendError(message, t, withValues)).toContain("pick_file");
+  });
+});
+
 describe("isolated download errors", () => {
   const code = "WORKER_DEPENDENCY_FILES_UNAVAILABLE";
   afterEach(() => vi.unstubAllGlobals());
@@ -95,6 +105,23 @@ describe("translateBackendError", () => {
         t,
       ),
     ).toBe("errors.facebook_login");
+  });
+});
+
+describe("connection and folder causes", () => {
+  const key = (k: string) => k;
+  const sent = (cause: string) => translateBackendError(`error sending request for url (https://proxy.example.com/refused.mp4): client error (Connect): ${cause}`, key);
+
+  it("says why the connection failed", () => {
+    expect(sent("dns error: failed to lookup address information")).toBe("errors.conn_dns");
+    expect(sent("tcp connect error: Connection refused (os error 61)")).toBe("errors.conn_refused");
+    expect(sent("invalid peer certificate: UnknownIssuer")).toBe("errors.conn_certificate");
+    expect(sent("proxy authentication required")).toBe("errors.conn_proxy");
+  });
+
+  it("names the folder that refused the file", () => {
+    const raw = 'Cannot write to "C:\\Program Files\\Course": Access is denied. (os error 5). Choose another folder.';
+    expect(translateBackendError(raw, key, (k, v) => `${k} ${v.path}`)).toBe("errors.folder_refused C:\\Program Files\\Course");
   });
 });
 

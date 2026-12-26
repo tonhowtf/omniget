@@ -377,18 +377,9 @@ async fn fetch_text_once(
     if method == "POST" && req.body.is_some() {
         r = r.header("Content-Type", "application/x-www-form-urlencoded");
     }
-    let resp = r.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
+    let resp = r.send().await.map_err(super::unreachable)?;
     let final_url = resp.url().to_string();
-    if !status.is_success() {
-        let hint = if status.as_u16() == 403 || status.as_u16() == 503 {
-            " (the site may be behind a bot check)"
-        } else {
-            ""
-        };
-        return Err(format!("{status} from {url}{hint}"));
-    }
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let text = super::read_page(resp, url).await?;
     Ok((text, final_url))
 }
 

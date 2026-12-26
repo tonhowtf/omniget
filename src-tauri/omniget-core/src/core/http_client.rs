@@ -58,6 +58,47 @@ pub fn proxy_url() -> Option<String> {
     }
 }
 
+// WHY: the shared proxy pool stays out, because these programs carry the person's own logins.
+pub fn cli_proxy_env() -> Vec<(String, String)> {
+    proxy_env(&get_proxy_snapshot())
+}
+
+fn proxy_env(proxy: &ProxySettings) -> Vec<(String, String)> {
+    if !proxy.enabled || proxy.host.trim().is_empty() {
+        return Vec::new();
+    }
+    let socks = proxy.proxy_type == "socks5";
+    let scheme = match proxy.proxy_type.as_str() {
+        "socks5" => "socks5h",
+        "https" => "https",
+        _ => "http",
+    };
+    let login = if proxy.username.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}:{}@",
+            urlencoding::encode(&proxy.username),
+            urlencoding::encode(&proxy.password)
+        )
+    };
+    let url = format!("{scheme}://{login}{}:{}", proxy.host.trim(), proxy.port);
+    // WHY: Claude Code does not support a SOCKS address in HTTPS_PROXY.
+    let names: &[&str] = if socks {
+        &["ALL_PROXY", "all_proxy"]
+    } else {
+        &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]
+    };
+    let mut env: Vec<(String, String)> = names
+        .iter()
+        .map(|name| (name.to_string(), url.clone()))
+        .collect();
+    for name in ["NO_PROXY", "no_proxy"] {
+        env.push((name.into(), "localhost,127.0.0.1,::1".into()));
+    }
+    env
+}
+
 pub fn apply_proxy(
     builder: reqwest::ClientBuilder,
     proxy: &ProxySettings,
@@ -239,5 +280,70 @@ mod tests {
             }
         }
         assert!(offenders.is_empty(), "bare reqwest builders: {offenders:?}");
+    }
+}
+
+#[cfg(test)]
+mod cli_proxy_tests {
+    use super::*;
+
+    fn proxy(kind: &str) -> ProxySettings {
+        ProxySettings {
+            enabled: true,
+            proxy_type: kind.into(),
+            host: "proxy.example".into(),
+            port: 8080,
+            username: "ana".into(),
+            password: "p@ss/1".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_assistant_opened_by_the_app_gets_the_proxy() {
+        let env = proxy_env(&proxy("http"));
+        let mut cmd = std::process::Command::new("claude");
+        cmd.envs(env);
+        let got = |name: &str| {
+            cmd.get_envs()
+                .find(|(k, _)| *k == name)
+                .and_then(|(_, v)| v)
+                .map(|v| v.to_string_lossy().into_owned())
+        };
+        let sent = reqwest::Url::parse(&got("HTTPS_PROXY").unwrap()).unwrap();
+        assert_eq!((sent.scheme(), sent.port()), ("http", Some(8080)));
+        assert_eq!(sent.username(), "ana");
+        assert_eq!(sent.host_str(), Some("proxy.example"));
+        let password = urlencoding::decode(sent.password().unwrap()).unwrap();
+        assert_eq!(password, "p@ss/1");
+        assert!(got("NO_PROXY").unwrap().contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn a_socks_proxy_is_not_put_where_it_breaks_the_assistant() {
+        let env = proxy_env(&proxy("socks5"));
+        assert!(env
+            .iter()
+            .all(|(name, _)| !name.eq_ignore_ascii_case("https_proxy")));
+        assert!(env
+            .iter()
+            .any(|(name, url)| name == "ALL_PROXY" && url.starts_with("socks5h://")));
+        assert!(proxy_env(&ProxySettings::default()).is_empty());
+    }
+
+    #[test]
+    fn every_place_that_opens_an_assistant_passes_the_proxy() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for file in [
+            "src/core/llm/acp.rs",
+            "src/core/llm/drivers/acp/proc.rs",
+            "src/core/llm/drivers/claude/supervisor.rs",
+            "src/core/llm/drivers/codex/supervisor.rs",
+            "src/core/llm/cli_runtime/session.rs",
+            "../src/pty/portable.rs",
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).unwrap();
+            assert!(source.contains("cli_proxy_env()"), "{file}");
+        }
     }
 }

@@ -6,6 +6,7 @@ use super::{
     audit, changed, conflict, forbidden, invalid, new_id, not_found, now_ms, sql, Actor,
     CompanyStore,
 };
+use crate::core::agent_rules;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Company {
@@ -568,7 +569,7 @@ impl CompanyStore {
         patch: CompanyPatch,
         actor: &Actor,
     ) -> Result<Company, String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden("only the owner changes company settings"));
         }
         self.write(|tx, ch| {
@@ -638,7 +639,7 @@ impl CompanyStore {
         }
         self.write(|tx, ch| {
             let c = get_company(tx, id)?;
-            if c.status == "archived" && status != "archived" && !actor.is_user() {
+            if c.status == "archived" && status != "archived" && !actor.may_rule() {
                 return Err(forbidden("only the owner restores an archived company"));
             }
             tx.execute(
@@ -669,7 +670,7 @@ impl CompanyStore {
     }
 
     pub fn company_delete(&self, id: &str, actor: &Actor) -> Result<(), String> {
-        if !actor.is_user() {
+        if !actor.may_rule() {
             return Err(forbidden("only the owner deletes a company"));
         }
         self.write(|tx, ch| {
@@ -718,7 +719,10 @@ impl CompanyStore {
                     return Err(forbidden(format!("{} cannot hire", h.name)));
                 }
                 let manager = reports_to.get_or_insert_with(|| hirer.to_string()).clone();
-                if manager != hirer && !reports_cycle(tx, company, &manager, hirer)? {
+                if agent_rules::get().company_own_branch_only
+                    && manager != hirer
+                    && !reports_cycle(tx, company, &manager, hirer)?
+                {
                     return Err(forbidden("an agent hires only into its own branch of the org chart"));
                 }
                 pending = c.require_hire_approval;
@@ -861,10 +865,10 @@ impl CompanyStore {
             }
             if let Some(me) = actor.staff_id() {
                 let own_branch = me == id || reports_cycle(tx, company, id, me)?;
-                if !own_branch {
+                if !own_branch && agent_rules::get().company_own_branch_only {
                     return Err(forbidden("an agent changes only its own branch"));
                 }
-                if patch.can_hire.is_some() || patch.adapter.is_some() {
+                if (patch.can_hire.is_some() || patch.adapter.is_some()) && !actor.may_rule() {
                     return Err(forbidden("permissions and runtime are changed by the owner"));
                 }
             }
@@ -954,10 +958,12 @@ impl CompanyStore {
                 return Err(conflict("terminated is final"));
             }
             if let Some(me) = actor.staff_id() {
-                if me == id || !reports_cycle(tx, company, id, me)? {
+                if agent_rules::get().company_own_branch_only
+                    && (me == id || !reports_cycle(tx, company, id, me)?)
+                {
                     return Err(forbidden("an agent pauses only its reports"));
                 }
-                if action == "terminate" {
+                if action == "terminate" && !actor.may_rule() {
                     return Err(forbidden("only the owner terminates an agent"));
                 }
             }

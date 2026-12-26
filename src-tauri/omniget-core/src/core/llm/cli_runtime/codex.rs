@@ -44,6 +44,57 @@ pub struct CodexArgs {
     pub permission: Vec<String>,
 }
 
+pub const TOOL_SERVER_TOKEN: &str = "OMNIGET_TURN_TOKEN";
+
+pub fn tool_server(url: &str) -> Vec<String> {
+    [
+        ("url", url),
+        ("bearer_token_env_var", TOOL_SERVER_TOKEN),
+        ("default_tools_approval_mode", "approve"),
+    ]
+    .into_iter()
+    .flat_map(|(key, value)| {
+        [
+            "-c".to_string(),
+            format!("mcp_servers.omniget_computer.{key}={value:?}"),
+        ]
+    })
+    .collect()
+}
+
+const LOCAL_REACH: &[&str] = &[
+    "apps",
+    "browser_use",
+    "browser_use_external",
+    "computer_use",
+    "image_generation",
+    "in_app_browser",
+    "multi_agent",
+    "plugins",
+    "shell_tool",
+    "view_image",
+];
+
+pub fn without_local_reach(settings: &str) -> Vec<String> {
+    let own = toml::from_str::<toml::Table>(settings).unwrap_or_default();
+    let servers = own
+        .get("mcp_servers")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|servers| servers.keys())
+        .filter(|name| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+            !name.is_empty() && name.chars().all(plain)
+        })
+        .map(|name| format!("mcp_servers.{name}.enabled=false"));
+    LOCAL_REACH
+        .iter()
+        .map(|name| format!("features.{name}=false"))
+        .chain(servers)
+        .flat_map(|setting| ["-c".to_string(), setting])
+        .collect()
+}
+
 pub fn argv(args: &CodexArgs) -> Vec<String> {
     let mut out: Vec<String> = vec!["exec".into()];
     if let Some(thread) = &args.resume {
@@ -322,4 +373,54 @@ fn usage_of(usage: &Value) -> Option<Usage> {
         total_ms: 0,
         cost_usd: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ai_at_another_computer_loses_its_reach_here() {
+        let line = without_local_reach(
+            r#"
+            model = "gpt"
+            [mcp_servers.mail]
+            command = "mail-mcp"
+            [mcp_servers.notes-2]
+            url = "http://127.0.0.1:1"
+            [mcp_servers."a.b"]
+            command = "never starts"
+            "#,
+        );
+        assert!(line.iter().step_by(2).all(|flag| flag == "-c"));
+        for setting in [
+            "features.shell_tool=false",
+            "features.computer_use=false",
+            "mcp_servers.mail.enabled=false",
+            "mcp_servers.notes-2.enabled=false",
+        ] {
+            assert!(line.iter().any(|l| l == setting), "{setting}");
+        }
+        assert!(!line.iter().any(|l| l.contains("a.b")));
+        assert_eq!(
+            without_local_reach("not toml [").len(),
+            LOCAL_REACH.len() * 2
+        );
+    }
+
+    #[test]
+    fn the_tool_server_goes_in_as_settings_and_the_token_stays_out_of_the_line() {
+        let line = tool_server("http://127.0.0.1:4100/projection/abc");
+        assert_eq!(
+            line,
+            [
+                "-c",
+                r#"mcp_servers.omniget_computer.url="http://127.0.0.1:4100/projection/abc""#,
+                "-c",
+                r#"mcp_servers.omniget_computer.bearer_token_env_var="OMNIGET_TURN_TOKEN""#,
+                "-c",
+                r#"mcp_servers.omniget_computer.default_tools_approval_mode="approve""#,
+            ]
+        );
+    }
 }

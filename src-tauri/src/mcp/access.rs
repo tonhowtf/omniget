@@ -3,6 +3,7 @@
 //! local_bridge refuses any Origin.
 
 use super::policy::{self, Principal, SCOPES};
+use omniget_core::core::agent_rules::{self, AgentRules};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -33,6 +34,7 @@ pub struct Access {
     pub ask_first: bool,
     pub disabled_scopes: Vec<String>,
     pub disabled_areas: Vec<String>,
+    pub agent_rules: AgentRules,
 }
 
 impl Default for Access {
@@ -46,6 +48,7 @@ impl Default for Access {
             ask_first: false,
             disabled_scopes: Vec::new(),
             disabled_areas: Vec::new(),
+            agent_rules: agent_rules::STRICT,
         }
     }
 }
@@ -58,6 +61,16 @@ impl Access {
             ask_first: true,
             disabled_scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
             ..Self::default()
+        }
+    }
+
+    pub fn effective_rules(&self) -> AgentRules {
+        let rules = self.agent_rules;
+        AgentRules {
+            approve_telegram: rules.approve_telegram || self.ask_first,
+            approve_whatsapp_rules: rules.approve_whatsapp_rules || self.ask_first,
+            approve_cleanup: rules.approve_cleanup || self.ask_first,
+            ..rules
         }
     }
 
@@ -141,6 +154,7 @@ fn current() -> &'static RwLock<Access> {
             None if cfg!(test) => Access::default(),
             None => Access::unavailable(),
         };
+        agent_rules::set(access.effective_rules());
         RwLock::new(access)
     })
 }
@@ -178,6 +192,7 @@ fn write_change(change: Change) -> Result<(), String> {
     let access = apply_change(get(), change)?;
     save_at(&path, &access).map_err(|e| e.to_string())?;
     *current().write().map_err(|_| "MCP_CONFIG_UNAVAILABLE")? = access.clone();
+    agent_rules::set(access.effective_rules());
     policy::sync_local(&access.scopes())
 }
 
@@ -272,6 +287,24 @@ mod tests {
             ..Access::default()
         };
         assert!(!off.scopes().iter().any(|s| s == "social_write"));
+    }
+
+    #[test]
+    fn agent_rules_stay_strict_until_the_file_relaxes_them() -> Result<(), serde_json::Error> {
+        let old: Access = serde_json::from_str(r#"{"askFirst":false}"#)?;
+        assert_eq!(old.effective_rules(), agent_rules::STRICT);
+        assert_eq!(Access::unavailable().agent_rules, agent_rules::STRICT);
+        let mut access: Access = serde_json::from_str(
+            r#"{"agentRules":{"socialActionsPerWindow":0,"approveTelegram":false,"approveCleanup":false}}"#,
+        )?;
+        let rules = access.effective_rules();
+        assert_eq!(rules.social_actions_per_window, 0);
+        assert!(!rules.approve_telegram && !rules.approve_cleanup);
+        assert!(rules.approve_whatsapp_rules && rules.company_owner_only);
+        access.ask_first = true;
+        let rules = access.effective_rules();
+        assert!(rules.approve_telegram && rules.approve_cleanup);
+        Ok(())
     }
 
     #[test]

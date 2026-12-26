@@ -61,5 +61,8 @@ Desktop.ini
 # Private CI scripts (server alias, secrets path). Never tracked.
 /scripts/ci/
 
+# To-do list, change notes and proofs of each version (pendencias/pendencias.mjs)
+/pendencias/
+
 # Files exchanged with SignPath during a Windows release (scripts/release-local.mjs --stage)
 /signpath/

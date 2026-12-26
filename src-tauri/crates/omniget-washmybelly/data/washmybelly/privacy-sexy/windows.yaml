@@ -12927,7 +12927,7 @@ actions:
       Although intended to improve software by analyzing crash data, this feature raises privacy concerns
       such as:
 
-      - Inclusion of sensitive information within the dumps, such as personal data and passwords [2] [3].
+      - Inclusion of sensitive information within the dumps, such as personal data and passwords [3].
       - Data sharing with Microsoft and other third parties through the Windows Desktop Application Program [1].
 
       To safeguard your privacy, this script blocks specific hosts that Windows uses to transmit crash data,
@@ -12940,7 +12940,6 @@ actions:
       - `kmwatsonc.events.data.microsoft.com` [4]
 
       [1]: https://web.archive.org/web/20240217185113/https://learn.microsoft.com/en-us/windows/win32/dxtecharts/crash-dump-analysis "Crash Dump Analysis - Win32 apps | Microsoft Learn | learn.microsoft.com"
-      [2]: https://web.archive.org/web/20240107005535/https://blog.carnal0wnage.com/2013/07/mimikatz-minidump-and-mimikatz-via-bat.html "Mimikatz Minidump and mimikatz via bat file Carnal0wnage - Blog Carnal0wnage Blog | blog.carnal0wnage.com"
       [3]: https://web.archive.org/web/20240217185037/https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/read-small-memory-dump-file "Read small memory dump files - Windows Client | Microsoft Learn | learn.microsoft.com"
       [4]: https://web.archive.org/web/20240217185108/https://learn.microsoft.com/en-us/windows/privacy/configure-windows-diagnostic-data-in-your-organization "Configure Windows diagnostic data in your organization (Windows 10 and Windows 11) - Windows Privacy | Microsoft Learn | learn.microsoft.com"
     call:

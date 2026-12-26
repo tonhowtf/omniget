@@ -1,3 +1,4 @@
+use crate::core::errors::full_chain;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -636,7 +637,7 @@ fn is_fresh(fetched_at: u64) -> bool {
     now.saturating_sub(fetched_at) < CACHE_FRESH.as_secs()
 }
 
-async fn get_capped(
+pub async fn get_capped(
     url: &str,
     cap: usize,
     mut on_progress: impl FnMut(usize, Option<u64>),
@@ -645,7 +646,7 @@ async fn get_capped(
         .get(url)
         .send()
         .await
-        .map_err(|e| fail(ERR_NETWORK, format!("{url}: {e}")))?;
+        .map_err(|e| fail(ERR_NETWORK, format!("{url}: {}", full_chain(&e))))?;
     if !resp.status().is_success() {
         return Err(fail(ERR_NETWORK, format!("{url}: HTTP {}", resp.status())));
     }
@@ -657,7 +658,7 @@ async fn get_capped(
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| fail(ERR_NETWORK, format!("{url}: {e}")))?
+        .map_err(|e| fail(ERR_NETWORK, format!("{url}: {}", full_chain(&e))))?
     {
         if out.len() + chunk.len() > cap {
             return Err(fail(ERR_PACKAGE, format!("{url} is too large")));

@@ -2,7 +2,7 @@
 
 - Repository: https://github.com/undergroundwires/privacy.sexy
 - Version: 0.13.8, commit `7b956f3d8c8b80bbb2b5d0f77912431bf98fdafb` (2025-04-18)
-- Files: `src/application/collections/{windows,macos,linux}.yaml`. macOS and Linux are byte for byte; `windows.yaml` is modified by `scripts/washmybelly/privacy_prune.py`, which removes the entries OmniGet never offers (antivirus and exploit protection).
+- Files: `src/application/collections/{windows,macos,linux}.yaml`. macOS and Linux are byte for byte; `windows.yaml` is modified by `scripts/washmybelly/privacy_prune.py`, which removes the entries OmniGet never offers (antivirus and exploit protection) and links to attack tutorials.
 - Copied: 2026-09-27 by `scripts/washmybelly/privacy_sync.sh`
 - License: GNU AGPL-3.0 (see `LICENSE`). This folder stays AGPL-3.0; OmniGet (GPL-3.0) combines
   with it under section 13 of both licenses.

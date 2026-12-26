@@ -71,7 +71,7 @@ impl PeerError {
                 "use a private LAN IP, .local hostname, or Tailscale .ts.net address"
             }
             Self::NotFound(_) => {
-                "call peer_manage with op=list or op=discover, then pair with op=pair"
+                "call peer_manage with op=list or op=discover; a new computer connects from Computers in OmniGet, or with op=pair"
             }
             Self::TlsPinMismatch(_) => {
                 "re-pair the peer with op=pair after confirming the host fingerprint"

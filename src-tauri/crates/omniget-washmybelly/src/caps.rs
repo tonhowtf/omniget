@@ -111,7 +111,7 @@ fn is_admin() -> bool {
     }
     #[cfg(windows)]
     {
-        output("net", &["session"]).is_some()
+        omniget_core::core::process::elevated()
     }
 }
 
@@ -129,16 +129,10 @@ fn has_battery() -> bool {
         Os::Macos => {
             output("pmset", &["-g", "batt"]).is_some_and(|t| t.contains("InternalBattery"))
         }
-        Os::Windows => output(
-            "powershell",
-            &[
-                "-NoProfile",
-                "-Command",
-                "(Get-CimInstance Win32_Battery | Measure-Object).Count",
-            ],
-        )
-        .and_then(|t| t.trim().parse::<u32>().ok())
-        .is_some_and(|n| n > 0),
+        #[cfg(windows)]
+        Os::Windows => super::monitor::windows::has_battery(),
+        #[cfg(not(windows))]
+        Os::Windows => false,
     }
 }
 

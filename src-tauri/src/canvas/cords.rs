@@ -1,3 +1,4 @@
+use crate::core::process::HideWindow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -1505,13 +1506,21 @@ impl CanvasHost {
             .filter(|p| p.is_dir())
     }
 
+    pub fn checkpoints_off(&self, node: &str) -> bool {
+        store()
+            .locate_node(node)
+            .and_then(|(ws, _)| store().workspace(&ws).ok())
+            .is_some_and(|ws| ws.no_checkpoints)
+    }
+
     fn checkpoint_turn(&self, node: &str) {
         let node = node.to_string();
         tauri::async_runtime::spawn(async move {
             let is_shell = locate(&node)
                 .ok()
                 .is_some_and(|(_, _, n)| n.data_str("agent") == Some("shell"));
-            if let Some(cwd) = host().node_cwd(&node).filter(|_| !is_shell) {
+            let skipped = is_shell || host().checkpoints_off(&node);
+            if let Some(cwd) = host().node_cwd(&node).filter(|_| !skipped) {
                 if let Err(e) = super::checkpoints::capture(&node, &cwd).await {
                     tracing::debug!("[canvas] {node}: no checkpoint for this turn: {e}");
                 }
@@ -2890,6 +2899,7 @@ fn ask_state_str(a: &Ask) -> &'static str {
 async fn run_verify(cmd: &str, cwd: Option<&str>) -> (bool, String) {
     let mut c = if cfg!(windows) {
         let mut c = tokio::process::Command::new("cmd");
+        c.hide_window();
         c.args(["/C", cmd]);
         c
     } else {

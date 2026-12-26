@@ -29,6 +29,7 @@ export const advancedNav: SettingsNavPart = {
     "settings.advanced.torrent_upnp": { tab: "advanced", section: "torrent" },
     "settings.advanced.torrent_listen_port": { tab: "advanced", section: "torrent" },
     "settings.dependencies.title": { tab: "advanced", section: "dependencies" },
+    "settings.advanced.ytdlp_nightly": { tab: "advanced", section: "dependencies" },
     "settings.storage.portable_label": { tab: "advanced", section: "dependencies" },
     "debug.enable": { tab: "advanced", section: "troubleshooting" },
     "settings.advanced.report_title": { tab: "advanced", section: "troubleshooting" },

@@ -13,6 +13,7 @@ pub struct BrowserExtensionStatus {
     pub installable: bool,
     pub install_hint_key: String,
     pub store_url: Option<String>,
+    pub zip_url: Option<String>,
 }
 
 fn read_bundled_manifest_version(app: &AppHandle, browser: &str) -> Option<String> {
@@ -24,6 +25,11 @@ fn read_bundled_manifest_version(app: &AppHandle, browser: &str) -> Option<Strin
     let raw = std::fs::read_to_string(&path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
     v.get("version")?.as_str().map(|s| s.to_string())
+}
+
+fn chrome_zip_url() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!("https://github.com/tonhowtf/omniget/releases/download/v{version}/omniget-chrome-extension-v{version}.zip")
 }
 
 fn extension_export_dir(app: &AppHandle, browser: &str) -> Option<PathBuf> {
@@ -73,6 +79,7 @@ pub async fn browser_extension_status(
             browser: "chrome".into(),
             supported: true,
             installable: chrome_v.is_some(),
+            zip_url: chrome_v.is_none().then(chrome_zip_url),
             bundled_version: chrome_v,
             install_hint_key: "chrome".into(),
             store_url: None,
@@ -84,6 +91,7 @@ pub async fn browser_extension_status(
             bundled_version: firefox_v,
             install_hint_key: "firefox".into(),
             store_url: Some(FIREFOX_STORE_URL.into()),
+            zip_url: None,
         },
         BrowserExtensionStatus {
             browser: "safari".into(),
@@ -92,6 +100,7 @@ pub async fn browser_extension_status(
             installable: false,
             install_hint_key: "safari".into(),
             store_url: None,
+            zip_url: None,
         },
     ])
 }
@@ -110,18 +119,35 @@ fn export_extension_files(src: &Path, dst: &Path, browser: &str) -> Result<(), S
             src.display()
         ));
     }
-    if dst.exists() {
-        let _ = std::fs::remove_dir_all(dst);
-    }
-    std::fs::create_dir_all(dst).map_err(|e| format!("mkdir: {}", e))?;
-    copy_recursive(src, dst).map_err(|e| format!("copy extension: {}", e))?;
-    if !dst.join("manifest.json").is_file() {
-        let _ = std::fs::remove_dir_all(dst);
+    let sibling = |suffix: &str| {
+        let mut name = dst.file_name().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        dst.with_file_name(name)
+    };
+    let (fresh, old) = (sibling(".new"), sibling(".old"));
+    let _ = std::fs::remove_dir_all(&fresh);
+    let _ = std::fs::remove_dir_all(&old);
+    let copied = copy_recursive(src, &fresh).map_err(|e| format!("copy extension: {}", e));
+    if copied.is_err() || !fresh.join("manifest.json").is_file() {
+        let _ = std::fs::remove_dir_all(&fresh);
+        copied?;
         return Err(format!(
             "Could not copy the {browser} extension files to {}.",
             dst.display()
         ));
     }
+    if dst.exists() {
+        std::fs::rename(dst, &old).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&fresh);
+            format!("replace {}: {e}", dst.display())
+        })?;
+    }
+    if let Err(e) = std::fs::rename(&fresh, dst) {
+        let _ = std::fs::rename(&old, dst);
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err(format!("replace {}: {e}", dst.display()));
+    }
+    let _ = std::fs::remove_dir_all(&old);
     Ok(())
 }
 
@@ -213,5 +239,36 @@ mod tests {
         export_extension_files(&src, &dst, "chrome").unwrap();
         assert!(dst.join("manifest.json").is_file());
         assert!(dst.join("popup").join("popup.js").is_file());
+    }
+
+    #[test]
+    fn a_failed_update_keeps_the_copy_the_browser_is_using() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("chrome"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("manifest.json"), "new").unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(dst.join("manifest.json"), "old").unwrap();
+        std::fs::write(dst.join("gone.js"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", src.join("broken.js")).unwrap();
+            assert!(export_extension_files(&src, &dst, "chrome").is_err());
+            assert_eq!(std::fs::read(dst.join("manifest.json")).unwrap(), b"old");
+            std::fs::remove_file(src.join("broken.js")).unwrap();
+        }
+        export_extension_files(&src, &dst, "chrome").unwrap();
+        assert_eq!(std::fs::read(dst.join("manifest.json")).unwrap(), b"new");
+        assert!(!dst.join("gone.js").exists());
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(left.len(), 2);
+    }
+
+    #[test]
+    fn the_zip_offered_is_the_one_released_with_this_version() {
+        let version = env!("CARGO_PKG_VERSION");
+        assert!(chrome_zip_url().ends_with(&format!(
+            "/v{version}/omniget-chrome-extension-v{version}.zip"
+        )));
     }
 }

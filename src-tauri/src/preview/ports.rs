@@ -151,7 +151,7 @@ pub fn parse_netstat(out: &str) -> Vec<Listener> {
         if cols.len() < 5 || !cols[0].eq_ignore_ascii_case("TCP") {
             continue;
         }
-        if !cols[3].eq_ignore_ascii_case("LISTENING") {
+        if split_host_port(cols[2]).is_none_or(|(_, port)| port != 0) {
             continue;
         }
         let Some((host, port)) = split_host_port(cols[1]) else {
@@ -192,10 +192,21 @@ pub fn url_for(host: &str, port: u16) -> String {
     }
 }
 
+fn as_typed(path: &str) -> String {
+    let short = match path.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None => rest.to_string(),
+        },
+        None => path.to_string(),
+    };
+    short.replace('/', "\\").to_lowercase()
+}
+
 pub fn is_inside(path: &Path, root: &Path) -> bool {
     if cfg!(windows) {
-        let p = path.to_string_lossy().replace('/', "\\").to_lowercase();
-        let r = root.to_string_lossy().replace('/', "\\").to_lowercase();
+        let p = as_typed(&path.to_string_lossy());
+        let r = as_typed(&root.to_string_lossy());
         let r = r.trim_end_matches('\\');
         return p == r || p.starts_with(&format!("{r}\\"));
     }
@@ -291,47 +302,18 @@ async fn cwds(pids: &[u32]) -> HashMap<u32, String> {
 }
 
 async fn windows_processes(pids: &[u32]) -> HashMap<u32, (String, String)> {
-    let mut map = HashMap::new();
     if pids.is_empty() {
-        return map;
+        return HashMap::new();
     }
-    let filter = pids
-        .iter()
-        .map(|p| format!("ProcessId={p}"))
-        .collect::<Vec<_>>()
-        .join(" OR ");
-    let script = format!(
-        "Get-CimInstance Win32_Process -Filter \"{filter}\" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"
-    );
-    let Some(out) = run(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", &script],
-    )
+    let pids = pids.to_vec();
+    crate::omniget_ipc::spawn_blocking(move || {
+        omniget_core::core::process::process_rows(Some(&pids), true)
+            .into_iter()
+            .map(|row| (row.pid, (row.name, row.command)))
+            .collect()
+    })
     .await
-    else {
-        return map;
-    };
-    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap_or(serde_json::Value::Null);
-    let items = match v {
-        serde_json::Value::Array(a) => a,
-        serde_json::Value::Object(_) => vec![v],
-        _ => vec![],
-    };
-    for it in items {
-        let pid = it.get("ProcessId").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-        let name = it
-            .get("Name")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string();
-        let cmd = it
-            .get("CommandLine")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string();
-        map.insert(pid, (name, cmd));
-    }
-    map
+    .unwrap_or_default()
 }
 
 pub async fn probe(url: &str) -> (Option<u16>, bool, Option<String>) {
@@ -417,9 +399,7 @@ pub async fn discover(root: Option<&Path>, all: bool) -> Result<Vec<DevServer>, 
                     })
                     .unwrap_or(false)
                     || (!cmdline.is_empty()
-                        && cmdline
-                            .to_lowercase()
-                            .contains(&r.to_string_lossy().to_lowercase()))
+                        && as_typed(&cmdline).contains(&as_typed(&r.to_string_lossy())))
             }
         };
         if !in_workspace && !all {
@@ -459,4 +439,31 @@ pub async fn discover(root: Option<&Path>, all: bool) -> Result<Vec<DevServer>, 
     }
     list.sort_by_key(|d| (!d.in_workspace, !d.html, d.port));
     Ok(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listening_ports_are_found_in_windows_of_any_language() {
+        let out = "\r\nConexões ativas\r\n\r\n\
+            \x20 Proto  Endereço local         Endereço externo       Estado          PID\r\n\
+            \x20 TCP    0.0.0.0:5173           0.0.0.0:0              ESCUTANDO       4321\r\n\
+            \x20 TCP    [::1]:3000             [::]:0                 ABH\u{fffd}REN         77\r\n\
+            \x20 TCP    127.0.0.1:5173         127.0.0.1:60123        ESTABELECIDA    4321\r\n\
+            \x20 UDP    0.0.0.0:5353           *:*                                    900\r\n";
+        let found: Vec<_> = parse_netstat(out)
+            .into_iter()
+            .map(|l| (l.port, l.pid))
+            .collect();
+        assert_eq!(found, [(5173, 4321), (3000, 77)]);
+    }
+
+    #[test]
+    fn a_long_windows_path_is_found_in_a_command_as_people_write_it() {
+        let folder = as_typed(r"\\?\C:\Users\Ana\Site");
+        assert!(as_typed(r"node C:/Users/ana/site/server.js").contains(&folder));
+        assert_eq!(as_typed(r"\\?\UNC\nas\Web"), r"\\nas\web");
+    }
 }

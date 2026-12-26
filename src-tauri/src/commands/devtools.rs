@@ -1,4 +1,5 @@
 pub mod mcp;
+pub mod pack_guard;
 
 use serde_json::Value;
 

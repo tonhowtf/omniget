@@ -374,7 +374,7 @@ pub(super) fn subtitle_languages_from_json(json: &serde_json::Value) -> (Vec<Str
     )
 }
 
-pub(super) fn matching_subtitle_lang(requested: &str, available: &[String]) -> Option<String> {
+pub fn matching_subtitle_lang(requested: &str, available: &[String]) -> Option<String> {
     available
         .iter()
         .find(|lang| normalize_lang_token(lang) == normalize_lang_token(requested))

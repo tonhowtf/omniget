@@ -410,11 +410,13 @@ impl PlatformDownloader for GenericYtdlpDownloader {
                 )
                 .await?;
 
+            let (file_path, file_size_bytes) =
+                ytdlp::finish_direct_video(result.path, result.file_size, Some(&progress)).await;
             let _ = progress.send(ProgressUpdate::percent(100.0)).await;
 
             return Ok(DownloadResult {
-                file_path: result.path,
-                file_size_bytes: result.file_size,
+                file_path,
+                file_size_bytes,
                 duration_seconds: 0.0,
                 torrent_id: None,
             });
@@ -442,8 +444,6 @@ impl PlatformDownloader for GenericYtdlpDownloader {
                 builder = builder.cookie_provider(jar);
             }
 
-            let client = builder.build().unwrap_or_default();
-
             let mut headers = reqwest::header::HeaderMap::new();
             if let Some(ref r) = opts.referer {
                 if let Ok(val) = reqwest::header::HeaderValue::from_str(r) {
@@ -462,13 +462,15 @@ impl PlatformDownloader for GenericYtdlpDownloader {
             }
             crate::core::http_client::inject_ua_header(&mut headers, opts.user_agent.as_deref());
 
-            let bytes = direct_downloader::download_direct_with_headers(
-                &client,
+            let bytes = direct_downloader::download_direct_from_builder(
+                builder,
                 &selected.url,
                 &output_path,
                 progress.clone(),
-                Some(headers),
+                headers,
                 Some(&opts.cancel_token),
+                None,
+                false,
             )
             .await?;
             let (output_path, bytes) = if selected.format == "direct_video" {
@@ -649,6 +651,87 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "runs FFmpeg and turns the compatible setting on for the whole process"]
+    async fn a_stream_sent_by_the_extension_is_made_compatible() {
+        use crate::core::http_fetcher::test_server;
+        let dir = tempfile::tempdir().unwrap();
+        let made = std::process::Command::new("ffmpeg")
+            .args("-y -loglevel error -f lavfi -i testsrc=size=160x120:rate=10 -t 2 -c:v mpeg2video -f hls -hls_time 1 -hls_list_size 0 -hls_segment_filename v%d.ts video.m3u8".split(' '))
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let root = dir.path().to_path_buf();
+        let (base, _) = test_server::spawn(move |_, r| {
+            match std::fs::read(root.join(r.path.trim_start_matches('/'))) {
+                Ok(body) => test_server::Reply::new(200, body),
+                Err(_) => test_server::Reply::new(404, Vec::new()),
+            }
+        })
+        .await;
+        std::fs::create_dir(dir.path().join("out")).unwrap();
+        ytdlp::set_compatible_video_fn(|| true);
+        let info = MediaInfo {
+            title: "Stream".into(),
+            author: String::new(),
+            platform: "generic".into(),
+            duration_seconds: None,
+            thumbnail_url: None,
+            available_qualities: vec![crate::models::media::VideoQuality {
+                label: "Best".into(),
+                width: 0,
+                height: 0,
+                url: format!("{base}/video.m3u8"),
+                format: "hls".into(),
+            }],
+            media_type: MediaType::Video,
+            file_size_bytes: None,
+        };
+        let opts = DownloadOptions {
+            quality: None,
+            output_dir: dir.path().join("out"),
+            filename_template: Some("%(title).200s [%(id)s].%(ext)s".to_string()),
+            download_subtitles: false,
+            include_auto_subtitles: false,
+            download_mode: None,
+            audio_format: None,
+            format_id: None,
+            referer: None,
+            extra_headers: None,
+            page_url: None,
+            user_agent: None,
+            cancel_token: tokio_util::sync::CancellationToken::new(),
+            concurrent_fragments: 1,
+            ytdlp_path: None,
+            torrent_listen_port: None,
+            torrent_id_slot: None,
+            custom_ytdlp_args: None,
+            torrent_files: None,
+            torrent_auto_trackers: false,
+            torrent_upnp: false,
+            torrent_stop_seeding: false,
+            playlist_number_files: true,
+            pause_flag: None,
+            conflict_policy: None,
+            preserve_last_modified: false,
+            torrent_seed_ratio_limit: 0.0,
+            torrent_seed_time_limit_minutes: 0,
+        };
+        let (tx, mut rx) = mpsc::channel(64);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let saved = GenericYtdlpDownloader::new()
+            .download(&info, &opts, tx)
+            .await
+            .unwrap();
+        let probe = std::process::Command::new("ffprobe")
+            .args("-v error -show_entries stream=codec_name -of csv=p=0".split(' '))
+            .arg(&saved.file_path)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "h264");
+    }
 
     #[tokio::test]
     async fn native_then_ytdlp_keeps_both_errors() {

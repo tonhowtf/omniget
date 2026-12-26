@@ -309,11 +309,32 @@ export interface Upload {
 
 export const uploads = $state<Record<number, Upload>>({});
 
+export const floodWait = $state({ left: 0 });
+let floodUntil = 0;
+let floodTimer: ReturnType<typeof setInterval> | undefined;
+
+function stopFloodWait(): void {
+  clearInterval(floodTimer);
+  floodTimer = undefined;
+  floodUntil = 0;
+  floodWait.left = 0;
+}
+
+export function startFloodWait(seconds: number): void {
+  floodUntil = Math.max(floodUntil, Date.now() + seconds * 1000);
+  floodWait.left = Math.ceil((floodUntil - Date.now()) / 1000);
+  floodTimer ??= setInterval(() => {
+    floodWait.left = Math.max(0, Math.ceil((floodUntil - Date.now()) / 1000));
+    if (!floodWait.left) stopFloodWait();
+  }, 1000);
+}
+
 let unlisteners: UnlistenFn[] = [];
 
 export async function attachSessionEvents(): Promise<void> {
   detachSessionEvents();
   try {
+    unlisteners.push(await listen<{ seconds: number }>("telegram-flood-wait", (ev) => startFloodWait(ev.payload.seconds)));
     unlisteners.push(
       await listen<BatchFileStatus>("telegram-batch-file-status", (ev) => {
         const p = ev.payload;
@@ -402,6 +423,7 @@ export async function attachSessionEvents(): Promise<void> {
 }
 
 export function detachSessionEvents(): void {
+  stopFloodWait();
   for (const u of unlisteners) u();
   unlisteners = [];
 }

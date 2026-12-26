@@ -19,6 +19,8 @@ pub struct ImportRequest {
     pub source_label: Option<String>,
     #[serde(default)]
     pub alias: Option<String>,
+    #[serde(default)]
+    pub existing: Option<storage::SecondAccount>,
 }
 
 fn domain_from_url(raw: &str) -> Option<String> {
@@ -124,13 +126,14 @@ pub async fn cookies_import(request: ImportRequest) -> Result<ImportResponse, St
     let label = request
         .source_label
         .unwrap_or_else(|| "Manual import".to_string());
-    let written = storage::ingest_batch(
+    let written = storage::import_accounts(
         &cookies,
         IngestSource {
             source_url: request.source_url,
             source_label: label,
             alias_hint: request.alias,
         },
+        request.existing,
     )
     .map_err(|e| e.to_string())?;
 
@@ -177,6 +180,12 @@ pub async fn cookies_rename(request: RenameRequest) -> Result<OkResponse, String
     Ok(OkResponse { ok: true })
 }
 
+#[tauri::command(root = "omniget_ipc")]
+pub async fn cookies_set_default(domain: String, slug: String) -> Result<OkResponse, String> {
+    storage::set_default_account(&domain, &slug).map_err(|e| e.to_string())?;
+    Ok(OkResponse { ok: true })
+}
+
 #[derive(Debug, Serialize)]
 pub struct AccountsForUrlResponse {
     pub domain: String,
@@ -211,6 +220,8 @@ pub struct ImportFileRequest {
     pub path: String,
     #[serde(default)]
     pub alias: Option<String>,
+    #[serde(default)]
+    pub existing: Option<storage::SecondAccount>,
 }
 
 #[tauri::command(root = "omniget_ipc")]
@@ -227,13 +238,14 @@ pub async fn cookies_import_file(request: ImportFileRequest) -> Result<ImportRes
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| request.path.clone());
     let label = format!("File import: {}", filename);
-    let written = storage::ingest_batch(
+    let written = storage::import_accounts(
         &cookies,
         IngestSource {
             source_url: None,
             source_label: label,
             alias_hint: request.alias,
         },
+        request.existing,
     )
     .map_err(|e| e.to_string())?;
     let buckets_written = written

@@ -9,14 +9,16 @@ use sha2::{Digest, Sha256};
 use super::types::PeerError;
 
 const MAX_POOLED_CLIENTS: usize = 32;
+const ED25519_SPKI: [u8; 12] = [
+    0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
 
 pub fn pin_of_cert(der: &[u8]) -> Option<String> {
-    let prefix = [
-        0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00,
-    ];
-    let at = der.windows(prefix.len()).position(|w| w == prefix)?;
-    let spki = der.get(at..at + 44)?;
-    Some(base64::engine::general_purpose::STANDARD.encode(Sha256::digest(spki)))
+    let cert = rustls::pki_types::CertificateDer::from(der);
+    let parsed = rustls::server::ParsedCertificate::try_from(&cert).ok()?;
+    let spki = parsed.subject_public_key_info();
+    (spki.as_ref().starts_with(&ED25519_SPKI) && spki.as_ref().len() == 44)
+        .then(|| base64::engine::general_purpose::STANDARD.encode(Sha256::digest(spki.as_ref())))
 }
 
 pub fn normalize_pin(pin: &str) -> Result<String, PeerError> {
@@ -29,7 +31,7 @@ pub fn normalize_pin(pin: &str) -> Result<String, PeerError> {
 
 #[derive(Debug)]
 struct PinnedVerifier {
-    pin: String,
+    pin: Option<String>,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
@@ -43,7 +45,9 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
         _now: rustls::pki_types::UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
         match pin_of_cert(end_entity.as_ref()) {
-            Some(p) if p == self.pin => Ok(rustls::client::danger::ServerCertVerified::assertion()),
+            Some(p) if self.pin.as_ref().is_none_or(|pin| *pin == p) => {
+                Ok(rustls::client::danger::ServerCertVerified::assertion())
+            }
             _ => Err(rustls::Error::General("certificate pin mismatch".into())),
         }
     }
@@ -83,8 +87,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
     }
 }
 
-pub fn pinned_client_config(pin: &str) -> Result<rustls::ClientConfig, PeerError> {
-    let pin = normalize_pin(pin)?;
+fn config(pin: Option<String>) -> rustls::ClientConfig {
     let builder = crate::core::tls_config::client();
     let provider = Arc::clone(builder.crypto_provider());
     let mut cfg = builder
@@ -92,7 +95,34 @@ pub fn pinned_client_config(pin: &str) -> Result<rustls::ClientConfig, PeerError
         .with_custom_certificate_verifier(Arc::new(PinnedVerifier { pin, provider }))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-    Ok(cfg)
+    cfg
+}
+
+pub fn pinned_client_config(pin: &str) -> Result<rustls::ClientConfig, PeerError> {
+    normalize_pin(pin).map(|pin| config(Some(pin)))
+}
+
+pub async fn pin_at(base: &str) -> Result<String, PeerError> {
+    let url = url::Url::parse(base).map_err(|e| PeerError::InvalidUrl(e.to_string()))?;
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let port = url.port_or_known_default().unwrap_or(443);
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|e| PeerError::InvalidUrl(e.to_string()))?;
+    let hello = async {
+        let tcp = tokio::net::TcpStream::connect((host, port)).await?;
+        tokio_rustls::TlsConnector::from(Arc::new(config(None)))
+            .connect(name, tcp)
+            .await
+    };
+    let tls = tokio::time::timeout(Duration::from_secs(10), hello)
+        .await
+        .map_err(|_| PeerError::Timeout(format!("{base} did not answer")))?
+        .map_err(|e| PeerError::Transport(format!("{base}: {e}")))?;
+    tls.get_ref()
+        .1
+        .peer_certificates()
+        .and_then(|chain| pin_of_cert(chain.first()?))
+        .ok_or_else(|| PeerError::Transport("that computer showed no certificate".into()))
 }
 
 pub fn is_private_ip(ip: IpAddr) -> bool {
@@ -203,21 +233,6 @@ impl ClientPool {
             .build()
             .map_err(|e| PeerError::Transport(format!("http client build: {e}")))?;
         self.clients.insert(norm, client.clone());
-        Ok(client)
-    }
-
-    pub fn plain_lan(&self) -> Result<reqwest::Client, PeerError> {
-        const KEY: &str = "plain:lan";
-        if let Some(existing) = self.clients.get(KEY) {
-            return Ok(existing.clone());
-        }
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .tcp_nodelay(true)
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|e| PeerError::Transport(format!("http client build: {e}")))?;
-        self.clients.insert(KEY.into(), client.clone());
         Ok(client)
     }
 }

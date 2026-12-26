@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getHlsGroupKey, getHlsVariantToken } from "../src/hls-grouping.js";
+import { dropLooseTracks, getHlsGroupKey, getHlsVariantToken, playlistTracks } from "../src/hls-grouping.js";
 
 test("variant token collapses master-like names to 'master'", () => {
   assert.equal(getHlsVariantToken("master.m3u8"), "master");
@@ -68,4 +68,38 @@ test("group key differentiates different origins", () => {
 
 test("group key falls back to raw url for invalid input", () => {
   assert.equal(getHlsGroupKey("not-a-url"), "not-a-url");
+});
+
+const urls = (items) => items.map((i) => i.url);
+const list = (...all) => all.map((url) => ({ url }));
+
+test("video and audio kept in separate folders leave only the main playlist", () => {
+  const main = "https://b-vz-1.tv.example.com/lesson/playlist.m3u8?t=1";
+  const items = list(main, "https://b-vz-1.tv.example.com/lesson/1920x1080/video.m3u8", "https://b-vz-1.tv.example.com/lesson/audio/por/audio.m3u8");
+  assert.deepEqual(urls(dropLooseTracks(items)), [main]);
+});
+
+test("tracks named by the main playlist are hidden wherever they live", () => {
+  const main = "https://cdn.example.com/a/master.m3u8";
+  const text = [
+    "#EXTM3U",
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="pt",URI="https://audio.example.com/x/audio.m3u8"',
+    "#EXT-X-STREAM-INF:BANDWIDTH=1",
+    "../video/720.m3u8?sig=2",
+  ].join("\n");
+  assert.deepEqual(playlistTracks(text, main), ["https://audio.example.com/x/audio.m3u8", "https://cdn.example.com/video/720.m3u8"]);
+  const other = "https://cdn.example.com/b/master.m3u8";
+  const items = list(main, "https://audio.example.com/x/audio.m3u8?t=1", "https://cdn.example.com/video/720.m3u8", other);
+  assert.deepEqual(urls(dropLooseTracks(items, new Map([[main, text]]))), [main, other]);
+});
+
+test("separate videos stay separate when no main playlist covers them", () => {
+  const items = list(
+    "https://cdn.example.com/videoA/master.m3u8",
+    "https://cdn.example.com/videoB/master.m3u8",
+    "https://cdn.example.com/index.m3u8",
+  );
+  assert.equal(dropLooseTracks(items).length, 3);
+  assert.deepEqual(playlistTracks("<html>", "https://a.test/x.m3u8"), []);
+  assert.deepEqual(playlistTracks("#EXTM3U\n#EXTINF:1,\nseg.ts", "https://a.test/x.m3u8"), []);
 });

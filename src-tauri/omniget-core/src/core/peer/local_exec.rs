@@ -229,16 +229,9 @@ fn validate_env(env: &HashMap<String, String>) -> Result<(), PeerError> {
     Ok(())
 }
 
-async fn kill_process_tree(child: &mut tokio::process::Child) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        // SAFETY: child was spawned in its own process group (process_group(0)), so -pid targets only that group.
-        unsafe {
-            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
-        }
-    }
-    let _ = child.kill().await;
-    let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
+#[cfg(any(windows, test))]
+fn line_for_cmd(command: &str) -> String {
+    format!("\"chcp 65001>nul & {command}\"")
 }
 
 pub async fn run_shell(
@@ -285,7 +278,7 @@ pub async fn run_shell_with_cancel(
     #[cfg(windows)]
     let mut cmd = {
         let mut c = crate::core::process::command("cmd");
-        c.args(["/C", cmd_str]);
+        c.args(["/D", "/S", "/C"]).raw_arg(line_for_cmd(cmd_str));
         c
     };
     #[cfg(not(windows))]
@@ -320,8 +313,11 @@ pub async fn run_shell_with_cancel(
         .kill_on_drop(true);
 
     let start = Instant::now();
+    crate::core::process::suspend_on_spawn(&mut cmd);
     let mut child = cmd
         .spawn()
+        .map_err(|e| PeerError::Io(format!("spawn shell: {e}")))?;
+    let mut tree = crate::core::process::ProcessTreeGuard::new(&child)
         .map_err(|e| PeerError::Io(format!("spawn shell: {e}")))?;
     let stdout = child
         .stdout
@@ -339,14 +335,14 @@ pub async fn run_shell_with_cancel(
         res = child.wait() => match res {
             Ok(s) => s,
             Err(e) => {
-                kill_process_tree(&mut child).await;
+                tree.terminate();
                 out_task.abort();
                 err_task.abort();
                 return Err(PeerError::Io(format!("wait shell: {e}")));
             }
         },
         _ = tokio::time::sleep(timeout) => {
-            kill_process_tree(&mut child).await;
+            tree.terminate();
             out_task.abort();
             err_task.abort();
             return Err(PeerError::Timeout(format!(
@@ -361,7 +357,7 @@ pub async fn run_shell_with_cancel(
                 std::future::pending::<()>().await;
             }
         } => {
-            kill_process_tree(&mut child).await;
+            tree.terminate();
             out_task.abort();
             err_task.abort();
             return Err(PeerError::KillSwitchActive(
@@ -369,6 +365,7 @@ pub async fn run_shell_with_cancel(
             ));
         }
     };
+    tree.release();
 
     let out = match tokio::time::timeout(Duration::from_secs(2), out_task).await {
         Ok(Ok(Ok(c))) => c,
@@ -628,15 +625,31 @@ pub async fn list_dir(raw_path: &str, limit: Option<usize>) -> Result<Value, Pee
     }))
 }
 
+#[cfg(windows)]
+pub async fn clipboard_get() -> Result<Value, PeerError> {
+    let text = crate::core::clipboard::with_clipboard(|clipboard| match clipboard.get_text() {
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        other => other,
+    })
+    .await
+    .map_err(|e| PeerError::Io(e.to_string()))?;
+    let total = text.len();
+    let mut end = total.min(MAX_CLIPBOARD_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Ok(json!({
+        "text": &text[..end],
+        "bytes": total,
+        "truncated": end < total,
+        "untrusted": true,
+    }))
+}
+
+#[cfg(not(windows))]
 pub async fn clipboard_get() -> Result<Value, PeerError> {
     #[cfg(target_os = "macos")]
     let mut cmd = crate::core::process::command("pbpaste");
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut c = crate::core::process::command("powershell");
-        c.args(["-NoProfile", "-Command", "Get-Clipboard -Raw"]);
-        c
-    };
     #[cfg(target_os = "linux")]
     let mut cmd = {
         let mut c = crate::core::process::command("sh");
@@ -682,18 +695,22 @@ pub async fn clipboard_set(text: &str) -> Result<Value, PeerError> {
             MAX_CLIPBOARD_BYTES
         )));
     }
+    put_clipboard(text).await?;
+    Ok(json!({ "ok": true, "bytes": text.len() }))
+}
+
+#[cfg(windows)]
+async fn put_clipboard(text: &str) -> Result<(), PeerError> {
+    let text = text.to_string();
+    crate::core::clipboard::with_clipboard(move |clipboard| clipboard.set_text(text))
+        .await
+        .map_err(|e| PeerError::Io(e.to_string()))
+}
+
+#[cfg(not(windows))]
+async fn put_clipboard(text: &str) -> Result<(), PeerError> {
     #[cfg(target_os = "macos")]
     let mut cmd = crate::core::process::command("pbcopy");
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut c = crate::core::process::command("powershell");
-        c.args([
-            "-NoProfile",
-            "-Command",
-            "$input | Out-String -Stream | Set-Clipboard",
-        ]);
-        c
-    };
     #[cfg(target_os = "linux")]
     let mut cmd = {
         let mut c = crate::core::process::command("sh");
@@ -725,7 +742,7 @@ pub async fn clipboard_set(text: &str) -> Result<Value, PeerError> {
     if !status.success() {
         return Err(PeerError::Io("clipboard_set failed".into()));
     }
-    Ok(json!({ "ok": true, "bytes": text.len() }))
+    Ok(())
 }
 
 pub async fn execute_local(req: &ExecRequest) -> Result<Value, PeerError> {
@@ -790,6 +807,14 @@ pub async fn execute_local_cancellable(
 mod tests {
     use super::*;
 
+    #[test]
+    fn quotes_reach_cmd_as_they_were_written() {
+        assert_eq!(
+            line_for_cmd(r#"type "C:\My Files\a.txt" & echo "done""#),
+            r#""chcp 65001>nul & type "C:\My Files\a.txt" & echo "done"""#
+        );
+    }
+
     #[tokio::test]
     async fn file_read_write_ls_and_binary_guard() {
         let dir = tempfile::tempdir().unwrap();
@@ -837,6 +862,37 @@ mod tests {
             expand_home("/tmp/bad\0path"),
             Err(PeerError::InvalidInput(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_request_takes_everything_it_started_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let late = dir.path().join("late");
+        let command = format!("(sleep 1; touch '{}') & sleep 30", late.display());
+        let run = run_shell_with_cancel(&command, None, None, Some(30), None, None);
+        assert!(tokio::time::timeout(Duration::from_millis(400), run)
+            .await
+            .is_err());
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        assert!(!late.exists(), "a child of the command kept running");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_finished_command_left_running_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let later = dir.path().join("later");
+        let command = format!(
+            "(sleep 0.5; touch '{}') >/dev/null 2>&1 & echo started",
+            later.display()
+        );
+        let out = run_shell_with_cancel(&command, None, None, Some(10), None, None)
+            .await
+            .unwrap();
+        assert_eq!(out["stdout"].as_str().map(str::trim), Some("started"));
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert!(later.exists(), "the program it opened was closed");
     }
 
     #[tokio::test]

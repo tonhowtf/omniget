@@ -102,6 +102,8 @@ pub struct RecoveryItem {
     pub torrent_files: Option<Vec<usize>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_range: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -328,6 +330,7 @@ fn scrub(mut item: RecoveryItem) -> RecoveryItem {
     use crate::core::flight_recorder::{redact_url, redact_urls};
     item.url = youtube_playlist_url(&item).unwrap_or_else(|| redact_url(&item.url));
     item.title = redact_urls(&item.title);
+    item.fixed_title = item.fixed_title.as_deref().map(redact_urls);
     item.referer = item.referer.as_deref().map(redact_url);
     item
 }
@@ -740,6 +743,20 @@ mod tests {
             .unwrap()
             .contains("example.com/1"));
         assert_eq!(RecoveryLog::open(wal, None).list(), vec![sample(2)]);
+    }
+
+    #[test]
+    fn a_lesson_keeps_its_name_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = dir.path().join("queue.wal");
+        let lesson = RecoveryItem {
+            id: 7,
+            url: "https://vimeo.com/1".into(),
+            fixed_title: Some("02 - Lesson 1.5".into()),
+            ..Default::default()
+        };
+        RecoveryLog::open(wal.clone(), None).persist(lesson.clone());
+        assert_eq!(RecoveryLog::open(wal, None).list(), vec![lesson]);
     }
 
     #[test]

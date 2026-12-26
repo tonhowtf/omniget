@@ -773,6 +773,40 @@
     }
   },
   {
+    "screenId": "/computers",
+    "route": "/computers",
+    "windowId": "main",
+    "sensitive": true,
+    "kind": "page",
+    "navigation": "main-route",
+    "preconditions": [
+      "Only the person decides who may control this computer; use peer_manage, peer_exec, peer_desktop and peer_files to work on another one."
+    ],
+    "capabilities": {
+      "inspect": true,
+      "capture": true,
+      "actions": "Only actions returned by inspect",
+      "conditionalStates": "Inspect currently rendered state; hidden dialogs and tabs are not enumerated"
+    }
+  },
+  {
+    "screenId": "/computers/projects",
+    "route": "/computers/projects",
+    "windowId": "main",
+    "sensitive": true,
+    "kind": "page",
+    "navigation": "main-route",
+    "preconditions": [
+      "Use project_sync to sync; the person decides conflicts and deletions."
+    ],
+    "capabilities": {
+      "inspect": true,
+      "capture": true,
+      "actions": "Only actions returned by inspect",
+      "conditionalStates": "Inspect currently rendered state; hidden dialogs and tabs are not enumerated"
+    }
+  },
+  {
     "screenId": "/transfer",
     "route": "/transfer",
     "windowId": "main",

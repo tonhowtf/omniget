@@ -84,6 +84,14 @@ pub struct Source {
     pub renditions: Vec<Rendition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitles: Vec<Subtitle>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Subtitle {
+    pub lang: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -99,6 +107,7 @@ impl Source {
             .into_iter()
             .chain(self.renditions.iter().map(|r| r.url.as_str()))
             .chain(self.audio.as_deref())
+            .chain(self.subtitles.iter().map(|s| s.url.as_str()))
     }
 
     pub fn url_for(&self, max_height: Option<u32>) -> Option<String> {

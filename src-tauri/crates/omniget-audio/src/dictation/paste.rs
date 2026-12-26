@@ -56,15 +56,7 @@ pub fn paste_commands(platform: Platform, wayland: bool) -> Vec<(&'static str, V
                 "tell application \"System Events\" to keystroke \"v\" using command down",
             ],
         )],
-        Platform::Windows => vec![(
-            "powershell",
-            vec![
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-            ],
-        )],
+        Platform::Windows => Vec::new(),
         Platform::Linux => {
             let wtype = ("wtype", vec!["-M", "ctrl", "-k", "v", "-m", "ctrl"]);
             let xdotool = ("xdotool", vec!["key", "--clearmodifiers", "ctrl+v"]);
@@ -81,8 +73,21 @@ pub fn is_wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+fn press_paste() -> Result<(), PasteError> {
+    use omniget_core::core::desktop::{input::Injector, keys::by_code};
+    let ctrl = by_code("ControlLeft").ok_or(PasteError::NoTool)?;
+    Injector::new()
+        .and_then(|mut injector| injector.press(&[ctrl], "v"))
+        .map_err(|e| PasteError::Failed(e.to_string()))
+}
+
 pub async fn send_paste() -> Result<(), PasteError> {
     let platform = Platform::current();
+    if platform == Platform::Windows {
+        return tokio::task::spawn_blocking(press_paste)
+            .await
+            .unwrap_or_else(|e| Err(PasteError::Failed(e.to_string())));
+    }
     let mut last: Option<PasteError> = None;
     for (program, args) in paste_commands(platform, is_wayland()) {
         let out = omniget_core::core::process::command(program)
@@ -163,8 +168,7 @@ mod tests {
         let mac = paste_commands(Platform::Mac, false);
         assert_eq!(mac[0].0, "osascript");
         assert!(mac[0].1[1].contains("command down"));
-        let win = paste_commands(Platform::Windows, false);
-        assert!(win[0].1.last().unwrap().contains("^v"));
+        assert!(paste_commands(Platform::Windows, false).is_empty());
         assert_eq!(paste_commands(Platform::Linux, true)[0].0, "wtype");
         assert_eq!(paste_commands(Platform::Linux, false)[0].0, "xdotool");
     }

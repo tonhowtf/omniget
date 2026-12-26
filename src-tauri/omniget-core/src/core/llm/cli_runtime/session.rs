@@ -245,6 +245,7 @@ pub fn spawn_turn_with(
             }
         }
     }
+    cmd.envs(crate::core::http_client::cli_proxy_env());
     for (key, value) in &spec.env {
         if holds_secret(value, &secrets) {
             tracing::warn!("[cli] {key} carries a registered secret: not passed to the child");

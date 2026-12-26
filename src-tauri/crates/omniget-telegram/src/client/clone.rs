@@ -185,8 +185,7 @@ pub async fn fetch_all_message_ids(
             min_id: 0,
             hash: 0,
         };
-        let resp = client
-            .invoke(&req)
+        let resp = super::flood::patiently(|| client.invoke(&req))
             .await
             .map_err(|e| anyhow::anyhow!("messages.getHistory: {}", e))?;
         let messages = match resp {
@@ -392,17 +391,9 @@ async fn run_clone(
             Err(e) => {
                 let msg = e.to_string();
                 let upper = msg.to_uppercase();
-                if upper.contains("FLOOD_WAIT") {
-                    let secs = upper
-                        .split("FLOOD_WAIT_")
-                        .nth(1)
-                        .and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next())
-                        .and_then(|s| s.parse::<u64>().ok())
-                        .unwrap_or(15);
-                    tracing::warn!("[tg-clone] FLOOD_WAIT {}s — sleeping", secs);
-                    tokio::select! {
-                        _ = cancel.cancelled() => return Err(anyhow::anyhow!("cancelled")),
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(secs + 1)) => {}
+                if let Some(secs) = super::api::parse_flood_wait(&msg) {
+                    if !super::flood::pause(secs, &cancel).await {
+                        return Err(anyhow::anyhow!("cancelled"));
                     }
                     continue;
                 }
@@ -458,8 +449,7 @@ pub async fn create_destination_channel(
         address: None,
         ttl_period: None,
     };
-    let updates = client
-        .invoke(&req)
+    let updates = super::flood::patiently(|| client.invoke(&req))
         .await
         .map_err(|e| anyhow::anyhow!("channels.createChannel: {}", e))?;
 

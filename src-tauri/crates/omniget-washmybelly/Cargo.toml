@@ -13,7 +13,10 @@ path = "src/bin/omniget-elevate.rs"
 test = false
 
 [package.metadata.cargo-machete]
-ignored = ["omniget-workspace-hack"]
+ignored = ["tauri-winres", "omniget-workspace-hack"]
+
+[build-dependencies]
+tauri-winres = "0.3"
 
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }

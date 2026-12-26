@@ -62,6 +62,7 @@ export interface Version {
 export interface BudgetView {
   workspaceId: string;
   ceiling: number;
+  required?: boolean;
   reserved: number;
   spent: number;
   left: number;

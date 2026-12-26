@@ -226,12 +226,7 @@ fn emit_complete(
 
 async fn flood_pause(err: &str, cancel: &CancellationToken) -> bool {
     match api::parse_flood_wait(err) {
-        Some(secs) if secs <= 300 => {
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(secs + 1)) => true,
-                _ = cancel.cancelled() => false,
-            }
-        }
+        Some(secs) if secs <= 300 => super::flood::pause(secs, cancel).await,
         _ => false,
     }
 }
@@ -356,17 +351,27 @@ pub async fn start(
                         }
                     }
                 } else {
-                    let mut medias = Vec::new();
-                    for (i, e) in group.iter().enumerate() {
-                        let uploaded =
-                            upload_one(&client, &e.path, e.id, batch_id, &e.title).await?;
-                        let c = if i == 0 { cap.as_str() } else { "" };
-                        medias.push(album_media(&e.path, e.kind, c, uploaded).await);
-                    }
-                    let sent = client
-                        .send_album(peer.clone(), medias)
-                        .await
-                        .map_err(|e| anyhow::anyhow!("send album: {}", e))?;
+                    let mut attempt = 0;
+                    let sent = loop {
+                        attempt += 1;
+                        let mut medias = Vec::new();
+                        for (i, e) in group.iter().enumerate() {
+                            let uploaded =
+                                upload_one(&client, &e.path, e.id, batch_id, &e.title).await?;
+                            let c = if i == 0 { cap.as_str() } else { "" };
+                            medias.push(album_media(&e.path, e.kind, c, uploaded).await);
+                        }
+                        match client.send_album(peer.clone(), medias).await {
+                            Ok(sent) => break sent,
+                            Err(err) => {
+                                let s = err.to_string();
+                                if attempt < 3 && flood_pause(&s, &cancel).await {
+                                    continue;
+                                }
+                                anyhow::bail!("send album: {}", s);
+                            }
+                        }
+                    };
                     Ok(sent.into_iter().map(|m| m.map(|m| m.id())).collect())
                 }
             }

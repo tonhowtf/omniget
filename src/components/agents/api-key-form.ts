@@ -4,6 +4,7 @@ export type AiConfigView = {
   provider: AiProvider;
   kind: string;
   model: string;
+  replaced_model?: string | null;
   local_base_url: string;
   has_openai_key: boolean;
   has_anthropic_key: boolean;

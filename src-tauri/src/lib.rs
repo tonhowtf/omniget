@@ -38,6 +38,7 @@ pub(crate) mod omniget_ipc;
 mod perf_bench;
 pub use jobs::{commands as job_commands, workflow as job_workflow};
 pub mod limits_strip;
+pub mod link;
 pub mod llm;
 pub use llm::{
     attention as llm_attention, audit as llm_audit, budget as llm_budget, manager as llm_manager,
@@ -64,6 +65,7 @@ pub mod profile;
 pub mod pty;
 pub mod quick_panel;
 pub mod secrets;
+mod startup_log;
 pub mod storage;
 pub mod threads_host;
 pub mod tray;
@@ -224,6 +226,7 @@ impl omniget_core::platforms::bilibili::BilibiliRuntimeProvider for DesktopBilib
             .or_insert_with(|| crate::cookies::storage::BucketEntry {
                 platform_kind: "bilibili".to_string(),
                 accounts: Vec::new(),
+                default_slug: None,
             });
         bucket.platform_kind = "bilibili".to_string();
 
@@ -291,6 +294,7 @@ fn launched_hidden(app: &tauri::AppHandle) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     canvas::diagnostics::init_tracing();
+    startup_log::install();
 
     tracing::info!(
         "{}",
@@ -368,6 +372,8 @@ pub fn run() {
     let builder = if second_profile {
         builder
     } else {
+        #[cfg(windows)]
+        startup_log::leave_if_first_copy_is_stuck("wtf.tonho.omniget");
         builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(link) = argv.iter().find(|a| a.starts_with("omniget://canvas")) {
                 crate::canvas::spotlight::open_link(app, link);
@@ -449,6 +455,7 @@ pub fn run() {
 }
 #[inline(never)]
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    startup_log::opening();
     crate::agentkit_boot::spawn_ensure_shim();
     crate::pty::manager().bind(app.handle());
     crate::canvas::chat::bind(app.handle());
@@ -461,6 +468,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     crate::canvas::generate::start(app.handle());
     let _ = crate::canvas::artifacts_http::ensure();
     crate::canvas::spotlight::start();
+    crate::link::boot(app.handle().clone());
     tauri::async_runtime::spawn(crate::local_bridge_remote::boot(app.handle().clone()));
     tauri::async_runtime::spawn(crate::local_bridge::phone::boot(app.handle().clone()));
     omniget_core::core::secrets::install(std::sync::Arc::new(secrets::AppSecretStore));
@@ -611,11 +619,23 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             locale
         }
     });
+    core::ytdlp::set_download_subtitles_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .download
+            .download_subtitles
+    });
     core::ytdlp::set_keep_vtt_fn(|| {
         storage::settings_repository::global()
             .settings()
             .download
             .keep_vtt
+    });
+    core::ytdlp::set_ytdlp_nightly_fn(|| {
+        storage::settings_repository::global()
+            .settings()
+            .advanced
+            .ytdlp_nightly
     });
     core::ytdlp::set_translate_metadata_fn(|| {
         let s = storage::settings_repository::global().settings();
@@ -1017,7 +1037,12 @@ async fn torrent_shutdown_budget_includes_waiting_for_the_session() {
 
 #[inline(never)]
 fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = &event {
+        tray::show_window(app_handle);
+    }
     if let tauri::RunEvent::ExitRequested { .. } = &event {
+        startup_log::finished_opening();
         omniget_washmybelly::game::shutdown();
         omniget_telegram::net::mihomo::shutdown();
         crate::mcp::tunnel::shutdown();
@@ -1025,6 +1050,7 @@ fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
         crate::pty::manager().shutdown_all();
         crate::device::shutdown_all();
         crate::canvas::doc::flush_on_exit();
+        tauri::async_runtime::block_on(crate::link::shutdown());
         tauri::async_runtime::block_on(async {
             let _ = tokio::time::timeout(
                 std::time::Duration::from_secs(5),

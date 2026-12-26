@@ -5,6 +5,7 @@
     countDrm,
     countModules,
     findThumbnail,
+    isClosedCourse,
     isLazyCourseCard,
     platformVisual,
     type GdTreeNode,
@@ -30,6 +31,7 @@
   let cover = $derived(findThumbnail(course));
   let imgFailed = $state(false);
   let lazy = $derived(isLazyCourseCard(course));
+  let closed = $derived(isClosedCourse(course));
   let lessonCount = $derived(collectDownloadable(course).length);
   let moduleCount = $derived(countModules(course));
   let drmCount = $derived(countDrm(course));
@@ -45,6 +47,7 @@
     <button
       type="button"
       class="cover-btn"
+      disabled={closed}
       onclick={() => onInspect(course)}
       aria-label={course.title}
     >
@@ -81,7 +84,7 @@
             {:else}
               <span class="badge-overlay">{$t("global_dl.open_course_badge")}</span>
             {/if}
-          {:else}
+          {:else if !closed}
             <span class="badge-overlay">
               {$t("global_dl.items_count", { count: lessonCount })}
             </span>
@@ -96,7 +99,7 @@
     </button>
 
     <div class="body">
-      <button type="button" class="title-btn" onclick={() => onInspect(course)}>
+      <button type="button" class="title-btn" disabled={closed} onclick={() => onInspect(course)}>
         <h3 title={course.title}>{course.title}</h3>
       </button>
 
@@ -111,6 +114,7 @@
         </p>
       {/if}
 
+      {#if !closed}
       <div class="actions">
         {#if lazy}
           <button
@@ -144,6 +148,7 @@
           </button>
         {/if}
       </div>
+      {/if}
     </div>
   </article>
 </SpotlightCard>

@@ -379,10 +379,7 @@ async fn download_file_sequential(
                     .or(err.value.map(|v| v as u64))
                     .unwrap_or(5);
                 note_flood_wait(secs);
-                tokio::select! {
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(secs + 1)) => {}
-                    _ = cancel_token.cancelled() => {}
-                }
+                super::flood::pause(secs, cancel_token).await;
                 continue;
             }
             Err(e) => {
@@ -640,11 +637,9 @@ pub async fn download_file_resumable(
                         }
                         Err(grammers_mtsender::InvocationError::Rpc(ref err)) if flood_wait_secs(&err.name).is_some() || err.code == 420 => {
                             let secs = flood_wait_secs(&err.name).or(err.value.map(|v| v as u64)).unwrap_or(5);
-                            tracing::warn!("[tg-dl] FLOOD_WAIT {}s during download", secs);
                             note_flood_wait(secs);
-                            tokio::select! {
-                                _ = tokio::time::sleep(std::time::Duration::from_secs(secs + 1)) => {}
-                                _ = stop.cancelled() => return Err(anyhow::anyhow!("Download cancelled")),
+                            if !super::flood::pause(secs, &stop).await {
+                                return Err(anyhow::anyhow!("Download cancelled"));
                             }
                         }
                         Err(e) => {

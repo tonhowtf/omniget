@@ -457,10 +457,10 @@ pub fn capture_history_remove(id: String) -> Result<Vec<HistoryEntry>, String> {
 #[tauri::command(root = "omniget_ipc")]
 pub fn capture_open_privacy(kind: String) -> Result<(), String> {
     if cfg!(target_os = "macos") {
-        let pane = if kind == "mic" {
-            "Privacy_Microphone"
-        } else {
-            "Privacy_ScreenCapture"
+        let pane = match kind.as_str() {
+            "mic" => "Privacy_Microphone",
+            "network" => "Privacy_LocalNetwork",
+            _ => "Privacy_ScreenCapture",
         };
         omniget_core::core::process::std_command("open")
             .arg(format!(

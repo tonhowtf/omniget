@@ -8,9 +8,13 @@
   import type { Hit, Page, SeriesFull, SourceInfo } from "$lib/read/types";
   import Cover from "../Cover.svelte";
   import ReadIcon from "../ReadIcon.svelte";
+  import { translateBackendError } from "$lib/error-translate";
   import { agentActions } from "$lib/native-agent/actions";
 
   let { source = "", q = "" }: { source?: string; q?: string } = $props();
+
+  type SourceAnswer = [string, Page | null, string | null];
+  const why = (e: unknown) => translateBackendError(String(e), (key) => $t(key) as string, (key, vars) => $t(key, vars) as string);
 
   const LKEY = "omniget.read.browse.v1";
   function loadState() {
@@ -33,7 +37,7 @@
   let page = $state(1);
   let loading = $state(false);
   let error = $state("");
-  let global = $state<[string, Page][] | null>(null);
+  let global = $state<SourceAnswer[] | null>(null);
   let folderStack = $state<{ title: string; url: string }[]>([]);
   let opening = $state<string | null>(null);
 
@@ -110,7 +114,7 @@
       hits = reset ? p.hits : [...hits, ...p.hits];
       next = p.next;
     } catch (e) {
-      error = String(e);
+      error = why(e);
     } finally {
       loading = false;
     }
@@ -126,9 +130,9 @@
     loading = true;
     error = "";
     try {
-      global = await invoke<[string, Page][]>("read_global_search", { query: query.trim(), kind: info?.kind ?? "book", langs });
+      global = await invoke<SourceAnswer[]>("read_global_search", { query: query.trim(), kind: info?.kind ?? "book", langs });
     } catch (e) {
-      error = String(e);
+      error = why(e);
     } finally {
       loading = false;
     }
@@ -241,8 +245,11 @@
 {#if error}<p class="err">{error}</p>{/if}
 
 {#if global}
+  {#if !loading && global.every(([, p]) => !p?.hits.length)}
+    <p class="r-muted">{$t("read.browse.none_found")}</p>
+  {/if}
   {#each global as [sid, p] (sid)}
-    {#if p.hits.length}
+    {#if p?.hits.length}
       <h2 class="r-sub">{srcName(sid)} <span class="r-muted">{p.total ?? p.hits.length}</span></h2>
       <div class="r-row">
         {#each p.hits.slice(0, 16) as h (h.source + h.key)}
@@ -254,6 +261,13 @@
       </div>
     {/if}
   {/each}
+  {@const silent = global.filter(([, , reason]) => reason)}
+  {#if silent.length}
+    <h2 class="r-sub">{$t("read.browse.no_answer")}</h2>
+    <ul class="silent">
+      {#each silent as [sid, , reason] (sid)}<li><b>{srcName(sid)}</b> {why(reason)}</li>{/each}
+    </ul>
+  {/if}
 {:else}
   <div class="r-grid">
     {#each hits as h (h.source + h.key)}
@@ -323,6 +337,19 @@
   .crumbs {
     margin: var(--space-2) 0;
     font-size: var(--text-sm);
+  }
+  .silent {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .silent b {
+    color: var(--text);
   }
   .err {
     color: var(--danger);

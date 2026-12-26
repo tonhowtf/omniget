@@ -199,6 +199,9 @@
 
 {#snippet modelRow()}
   <div class="divider"></div>
+  {#if savedConfig?.replaced_model}
+    <p class="setting-path wrap" role="status">{$t("settings.ai.model_replaced", { old: savedConfig.replaced_model, next: savedConfig.model })}</p>
+  {/if}
   <div class="setting-row" data-setting-key="settings.ai.model">
     <div class="setting-col">
       <label class="setting-label" for="ai-model">{$t('settings.ai.model')}</label>

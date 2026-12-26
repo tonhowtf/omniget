@@ -6,7 +6,8 @@
   import { installationError } from "$lib/engine-dependencies";
   import { showToast } from "$lib/stores/toast-store.svelte";
   import { refreshEngineStatus } from "$lib/stores/dependency-store.svelte";
-  import type { DependencyStatus } from "../settings-helpers";
+  import { getSettings, toggleBool, type DependencyStatus } from "../settings-helpers";
+  import SettingRow from "../rebrand/SettingRow.svelte";
   import DependencyRow from "../DependencyRow.svelte";
   import SettingsEmptyState from "../rebrand/SettingsEmptyState.svelte";
 
@@ -19,6 +20,8 @@
   let installing = $state<string | null>(null);
   let rowErrors = $state<Record<string, string>>({});
   let portable = $state<PortableInfo | null>(null);
+  let nightly = $derived(getSettings()?.advanced.ytdlp_nightly ?? false);
+  let ytdlp = $derived(deps.find((d) => d.name === "yt-dlp"));
 
   async function loadDeps() {
     if (loading) return;
@@ -64,6 +67,13 @@
     }
   }
 
+  async function switchChannel() {
+    if (installing) return;
+    const before = nightly;
+    await toggleBool("advanced", "ytdlp_nightly", before);
+    if (nightly !== before && ytdlp?.installed && ytdlp.source !== "custom") await install("yt-dlp");
+  }
+
   onMount(() => {
     void loadDeps();
     void loadPortable();
@@ -84,6 +94,16 @@
   <p class="muted" role="status" aria-busy="true">{$t("settings.rebrand.state.loading")}</p>
 {:else if loaded && deps.length === 0}
   <SettingsEmptyState icon="blocks" title={$t("settings.advanced.components_empty")} hint={$t("settings.advanced.components_empty_hint")} onRetry={() => void loadDeps()} />
+{/if}
+
+{#if getSettings()}
+  <SettingRow id="setting-advanced-ytdlp_nightly" label={$t("settings.advanced.ytdlp_nightly")} help={$t("settings.advanced.ytdlp_nightly_desc")}
+    settingKey="settings.advanced.ytdlp_nightly" status="advanced.ytdlp_nightly">
+    {#snippet control({ id, describedBy })}
+      <button {id} type="button" class="toggle" class:on={nightly} role="switch" aria-checked={nightly} aria-labelledby={`${id}-label`} aria-describedby={describedBy}
+        disabled={installing !== null} onclick={switchChannel}><span class="toggle-knob"></span></button>
+    {/snippet}
+  </SettingRow>
 {/if}
 
 {#if !failed && deps.length > 0}

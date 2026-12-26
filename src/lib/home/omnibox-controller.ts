@@ -21,7 +21,7 @@ export type PlatformInfo = {
 
 export function instagramLinkHint(info: PlatformInfo) {
   if (info.supported || info.platform !== "instagram") return undefined;
-  return info.content_type === "story" ? "omnibox.instagram_story_unsupported" : "errors.unsupported_url";
+  return "errors.unsupported_url";
 }
 
 export type SearchResult = {

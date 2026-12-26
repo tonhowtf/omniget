@@ -106,7 +106,7 @@ where
         let resp = req
             .send()
             .await
-            .map_err(|e| RedirectError::Http(e.without_url().to_string()))?;
+            .map_err(|e| RedirectError::Http(crate::core::errors::full_chain(&e.without_url())))?;
         let status = resp.status();
         if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Ok(resp);

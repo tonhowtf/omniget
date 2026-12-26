@@ -12,50 +12,27 @@ pub async fn copy_file_to_clipboard(path: &Path) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let path_str = path.to_string_lossy().to_string();
-
-    #[cfg(target_os = "macos")]
-    {
-        copy_file_macos(&path_str).await
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        copy_file_linux(&path_str).await
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        copy_file_windows(&path_str).await
-    }
+    copy_file(path).await
 }
 
-#[cfg(target_os = "macos")]
-async fn copy_file_macos(path: &str) -> anyhow::Result<()> {
-    let path = path.to_string();
-    let output = crate::core::blocking::spawn_blocking(move || {
-        crate::core::process::std_command("osascript")
-            .args([
-                "-e",
-                &format!("set the clipboard to POSIX file \"{}\"", path),
-            ])
-            .output()
-    })
-    .await
-    .map_err(|e| anyhow::anyhow!("spawn_blocking failed: {}", e))??;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow::anyhow!("osascript failed: {}", stderr));
-    }
-
-    tracing::info!("[clipboard] copied file to clipboard (macOS)");
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+async fn copy_file(path: &Path) -> anyhow::Result<()> {
+    let file = path.to_path_buf();
+    with_clipboard(move |clipboard| clipboard.set().file_list(&[file])).await?;
+    tracing::info!("[clipboard] copied file to clipboard");
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn file_uri(path: &Path) -> anyhow::Result<String> {
+    url::Url::from_file_path(path)
+        .map(String::from)
+        .map_err(|()| anyhow::anyhow!("not an absolute path"))
+}
+
 #[cfg(target_os = "linux")]
-async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
-    let uri = format!("file://{}", path);
+async fn copy_file(path: &Path) -> anyhow::Result<()> {
+    let uri = file_uri(path)?;
 
     let uri_clone = uri.clone();
     let xclip_result = crate::core::blocking::spawn_blocking(move || {
@@ -82,7 +59,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("{}", e))?;
 
     if let Ok(true) = xclip_result {
-        tracing::info!("[clipboard] copied file to clipboard (xclip): {}", path);
+        tracing::info!("[clipboard] copied file to clipboard (xclip)");
         return Ok(());
     }
 
@@ -111,7 +88,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("{}", e))?;
 
     if let Ok(true) = xsel_result {
-        tracing::info!("[clipboard] copied file URI to clipboard (xsel): {}", path);
+        tracing::info!("[clipboard] copied file URI to clipboard (xsel)");
         return Ok(());
     }
 
@@ -140,7 +117,7 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("{}", e))?;
 
     if let Ok(true) = wl_result {
-        tracing::info!("[clipboard] copied file to clipboard (wl-copy): {}", path);
+        tracing::info!("[clipboard] copied file to clipboard (wl-copy)");
         return Ok(());
     }
 
@@ -149,26 +126,31 @@ async fn copy_file_linux(path: &str) -> anyhow::Result<()> {
     ))
 }
 
-#[cfg(target_os = "windows")]
-async fn copy_file_windows(path: &str) -> anyhow::Result<()> {
-    let ps_script = format!("Set-Clipboard -LiteralPath '{}'", path.replace('\'', "''"));
-
-    let output = crate::core::blocking::spawn_blocking(move || {
-        crate::core::process::std_command("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-            .output()
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) async fn with_clipboard<T: Send + 'static>(
+    work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error> + Send + 'static,
+) -> anyhow::Result<T> {
+    crate::core::blocking::spawn_blocking(move || {
+        let mut clipboard = arboard::Clipboard::new()?;
+        work(&mut clipboard)
     })
     .await
-    .map_err(|e| anyhow::anyhow!("spawn_blocking failed: {}", e))??;
+    .map_err(|e| anyhow::anyhow!("spawn_blocking failed: {e}"))?
+    .map_err(|e| anyhow::anyhow!("clipboard: {e}"))
+}
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow::anyhow!(
-            "PowerShell Set-Clipboard failed: {}",
-            stderr
-        ));
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_name_cannot_break_out_of_its_address() {
+        let uri = file_uri(Path::new("/tmp/100% \"a\" & b\nfile:///etc/passwd.mp4")).unwrap();
+        assert_eq!(uri.lines().count(), 1);
+        assert_eq!(
+            url::Url::parse(&uri).unwrap().to_file_path().unwrap(),
+            Path::new("/tmp/100% \"a\" & b\nfile:///etc/passwd.mp4")
+        );
+        assert!(file_uri(Path::new("only-a-name.mp4")).is_err());
     }
-
-    tracing::info!("[clipboard] copied file to clipboard (Windows): {}", path);
-    Ok(())
 }

@@ -24,6 +24,7 @@ pub fn for_tool(name: &str) -> Option<Value> {
         .or_else(|| crate::commands::research::mcp::output_schema(name))
         .or_else(|| super::memory::output_schema(name))
         .or_else(|| super::peer::output_schema(name))
+        .or_else(|| super::computers::output_schema(name))
         .or_else(|| super::canvas::output_schema(name))
         .map(with_error_branch)
 }

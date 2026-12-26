@@ -1145,6 +1145,7 @@ pub async fn budget(
     Ok(json!({
         "workspaceId": ws,
         "ceiling": credits(b.ceiling),
+        "required": media::ledger::budget_required(),
         "reserved": credits(b.reserved),
         "spent": credits(b.spent),
         "left": credits(b.left()),

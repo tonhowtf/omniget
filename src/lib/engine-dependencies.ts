@@ -18,6 +18,17 @@ export function localToolPath(input: string, windows: boolean): string | null {
   return /[\\/]$/.test(path) ? null : path;
 }
 
+export function blockedByWindows(
+  msg: string,
+  t: (key: string, vars?: Record<string, string>) => string,
+): string | null {
+  if (!/^(FFMPEG|YTDLP)_WINDOWS_APP_CONTROL_BLOCKED$|\(os error 4551\)/.test(msg)) return null;
+  const tool = /yt-?dlp/i.test(msg) ? "ytdlp" : "ffmpeg";
+  return t(`settings.dependencies.windows_${tool}_blocked`, {
+    pick_file: t("settings.dependencies.pick_custom_file"),
+  });
+}
+
 export function installationError(
   name: string,
   error: unknown,
@@ -26,11 +37,8 @@ export function installationError(
   mac = false,
 ): string {
   const msg = error instanceof Error ? error.message : String(error);
-  if (msg === "FFMPEG_WINDOWS_APP_CONTROL_BLOCKED") {
-    return t("settings.dependencies.windows_ffmpeg_blocked", {
-      pick_file: t("settings.dependencies.pick_custom_file"),
-    });
-  }
+  const blocked = blockedByWindows(msg, t);
+  if (blocked) return blocked;
   const brew = name === "FFmpeg" ? "ffmpeg" : name === "yt-dlp" ? "yt-dlp" : "";
   const key = updating ? "settings.dependencies.update_failed"
     : mac && brew ? "settings.dependencies.install_failed"

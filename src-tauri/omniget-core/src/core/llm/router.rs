@@ -86,13 +86,13 @@ pub fn small_model_of(family: &str, session_model: &str) -> Option<String> {
                 return Some("gpt-5.4-mini".into());
             }
             if m.starts_with("gpt-5") {
-                return Some("gpt-5-mini".into());
+                return Some("gpt-5.4-mini".into());
             }
             if m.starts_with("gpt-4.1") {
-                return Some("gpt-4.1-mini".into());
+                return Some("gpt-6-luna".into());
             }
             if m.starts_with("gpt-4o") {
-                return Some("gpt-4o-mini".into());
+                return Some("gpt-6-luna".into());
             }
             if m == "o1" || m.starts_with("o1-") || m == "o3" || m.starts_with("o3-") {
                 return Some("o4-mini".into());
@@ -102,7 +102,7 @@ pub fn small_model_of(family: &str, session_model: &str) -> Option<String> {
         "google" | "gemini" => Some(if small(&["flash-lite"]) {
             session_model.trim().to_string()
         } else {
-            "gemini-2.5-flash-lite".into()
+            "gemini-3.5-flash-lite".into()
         }),
         _ => None,
     }
@@ -570,7 +570,7 @@ mod small_model_tests {
         );
         assert_eq!(
             small_model_of("openai", "gpt-4o-2024-08-06").as_deref(),
-            Some("gpt-4o-mini")
+            Some("gpt-6-luna")
         );
         assert_eq!(small_model_of("openai", "o3").as_deref(), Some("o4-mini"));
         assert_eq!(

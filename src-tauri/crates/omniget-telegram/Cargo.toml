@@ -50,3 +50,6 @@ tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

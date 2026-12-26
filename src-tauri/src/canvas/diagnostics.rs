@@ -57,6 +57,7 @@ impl<S: tracing::Subscriber> Layer<S> for RingLayer {
             m.target(),
             f.0
         );
+        crate::startup_log::write(&line);
         if let Ok(mut r) = RING.lock() {
             if r.len() >= RING_LINES {
                 r.pop_front();
@@ -241,6 +242,16 @@ pub fn build(app: &AppHandle) -> Result<Value, String> {
         red(&serde_json::to_string_pretty(&about).unwrap_or_default()).as_bytes(),
     )?;
     put(&mut zip, "log.txt", log.join("\n").as_bytes())?;
+    for earlier in crate::startup_log::files() {
+        if let Ok(text) = std::fs::read_to_string(&earlier) {
+            let name = earlier
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            put(&mut zip, &name, text.as_bytes())?;
+            files.push(name);
+        }
+    }
     for c in crash_reports() {
         let Ok(text) = std::fs::read_to_string(&c) else {
             continue;

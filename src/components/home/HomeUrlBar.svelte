@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { readText } from "@tauri-apps/plugin-clipboard-manager";
+  import { clipboardText } from "$lib/clipboard-text";
   import HomeMoreMenu from "#components/home/HomeMoreMenu.svelte";
   import { isUrl, type MoreAction } from "$lib/home/omnibox-controller";
   import { linksFromPaste } from "$lib/home/paste-links";
@@ -32,12 +32,7 @@
   async function pasteFromClipboard() {
     const target = inputEl;
     const previous = url;
-    let text = "";
-    try {
-      text = (await readText()) ?? "";
-    } catch {
-      try { text = await navigator.clipboard.readText(); } catch {}
-    }
+    const text = await clipboardText();
     if (!target?.isConnected || url !== previous) return;
     const trimmed = text.trim();
     if (!linksFromPaste(trimmed).length) {

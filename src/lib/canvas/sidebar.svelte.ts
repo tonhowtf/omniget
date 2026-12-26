@@ -5,6 +5,7 @@ interface WorkspaceExtra {
   ide?: string;
   jumpNumber?: number | null;
   syncAgentFiles?: boolean;
+  noCheckpoints?: boolean;
   loaded?: boolean;
   iconRevision?: string;
   agentFiles?: { synced: boolean; divergent: string[]; files: Array<{ name: string; exists: boolean; lines?: number }> } | null;
