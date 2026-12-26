@@ -7,7 +7,7 @@ const full = { platforms: all, desktop: true, mobile: true };
 const workflow = /^(\.github\/(scripts\/|workflows\/ci\.yml$)|rust-toolchain\.toml$)/;
 const build = /(^|\/)Cargo\.(toml|lock)$|^(package\.json|pnpm-lock\.yaml|\.github\/workflows\/release\.yml)$|^src-tauri\/(tauri[^/]*\.conf\.json|build\.rs|Entitlements\.plist|Info\.plist|capabilities\/|\.cargo\/|icons\/|clippy-baseline\.(darwin|linux|win32)\.json$)/;
 const native = /^(?:scripts\/(?:smoke-test|clippy-baseline|cargo-env)\.mjs$|src-tauri\/(?:windows-app-manifest\.xml$|windows\/|(?:[^/]+\/)*(?:windows|macos)\.rs$))/;
-const platformCore = /^src-tauri\/omniget-core\/src\/core\/(?:desktop\/|engine_files\/|(?:dependencies|engine_files)\.rs$)/;
+const platformCore = /^src-tauri\/omniget-core\/src\/core\/(?:desktop\/|dependencies\/|engine_files\/|(?:dependencies|engine_files)\.rs$)/;
 const bundled = /^browser-extension\/(?:firefox\/|chrome\/(?:manifest\.json$|(?:_locales|icons|pages|popup|src)\/))/;
 const independent = /^(README(?:\.[\w-]+)?\.md|src\/[^\r\n]+\.test\.ts|browser-extension\/chrome\/tests\/[^\r\n]+\.test\.mjs)$/;
 

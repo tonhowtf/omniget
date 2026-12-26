@@ -29,6 +29,7 @@ test("desktop builds and their inputs still run the native suite", () => {
     "src-tauri/omniget-core/src/core/desktop/macos.rs", "src-tauri/omniget-core/src/core/desktop/windows.rs",
     "src-tauri/omniget-core/src/core/engine_files/macho.rs", "src-tauri/omniget-core/src/core/desktop/mod.rs",
     "src-tauri/omniget-core/src/core/engine_files.rs", "src-tauri/omniget-core/src/core/dependencies.rs",
+    "src-tauri/omniget-core/src/core/dependencies/windows_ffmpeg.rs",
     "browser-extension/chrome/manifest.json", "browser-extension/chrome/pages/options.js", "browser-extension/firefox/manifest.json",
     "src-tauri/icons/icon.icns", "src-tauri/crates/x/Cargo.toml", "src-tauri/Cargo.lock", "pnpm-lock.yaml", "package.json", ".github/workflows/release.yml"]) {
     assert.deepEqual(plan([path]), { ...desktop, platforms: all });
