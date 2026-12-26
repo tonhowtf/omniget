@@ -113,8 +113,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './src-tauri'
-          key: ${{ matrix.task == 'lint' && 'lint' || '' }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # WHY: Share the existing warm key per platform and let only one job populate it.
+          shared-key: ${{ runner.os == 'Windows' && 'smoke' || 'rust' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.task != 'lint' }}
 
       - name: Check the Windows installer hooks
         if: matrix.task == 'lint' && runner.os == 'Linux'
@@ -216,7 +217,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './src-tauri'
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: ${{ runner.os == 'Windows' && 'smoke' || 'rust' }}
+          save-if: 'false'
 
       - name: Linux system dependencies
         if: runner.os == 'Linux'
