@@ -20,13 +20,16 @@ test("missing or empty diff, CI workflow and planner edits run every check", () 
 
 test("desktop builds and their inputs still run the native suite", () => {
   for (const path of ["src/lib/i18n/en.json", "src-tauri/src/main.rs", "src-tauri/spec.md",
-    "browser-extension/chrome/manifest.json", "static/remote/app.js", "src/routes/+page.svelte", "unknown"]) {
+    "browser-extension/chrome/scripts/package.mjs", "static/remote/app.js", "src/routes/+page.svelte", "unknown"]) {
     assert.deepEqual(plan([path]), desktop);
   }
   for (const path of ["src-tauri/.cargo/config.toml", "src-tauri/clippy-baseline.win32.json",
     "scripts/smoke-test.mjs", "scripts/clippy-baseline.mjs", "scripts/cargo-env.mjs",
     "src-tauri/windows-app-manifest.xml", "src-tauri/windows/hooks.nsh",
     "src-tauri/omniget-core/src/core/desktop/macos.rs", "src-tauri/omniget-core/src/core/desktop/windows.rs",
+    "src-tauri/omniget-core/src/core/engine_files/macho.rs", "src-tauri/omniget-core/src/core/desktop/mod.rs",
+    "src-tauri/omniget-core/src/core/engine_files.rs", "src-tauri/omniget-core/src/core/dependencies.rs",
+    "browser-extension/chrome/manifest.json", "browser-extension/chrome/pages/options.js", "browser-extension/firefox/manifest.json",
     "src-tauri/icons/icon.icns", "src-tauri/crates/x/Cargo.toml", "src-tauri/Cargo.lock", "pnpm-lock.yaml", "package.json", ".github/workflows/release.yml"]) {
     assert.deepEqual(plan([path]), { ...desktop, platforms: all });
   }
@@ -83,5 +86,6 @@ test("Git planning preserves both sides of renames, unusual paths and missing pa
   writeFileSync(join(cwd, path), "mobile");
   run("git", "add", path);
   commit();
+  env.PATH = cwd;
   assert.deepEqual(planned(), [linux, false, true]);
 });
