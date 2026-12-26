@@ -275,14 +275,14 @@ export function isMedia(kind: MessageKind): boolean {
   return kind === "image" || kind === "video" || kind === "audio" || kind === "voice" || kind === "document" || kind === "sticker";
 }
 
-export function indexMessages<T extends { id: string }>(messages: readonly T[]): ReadonlyMap<string, T> {
+export const indexMessages = <T extends { id: string }>(messages: readonly T[]): ReadonlyMap<string, T> => {
   const byId = new Map<string, T>();
   for (const message of messages) {
     const { id } = message;
     if (!byId.has(id)) byId.set(id, message);
   }
   return byId;
-}
+};
 
 export function formatBytes(bytes: number | null | undefined): string {
   const b = bytes ?? 0;
