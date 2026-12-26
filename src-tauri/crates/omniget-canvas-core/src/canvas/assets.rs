@@ -415,11 +415,21 @@ fn ref_of_file(ws_dir: &Path, p: &Path) -> Option<AssetRef> {
 }
 
 pub fn list(ws_dir: &Path) -> Vec<AssetRef> {
+    list_matching(ws_dir, "")
+}
+
+fn list_matching(ws_dir: &Path, prefix: &str) -> Vec<AssetRef> {
     let Ok(rd) = std::fs::read_dir(assets_dir(ws_dir)) else {
         return Vec::new();
     };
     let mut out: Vec<(SystemTime, AssetRef)> = rd
         .flatten()
+        .filter(|e| {
+            prefix.is_empty()
+                || e.file_name()
+                    .as_encoded_bytes()
+                    .starts_with(prefix.as_bytes())
+        })
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| {
             let p = e.path();
@@ -455,10 +465,7 @@ pub fn find(ws_dir: &Path, key: &str) -> Result<AssetRef, String> {
     if id.len() < 6 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("ASSET_NOT_FOUND: '{key}' is not an asset id"));
     }
-    let hits: Vec<AssetRef> = list(ws_dir)
-        .into_iter()
-        .filter(|r| r.id.starts_with(&id))
-        .collect();
+    let hits = list_matching(ws_dir, &id);
     match hits.len() {
         0 => Err(format!(
             "ASSET_NOT_FOUND: no asset '{key}' in this workspace"
@@ -820,6 +827,34 @@ mod tests {
         assert!(moved.is_file());
         assert!(list(ws).is_empty());
         assert!(cached_thumb(ws, &a.id).is_none());
+    }
+
+    #[test]
+    fn find_preserves_ambiguous_prefixes_and_indexed_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let first = format!("abcdef{}", "0".repeat(58));
+        let second = format!("abcdef{}", "1".repeat(58));
+        std::fs::create_dir_all(assets_dir(ws)).unwrap();
+        for id in [&first, &second] {
+            std::fs::write(assets_dir(ws).join(format!("{id}.png")), png(2, 1)).unwrap();
+        }
+        remember_generated(ws, &second, "generated asset").unwrap();
+
+        assert_eq!(
+            find(ws, "ABCDEF").unwrap_err(),
+            "ASSET_AMBIGUOUS: 2 assets start with 'abcdef'; pass more of the id"
+        );
+        let hit = find(ws, "files/assets/ABCDEF1.png").unwrap();
+        assert_eq!(hit.id, second);
+        assert_eq!(hit.name.as_deref(), Some("generated asset"));
+        assert_eq!(hit.source.as_deref(), Some("generated"));
+        let all = list(ws);
+        assert_eq!(all.len(), 2);
+        assert!(all.contains(&hit));
+        assert!(find(ws, "ffffff")
+            .unwrap_err()
+            .starts_with("ASSET_NOT_FOUND"));
     }
 
     #[test]
