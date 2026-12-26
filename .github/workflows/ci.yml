@@ -25,6 +25,51 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  repeat:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 210
+    env:
+      CARGO_BUILD_JOBS: 2
+      RUST_TEST_THREADS: 2
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fb34eaf8cac3014a2475c130a9f889f9ce8d3a01
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: lts/*
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Install test dependencies
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev nsis
+          rustup toolchain install
+          pnpm install --frozen-lockfile
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: './src-tauri'
+          shared-key: rust
+          save-if: 'false'
+      - name: Run all suites ten times on a fixed revision
+        run: |
+          cargo install cargo-machete --locked --version 0.9.2
+          failed=0
+          for i in {1..10}; do
+            echo "Round $i"
+            start=$SECONDS
+            pnpm -s verify --json > "$RUNNER_TEMP/results.json" || failed=1
+            jq -c --argjson run "$i" '{run:$run,ok,secs,results:[.results[]|{label,status,secs}]}' "$RUNNER_TEMP/results.json"
+            jq -r '.results[]|select(.status=="FAIL")|.digest' "$RUNNER_TEMP/results.json"
+            (cd mobile && cargo test --workspace --lib --locked --jobs 2) > "$RUNNER_TEMP/mobile.log" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/mobile.log"; }
+            grep 'test result:' "$RUNNER_TEMP/mobile.log" || true
+            echo "Round $i took $((SECONDS - start)) seconds"
+          done
+          exit "$failed"
+
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
