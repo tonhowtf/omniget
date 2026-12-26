@@ -5,7 +5,7 @@ const linux = ["ubuntu-22.04"];
 const all = [...linux, "windows-latest", "macos-latest"];
 const full = { platforms: all, desktop: true, mobile: true };
 const workflow = /^(\.github\/(scripts\/|workflows\/ci\.yml$)|rust-toolchain\.toml$)/;
-const build = /(^|\/)Cargo\.(toml|lock)$|^(package\.json|pnpm-lock\.yaml|\.github\/workflows\/release\.yml)$|^src-tauri\/(tauri[^/]*\.conf\.json|build\.rs|Entitlements\.plist|Info\.plist|capabilities\/)/;
+const build = /(^|\/)Cargo\.(toml|lock)$|^(package\.json|pnpm-lock\.yaml|\.github\/workflows\/release\.yml)$|^src-tauri\/(tauri[^/]*\.conf\.json|build\.rs|Entitlements\.plist|Info\.plist|capabilities\/|\.cargo\/|icons\/|clippy-baseline\.(darwin|linux|win32)\.json$)/;
 const independent = /^(README(?:\.[\w-]+)?\.md|src\/[^\r\n]+\.test\.ts|browser-extension\/chrome\/tests\/[^\r\n]+\.test\.mjs)$/;
 
 export function plan(files) {

@@ -18,7 +18,8 @@ test("desktop builds and their inputs still run the native suite", () => {
     "browser-extension/chrome/manifest.json", "static/remote/app.js", "src/routes/+page.svelte", "unknown"]) {
     assert.deepEqual(plan([path]), desktop);
   }
-  for (const path of ["src-tauri/crates/x/Cargo.toml", "src-tauri/Cargo.lock", "pnpm-lock.yaml", "package.json", ".github/workflows/release.yml"]) {
+  for (const path of ["src-tauri/.cargo/config.toml", "src-tauri/clippy-baseline.win32.json",
+    "src-tauri/icons/icon.icns", "src-tauri/crates/x/Cargo.toml", "src-tauri/Cargo.lock", "pnpm-lock.yaml", "package.json", ".github/workflows/release.yml"]) {
     assert.deepEqual(plan([path]), { ...desktop, platforms: all });
   }
 });
