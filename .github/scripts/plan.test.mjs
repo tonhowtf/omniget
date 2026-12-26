@@ -32,14 +32,14 @@ test("only known independent files can omit desktop builds", () => {
   assert.deepEqual(plan(["README.md\nsrc/main.rs"]), desktop);
 });
 
-test("macOS runs lint with smoke while Linux and Windows use dedicated lint jobs", () => {
+test("macOS shares a runner for lint and test while Linux and Windows split", () => {
   const jobs = rustJobs(all);
   assert.deepEqual(jobs, [
     { platform: "ubuntu-22.04", task: "test" },
     { platform: "ubuntu-22.04", task: "lint" },
     { platform: "windows-latest", task: "test" },
     { platform: "windows-latest", task: "lint" },
-    { platform: "macos-latest", task: "test" },
+    { platform: "macos-latest", task: "both" },
   ]);
   assert.deepEqual(rustJobs(linux), jobs.slice(0, 2));
 });

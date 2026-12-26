@@ -20,7 +20,7 @@ export function plan(files) {
 
 export function rustJobs(platforms) {
   return platforms.flatMap((platform) => {
-    const tasks = platform === "macos-latest" ? ["test"] : ["test", "lint"];
+    const tasks = platform === "macos-latest" ? ["both"] : ["test", "lint"];
     return tasks.map((task) => ({ platform, task }));
   });
 }
