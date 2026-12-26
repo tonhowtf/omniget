@@ -18,6 +18,13 @@ export function plan(files) {
   };
 }
 
+export function rustJobs(platforms) {
+  return platforms.flatMap((platform) => {
+    const tasks = platform === "macos-latest" ? ["both"] : ["test", "lint"];
+    return tasks.map((task) => ({ platform, task }));
+  });
+}
+
 function changes() {
   let base = "HEAD^1";
   try {
@@ -39,7 +46,7 @@ if (import.meta.main) {
   const result = process.env.EVENT === "workflow_dispatch"
     ? { ...full, platforms: process.env.ALL === "false" ? linux : all }
     : plan(changes());
-  for (const [name, value] of Object.entries(result)) {
+  for (const [name, value] of Object.entries({ ...result, rust: rustJobs(result.platforms) })) {
     const line = name + "=" + JSON.stringify(value);
     console.log(line);
     appendFileSync(process.env.GITHUB_OUTPUT, line + "\n");

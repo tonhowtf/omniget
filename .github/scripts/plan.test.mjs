@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { plan } from "./plan.mjs";
+import { plan, rustJobs } from "./plan.mjs";
 
 const linux = ["ubuntu-22.04"];
 const all = [...linux, "windows-latest", "macos-latest"];
@@ -30,4 +30,16 @@ test("only known independent files can omit desktop builds", () => {
   assert.deepEqual(plan(["mobile/Cargo.toml", "src-tauri/Cargo.toml"]), full);
   assert.deepEqual(plan(["mobile/Cargo.lock", "src/a.ts"]), { ...desktop, mobile: true });
   assert.deepEqual(plan(["README.md\nsrc/main.rs"]), desktop);
+});
+
+test("macOS shares a runner for lint and test while Linux and Windows split", () => {
+  const jobs = rustJobs(all);
+  assert.deepEqual(jobs, [
+    { platform: "ubuntu-22.04", task: "test" },
+    { platform: "ubuntu-22.04", task: "lint" },
+    { platform: "windows-latest", task: "test" },
+    { platform: "windows-latest", task: "lint" },
+    { platform: "macos-latest", task: "both" },
+  ]);
+  assert.deepEqual(rustJobs(linux), jobs.slice(0, 2));
 });

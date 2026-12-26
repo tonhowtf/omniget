@@ -32,6 +32,7 @@ jobs:
       platforms: ${{ steps.pick.outputs.platforms }}
       mobile: ${{ steps.pick.outputs.mobile }}
       desktop: ${{ steps.pick.outputs.desktop }}
+      rust: ${{ steps.pick.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,8 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
-        task: [test, lint]
+        include: ${{ fromJSON(needs.plan.outputs.rust) }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 150
     steps:
@@ -129,11 +129,11 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy baseline (no new warnings)
-        if: matrix.task == 'lint'
+        if: matrix.task != 'test'
         run: node scripts/clippy-baseline.mjs --check
 
       - name: Test
-        if: matrix.task == 'test'
+        if: matrix.task != 'lint'
         working-directory: src-tauri
         timeout-minutes: 90
         run: cargo test --workspace --no-fail-fast --jobs 2 -- --test-threads 2
