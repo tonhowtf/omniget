@@ -116,12 +116,12 @@ export function searchTracks(tracks: Track[], query: string): Track[] {
   });
 }
 
-export function selectTracksByIds(tracks: Track[], ids: readonly number[]): Track[] {
+export const selectTracksByIds = (tracks: Track[], ids: readonly number[]): Track[] => {
   if (!ids.length) return [];
   if (ids.length <= 10) return tracks.filter((track) => ids.includes(track.id));
   const selected = new Set(ids);
   return tracks.filter((track) => selected.has(track.id));
-}
+};
 
 export type SortKey =
   | "title" | "artist" | "album" | "year" | "duration" | "added" | "plays" | "rating" | "bpm" | "key" | "last_played" | "track";
