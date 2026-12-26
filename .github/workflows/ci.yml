@@ -31,10 +31,14 @@ jobs:
     outputs:
       platforms: ${{ steps.pick.outputs.platforms }}
       mobile: ${{ steps.pick.outputs.mobile }}
+      desktop: ${{ steps.pick.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+
+      - name: Test the build plan
+        run: node --test .github/scripts/plan.test.mjs
 
       - name: Pick the platforms
         id: pick
@@ -42,73 +46,45 @@ jobs:
           EVENT: ${{ github.event_name }}
           ALL: ${{ inputs.all_platforms }}
           BEFORE: ${{ github.event.before }}
-        run: |
-          all='["ubuntu-22.04","windows-latest","macos-latest"]'
-          linux='["ubuntu-22.04"]'
-          pattern='(^|/)Cargo\.(toml|lock)$|^package\.json$|^pnpm-lock\.yaml$|^rust-toolchain\.toml$|^src-tauri/(tauri[^/]*\.conf\.json|build\.rs|Entitlements\.plist|Info\.plist|capabilities/)|^\.github/workflows/(ci|release)\.yml$'
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            [ "$ALL" = "true" ] && pick="$all" || pick="$linux"
-          else
-            base="HEAD^1"
-            known=true
-            if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ]; then
-              if git fetch --quiet --depth=1 origin "$BEFORE" 2>/dev/null; then
-                base="$BEFORE"
-              else
-                known=false
-              fi
-            fi
-            if [ "$known" = "false" ] || ! changed="$(git diff --name-only "$base" HEAD)"; then
-              echo "could not list the changed files, running every platform"
-              pick="$all"
-            elif grep -Eq "$pattern" <<< "$changed"; then
-              echo "build or dependency files changed:"
-              echo "$changed" | grep -E "$pattern"
-              pick="$all"
-            else
-              pick="$linux"
-            fi
-          fi
-          echo "platforms=$pick" >> "$GITHUB_OUTPUT"
-          echo "platforms: $pick"
-          if [ "$EVENT" = "workflow_dispatch" ] || [ "${known:-false}" = "false" ] || grep -Eq '^(mobile/|rust-toolchain.toml|\.github/workflows/ci\.yml)' <<< "${changed:-}"; then
-            echo "mobile=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: node .github/scripts/plan.mjs
 
   mobile:
     needs: plan
+    if: needs.plan.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: needs.plan.outputs.mobile == 'true'
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        if: needs.plan.outputs.mobile == 'true'
         with:
           workspaces: './mobile'
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test mobile libraries and remote pairing
-        if: needs.plan.outputs.mobile == 'true'
         working-directory: mobile
         run: cargo test --workspace --lib --locked --jobs 2
 
   rust:
     needs: plan
+    if: needs.plan.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+        task: [test, lint]
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Disk and swap (Linux)
+      - &linux-space
+        name: Disk and swap (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          if [ "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" -lt 60 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          fi
           sudo swapoff -a
           sudo rm -f /mnt/swapfile /swapfile
           sudo fallocate -l 10G /mnt/swapfile
@@ -133,24 +109,27 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './src-tauri'
+          key: ${{ matrix.task == 'lint' && 'lint' || '' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: No unused Rust dependencies (cargo-machete)
-        if: runner.os == 'Linux'
+        if: matrix.task == 'lint' && runner.os == 'Linux'
         working-directory: src-tauri
         run: |
           cargo install cargo-machete --locked --version 0.9.2
           cargo machete --with-metadata --skip-target-dir
 
       - name: Format
-        if: runner.os == 'Linux'
+        if: matrix.task == 'lint' && runner.os == 'Linux'
         working-directory: src-tauri
         run: cargo fmt --all -- --check
 
       - name: Clippy baseline (no new warnings)
+        if: matrix.task == 'lint'
         run: node scripts/clippy-baseline.mjs --check
 
       - name: Test
+        if: matrix.task == 'test'
         working-directory: src-tauri
         timeout-minutes: 90
         run: cargo test --workspace --no-fail-fast --jobs 2 -- --test-threads 2
@@ -202,6 +181,7 @@ jobs:
 
   smoke:
     needs: plan
+    if: needs.plan.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -211,18 +191,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Disk and swap (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          sudo swapoff -a
-          sudo rm -f /mnt/swapfile /swapfile
-          sudo fallocate -l 10G /mnt/swapfile
-          sudo chmod 600 /mnt/swapfile
-          sudo mkswap /mnt/swapfile
-          sudo swapon /mnt/swapfile
-          free -h
-          df -h / /mnt
+      - *linux-space
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -279,7 +248,13 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if echo "$RESULTS" | jq -e 'to_entries | any(.value.result != "success")' > /dev/null; then
-            echo "::error::at least one CI job did not pass"
-            exit 1
-          fi
+          jq -e '
+            def planned($enabled):
+              if $enabled == "true" then .result == "success"
+              elif $enabled == "false" then .result == "skipped"
+              else false end;
+            .plan.outputs as $p |
+            .plan.result == "success" and .frontend.result == "success" and
+            (.rust | planned($p.desktop)) and (.smoke | planned($p.desktop)) and
+            (.mobile | planned($p.mobile))
+          ' <<< "$RESULTS"
