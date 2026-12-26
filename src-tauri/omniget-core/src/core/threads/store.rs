@@ -2152,14 +2152,14 @@ pub fn turns_page(
         let tid = turn.turn_id.clone();
         let messages = collect(
             conn,
-            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE turn_id = ?1 ORDER BY created_at ASC, rowid ASC"),
-            [&tid],
+            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY created_at ASC, rowid ASC"),
+            params![thread_id, &tid],
             row_message,
         )?;
         let activities = collect(
             conn,
-            &format!("SELECT {ACTIVITY_COLS} FROM activities WHERE turn_id = ?1 ORDER BY created_at ASC, sequence ASC"),
-            [&tid],
+            &format!("SELECT {ACTIVITY_COLS} FROM activities WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY created_at ASC, sequence ASC"),
+            params![thread_id, &tid],
             row_activity,
         )?;
         let approvals = collect(
