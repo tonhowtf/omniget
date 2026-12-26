@@ -3999,6 +3999,7 @@ mod history_retry_tests {
         assert_eq!(queue.items[0].status, QueueStatus::Active);
         assert_eq!(queue.items[2].title, "First restored");
         assert!(!queue.hydrate_entry(&history_entry(1), false));
+        assert_eq!(queue.items.len(), ids.len());
     }
 
     #[tokio::test]
