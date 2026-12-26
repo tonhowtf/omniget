@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
+  import { selectTracksByIds } from "$lib/music/library";
   import { library, patchTracksLocal } from "$lib/music/library-store.svelte";
   import type { LrclibRecord, Track } from "$lib/music/types";
   import MusicIcon from "../MusicIcon.svelte";
@@ -17,7 +18,7 @@
   let log = $state<{ t: Track; ok: boolean; note: string }[]>([]);
 
   let lib = $derived(library());
-  let missing = $derived((ids.length ? lib.tracks.filter((x) => ids.includes(x.id)) : lib.tracks).filter((x) => !x.has_lyrics && x.title));
+  let missing = $derived((ids.length ? selectTracksByIds(lib.tracks, ids) : lib.tracks).filter((x) => !x.has_lyrics && x.title));
 
   async function run() {
     running = true;
