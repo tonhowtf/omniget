@@ -41,6 +41,23 @@
   </tr>
 </table>
 
+<h2 align="center"><sub>Novidade da 1.0.5</sub><br/>Seu outro PC a um clique</h2>
+
+<p align="center">Veja e use qualquer computador da sua rede, com som, arquivos e todos os monitores. Mantenha o mesmo projeto nos dois. Sua IA também trabalha lá. Sem conta, sem servidor no meio, sem limite de tempo.</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/readme/control-another-pc.webp" alt="A tela Controlar outro PC do OmniGet, com três computadores da rede e um botão de controle em cada um" /></td>
+    <td width="50%"><img src="assets/readme/projects-in-sync.webp" alt="A aba Projetos do OmniGet, com quatro pastas mantidas iguais em dois computadores" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Controlar outro PC</b></td>
+    <td align="center"><b>O mesmo projeto nos dois</b></td>
+  </tr>
+</table>
+
+<p align="center"><a href="#controlar-outro-pc"><b>Veja como funciona →</b></a></p>
+
 <p align="center">
   Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
@@ -178,7 +195,9 @@ Veja e use outro computador da sua rede a partir deste. Abra **Ferramentas → C
 - **A sua IA, lá.** Peça ao Claude Code, ao Codex ou ao modelo que você conectou para conferir, instalar ou consertar algo no outro computador. Ela pode perguntar antes de cada ação.
 - **Projetos.** A mesma pasta nos dois computadores. Só o que mudou é copiado, o histórico do Git vai junto, e um arquivo alterado nos dois lados espera a sua escolha.
 
-Funciona só na rede local. Avisos de administrador e a tela de bloqueio do Windows ainda precisam de alguém naquele computador, e um computador com Linux só pode ser controlado em uma sessão X11.
+Funciona só na rede local. Avisos de administrador e a tela de bloqueio do Windows precisam de alguém naquele computador, a não ser que você ligue o **Controle total** nele. Além disso, um computador com Linux só pode ser controlado em uma sessão X11.
+
+[Guia passo a passo (em inglês)](https://getomniget.com/docs/control-another-pc)
 
 <a id="o-canvas"></a>
 
@@ -223,7 +242,7 @@ Depois da configuração inicial, abra **Configurações → Avançado → Motor
 <details>
 <summary>Avisos na primeira abertura e antivírus</summary>
 
-- O **Windows** pode exibir um aviso porque o instalador ainda não tem assinatura. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
+- O **Windows** pode exibir um aviso porque o instalador ainda usa uma assinatura de teste. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
 - A versão para **macOS** tem assinatura do desenvolvedor e notarização da Apple. Se o sistema indicar que o app está [danificado](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), não abra nem altere essa cópia. Baixe outro DMG para o seu Mac e confira o hash.
 - O **AppImage no Linux** pode precisar do FUSE. Se aparecer um erro de libfuse no Debian ou Ubuntu, tente o `.deb`.
 - Se o **antivírus** emitir um alerta, mantenha a proteção ativa. Ao [pedir ajuda](SUPPORT.md), informe o nome da detecção e a versão do arquivo.
@@ -267,7 +286,7 @@ Em [getomniget.com/download](https://getomniget.com/pt/download) e nas releases 
 
 ### O Windows ou o meu antivírus mostra um aviso. É seguro?
 
-Mantenha a proteção ativa. O Windows pode avisar que o instalador não tem assinatura. [Confira o arquivo](https://getomniget.com/docs/install#check-the-hash) antes de abrir. Um hash igual, por si só, não garante segurança. Em caso de dúvida, pare e [peça ajuda](SUPPORT.md).
+Mantenha a proteção ativa. O Windows pode mostrar um aviso, porque o instalador ainda usa uma assinatura de teste. [Confira o arquivo](https://getomniget.com/docs/install#check-the-hash) antes de abrir. Um hash igual, por si só, não garante segurança. Em caso de dúvida, pare e [peça ajuda](SUPPORT.md).
 
 ### Um download que funcionava agora falha. O que eu faço?
 

@@ -41,6 +41,23 @@
   </tr>
 </table>
 
+<h2 align="center"><sub>1.0.5 新功能</sub><br/>你的另一台电脑，一键直达</h2>
+
+<p align="center">查看并操作同一网络中的任何电脑，包括声音、文件和所有显示器。让两台电脑上的项目保持一致。你的 AI 也能在那边工作。无需账号，中间没有服务器，也没有时间限制。</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/readme/control-another-pc.webp" alt="OmniGet 的“控制另一台电脑”界面：网络中的三台电脑，每台都有控制按钮" /></td>
+    <td width="50%"><img src="assets/readme/projects-in-sync.webp" alt="OmniGet 的项目标签页：四个文件夹在两台电脑之间保持一致" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>控制另一台电脑</b></td>
+    <td align="center"><b>两台电脑，同一个项目</b></td>
+  </tr>
+</table>
+
+<p align="center"><a href="#控制另一台电脑"><b>了解使用方法 →</b></a></p>
+
 <p align="center">
   这是 OmniGet 原版。官方版本只来自本仓库和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
 </p>
@@ -178,7 +195,9 @@ OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置
 - **让你的 AI 去那边干活。** 让 Claude Code、Codex 或你连接的模型在另一台电脑上检查、安装或修复。它可以在每次操作前先问你。
 - **项目。** 两台电脑上保持同一个文件夹。只复制有变化的内容，Git 历史一起同步，两边都改过的文件等你来选。
 
-只在局域网内工作。Windows 的管理员提示和锁屏界面仍然需要有人在那台电脑前操作；Linux 电脑只有在 X11 会话中才能被控制。
+只在局域网内工作。Windows 的管理员提示和锁屏界面需要有人在那台电脑前操作，除非你在那台电脑上开启了**完全控制**；Linux 电脑只有在 X11 会话中才能被控制。
+
+[分步指南（英文）](https://getomniget.com/docs/control-another-pc)
 
 <a id="canvas"></a>
 
@@ -223,7 +242,7 @@ OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-- **Windows** 安装程序尚未签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
+- **Windows** 安装程序目前使用测试签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
 - **macOS** 版本已签名并经 Apple 公证。如果系统提示应用[已损坏](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged)，请勿打开或修改该副本。请重新下载适合你这台 Mac 的 DMG 并核对哈希值。
 - **Linux AppImage** 可能需要 FUSE。如果在 Debian 或 Ubuntu 上遇到 libfuse 报错，可以改用 `.deb`。
 - 如果 **杀毒软件** 发出警报，请保持防护开启。[寻求帮助](SUPPORT.md)时，请提供检测名称和文件版本。
@@ -267,7 +286,7 @@ pnpm tauri dev
 
 ### Windows 或我的杀毒软件弹出警告。它安全吗？
 
-请保持防护开启。Windows 可能会对未签名的安装程序发出警告。打开前请[核对文件](https://getomniget.com/docs/install#check-the-hash)。仅凭哈希值一致无法保证文件安全。如有疑问，请停止操作并[寻求帮助](SUPPORT.md)。
+请保持防护开启。Windows 可能会对使用测试签名的安装程序发出警告。打开前请[核对文件](https://getomniget.com/docs/install#check-the-hash)。仅凭哈希值一致无法保证文件安全。如有疑问，请停止操作并[寻求帮助](SUPPORT.md)。
 
 ### 以前能下的内容现在失败了，怎么办？
 

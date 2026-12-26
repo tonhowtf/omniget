@@ -41,6 +41,23 @@
   </tr>
 </table>
 
+<h2 align="center"><sub>New in 1.0.5</sub><br/>Your other PC, one click away</h2>
+
+<p align="center">See and use any computer on your network, with its sound, files and every monitor. Keep the same project on both. Your AI can work there too. No account, no server in the middle, no time limit.</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/readme/control-another-pc.webp" alt="The Control another PC screen in OmniGet, with three computers of the network and a Control button on each" /></td>
+    <td width="50%"><img src="assets/readme/projects-in-sync.webp" alt="The Projects tab in OmniGet, with four folders kept the same on two computers" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Control another PC</b></td>
+    <td align="center"><b>The same project on both</b></td>
+  </tr>
+</table>
+
+<p align="center"><a href="#control-another-pc"><b>See how it works →</b></a></p>
+
 <p align="center">
   This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
@@ -179,7 +196,9 @@ See and use another computer on your network from the one you are on. Open **Too
 - **Your AI, over there.** Ask Claude Code, Codex or the model you connected to check, install or fix something on the other computer. It can ask you before each action.
 - **Projects.** The same folder on both computers. Only what changed is copied, Git history goes along, and a file changed on both sides waits for your choice.
 
-It works on the local network only. Administrator prompts and the Windows lock screen still need someone at that computer, and a Linux computer can be controlled in an X11 session only.
+It works on the local network only. Administrator prompts and the Windows lock screen need someone at that computer, unless you turn on **Full control** there. Also, a Linux computer can be controlled in an X11 session only.
+
+[Step-by-step guide](https://getomniget.com/docs/control-another-pc)
 
 <a id="the-canvas"></a>
 
@@ -224,7 +243,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows** may warn about the unsigned installer. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).
@@ -266,7 +285,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
-Keep protection enabled. Windows may warn about the unsigned installer. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
+Keep protection enabled. Windows may warn about the installer, which still carries a test signature. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
 
 ### A download that used to work now fails. What do I do?
 
