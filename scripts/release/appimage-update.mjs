@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 export function appImageUpdateInfo(arch) {
   return `gh-releases-zsync|tonhowtf|omniget|latest|*_${arch}.AppImage.zsync`;
@@ -19,15 +19,6 @@ export function verifyAppImageUpdateInfo(file, expected, run = execFileSync) {
   }
 }
 
-export function useLocalGtkPlugin(plugin, targetDir) {
-  const tools = join(targetDir, ".tauri");
-  mkdirSync(tools, { recursive: true });
-  const local = join(tools, basename(plugin));
-  copyFileSync(plugin, local);
-  chmodSync(local, 0o755);
-  return { bundle: { useLocalToolsDir: true } };
-}
-
 export function verifyAppImageBackend(file, run = execFileSync) {
   const dir = mkdtempSync(join(tmpdir(), "omniget-appimage-"));
   try {
@@ -40,7 +31,7 @@ export function verifyAppImageBackend(file, run = execFileSync) {
     }
     for (const entry of scripts) {
       const text = readFileSync(join(entry.parentPath, entry.name), "latin1");
-      if (/GDK_BACKEND=["']?x11/.test(text)) {
+      if (/^[^#\n]*GDK_BACKEND=["']?x11/m.test(text)) {
         throw new Error(`${file} forces GDK_BACKEND=x11 in ${entry.name}, so it does not open on Wayland without XWayland`);
       }
     }

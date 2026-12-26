@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appImageUpdateInfo, useLocalGtkPlugin, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./appimage-update.mjs";
+import { appImageUpdateInfo, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./appimage-update.mjs";
 
 const file = "/fixture/omniget_1.0.3_amd64.AppImage";
 const expected = "gh-releases-zsync|tonhowtf|omniget|latest|*_amd64.AppImage.zsync";
@@ -42,23 +41,9 @@ const extracting = (script) => (_file, args, { cwd }) => {
 };
 
 test("an AppImage that forces X11 is refused", () => {
-  verifyAppImageBackend(file, extracting('export GTK_THEME="$APPIMAGE_GTK_THEME"\n'));
+  verifyAppImageBackend(file, extracting('export GTK_THEME="$APPIMAGE_GTK_THEME"\n# export GDK_BACKEND=x11 # used to crash\n'));
   for (const line of ["export GDK_BACKEND=x11 # crash", 'export GDK_BACKEND="x11"']) {
     assert.throws(() => verifyAppImageBackend(file, extracting(line)), /GDK_BACKEND=x11/);
   }
   assert.throws(() => verifyAppImageBackend(file, extracting(null)), /start script/);
-});
-
-test("the release uses the GTK plugin kept in the project, which does not force X11", () => {
-  const plugin = new URL("../linux/linuxdeploy-plugin-gtk.sh", import.meta.url).pathname;
-  assert.doesNotMatch(readFileSync(plugin, "utf8"), /GDK_BACKEND=/);
-  const target = mkdtempSync(join(tmpdir(), "omniget-target-"));
-  try {
-    assert.equal(useLocalGtkPlugin(plugin, target).bundle.useLocalToolsDir, true);
-    const local = join(target, ".tauri", "linuxdeploy-plugin-gtk.sh");
-    assert.ok(existsSync(local));
-    assert.ok(statSync(local).mode & 0o100);
-  } finally {
-    rmSync(target, { recursive: true, force: true });
-  }
 });

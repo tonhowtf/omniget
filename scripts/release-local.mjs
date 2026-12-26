@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appImageUpdateInfo, useLocalGtkPlugin, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
+import { appImageUpdateInfo, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
 
 const USAGE = `usage: node scripts/release-local.mjs [options]
 
@@ -327,7 +327,6 @@ if (stage === "all" && !has("--skip-build")) {
       "",
     ].join("\n"));
     buildArgs.push("--config", JSON.stringify({ bundle: { linux: { deb: { desktopTemplate } } } }));
-    buildArgs.push("--config", JSON.stringify(useLocalGtkPlugin(join(root, "scripts/linux/linuxdeploy-plugin-gtk.sh"), cargoTarget)));
   }
   const buildTail = [...(bundles ? ["--bundles", bundles] : []), ...slimArgs];
   const shownSign = windowsSign ? ["--config", "<sign command>"] : [];
