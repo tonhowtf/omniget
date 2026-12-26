@@ -392,8 +392,9 @@ fn revoked_computer_is_locked_out() {
 
     let id = d.remote.status().devices[0].id.clone();
     d.remote.revoke(&id).unwrap();
-    wait("手机看到被撤销", 20, || p.hub.status_of(&dev.id) == Some(DeviceStatus::Revoked));
-    assert!(p.log.has("device Revoked"));
+    wait("revocation state and event", 20, || {
+        p.hub.status_of(&dev.id) == Some(DeviceStatus::Revoked) && p.log.has("device Revoked")
+    });
     // 令牌删掉了，computers.json 记着被撤销
     assert!(p.secure.read(store::token_key(&dev.id)).is_none());
     let file = std::fs::read_to_string(p.core.data_dir().join("remote/computers.json")).unwrap();
