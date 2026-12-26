@@ -716,14 +716,21 @@ impl DownloadQueue {
     }
 
     pub fn hydrate_from_history(&mut self) {
-        let entries = crate::core::queue_history::list();
+        self.hydrate_entries(&crate::core::queue_history::list());
+    }
+
+    fn hydrate_entries(&mut self, entries: &[crate::core::queue_history::HistoryEntry]) {
         if entries.is_empty() {
             return;
         }
         let placeholder: Arc<dyn PlatformDownloader> =
             Arc::new(crate::platforms::noop::NoopDownloader::new());
+        let mut seen = std::collections::HashSet::with_capacity(self.items.len() + entries.len());
+        seen.extend(self.items.iter().map(|item| item.id));
         for entry in entries.iter().rev() {
-            self.push_history_item(entry, None, &placeholder);
+            if seen.insert(entry.id) {
+                self.push_history_item(entry, None, &placeholder);
+            }
         }
     }
 
@@ -732,9 +739,13 @@ impl DownloadQueue {
         entry: &crate::core::queue_history::HistoryEntry,
         retryable: bool,
     ) -> bool {
+        if self.items.iter().any(|i| i.id == entry.id) {
+            return false;
+        }
         let placeholder: Arc<dyn PlatformDownloader> =
             Arc::new(crate::platforms::noop::NoopDownloader::new());
-        self.push_history_item(entry, Some(retryable), &placeholder)
+        self.push_history_item(entry, Some(retryable), &placeholder);
+        true
     }
 
     fn push_history_item(
@@ -742,10 +753,7 @@ impl DownloadQueue {
         entry: &crate::core::queue_history::HistoryEntry,
         retryable: Option<bool>,
         placeholder: &Arc<dyn PlatformDownloader>,
-    ) -> bool {
-        if self.items.iter().any(|i| i.id == entry.id) {
-            return false;
-        }
+    ) {
         let status = if entry.success {
             QueueStatus::Complete { success: true }
         } else {
@@ -822,7 +830,6 @@ impl DownloadQueue {
             segments: None,
         };
         self.items.push(item);
-        true
     }
 
     pub fn active_count(&self) -> u32 {
@@ -3952,11 +3959,9 @@ mod history_retry_tests {
     use crate::core::queue_history::HistoryEntry;
     use omniget_core::core::registry::PlatformRegistry;
 
-    #[tokio::test]
-    async fn restored_retry_selects_the_registered_downloader() -> Result<(), String> {
-        let mut queue = DownloadQueue::new(1);
-        let entry = HistoryEntry {
-            id: 71,
+    fn history_entry(id: u64) -> HistoryEntry {
+        HistoryEntry {
+            id,
             url: "https://media.example.org/v2/playlist/example/playlist.json".into(),
             title: "Example".into(),
             platform: "generic".into(),
@@ -3970,7 +3975,37 @@ mod history_retry_tests {
             kind: Some(QueueKind::Video),
             download_mode: Some("audio".into()),
             instagram_account: None,
-        };
+        }
+    }
+
+    #[test]
+    fn history_preserves_existing_items_and_restores_each_id_once_oldest_first() {
+        let mut queue = DownloadQueue::new(1);
+        assert!(queue.hydrate_entry(&history_entry(3), true));
+        queue.items[0].status = QueueStatus::Active;
+        let mut first = history_entry(2);
+        first.title = "First restored".into();
+        let entries = [
+            history_entry(4),
+            history_entry(3),
+            history_entry(2),
+            first,
+            history_entry(1),
+        ];
+
+        queue.hydrate_entries(&entries);
+        let ids: Vec<_> = queue.items.iter().map(|item| item.id).collect();
+        assert_eq!(ids, [3, 1, 2, 4]);
+        assert_eq!(queue.items[0].status, QueueStatus::Active);
+        assert_eq!(queue.items[2].title, "First restored");
+        assert!(!queue.hydrate_entry(&history_entry(1), false));
+        assert_eq!(queue.items.len(), ids.len());
+    }
+
+    #[tokio::test]
+    async fn restored_retry_selects_the_registered_downloader() -> Result<(), String> {
+        let mut queue = DownloadQueue::new(1);
+        let entry = history_entry(71);
         assert!(queue.hydrate_entry(&entry, true));
         queue.retry(entry.id)?;
         let item = &queue.items[0];
