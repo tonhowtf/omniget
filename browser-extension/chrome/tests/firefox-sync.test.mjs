@@ -24,23 +24,22 @@ test("every file the Firefox copy needs is on the sync list", () => {
     manifest.sidebar_action.default_panel,
     manifest.options_ui.page,
   ];
-  const todo = [...shared].filter((rel) => /\.(js|html)$/.test(rel));
+  const todo = [...shared, ...entries];
   const seen = new Set();
   const dirs = syncSource.match(/const SHARED_DIRS\s*=\s*\[([^\]]*)\]/)?.[1] ?? "";
   const sharedDirs = new Set([...dirs.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  const copied = (rel) => shared.has(rel) || sharedDirs.has(rel.split("/")[0]);
   const missing = new Set();
   for (const rel of [...entries, ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]) {
-    const copied = shared.has(rel) || sharedDirs.has(rel.split("/")[0]);
-    if (!copied || !fs.existsSync(path.join(chrome, rel))) missing.add(rel);
+    if (!copied(rel) || !fs.existsSync(path.join(chrome, rel))) missing.add(rel);
   }
   while (todo.length > 0) {
     const rel = todo.pop();
-    if (seen.has(rel)) continue;
+    if (seen.has(rel) || missing.has(rel) || !/\.(js|html)$/.test(rel)) continue;
     seen.add(rel);
     for (const ref of localRefs(rel)) {
-      if (!fs.existsSync(path.join(chrome, ref))) continue;
-      if (!shared.has(ref)) missing.add(ref);
-      if (/\.(js|html)$/.test(ref)) todo.push(ref);
+      if (!copied(ref) || !fs.existsSync(path.join(chrome, ref))) missing.add(ref);
+      else todo.push(ref);
     }
   }
   assert.deepEqual([...missing].sort(), []);
