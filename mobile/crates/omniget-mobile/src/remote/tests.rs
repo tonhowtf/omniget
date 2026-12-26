@@ -298,9 +298,10 @@ fn offline_queue_resends_after_reconnect() {
     assert_eq!(p.hub.device(dev.id.clone()).unwrap().waiting, 2);
     assert!(p.log.has("pending"));
     // 存在数据目录里：重新打开还在
-    let again = RemoteHub::new(p.core.clone(), opts(p._dir.path()), p.secure.clone()).unwrap();
-    assert_eq!(again.pending().len(), 2);
-    drop(again);
+    {
+        let again = RemoteHub::new(p.core.clone(), opts(p._dir.path()), p.secure.clone()).unwrap();
+        assert_eq!(again.pending().len(), 2);
+    }
 
     // 合并视图：电脑那组里有等它上线的任务
     let g = p.hub.merged_jobs(None, None);
