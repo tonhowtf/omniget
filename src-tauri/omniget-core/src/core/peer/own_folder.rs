@@ -106,7 +106,9 @@ mod tests {
 
     #[test]
     fn every_road_to_the_folder_is_recognized() {
-        let dir = tempfile::tempdir().unwrap();
+        let mut dir = tempfile::tempdir().unwrap();
+        // WHY: Linux gives the inode of a removed folder to the next one, which would then count as the protected folder.
+        dir.disable_cleanup(true);
         let home = dir.path().join("Support");
         let data = home.join("omniget");
         std::fs::create_dir_all(data.join("remote")).unwrap();

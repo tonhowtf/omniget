@@ -724,7 +724,9 @@ mod tests {
 
     #[test]
     fn a_missing_folder_is_an_error_and_never_an_empty_one() {
-        let dir = tempfile::tempdir().unwrap();
+        let mut dir = tempfile::tempdir().unwrap();
+        // WHY: Linux gives the inode of a removed folder to the next one, which would then count as the protected folder.
+        dir.disable_cleanup(true);
         let gone = dir.path().join("gone");
         assert!(matches!(
             scan(&gone, &Rules::default(), false, &Known::new()),

@@ -72,7 +72,9 @@ pub struct Pc {
 
 impl Pc {
     pub async fn on(name: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let mut dir = tempfile::tempdir().unwrap();
+        // WHY: Linux gives the inode of a removed folder to the next one, which would then count as the protected folder.
+        dir.disable_cleanup(true);
         let (tx, rx) = mpsc::unbounded_channel();
         let working = Arc::new(AtomicUsize::new(0));
         let service = Service::new(

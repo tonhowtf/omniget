@@ -1044,7 +1044,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_folder_with_the_keys_is_never_touched() {
-        let dir = tempfile::tempdir().unwrap();
+        let mut dir = tempfile::tempdir().unwrap();
+        // WHY: Linux gives the inode of a removed folder to the next one, which would then count as the protected folder.
+        dir.disable_cleanup(true);
         let support = dir.path().join("support");
         let own = support.join("omniget");
         let book = own.join("link/book.json");
