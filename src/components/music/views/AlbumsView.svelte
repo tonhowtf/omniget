@@ -11,11 +11,13 @@
   let size = $state(172);
 
   let lib = $derived(library());
-  let albums = $derived.by(() => {
+  let allAlbums = $derived.by(() => {
     void lib.version;
-    const all = groupAlbums(lib.tracks);
+    return groupAlbums(lib.tracks);
+  });
+  let albums = $derived.by(() => {
     const f = fold(q.trim());
-    const list = f ? all.filter((a) => fold(`${a.title} ${a.artist}`).includes(f)) : all;
+    const list = f ? allAlbums.filter((a) => fold(`${a.title} ${a.artist}`).includes(f)) : [...allAlbums];
     const s = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
     return list.sort((a, b) =>
       order === "title"
