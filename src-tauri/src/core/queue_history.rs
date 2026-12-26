@@ -121,8 +121,8 @@ fn db_upsert(conn: &Connection, e: &HistoryEntry) -> rusqlite::Result<()> {
         ],
     )?;
     conn.execute(
-        "DELETE FROM history WHERE id NOT IN
-            (SELECT id FROM history ORDER BY completed_at DESC, id DESC LIMIT ?1)",
+        "DELETE FROM history WHERE id IN
+            (SELECT id FROM history ORDER BY completed_at DESC, id DESC LIMIT -1 OFFSET ?1)",
         params![MAX_HISTORY_ENTRIES as i64],
     )?;
     Ok(())
@@ -466,6 +466,35 @@ mod tests {
         assert_eq!(list.len(), 250);
         assert_eq!(list[0].id, 250);
         assert_eq!(list[249].id, 1);
+    }
+
+    #[test]
+    fn history_trims_at_limit_by_completion_time_then_id() {
+        let c = conn();
+        c.execute(
+            "WITH RECURSIVE seq(n) AS (
+                 VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < ?1
+             )
+             INSERT INTO history (id, url, platform, title, success, completed_at)
+             SELECT n, 'https://x.test', 'youtube', 'Video', 1, 1 FROM seq",
+            rusqlite::params![MAX_HISTORY_ENTRIES as i64],
+        )
+        .unwrap();
+        let stats = || {
+            c.query_row("SELECT COUNT(*), MIN(id), MAX(id) FROM history", [], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .unwrap()
+        };
+        let newest_id = MAX_HISTORY_ENTRIES as u64 + 1;
+        db_upsert(&c, &mk(newest_id, 1)).unwrap();
+        assert_eq!(stats(), (MAX_HISTORY_ENTRIES as i64, 2, newest_id as i64));
+        db_upsert(&c, &mk(newest_id + 1, 0)).unwrap();
+        assert_eq!(stats(), (MAX_HISTORY_ENTRIES as i64, 2, newest_id as i64));
     }
 }
 
