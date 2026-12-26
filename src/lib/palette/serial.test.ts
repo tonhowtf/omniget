@@ -11,7 +11,7 @@ describe("serialRunner", () => {
       active++;
       peak = Math.max(peak, active);
       const seen = state;
-      await new Promise((r) => setTimeout(r, 5));
+      await Promise.resolve();
       written.push(seen);
       active--;
     });
