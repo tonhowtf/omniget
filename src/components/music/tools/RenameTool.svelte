@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
-  import { searchTracks } from "$lib/music/library";
+  import { searchTracks, selectTracksByIds } from "$lib/music/library";
   import { library, loadLibrary } from "$lib/music/library-store.svelte";
   import { ui } from "$lib/music/ui-store.svelte";
   import type { RenamePlan } from "$lib/music/types";
@@ -18,7 +18,7 @@
   let busy = $state(false);
 
   let lib = $derived(library());
-  let targets = $derived(ids.length ? lib.tracks.filter((x) => ids.includes(x.id)) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
+  let targets = $derived(ids.length ? selectTracksByIds(lib.tracks, ids) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
   let changes = $derived(plan.filter((p) => p.from !== p.to));
   let conflicts = $derived(plan.filter((p) => p.conflict));
 
