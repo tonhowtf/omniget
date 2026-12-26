@@ -26,7 +26,13 @@ test("every file the Firefox copy needs is on the sync list", () => {
   ];
   const todo = [...shared].filter((rel) => /\.(js|html)$/.test(rel));
   const seen = new Set();
-  const missing = new Set(entries.filter((rel) => !shared.has(rel)));
+  const dirs = syncSource.match(/const SHARED_DIRS\s*=\s*\[([^\]]*)\]/)?.[1] ?? "";
+  const sharedDirs = new Set([...dirs.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  const missing = new Set();
+  for (const rel of [...entries, ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]) {
+    const copied = shared.has(rel) || sharedDirs.has(rel.split("/")[0]);
+    if (!copied || !fs.existsSync(path.join(chrome, rel))) missing.add(rel);
+  }
   while (todo.length > 0) {
     const rel = todo.pop();
     if (seen.has(rel)) continue;
