@@ -480,18 +480,21 @@ fn save_resumes_after_reopen() {
 
     // App 存到一半被结束：丢掉 RemoteHub（后台任务一起停），saves.json 里还是「在下」。
     // 本机很快，可能来不及停在中间：换个文件名再来，最多 8 次
-    let size = |f: &Path| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+    let size = |f: &Path| std::fs::metadata(f).map_or(0, |m| m.len());
     let mut hit = None;
     let mut hub = p.hub;
     for k in 0..8 {
         let dest = p._dir.path().join(format!("saved/resume-{k}.mp4"));
-        let s = hub.save_to_phone(dev.id.clone(), asset, dest.display().to_string()).unwrap();
-        let until = Instant::now() + Duration::from_secs(10);
-        while size(&dest) == 0 && Instant::now() < until {
-            std::thread::sleep(Duration::from_micros(200));
-        }
-        let task = hub.state.lock().unwrap().saves[&s.id].task.as_ref().map(|t| t.abort_handle());
-        drop(hub);
+        let (s, task) = {
+            let active = hub;
+            let s = active.save_to_phone(dev.id.clone(), asset, dest.display().to_string()).unwrap();
+            let until = Instant::now() + Duration::from_secs(10);
+            while size(&dest) == 0 && Instant::now() < until {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            let task = active.state.lock().unwrap().saves[&s.id].task.as_ref().map(|t| t.abort_handle());
+            (s, task)
+        };
         if let Some(task) = task {
             wait("save task stopped", 10, || task.is_finished());
         }
@@ -508,31 +511,31 @@ fn save_resumes_after_reopen() {
         // WHY: A rejected attempt can still be marked running on disk.
         hub.cancel_save(s.id).unwrap();
     }
-    let p_hub = hub;
     let (id, dest, got) = hit.expect("8 次都没停在中间");
-    // 重开：找回这一条（进度按文件实际大小），到前台时发 on_saves_restored，电脑连上就接着下
-    let r = p_hub.saves().into_iter().find(|x| x.id == id).unwrap();
-    assert_eq!((r.state, r.got_bytes), (SaveState::Running, got));
-    let log = Arc::new(Log::default());
-    p_hub.set_listener(log.clone());
-    p_hub.set_active(true);
-    assert!(log.has(&format!("restored [{id}]")), "{:?}", log.0.lock().unwrap());
-    wait("resumed save persisted", 30, || {
-        let st = p_hub.state.lock().unwrap();
-        st.saves.get(&id).is_some_and(|s| s.p.state == SaveState::Done && s.task.is_none())
-    });
-    let out = std::fs::read(&dest).unwrap();
-    assert_eq!(sha256(&out), sha256(&data), "续传后哈希一致");
-    let done = p_hub.saves().into_iter().find(|x| x.id == id).unwrap();
-    assert!(done.done_at.is_some());
-    // 再重开：下完的记录还在（7 天内），不会再发 on_saves_restored
-    p_hub.set_active(false);
-    drop(p_hub);
+    let done_at = {
+        let resumed = hub;
+        let r = resumed.saves().into_iter().find(|x| x.id == id).unwrap();
+        assert_eq!((r.state, r.got_bytes), (SaveState::Running, got));
+        let log = Arc::new(Log::default());
+        resumed.set_listener(log.clone());
+        resumed.set_active(true);
+        assert!(log.has(&format!("restored [{id}]")), "{:?}", log.0.lock().unwrap());
+        wait("resumed save persisted", 30, || {
+            let st = resumed.state.lock().unwrap();
+            st.saves.get(&id).is_some_and(|s| s.p.state == SaveState::Done && s.task.is_none())
+        });
+        let out = std::fs::read(&dest).unwrap();
+        assert_eq!(sha256(&out), sha256(&data), "续传后哈希一致");
+        let done = resumed.saves().into_iter().find(|x| x.id == id).unwrap();
+        assert!(done.done_at.is_some());
+        resumed.set_active(false);
+        done.done_at
+    };
     let again = RemoteHub::new(p.core.clone(), opts(p._dir.path()), p.secure.clone()).unwrap();
     let log2 = Arc::new(Log::default());
     again.set_listener(log2.clone());
     let kept = again.saves().into_iter().find(|x| x.id == id).unwrap();
-    assert_eq!((kept.state, kept.got_bytes, kept.done_at), (SaveState::Done, data.len() as u64, done.done_at));
+    assert_eq!((kept.state, kept.got_bytes, kept.done_at), (SaveState::Done, data.len() as u64, done_at));
     again.set_active(true);
     assert!(!log2.has("restored"));
     again.set_active(false);
