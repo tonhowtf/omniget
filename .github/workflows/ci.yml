@@ -129,11 +129,11 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy baseline (no new warnings)
-        if: matrix.task != 'test'
+        if: matrix.task == 'lint'
         run: node scripts/clippy-baseline.mjs --check
 
       - name: Test
-        if: matrix.task != 'lint'
+        if: matrix.task == 'test'
         working-directory: src-tauri
         timeout-minutes: 90
         run: cargo test --workspace --no-fail-fast --jobs 2 -- --test-threads 2
@@ -241,6 +241,11 @@ jobs:
           [ "$RUNNER_OS" = "Linux" ] && RUN="xvfb-run -a"
           $RUN node scripts/smoke-test.mjs "$BIN"
           $RUN node scripts/smoke-test.mjs "$BIN" --portable
+
+      # WHY: The two macOS runners can run tests alongside the shorter smoke build and Clippy.
+      - name: Clippy baseline (no new warnings)
+        if: runner.os == 'macOS'
+        run: node scripts/clippy-baseline.mjs --check
 
   ci-ok:
     needs: [plan, rust, frontend, smoke, mobile]
