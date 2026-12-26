@@ -12,7 +12,7 @@ on:
         default: true
 
 concurrency:
-  group: ci-mobile-integration-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -25,44 +25,261 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  integration:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      platforms: ${{ steps.pick.outputs.platforms }}
+      mobile: ${{ steps.pick.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Pick the platforms
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          ALL: ${{ inputs.all_platforms }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          all='["ubuntu-22.04","windows-latest","macos-latest"]'
+          linux='["ubuntu-22.04"]'
+          pattern='(^|/)Cargo\.(toml|lock)$|^package\.json$|^pnpm-lock\.yaml$|^rust-toolchain\.toml$|^src-tauri/(tauri[^/]*\.conf\.json|build\.rs|Entitlements\.plist|Info\.plist|capabilities/)|^\.github/workflows/(ci|release)\.yml$'
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ "$ALL" = "true" ] && pick="$all" || pick="$linux"
+          else
+            base="HEAD^1"
+            known=true
+            if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ]; then
+              if git fetch --quiet --depth=1 origin "$BEFORE" 2>/dev/null; then
+                base="$BEFORE"
+              else
+                known=false
+              fi
+            fi
+            if [ "$known" = "false" ] || ! changed="$(git diff --name-only "$base" HEAD)"; then
+              echo "could not list the changed files, running every platform"
+              pick="$all"
+            elif grep -Eq "$pattern" <<< "$changed"; then
+              echo "build or dependency files changed:"
+              echo "$changed" | grep -E "$pattern"
+              pick="$all"
+            else
+              pick="$linux"
+            fi
+          fi
+          echo "platforms=$pick" >> "$GITHUB_OUTPUT"
+          echo "platforms: $pick"
+          if [ "$EVENT" = "workflow_dispatch" ] || [ "${known:-false}" = "false" ] || grep -Eq '^(mobile/|rust-toolchain.toml|\.github/workflows/ci\.yml)' <<< "${changed:-}"; then
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  mobile:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.plan.outputs.mobile == 'true'
         with:
-          ref: 3354532834a8d93b8d5874d7d2b0249770e1635a
           persist-credentials: false
-      - name: Install the offline integration test tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg aria2
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install yt-dlp
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: needs.plan.outputs.mobile == 'true'
         with:
           workspaces: './mobile'
-          save-if: 'false'
-      - name: Run the mobile integration tests ten times
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test mobile libraries and remote pairing
+        if: needs.plan.outputs.mobile == 'true'
         working-directory: mobile
+        run: cargo test --workspace --lib --locked --jobs 2
+
+  rust:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Disk and swap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 10G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h / /mnt
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev
+
+      - name: Rust toolchain (rust-toolchain.toml)
         shell: bash
         run: |
-          command -v ffmpeg
-          aria2c --no-want-digest-header=true --version
-          yt-dlp --version
-          failed=0
-          for n in {1..10}; do
-            start=$SECONDS
-            status=0
-            cargo test -p omniget-mobile-core --locked --jobs 2 --no-fail-fast --test e2e --test probe_once --test restore -- --test-threads 1 --nocapture >"$RUNNER_TEMP/mobile-extra.log" 2>&1 || status=1
-            if grep -q 'skip: ffmpeg' "$RUNNER_TEMP/mobile-extra.log"; then status=1; fi
-            if [ "$status" -eq 1 ]; then
-              tail -55 "$RUNNER_TEMP/mobile-extra.log"
-              failed=1
-            fi
-            grep -F 'test result:' "$RUNNER_TEMP/mobile-extra.log" || true
-            echo "Integration $n $status $((SECONDS - start))"
-          done
-          exit "$failed"
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: './src-tauri'
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: No unused Rust dependencies (cargo-machete)
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          cargo install cargo-machete --locked --version 0.9.2
+          cargo machete --with-metadata --skip-target-dir
+
+      - name: Format
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
+      - name: Clippy baseline (no new warnings)
+        run: node scripts/clippy-baseline.mjs --check
+
+      - name: Test
+        working-directory: src-tauri
+        timeout-minutes: 90
+        run: cargo test --workspace --no-fail-fast --jobs 2 -- --test-threads 2
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Updater signatures and AppImage metadata
+        run: node --test scripts/updater-signature.test.mjs scripts/release/appimage-update.test.mjs scripts/package-mcpb.test.mjs scripts/release/sign-updater.test.mjs
+
+      - name: Check version and release metadata
+        run: node scripts/check-release.mjs
+
+      - name: IPC contract (invoke and listen targets)
+        run: pnpm check:ipc
+
+      - name: Tauri crates and npm packages on the same version
+        run: pnpm check:tauri-versions
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: svelte-check
+        run: pnpm check
+
+      - name: Unit tests (vitest)
+        run: pnpm test
+
+      - name: Locales in sync with en.json
+        run: pnpm check:i18n
+
+      - name: No unused files or dependencies (knip)
+        run: pnpm check:dead
+
+      - name: Browser extension tests
+        run: pnpm test:extension
+
+      - name: Claude Code plugin tests
+        run: pnpm test:plugin
+
+  smoke:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Disk and swap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 10G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h / /mnt
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: './src-tauri'
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev xvfb
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: pnpm build
+
+      - name: Build app
+        working-directory: src-tauri
+        run: cargo build
+
+      - name: Smoke (default and portable)
+        shell: bash
+        run: |
+          BIN=src-tauri/target/debug/omniget
+          [ "$RUNNER_OS" = "Windows" ] && BIN="$BIN.exe"
+          RUN=""
+          [ "$RUNNER_OS" = "Linux" ] && RUN="xvfb-run -a"
+          $RUN node scripts/smoke-test.mjs "$BIN"
+          $RUN node scripts/smoke-test.mjs "$BIN" --portable
+
+  ci-ok:
+    needs: [plan, rust, frontend, smoke, mobile]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'to_entries | any(.value.result != "success")' > /dev/null; then
+            echo "::error::at least one CI job did not pass"
+            exit 1
+          fi
