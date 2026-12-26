@@ -6,11 +6,12 @@ vi.stubGlobal("$derived", Object.assign(rune, { by: (f: () => unknown) => f() })
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
+const { floodWait, startFloodWait } = await import("./session.svelte");
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("a wait asked by Telegram counts down to zero and then leaves no timer", async () => {
-  const { floodWait, startFloodWait } = await import("./session.svelte");
+it("a wait asked by Telegram counts down to zero and then leaves no timer", () => {
   startFloodWait(3);
   expect(floodWait.left).toBe(3);
   vi.advanceTimersByTime(1000);
