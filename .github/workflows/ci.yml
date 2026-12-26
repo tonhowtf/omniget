@@ -52,7 +52,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: './src-tauri'
-          shared-key: rust
           save-if: 'false'
       - name: Run all suites ten times on a fixed revision
         run: |
@@ -62,8 +61,8 @@ jobs:
             echo "Round $i"
             start=$SECONDS
             pnpm -s verify --json > "$RUNNER_TEMP/results.json" || failed=1
-            jq -c --argjson run "$i" '{run:$run,ok,secs,results:[.results[]|{label,status,secs}]}' "$RUNNER_TEMP/results.json"
-            jq -r '.results[]|select(.status=="FAIL")|.digest' "$RUNNER_TEMP/results.json"
+            jq -c --argjson run "$i" '{run:$run,ok,secs,results:[.results[]|{label:.label,status,secs}]}' "$RUNNER_TEMP/results.json" || failed=1
+            jq -r '.results[]|select(.status=="FAIL")|.digest' "$RUNNER_TEMP/results.json" || failed=1
             (cd mobile && cargo test --workspace --lib --locked --jobs 2) > "$RUNNER_TEMP/mobile.log" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/mobile.log"; }
             grep 'test result:' "$RUNNER_TEMP/mobile.log" || true
             echo "Round $i took $((SECONDS - start)) seconds"
