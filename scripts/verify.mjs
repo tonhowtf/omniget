@@ -34,6 +34,11 @@ const log = (...args) => {
 };
 
 const env = cargoEnv();
+// WHY: A Git hook can otherwise redirect temporary test repositories to the caller's index and refs.
+for (const name of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX",
+  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]) {
+  delete env[name];
+}
 if (serial) {
   env.CARGO_BUILD_JOBS ??= "2";
   env.NEXTEST_TEST_THREADS ??= "2";
