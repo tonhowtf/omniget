@@ -34,10 +34,12 @@ export function requiredReleaseFiles(version) {
     "omniget-" + version + "-1.x86_64.rpm",
     "omniget-chrome-extension-v" + version + ".zip",
     cli + "aarch64-apple-darwin.tar.gz",
+    cli + "aarch64-pc-windows-msvc.zip",
     cli + "x86_64-apple-darwin.tar.gz",
     cli + "x86_64-pc-windows-msvc.zip",
     cli + "x86_64-unknown-linux-gnu.tar.gz",
-    ...[...Object.values(updates), "aarch64.dmg", "x64.dmg", "amd64.deb", "x64-portable.zip", "amd64.AppImage.zsync"]
+    ...[...Object.values(updates), "aarch64.dmg", "x64.dmg", "amd64.deb", "x64-portable.zip", "amd64.AppImage.zsync",
+      "arm64-setup.exe", "arm64_en-US.msi", "arm64-portable.zip"]
       .map((suffix) => "omniget_" + version + "_" + suffix),
     "omniget-mcp.mcpb",
     fullControl(version),

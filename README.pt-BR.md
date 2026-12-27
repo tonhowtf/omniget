@@ -232,6 +232,7 @@ Cada uma tem uma página nos [docs](https://getomniget.com/docs/superpowers).
 | Sistema | Arquivo |
 |---|---|
 | **Windows 10 e 11, 64 bits (x64)** | Execute o instalador `.exe` ou `.msi`. Para a versão portátil, extraia o `.zip` primeiro. |
+| **Windows 11 on Arm (arm64)** | Choose a file with `arm64` in its name. These files are not signed yet. The app does not update itself or tell you about new versions, so check the download page. |
 | **macOS 10.15+** | Escolha o `.dmg` para Apple Silicon ou Intel, conforme o seu Mac. Arraste o OmniGet para Aplicativos. |
 | **Linux x86_64** | Use `.deb` no Debian ou Ubuntu, `.rpm` no Fedora ou openSUSE e `.AppImage` nas demais distribuições. |
 
@@ -242,7 +243,7 @@ Depois da configuração inicial, abra **Configurações → Avançado → Motor
 <details>
 <summary>Avisos na primeira abertura e antivírus</summary>
 
-- O **Windows** pode exibir um aviso porque o instalador ainda usa uma assinatura de teste. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
+- O **Windows** pode exibir um aviso porque o instalador x64 ainda usa uma assinatura de teste. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
 - A versão para **macOS** tem assinatura do desenvolvedor e notarização da Apple. Se o sistema indicar que o app está [danificado](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), não abra nem altere essa cópia. Baixe outro DMG para o seu Mac e confira o hash.
 - O **AppImage no Linux** pode precisar do FUSE. Se aparecer um erro de libfuse no Debian ou Ubuntu, tente o `.deb`.
 - Se o **antivírus** emitir um alerta, mantenha a proteção ativa. Ao [pedir ajuda](SUPPORT.md), informe o nome da detecção e a versão do arquivo.
@@ -286,7 +287,7 @@ Em [getomniget.com/download](https://getomniget.com/pt/download) e nas releases 
 
 ### O Windows ou o meu antivírus mostra um aviso. É seguro?
 
-Mantenha a proteção ativa. O Windows pode mostrar um aviso, porque o instalador ainda usa uma assinatura de teste. [Confira o arquivo](https://getomniget.com/docs/install#check-the-hash) antes de abrir. Um hash igual, por si só, não garante segurança. Em caso de dúvida, pare e [peça ajuda](SUPPORT.md).
+Mantenha a proteção ativa. O Windows pode mostrar um aviso, porque o instalador x64 ainda usa uma assinatura de teste. [Confira o arquivo](https://getomniget.com/docs/install#check-the-hash) antes de abrir. Um hash igual, por si só, não garante segurança. Em caso de dúvida, pare e [peça ajuda](SUPPORT.md).
 
 ### Um download que funcionava agora falha. O que eu faço?
 

@@ -127,6 +127,8 @@ const defaultNotes = join(root, "docs", "releases", `${tag}.md`);
 const notes = flag("--notes") ?? (existsSync(defaultNotes) ? defaultNotes : undefined);
 const arch = { "aarch64-apple-darwin": "aarch64", "x86_64-apple-darwin": "x64" }[target];
 const isMac = target.endsWith("apple-darwin");
+// WHY: Windows on Arm is a download only. It has no updates yet and uses the x64 full control program.
+const isWindowsArm = target === "aarch64-pc-windows-msvc";
 const cargoTarget = JSON.parse(capture("cargo", ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", join(root, "src-tauri/Cargo.toml")]) ?? "{}").target_directory;
 if (!cargoTarget) fail("cannot resolve the cargo target directory");
 const bundleDir = join(cargoTarget, target, "release", "bundle");
@@ -377,11 +379,13 @@ if (isMac) {
   }
   if (target.includes("windows")) {
     const exe = join(cargoTarget, target, "release", "omniget.exe");
-    const portable = `omniget_${version}_x64-portable.zip`;
+    const portable = `omniget_${version}_${isWindowsArm ? "arm64" : "x64"}-portable.zip`;
     if (existsSync(exe)) {
       run("zip", ["-j", "-q", "-9", join(outDir, portable), exe]);
       copied.push(portable);
     }
+  }
+  if (target.includes("windows") && !isWindowsArm) {
     const program = join(releaseDir, fullControl);
     if (stage === "all" && !has("--skip-build")) {
       buildFullControl();
@@ -424,6 +428,11 @@ if (offlineSigning) {
     fail("Offline signing requires a clean staging directory");
   }
   console.log("Staged for offline updater signing. No manifest was generated.");
+  process.exit(0);
+}
+
+if (isWindowsArm) {
+  console.log(`\n${basename(outDir)}: ${copied.join(", ")}, SHA256SUMS`);
   process.exit(0);
 }
 

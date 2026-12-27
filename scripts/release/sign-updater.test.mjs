@@ -70,13 +70,13 @@ function fixture(t) {
 
 test("stages all CI artifacts, signs five updates and the full control program and preserves the attested bytes", (t) => {
   const { input, output, sums, calls, run } = fixture(t);
-  assert.equal(new Set(names).size, 19);
+  assert.equal(new Set(names).size, 23);
   const original = readFileSync(sums);
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n").sort(), [...Object.values(targets), fullControl].sort());
   assert.deepEqual(readdirSync(input).sort(), [...names, "SHA256SUMS"].sort());
-  assert.equal(readdirSync(output).length, 27);
+  assert.equal(readdirSync(output).length, 31);
   assert.deepEqual(readFileSync(join(output, "SHA256SUMS")), original);
   assert.deepEqual(readFileSync(sums), original);
   for (const name of names) assert.deepEqual(readFileSync(join(input, name)), readFileSync(join(output, name)));

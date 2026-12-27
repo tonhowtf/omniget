@@ -232,6 +232,7 @@ OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置
 | 系统 | 文件 |
 |---|---|
 | **Windows 10 和 11，64 位 (x64)** | 运行 `.exe` 或 `.msi` 安装程序。使用便携版时，请先解压 `.zip` 文件。 |
+| **Windows 11 on Arm (arm64)** | Choose a file with `arm64` in its name. These files are not signed yet. The app does not update itself or tell you about new versions, so check the download page. |
 | **macOS 10.15+** | 根据 Mac 的芯片类型选择 Apple 芯片或 Intel 版 `.dmg`，将 OmniGet 拖入“应用程序”文件夹。 |
 | **Linux x86_64** | Debian 和 Ubuntu 选 `.deb`，Fedora 和 openSUSE 选 `.rpm`，其他发行版选 `.AppImage`。 |
 
@@ -242,7 +243,7 @@ OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-- **Windows** 安装程序目前使用测试签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
+- **Windows** x64 安装程序目前使用测试签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
 - **macOS** 版本已签名并经 Apple 公证。如果系统提示应用[已损坏](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged)，请勿打开或修改该副本。请重新下载适合你这台 Mac 的 DMG 并核对哈希值。
 - **Linux AppImage** 可能需要 FUSE。如果在 Debian 或 Ubuntu 上遇到 libfuse 报错，可以改用 `.deb`。
 - 如果 **杀毒软件** 发出警报，请保持防护开启。[寻求帮助](SUPPORT.md)时，请提供检测名称和文件版本。
@@ -286,7 +287,7 @@ pnpm tauri dev
 
 ### Windows 或我的杀毒软件弹出警告。它安全吗？
 
-请保持防护开启。Windows 可能会对使用测试签名的安装程序发出警告。打开前请[核对文件](https://getomniget.com/docs/install#check-the-hash)。仅凭哈希值一致无法保证文件安全。如有疑问，请停止操作并[寻求帮助](SUPPORT.md)。
+请保持防护开启。Windows 可能会对使用测试签名的 x64 安装程序发出警告。打开前请[核对文件](https://getomniget.com/docs/install#check-the-hash)。仅凭哈希值一致无法保证文件安全。如有疑问，请停止操作并[寻求帮助](SUPPORT.md)。
 
 ### 以前能下的内容现在失败了，怎么办？
 
