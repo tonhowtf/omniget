@@ -149,7 +149,11 @@ async fn download_and_publish(
     crate::core::blocking::spawn_blocking(move || {
         // WHY: Cancellation must not release the lock or remove staging during publication.
         let _resources = (workspace, install_lock);
-        publish_bundle(&staged, &target)?;
+        // WHY: Wait here, before the installed bundle is moved, so FFmpeg stays available.
+        let ready = staged.with_extension("ready");
+        rename_when_released(&staged, &ready, || std::thread::sleep(RENAME_PAUSE))
+            .context("Could not install the staged FFmpeg bundle")?;
+        publish_bundle(&ready, &target)?;
         let executable = target.join(FFMPEG);
         tracing::info!("FFmpeg installed to {}", executable.display());
         Ok(executable)
@@ -224,8 +228,7 @@ fn publish_bundle(staged: &Path, target: &Path) -> anyhow::Result<()> {
             .context("Could not move the previous FFmpeg bundle. Finish any running media tasks and try again")?;
     }
 
-    let renamed = rename_when_released(staged, target, || std::thread::sleep(RENAME_PAUSE));
-    if let Err(error) = renamed {
+    if let Err(error) = fs::rename(staged, target) {
         if had_previous {
             fs::rename(&previous, target).with_context(|| {
                 format!("Could not restore the previous FFmpeg bundle after installation failed ({error})")
