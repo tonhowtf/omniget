@@ -3,6 +3,7 @@ use std::future::Future;
 use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use anyhow::Context;
 
@@ -20,6 +21,8 @@ const ARCHIVE_URL: &str =
     "https://www.shutterencoder.com/old%20versions/Windows/Shutter%20Encoder%2020.5%20Windows%2064bits.zip";
 const ARCHIVE_SHA256: &str = "7045294174b215d95e4877672d6a68d1d051afa42c0c853ee47ae1bc19fc7313";
 const ARCHIVE_LIBRARY: &str = "Shutter Encoder/app/Library";
+const RENAME_ATTEMPTS: u32 = 50;
+const RENAME_PAUSE: Duration = Duration::from_millis(100);
 const FFMPEG: &str = "ffmpeg.exe";
 const FFPROBE: &str = "ffprobe.exe";
 const FILES: [&str; 9] = [
@@ -199,6 +202,17 @@ fn restore_interrupted_install(target: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+// WHY: Windows on Arm keeps x64 programs open for a moment after they ran, to translate them.
+fn rename_when_released(from: &Path, to: &Path, mut wait: impl FnMut()) -> io::Result<()> {
+    for _ in 1..RENAME_ATTEMPTS {
+        match fs::rename(from, to) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => wait(),
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
+}
+
 fn publish_bundle(staged: &Path, target: &Path) -> anyhow::Result<()> {
     let previous = target.with_extension("previous");
     let had_previous = target.exists();
@@ -210,7 +224,8 @@ fn publish_bundle(staged: &Path, target: &Path) -> anyhow::Result<()> {
             .context("Could not move the previous FFmpeg bundle. Finish any running media tasks and try again")?;
     }
 
-    if let Err(error) = fs::rename(staged, target) {
+    let renamed = rename_when_released(staged, target, || std::thread::sleep(RENAME_PAUSE));
+    if let Err(error) = renamed {
         if had_previous {
             fs::rename(&previous, target).with_context(|| {
                 format!("Could not restore the previous FFmpeg bundle after installation failed ({error})")
@@ -231,7 +246,6 @@ fn publish_bundle(staged: &Path, target: &Path) -> anyhow::Result<()> {
 mod tests {
     use std::io::{Cursor, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use super::*;
 
@@ -314,6 +328,41 @@ mod tests {
         assert!(!old.join("obsolete.dll").exists());
         assert!(!old.with_extension("previous").exists());
         assert!(!staged.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bundle_that_is_still_open_is_renamed_once_it_is_released() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        let target = dir.path().join(DIR_NAME);
+        extract_bundle(archive_with(&FILES), &staged).unwrap();
+        let mut open = Some(File::open(staged.join(FFMPEG)).unwrap());
+        let mut waits = 0;
+
+        rename_when_released(&staged, &target, || {
+            waits += 1;
+            open.take();
+        })
+        .unwrap();
+
+        assert!(waits >= 1);
+        assert!(has_complete_bundle(&target));
+        assert!(!staged.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bundle_that_stays_open_is_reported_as_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        extract_bundle(archive_with(&FILES), &staged).unwrap();
+        let _open = File::open(staged.join(FFMPEG)).unwrap();
+
+        let error = rename_when_released(&staged, &dir.path().join(DIR_NAME), || {}).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(has_complete_bundle(&staged));
     }
 
     #[test]
