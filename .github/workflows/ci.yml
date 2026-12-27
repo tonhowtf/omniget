@@ -158,6 +158,9 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -186,7 +189,16 @@ jobs:
         run: pnpm check
 
       - name: Unit tests (vitest)
-        run: pnpm test
+        run: pnpm test:coverage
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          files: ./coverage/lcov.info
+          disable_search: true
+          flags: frontend
+          fail_ci_if_error: false
 
       - name: Locales in sync with en.json
         run: pnpm check:i18n
