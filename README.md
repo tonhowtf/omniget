@@ -233,6 +233,7 @@ Each one has a page in the [docs](https://getomniget.com/docs/superpowers).
 | System | File |
 |---|---|
 | **Windows 10 and 11, 64-bit (x64)** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
+| **Windows 11 on Arm (arm64)** | Choose a file with `arm64` in its name. These files are not signed yet. The app does not update itself or tell you about new versions, so check the download page. |
 | **macOS 10.15+** | Choose the Apple Silicon or Intel `.dmg` for your Mac. Drag OmniGet into Applications. |
 | **Linux x86_64** | Choose `.deb` for Debian or Ubuntu, `.rpm` for Fedora or openSUSE, or `.AppImage` for other distributions. |
 
@@ -243,7 +244,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows** may warn about the installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).
@@ -285,7 +286,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
-Keep protection enabled. Windows may warn about the installer, which still carries a test signature. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
+Keep protection enabled. Windows may warn about the x64 installer, which still carries a test signature. [Verify the file](https://getomniget.com/docs/install#check-the-hash) before opening it. A matching hash alone cannot guarantee safety. If in doubt, stop and [ask for help](SUPPORT.md).
 
 ### A download that used to work now fails. What do I do?
 

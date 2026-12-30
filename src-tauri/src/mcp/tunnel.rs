@@ -90,7 +90,8 @@ fn asset() -> Option<(&'static str, &'static str, bool)> {
             "3df43aedc9ff291d1735b5cb576cb97e0b157488796db2e32b28aecabb445775",
             false,
         )),
-        ("windows", "x86_64") => Some((
+        // WHY: cloudflared has no Windows Arm64 build, so Windows on Arm runs the x64 one.
+        ("windows", "x86_64" | "aarch64") => Some((
             "cloudflared-windows-amd64.exe",
             "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343",
             false,
