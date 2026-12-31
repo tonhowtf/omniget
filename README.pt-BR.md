@@ -368,7 +368,7 @@ Assinatura de código gratuita fornecida pela [SignPath.io](https://about.signpa
 
 Feito sobre [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [gallery-dl](https://github.com/mikf/gallery-dl), [aria2](https://aria2.github.io/), [librqbit](https://github.com/ikatson/rqbit), [grammers](https://github.com/Lonami/grammers), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Tauri](https://tauri.app) e [Svelte](https://svelte.dev). A lista completa, com as licenças, está no [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Apoiado por [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [Weblate](https://weblate.org).
+Apoiado por [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, o mascote do OmniGet, entrega um pacote laranja com um visto verde" width="420" />
