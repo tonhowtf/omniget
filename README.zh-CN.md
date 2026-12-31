@@ -1,10 +1,10 @@
 <h1 align="center">OmniGet</h1>
 
-<h3 align="center">给编程智能体用的本地 MCP 服务器。任何链接都能下的下载器。一个免费应用。</h3>
+<h3 align="center">粘贴链接，保存文件。适用于 Windows、macOS 和 Linux 的免费视频下载器，也是给编程智能体用的本地 MCP 服务器。</h3>
 
 <p align="center">
-  连接 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，你的智能体就在你自己的电脑上、用你自己已登录的账号工作：X、Instagram、TikTok、Reddit、WhatsApp、Telegram。<br/>
-  或者只粘贴一个链接，把视频、音乐、种子或你买过的课程保存下来。你可以直接在 OmniGet 中安装 yt-dlp 和 FFmpeg。
+  视频、音乐、图集、种子，还有你在 Udemy 或 Hotmart 买过的课程。通过 yt-dlp 和 gallery-dl 支持 YouTube、Instagram、TikTok、X、Reddit、B 站等 <a href="https://getomniget.com/facts">1000 多个网站</a>，不用输入命令。<br/>
+  如果你在用 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI，智能体也能在这里工作。它能用什么由你决定：下载、内置浏览器，或者你已登录的账号，例如 Reddit、Instagram、WhatsApp 和 Telegram。
 </p>
 
 <p align="center">
@@ -28,16 +28,16 @@
 
 <table>
   <tr>
-    <th width="50%">连接你的智能体</th>
     <th width="50%">只想下载</th>
+    <th width="50%">连接你的智能体</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/agent-connect.gif" alt="OmniGet 询问是否允许 Claude Code 连接，点击“允许”；随后让 Claude Code 创建三条便签，它们出现在 OmniGet 的画布上" /></td>
     <td><img src="assets/readme/paste-link.gif" alt="在主页吉祥物 Loop 的下方粘贴一个链接，视频卡片出现，点击“下载”，“下载”页面显示它下载完成" /></td>
+    <td><img src="assets/readme/agent-connect.gif" alt="OmniGet 询问是否允许 Claude Code 连接，点击“允许”；随后让 Claude Code 创建三条便签，它们出现在 OmniGet 的画布上" /></td>
   </tr>
   <tr>
-    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以读取需要登录的页面和你的聊天，把一个文件夹合成一份提示词，并把下载加入队列（目前仅限 macOS）。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
-    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，也不用配置 Python。Hotmart、Udemy、Kiwify 的课程用你自己的账号登录后按顺序下载。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
+    <td valign="top">粘贴链接，选好画质，按回车。不用开终端，也不用配置 Python。用自己的账号登录后，即可按顺序下载 Udemy 和 Hotmart 上的课程。<br/><br/><a href="#下载器"><b>下载器 →</b></a></td>
+    <td valign="top">粘贴一行，点击<b>允许</b>，然后提要求。智能体可以查看链接，并把下载加入队列（目前仅限 macOS）。勾选相应选项后，它还能使用内置浏览器，访问你已登录的网站。你的账号和聊天有单独的权限。<br/><br/><a href="#一分钟完成连接"><b>一分钟完成连接 →</b></a></td>
   </tr>
 </table>
 
@@ -72,6 +72,39 @@
 
 ---
 
+## 下载器
+
+粘贴链接，选好画质，按回车。还没有链接？在同一个输入栏里输入几个词就能搜索视频。
+
+| | |
+|---|---|
+| **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
+| **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集或用户主页上的所有媒体文件 |
+| **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
+| **论文和模型** | arXiv 论文的 PDF 文件及对应的 Markdown 版本，Hugging Face 的文件和 GitHub Releases 附件，支持断点续传 |
+| **队列** | 断点续传，退避重试，按网站设置规则，关注频道，限速，重启后队列还在 |
+| **更多控制** | 只下载视频中的一段，定时开始或停止，去掉 YouTube 的赞助片段（SponsorBlock），列出页面上的文件，把频道存成 Jellyfin、Plex、Emby 或 Kodi 能识别的电视节目 |
+| **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：将页面或其中的媒体发送给 OmniGet，并沿用浏览器的登录状态 |
+
+OmniGet 可以安装和更新 yt-dlp、FFmpeg、aria2 和 gallery-dl。只想用这一部分？**设置 → 外观 → 仅下载**会隐藏“工具”和 Canvas。
+
+<a id="属于你的就留在你手里"></a>
+
+### 你买过的课程：Hotmart、Udemy
+
+OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。所选课时会按顺序下载，并与字幕和文档一起保存到你选择的文件夹中。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [课程与网站指南](https://getomniget.com/docs/global-downloader)。
+
+## 如果你已经在用别的下载工具
+
+| 你在用 | 换成 OmniGet 有什么不同 | 这种情况不用换 |
+|---|---|---|
+| 终端里的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) | 有图形界面，队列中的下载任务支持断点续传和自动重试，还能用浏览器里的登录状态下载 | 你习惯用终端，只想要文件。OmniGet 的下载引擎就是 yt-dlp |
+| yt-dlp 图形界面，例如 [Parabolic](https://github.com/NickvisionApps/Parabolic)、[Open Video Downloader](https://github.com/jely2002/youtube-dl-gui)、[Stacher](https://stacher.io/) | 课程、图集、种子和直链文件都在同一个队列里 | 你想要原生 GNOME 应用（Parabolic），或者很小的安装包（Open Video Downloader） |
+| [JDownloader](https://jdownloader.org/) 或 [4K Video Downloader](https://www.4kdownload.com/products/videodownloader-42) | 代码全部开源，没有付费版 | 你的链接大多来自网盘（JDownloader） |
+| 在线转换网站 | 没有广告，文件直接保存到你的电脑 | 你只在别人的电脑上下一个文件 |
+
+并排对比，也写明 OmniGet 不如对方的地方（英文）：[yt-dlp 图形界面对比](https://getomniget.com/benchmark/yt-dlp-gui)、[全部对比](https://getomniget.com/benchmark)。
+
 ## 一分钟完成连接
 
 **1.** [下载](https://getomniget.com/zh/download)并打开 OmniGet。
@@ -91,11 +124,13 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 重启该工具，OmniGet 的工具就出现了。然后直接提要求：
 
 ```text
-把这个文件夹合成一个可以粘贴进提示词的文件，不超过 5 万 token。
-谁在占用 3000 端口？把它停掉。
+这个链接里的视频有哪些画质可供下载？<url>
+把我今天的计划放到 Canvas 上，每个任务一张便签。
 把这个播放列表下载成音频，所有文件完成后告诉我：<url>（目前仅限 macOS）
 这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。（目前仅限 macOS）
 ```
+
+想让智能体读取你的账号和聊天，或使用开发者工具，请打开**设置 → AI 与智能体 → 连接到其他应用 → 连接任意 AI**。选择它能做什么，点击**创建访问并复制提示词**，再粘贴给你的智能体。**只读**可以读取账号、聊天、书库和 OmniGet 记住的内容，不能做任何更改。**全部**则开放其余功能。
 
 只用 Claude Code？插件不装桌面应用也能下载并转写链接：
 
@@ -163,27 +198,6 @@ OmniGet 不破解验证码，也不绕过登录。页面需要你本人时，智
 - **没有账号，也不收集**你下载了什么。OmniGet 只在这些情况下联网：访问你要的网站、检查更新、连接你配置的模型提供商。
 
 发现了安全问题？请私下报告：[SECURITY.md](SECURITY.md)。
-
-## 下载器
-
-粘贴链接，选好画质，按回车。还没有链接？在同一个输入栏里输入几个词就能搜索视频。
-
-| | |
-|---|---|
-| **视频和音频** | 为 YouTube、Instagram、TikTok、X、Reddit、Bilibili、Twitch、Vimeo 等网站自研了提取器，另外支持 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 能处理的所有网站。最高 4K，也可以只要音频：M4A、MP3、Opus、FLAC、WAV |
-| **图集** | 通过 [gallery-dl](https://github.com/mikf/gallery-dl) 下载整个图集和主页 |
-| **文件** | 磁力链接和 `.torrent`，直链分块并行下载，HLS 流，直播录制 |
-| **论文和模型** | arXiv 的 PDF 并附带一份 Markdown，Hugging Face 的文件和 GitHub Releases 附件，支持断点续传 |
-| **队列** | 断点续传，退避重试，按网站设置规则，关注频道，限速，重启后队列还在 |
-| **浏览器扩展** | Chrome、Edge、Brave 和 Firefox：带着你的登录状态，把页面或其中的媒体发给 OmniGet |
-
-OmniGet 可以安装和更新 yt-dlp、FFmpeg、aria2 和 gallery-dl。只想用这一部分？**设置 → 外观 → 仅下载**会隐藏“工具”和 Canvas。
-
-<a id="属于你的就留在你手里"></a>
-
-### 你买过的课程：Hotmart、Udemy、Kiwify
-
-OmniGet 最初就是为了让大家保存自己付费购买的课程。在内置浏览器里打开课程，用你自己的账号登录，勾选课时。它们会按顺序下载，连同字幕和文档，存进你选择的文件夹。带复制保护的课时会标记为 **Protected** 并被跳过。详细步骤见 [课程与网站 指南](https://getomniget.com/docs/global-downloader)。
 
 ## 控制另一台电脑
 
@@ -277,9 +291,9 @@ pnpm tauri dev
 
 ## 常见问题
 
-### OmniGet 能下载我在 Hotmart、Udemy 或 Kiwify 上的课程吗？
+### OmniGet 能下载我在 Hotmart 或 Udemy 上的课程吗？
 
-可以，前提是你自己的账号能打开这些课时。在**课程与网站**里打开课程，登录并勾选课时。带复制保护（DRM）的课时会标记为 **Protected** 并被跳过，没有任何设置能改变这一点。见 [课程与网站 指南](https://getomniget.com/docs/global-downloader)。
+可以，前提是你自己的账号能打开这些课时。在**课程与网站**里打开课程，登录并勾选课时。带复制保护（DRM）的课时会标记为 **Protected** 并被跳过，没有任何设置能改变这一点。见 [课程与网站指南](https://getomniget.com/docs/global-downloader)。
 
 ### 在哪里下载，哪个 OmniGet 是原版？
 

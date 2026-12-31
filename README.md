@@ -1,10 +1,10 @@
 <h1 align="center">OmniGet</h1>
 
-<h3 align="center">A local MCP server for your coding agent. A downloader for any link. One free app.</h3>
+<h3 align="center">Paste a link, keep the file. A free video downloader for Windows, macOS and Linux, and a local MCP server for your coding agent.</h3>
 
 <p align="center">
-  Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI and your agent works on your own computer, with your own logged-in accounts: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
-  Or just paste a link and keep the video, the music, the torrent or the course you bought. You can install yt-dlp and FFmpeg inside OmniGet.
+  Videos, music, photo galleries, torrents and the courses you bought on Udemy or Hotmart. YouTube, Instagram, TikTok, X, Reddit, Bilibili and <a href="https://getomniget.com/facts">1,000+ sites</a> through yt-dlp and gallery-dl, with no command to type.<br/>
+  If you use Claude Code, Codex, Cursor, VS Code or Gemini CLI, your agent works here too. You choose what it may use: downloads, the built-in browser, or the accounts you are logged in to, such as Reddit, Instagram, WhatsApp and Telegram.
 </p>
 
 <p align="center">
@@ -28,16 +28,16 @@
 
 <table>
   <tr>
-    <th width="50%">Connect your agent</th>
     <th width="50%">Just download</th>
+    <th width="50%">Connect your agent</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/agent-connect.gif" alt="OmniGet asks whether Claude Code may connect and Allow is clicked; then Claude Code is asked for three notes and they appear on the OmniGet canvas" /></td>
     <td><img src="assets/readme/paste-link.gif" alt="A link is pasted on the Home screen, under Loop the mascot; the video card appears, Download is clicked and the Downloads page shows it finish" /></td>
+    <td><img src="assets/readme/agent-connect.gif" alt="OmniGet asks whether Claude Code may connect and Allow is clicked; then Claude Code is asked for three notes and they appear on the OmniGet canvas" /></td>
   </tr>
   <tr>
-    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent reads logged-in pages and your chats, packs a folder into one prompt and queues downloads (on macOS for now).<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
-    <td valign="top">Paste a link, pick a quality, press Enter. No terminal or Python setup needed. Courses from Hotmart, Udemy or Kiwify come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+    <td valign="top">Paste a link, pick a quality, press Enter. No terminal or Python setup needed. Courses from Udemy or Hotmart come down in order, with your own login.<br/><br/><a href="#the-downloader"><b>The downloader →</b></a></td>
+    <td valign="top">Paste one line, click <b>Allow</b>, then ask. The agent checks links and queues downloads (on macOS for now). Tick a box and it also uses the built-in browser, with the pages you are logged in to. Your accounts and chats have a permission of their own.<br/><br/><a href="#connect-in-one-minute"><b>Connect in one minute →</b></a></td>
   </tr>
 </table>
 
@@ -73,6 +73,39 @@
 
 ---
 
+## The downloader
+
+Paste a link, pick a quality, press Enter. No link yet? Type a few words in the same bar to search videos.
+
+| | |
+|---|---|
+| **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, or audio as M4A, MP3, Opus, FLAC, WAV |
+| **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
+| **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
+| **Papers and models** | arXiv PDFs with a Markdown copy, Hugging Face files and GitHub release assets, with resume |
+| **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, survives a restart |
+| **Fine control** | Download only a section of a video, start later or stop at a set time, remove SponsorBlock segments on YouTube, list the files on a page, save a channel as a show for Jellyfin, Plex, Emby or Kodi |
+| **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
+
+OmniGet can install and update yt-dlp, FFmpeg, aria2 and gallery-dl. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
+
+<a id="keep-what-is-yours"></a>
+
+### Courses you bought: Hotmart, Udemy
+
+OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
+
+## Coming from another downloader
+
+| You use | What changes with OmniGet | Stay where you are if |
+|---|---|---|
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) in a terminal | A window, a queue that resumes and retries, downloads with your browser login | You live in the terminal and only want files. yt-dlp is the engine OmniGet runs on |
+| A yt-dlp GUI, such as [Parabolic](https://github.com/NickvisionApps/Parabolic), [Open Video Downloader](https://github.com/jely2002/youtube-dl-gui) or [Stacher](https://stacher.io/) | Courses, photo galleries, torrents and direct files go in the same queue | You want a native GNOME app (Parabolic) or a very small installer (Open Video Downloader) |
+| [JDownloader](https://jdownloader.org/) or [4K Video Downloader](https://www.4kdownload.com/products/videodownloader-42) | All the code is open, and there is no paid plan | Most of your links come from file hosts (JDownloader) |
+| A website that converts links | No ads, and the file goes straight to your computer | You need one file on a computer that is not yours |
+
+Side by side, including where OmniGet loses: [yt-dlp GUIs compared](https://getomniget.com/benchmark/yt-dlp-gui) and [every comparison](https://getomniget.com/benchmark).
+
 ## Connect in one minute
 
 **1.** [Download](https://getomniget.com/download) and open OmniGet.
@@ -92,11 +125,13 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Restart the tool and the OmniGet tools are there. Then just ask:
 
 ```text
-Turn this folder into one file I can paste into a prompt, under 50k tokens.
-What is using port 3000? Stop it.
+Which qualities can I download from this link? <url>
+Put my plan for today on the Canvas, one note per task.
 Download this playlist as audio and tell me when every file is done: <url> (macOS for now)
 Here are 12 links. Queue them, wait, and tell me which failed and why. (macOS for now)
 ```
+
+To let the agent read your accounts and chats, or use the developer tools, open **Settings → AI & agents → Connect to other apps → Connect any AI**. Choose what it can do, click **Create access and copy prompt** and paste it in your agent. **Read only** lets it read your accounts, chats, library and what OmniGet remembers, and change nothing. **Everything** opens the rest.
 
 Only on Claude Code? The plugin fetches and transcribes links without the desktop app:
 
@@ -164,27 +199,6 @@ OmniGet does not solve captchas or get around a login. When a page needs you, th
 - **No account, no telemetry** about what you download. OmniGet goes online for the sites you ask for, for updates, and for the model provider you configured.
 
 Found a security problem? Report it in private: [SECURITY.md](SECURITY.md).
-
-## The downloader
-
-Paste a link, pick a quality, press Enter. No link yet? Type a few words in the same bar to search videos.
-
-| | |
-|---|---|
-| **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, or audio as M4A, MP3, Opus, FLAC, WAV |
-| **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
-| **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
-| **Papers and models** | arXiv PDFs with a Markdown copy, Hugging Face files and GitHub release assets, with resume |
-| **The queue** | Resume, retry with backoff, rules per site, followed channels, a speed limit, survives a restart |
-| **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
-
-OmniGet can install and update yt-dlp, FFmpeg, aria2 and gallery-dl. Only want this part? **Settings → Appearance → Downloads only** hides Tools and the Canvas.
-
-<a id="keep-what-is-yours"></a>
-
-### Courses you bought: Hotmart, Udemy, Kiwify
-
-OmniGet started as a way to keep the courses people had paid for. Open the course in the built-in browser, sign in with your own account and tick the lessons. They come down in order, with subtitles and documents, into a folder you choose. Lessons with copy protection are marked **Protected** and skipped. Step by step in the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
 ## Control another PC
 
@@ -276,7 +290,7 @@ pnpm tauri dev
 
 ## FAQ
 
-### Can OmniGet download my Hotmart, Udemy or Kiwify course?
+### Can OmniGet download my Hotmart or Udemy course?
 
 Yes, the lessons your own account can open. Open the course under **Courses & Sites**, sign in and tick the lessons. Lessons with copy protection (DRM) are marked **Protected** and skipped, and no setting changes that. See the [Courses & Sites guide](https://getomniget.com/docs/global-downloader).
 
