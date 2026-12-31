@@ -1558,14 +1558,13 @@ impl DownloadQueue {
         self.items
             .iter()
             .find(|i| {
-                canonicalize_url_for_dedup(&i.url) == needle
-                    && matches!(
-                        i.status,
-                        QueueStatus::Queued
-                            | QueueStatus::Active
-                            | QueueStatus::Paused
-                            | QueueStatus::Seeding
-                    )
+                matches!(
+                    i.status,
+                    QueueStatus::Queued
+                        | QueueStatus::Active
+                        | QueueStatus::Paused
+                        | QueueStatus::Seeding
+                ) && canonicalize_url_for_dedup(&i.url) == needle
             })
             .map(|item| item.id)
     }
@@ -4290,6 +4289,29 @@ mod clear_queue_tests {
         enqueue_sample(&mut queue, 15, "generic");
         queue.items[1].url = "https://example.com/video/14".to_string();
         assert_eq!(queue.active_id_for_url(url), Some(15));
+    }
+
+    #[test]
+    fn url_lookup_skips_retryable_errors_and_returns_the_first_live_match() {
+        let mut queue = DownloadQueue::new(2);
+        for id in 1..=4 {
+            enqueue_sample(&mut queue, id, "youtube");
+            queue.items.last_mut().unwrap().url = format!("https://youtu.be/video?si={id}");
+        }
+        queue.items[0].status = QueueStatus::Error {
+            message: "Timeout".into(),
+            retryable: true,
+        };
+        queue.items[1].status = QueueStatus::Paused;
+        queue.items[2].status = QueueStatus::Seeding;
+        queue.items[3].status = QueueStatus::Active;
+
+        let url = "https://www.youtube.com/watch?v=video";
+        for id in 2..=4 {
+            assert_eq!(queue.active_id_for_url(url), Some(id));
+            queue.items.remove(1);
+        }
+        assert_eq!(queue.active_id_for_url(url), None);
     }
 
     #[test]
