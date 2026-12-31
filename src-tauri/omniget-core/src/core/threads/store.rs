@@ -2152,14 +2152,14 @@ pub fn turns_page(
         let tid = turn.turn_id.clone();
         let messages = collect(
             conn,
-            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE turn_id = ?1 ORDER BY created_at ASC, rowid ASC"),
-            [&tid],
+            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY created_at ASC, rowid ASC"),
+            params![thread_id, &tid],
             row_message,
         )?;
         let activities = collect(
             conn,
-            &format!("SELECT {ACTIVITY_COLS} FROM activities WHERE turn_id = ?1 ORDER BY created_at ASC, sequence ASC"),
-            [&tid],
+            &format!("SELECT {ACTIVITY_COLS} FROM activities WHERE thread_id = ?1 AND turn_id = ?2 ORDER BY created_at ASC, sequence ASC"),
+            params![thread_id, &tid],
             row_activity,
         )?;
         let approvals = collect(
@@ -2310,4 +2310,53 @@ pub fn dangling_turns(conn: &Connection) -> Result<Vec<(String, String)>, String
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn turns_page_keeps_children_scoped_to_thread_and_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = super::open(&dir.path().join("threads.db")).unwrap();
+        conn.execute(
+            "INSERT INTO turns(turn_id, thread_id, ordinal, state, requested_at) VALUES
+                ('turn-1', 'thread-a', 1, 'completed', 't'),
+                ('turn-2', 'thread-a', 2, 'completed', 't')",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO messages(message_id, thread_id, turn_id, role, text, attachments_json, is_streaming, created_at, updated_at) VALUES
+                ('message-next-turn', 'thread-a', 'turn-2', 'assistant', 'later', '[]', 0, 't2', 't2'),
+                ('message-first', 'thread-a', 'turn-1', 'assistant', 'first', '[]', 0, 't1', 't1'),
+                ('message-cross-thread', 'thread-b', 'turn-1', 'assistant', 'foreign', '[]', 0, 't0', 't0'),
+                ('message-second', 'thread-a', 'turn-1', 'assistant', 'second', '[]', 0, 't1', 't1');
+             INSERT INTO activities(activity_id, thread_id, turn_id, kind, tone, summary, payload_json, sequence, created_at, updated_at) VALUES
+                ('activity-next-turn', 'thread-a', 'turn-2', 'tool', 'info', 'later', '{}', 3, 't2', 't2'),
+                ('activity-second', 'thread-a', 'turn-1', 'tool', 'info', 'second', '{}', 2, 't', 't'),
+                ('activity-cross-thread', 'thread-b', 'turn-1', 'tool', 'info', 'foreign', '{}', 0, 't', 't'),
+                ('activity-first', 'thread-a', 'turn-1', 'tool', 'info', 'first', '{}', 1, 't', 't');",
+        )
+        .unwrap();
+
+        let page = super::turns_page(&conn, "thread-a", Some(2), 10).unwrap();
+        assert_eq!(page.turns.len(), 1);
+        assert_eq!(page.turns[0].turn.turn_id, "turn-1");
+        assert_eq!(
+            page.turns[0]
+                .messages
+                .iter()
+                .map(|message| message.message_id.as_str())
+                .collect::<Vec<_>>(),
+            ["message-first", "message-second"]
+        );
+        assert_eq!(
+            page.turns[0]
+                .activities
+                .iter()
+                .map(|activity| activity.activity_id.as_str())
+                .collect::<Vec<_>>(),
+            ["activity-first", "activity-second"]
+        );
+    }
 }
