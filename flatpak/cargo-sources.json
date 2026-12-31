@@ -4545,14 +4545,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/heic-rs/heic-rs-0.2.0.crate",
-        "sha256": "545f30bc5ab60c8736ec3acaa706f9c54115098af0875a61be083473132b1edd",
-        "dest": "cargo/vendor/heic-rs-0.2.0"
+        "url": "https://static.crates.io/crates/heic-rs/heic-rs-0.2.1.crate",
+        "sha256": "b5fd8362325480e2b195eaf5897c386bcd64dd72b5674e785ba4f3cc47f87bcc",
+        "dest": "cargo/vendor/heic-rs-0.2.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"545f30bc5ab60c8736ec3acaa706f9c54115098af0875a61be083473132b1edd\", \"files\": {}}",
-        "dest": "cargo/vendor/heic-rs-0.2.0",
+        "contents": "{\"package\": \"b5fd8362325480e2b195eaf5897c386bcd64dd72b5674e785ba4f3cc47f87bcc\", \"files\": {}}",
+        "dest": "cargo/vendor/heic-rs-0.2.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {

@@ -3676,9 +3676,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "heic-rs"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "545f30bc5ab60c8736ec3acaa706f9c54115098af0875a61be083473132b1edd"
+checksum = "b5fd8362325480e2b195eaf5897c386bcd64dd72b5674e785ba4f3cc47f87bcc"
 dependencies = [
  "rayon",
 ]
