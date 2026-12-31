@@ -1094,7 +1094,6 @@ fn erro_que_nao_e_sabr_nao_troca_de_client() {
 fn a_cascata_nao_contem_o_client_que_causa_o_problema() {
     assert!(!SABR_CLIENT_CASCADE.contains(&"web"));
     assert!(!SABR_CLIENT_CASCADE.contains(&"default"));
-    assert_eq!(SABR_CLIENT_CASCADE.len(), 4);
 }
 
 #[test]

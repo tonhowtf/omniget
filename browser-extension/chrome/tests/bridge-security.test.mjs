@@ -17,7 +17,6 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 test("rejects non-loopback bridge endpoints across config and direct network calls", async () => {
-  assert.equal(typeof isLoopbackEndpoint, "function");
   assert.equal(isLoopbackEndpoint("http://127.0.0.1:47720"), true);
   assert.equal(isLoopbackEndpoint("http://localhost:47720"), true);
   assert.equal(isLoopbackEndpoint("http://[::1]:47720"), true);
@@ -76,6 +75,5 @@ test("popup escapeHtml escapes double and single quotes and background gates sto
   assert.equal(escaped, "&quot; onclick=&quot;alert(&#39;x&#39;)&quot; &lt;tag&gt;&amp;");
 
   const bgSrc = fs.readFileSync(path.join(HERE, "../src/background.js"), "utf8");
-  assert.match(bgSrc, /isStoreExcludedPlatform\(platform\)/);
   assert.equal((bgSrc.match(/isStoreExcludedPlatform\(platform\)/g) ?? []).length >= 4, true);
 });

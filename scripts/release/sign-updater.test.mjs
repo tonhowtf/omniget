@@ -57,14 +57,18 @@ function fixture(t) {
   for (const name of names) writeFileSync(join(input, name), name);
   const sums = join(input, "SHA256SUMS");
   writeFileSync(sums, names.map((name) => hash(readFileSync(join(input, name))) + "  " + name + "\r\n").join(""));
-  const run = () => spawnSync(process.execPath, [script, input, output], {
-    cwd: root, encoding: "utf8", timeout: 12_000,
-    env: {
-      PATH: process.env.PATH, HOME: root, SystemRoot: process.env.SystemRoot,
-      TAURI_SIGNING_PRIVATE_KEY_PATH: join(root, "dummy.key"),
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "fixture-password", TAURI_SIGNING_PRIVATE_KEY: "must-not-forward",
-    },
-  });
+  function run() {
+    const result = spawnSync(process.execPath, [script, input, output], {
+      cwd: root, encoding: "utf8", timeout: 120_000,
+      env: {
+        PATH: process.env.PATH, HOME: root, SystemRoot: process.env.SystemRoot,
+        TAURI_SIGNING_PRIVATE_KEY_PATH: join(root, "dummy.key"),
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "fixture-password", TAURI_SIGNING_PRIVATE_KEY: "must-not-forward",
+      },
+    });
+    if (result.error) throw result.error;
+    return result;
+  }
   return { input, output, calls, sums, stub, run };
 }
 

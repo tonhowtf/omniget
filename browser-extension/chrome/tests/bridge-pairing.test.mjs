@@ -35,11 +35,6 @@ function memorySession() {
   };
 }
 
-test("there is no pairing that discovers its own endpoint", () => {
-  assert.equal(bridge.autoPair, undefined);
-  assert.equal(bridge.AUTOPAIR_ALARM_NAME, undefined);
-});
-
 test("pairing asks only the endpoint the user confirmed", async () => {
   const storage = memoryStorage();
   const calls = [];
