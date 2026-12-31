@@ -135,7 +135,7 @@ Each copy lives in `src-tauri/vendor/<name>/` with its license files and a `READ
 
 | Crate | License | Used for |
 |---|---|---|
-| `heic-rs` =0.1.4 | MIT OR Apache-2.0 | iPhone photos (HEIC/HEIF), behind the `heic` feature |
+| `heic-rs` =0.2.0 | MIT OR Apache-2.0 | iPhone photos (HEIC/HEIF), behind the `heic` feature |
 | `jxl-oxide` 0.12 | MIT OR Apache-2.0 | JPEG XL |
 | `moxcms` (through `jxl-oxide`) | BSD-3-Clause OR Apache-2.0 | Color conversion of JPEG XL to sRGB |
 | `rawler` 0.8 | LGPL-2.1 | Camera RAW |
