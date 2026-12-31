@@ -23,6 +23,12 @@
 </p>
 
 <p align="center">
+  <sub>SPONSOR</sub><br/>
+  <a href="https://www.swiftproxy.net/?ref=omniget"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/swiftproxy-dark.png" /><img src="assets/readme/swiftproxy.png" alt="Swiftproxy" height="48" /></picture></a><br/>
+  <sub>Residential proxies for web scraping and browser automation. Free testing, and 10% off with the code <b>PROXY90</b>.</sub>
+</p>
+
+<p align="center">
   <img src="assets/readme/download.webp" alt="Recording of the app: a link is pasted, the video card appears, 1080p is picked and the download finishes" width="100%" /><br/>
   <sub>Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.</sub>
 </p>
