@@ -1,10 +1,10 @@
 <h1 align="center">OmniGet</h1>
 
-<h3 align="center">Um servidor MCP local para o seu agente de código. Um downloader para qualquer link. Um app só, gratuito.</h3>
+<h3 align="center">Cole um link, fique com o arquivo. Um downloader de vídeo gratuito para Windows, macOS e Linux, e um servidor MCP local para o seu agente de código.</h3>
 
 <p align="center">
-  Conecte o Claude Code, o Codex, o Cursor, o VS Code ou o Gemini CLI e o seu agente trabalha no seu computador, com as suas contas já logadas: X, Instagram, TikTok, Reddit, WhatsApp, Telegram.<br/>
-  Ou só cole um link e fique com o vídeo, a música, o torrent ou o curso que você comprou. Você pode instalar o yt-dlp e o FFmpeg pelo próprio OmniGet.
+  Vídeos, músicas, galerias de fotos, torrents e os cursos que você comprou na Udemy ou na Hotmart. YouTube, Instagram, TikTok, X, Reddit, Bilibili e <a href="https://getomniget.com/facts">mais de 1.000 sites</a> pelo yt-dlp e pelo gallery-dl, sem digitar comando.<br/>
+  Se você usa Claude Code, Codex, Cursor, VS Code ou Gemini CLI, o seu agente também trabalha aqui. Você escolhe o que ele pode usar: os downloads, o navegador embutido ou as contas em que você já entrou, como Reddit, Instagram, WhatsApp e Telegram.
 </p>
 
 <p align="center">
@@ -28,16 +28,16 @@
 
 <table>
   <tr>
-    <th width="50%">Conectar o seu agente</th>
     <th width="50%">Só baixar</th>
+    <th width="50%">Conectar o seu agente</th>
   </tr>
   <tr>
-    <td><img src="assets/readme/agent-connect.gif" alt="O OmniGet pergunta se o Claude Code pode se conectar e Permitir é clicado; depois o Claude Code recebe o pedido de três notas e elas aparecem no canvas do OmniGet" /></td>
     <td><img src="assets/readme/paste-link.gif" alt="Um link é colado na tela inicial, embaixo do Loop, o mascote; o cartão do vídeo aparece, Baixar é clicado e a tela Downloads mostra o download terminar" /></td>
+    <td><img src="assets/readme/agent-connect.gif" alt="O OmniGet pergunta se o Claude Code pode se conectar e Permitir é clicado; depois o Claude Code recebe o pedido de três notas e elas aparecem no canvas do OmniGet" /></td>
   </tr>
   <tr>
-    <td valign="top">Cole uma linha, clique em <b>Permitir</b> e depois peça. O agente lê páginas logadas e as suas conversas, junta uma pasta em um prompt só e coloca downloads na fila (no macOS, por enquanto).<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
-    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Sem precisar do terminal nem configurar o Python. Cursos da Hotmart, Udemy ou Kiwify descem em ordem, com o seu login.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
+    <td valign="top">Cole um link, escolha a qualidade, aperte Enter. Sem precisar do terminal nem configurar o Python. Cursos da Udemy ou da Hotmart descem em ordem, com o seu login.<br/><br/><a href="#o-downloader"><b>O downloader →</b></a></td>
+    <td valign="top">Cole uma linha, clique em <b>Permitir</b> e depois peça. O agente consulta links e coloca downloads na fila (no macOS, por enquanto). Marque uma caixa e ele também usa o navegador embutido, com as páginas em que você já entrou. As suas contas e conversas têm uma permissão só delas.<br/><br/><a href="#conecte-em-um-minuto"><b>Conecte em um minuto →</b></a></td>
   </tr>
 </table>
 
@@ -59,7 +59,7 @@
 <p align="center"><a href="#controlar-outro-pc"><b>Veja como funciona →</b></a></p>
 
 <p align="center">
-  Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
+  Este é o OmniGet original. As versões oficiais saem só de <a href="https://github.com/tonhowtf/omniget">github.com/tonhowtf/omniget</a> e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
 <p align="center">
@@ -71,6 +71,39 @@
 </p>
 
 ---
+
+## O downloader
+
+Cole um link, escolha a qualidade, aperte Enter. Ainda sem link? Digite algumas palavras na mesma barra para buscar vídeos.
+
+| | |
+|---|---|
+| **Vídeo e áudio** | Extratores próprios para YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo e outros, mais todos os sites que o [yt-dlp](https://github.com/yt-dlp/yt-dlp) suporta. Até 4K, ou áudio em M4A, MP3, Opus, FLAC, WAV |
+| **Galerias** | Galerias e perfis inteiros pelo [gallery-dl](https://github.com/mikf/gallery-dl) |
+| **Arquivos** | Links magnet e `.torrent`, links diretos em partes paralelas, streams HLS, gravação de lives |
+| **Papers e modelos** | PDFs do arXiv com uma cópia em Markdown, arquivos do Hugging Face e anexos de releases do GitHub, com retomada |
+| **A fila** | Retoma, tenta de novo com espera crescente, regras por site, canais seguidos, limite de velocidade, sobrevive a um reinício |
+| **Ajustes finos** | Baixa só um trecho do vídeo, começa depois ou para na hora marcada, corta os trechos de patrocínio do YouTube (SponsorBlock), lista os arquivos de uma página, salva um canal como série para Jellyfin, Plex, Emby ou Kodi |
+| **Extensão de navegador** | Chrome, Edge, Brave e Firefox: mande uma página ou a mídia dela para o OmniGet com o seu login |
+
+O OmniGet pode instalar e atualizar o yt-dlp, o FFmpeg, o aria2 e o gallery-dl. Só quer esta parte? **Configurações → Aparência → Só downloads** esconde as Ferramentas e o Canvas.
+
+<a id="fique-com-o-que-é-seu"></a>
+
+### Cursos que você comprou: Hotmart, Udemy
+
+O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos, para uma pasta que você escolhe. Aulas com proteção contra cópia são marcadas como **Protegido** e puladas. O passo a passo está no [guia de Cursos e Sites](https://getomniget.com/docs/global-downloader).
+
+## Se você já usa outro downloader
+
+| Você usa | O que muda com o OmniGet | Fique onde está se |
+|---|---|---|
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) no terminal | Uma janela, uma fila que retoma e tenta de novo, downloads com o login do seu navegador | Você vive no terminal e só quer os arquivos. O yt-dlp é o motor do OmniGet |
+| Uma interface para o yt-dlp, como [Parabolic](https://github.com/NickvisionApps/Parabolic), [Open Video Downloader](https://github.com/jely2002/youtube-dl-gui) ou [Stacher](https://stacher.io/) | Cursos, galerias de fotos, torrents e arquivos diretos entram na mesma fila | Você quer um app nativo do GNOME (Parabolic) ou um instalador bem pequeno (Open Video Downloader) |
+| [JDownloader](https://jdownloader.org/) ou [4K Video Downloader](https://www.4kdownload.com/products/videodownloader-42) | O código é todo aberto e não existe plano pago | A maioria dos seus links vem de sites que hospedam arquivos (JDownloader) |
+| Um site que converte links | Sem anúncio, e o arquivo vai direto para o seu computador | Você precisa de um arquivo só, em um computador que não é seu |
+
+Lado a lado, inclusive onde o OmniGet perde, em inglês: [interfaces para o yt-dlp](https://getomniget.com/benchmark/yt-dlp-gui) e [todas as comparações](https://getomniget.com/benchmark).
 
 ## Conecte em um minuto
 
@@ -91,11 +124,13 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Reinicie a ferramenta e as ferramentas do OmniGet aparecem. Depois é só pedir:
 
 ```text
-Transforme esta pasta em um arquivo só que eu possa colar em um prompt, com menos de 50 mil tokens.
-O que está usando a porta 3000? Pare.
+Em quais qualidades eu posso baixar este link? <url> (macOS, por enquanto)
+Coloque o meu plano de hoje no Canvas, uma nota por tarefa.
 Baixe esta playlist como áudio e me avise quando todos os arquivos terminarem: <url> (macOS, por enquanto)
 Aqui estão 12 links. Coloque na fila, espere e me diga quais falharam e por quê. (macOS, por enquanto)
 ```
+
+Para o agente ler as suas contas e conversas, ou usar as ferramentas de desenvolvimento, abra **Configurações → IA e agentes → Conectar a outros apps → Conectar qualquer IA**. Escolha o que ela pode fazer, clique em **Criar acesso e copiar prompt** e cole no seu agente. **Só leitura** deixa ler contas, conversas, biblioteca e o que o OmniGet lembra, sem mudar nada. **Tudo** libera o resto.
 
 Só no Claude Code? O plugin baixa e transcreve links sem o app desktop:
 
@@ -115,7 +150,7 @@ O ChatGPT, o Claude na web e o Grok também se conectam: **Configurações → I
 | **Sites e cursos inteiros** | Controlar o navegador embutido, ler uma página dentro de um limite de tokens, baixar um curso em ordem, escrever um conector para um site novo |
 | **Arquivos e mídia** | Converter, ler arquivos prontos, buscar na sua biblioteca de livros |
 | **Ferramentas de desenvolvimento** | Pasta em um arquivo pronto para prompt, página em Markdown limpo, um site inteiro salvo em arquivos, requisições HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
-| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, buscar, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
+| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
 | **Conversas** | WhatsApp, Telegram e Discord: ler, enviar, agendar mensagem, baixar mídia, exportar uma conversa |
 | **Raspagem** | Uma página em Markdown, um site inteiro rastreado, um navegador de verdade com a sua sessão, a API por trás de uma página, proxies. [Mais abaixo](#raspagem-e-pesquisa) |
 | **Seu computador** | Procurar lixo e montar um plano de limpeza; a execução espera o seu clique |
@@ -129,9 +164,9 @@ Entre uma vez dentro do OmniGet e o seu agente usa a sessão que você já tem. 
 
 | | Ler | Agir |
 |---|---|---|
-| **X (Twitter)** | Timeline, busca com operadores, perfis, respostas, menções, itens salvos | Postar, responder, curtir, repostar, seguir |
+| **X (Twitter)** | Timeline, perfis, respostas, itens salvos | Postar, responder, curtir, repostar, seguir |
 | **Instagram** | Feed, perfis, posts, comentários, salvos | Curtir, comentar, seguir |
-| **TikTok** | Para Você, busca, perfis, vídeos, comentários | Curtir, comentar, seguir |
+| **TikTok** | Para Você, perfis, vídeos, comentários | Curtir, comentar, seguir |
 | **Reddit** | Página inicial, subreddits, posts, árvores de comentários, busca | Votar, comentar, postar, salvar |
 | **Pinterest** | Feed inicial, pastas, pins, busca | Salvar um pin, seguir |
 | **GitHub** | Repositórios, releases, issues, quem deu estrela, em alta | Dar estrela, seguir, comentar, abrir issue |
@@ -163,27 +198,6 @@ O OmniGet não resolve captcha nem contorna login. Quando a página precisa de v
 - **Sem conta e sem telemetria** sobre o que você baixa. O OmniGet acessa a internet para os sites que você pede, para atualizações e para o provedor de modelo que você configurou.
 
 Achou um problema de segurança? Relate em particular: [SECURITY.md](SECURITY.md).
-
-## O downloader
-
-Cole um link, escolha a qualidade, aperte Enter. Ainda sem link? Digite algumas palavras na mesma barra para buscar vídeos.
-
-| | |
-|---|---|
-| **Vídeo e áudio** | Extratores próprios para YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo e outros, mais todos os sites que o [yt-dlp](https://github.com/yt-dlp/yt-dlp) suporta. Até 4K, ou áudio em M4A, MP3, Opus, FLAC, WAV |
-| **Galerias** | Galerias e perfis inteiros pelo [gallery-dl](https://github.com/mikf/gallery-dl) |
-| **Arquivos** | Links magnet e `.torrent`, links diretos em partes paralelas, streams HLS, gravação de lives |
-| **Papers e modelos** | PDFs do arXiv com uma cópia em Markdown, arquivos do Hugging Face e anexos de releases do GitHub, com retomada |
-| **A fila** | Retoma, tenta de novo com espera crescente, regras por site, canais seguidos, limite de velocidade, sobrevive a um reinício |
-| **Extensão de navegador** | Chrome, Edge, Brave e Firefox: mande uma página ou a mídia dela para o OmniGet com o seu login |
-
-O OmniGet pode instalar e atualizar o yt-dlp, o FFmpeg, o aria2 e o gallery-dl. Só quer esta parte? **Configurações → Aparência → Só downloads** esconde as Ferramentas e o Canvas.
-
-<a id="fique-com-o-que-é-seu"></a>
-
-### Cursos que você comprou: Hotmart, Udemy, Kiwify
-
-O OmniGet nasceu para guardar os cursos que as pessoas tinham pagado. Abra o curso no navegador embutido, entre com a sua conta e marque as aulas. Elas descem em ordem, com as legendas e os documentos, para uma pasta que você escolhe. Aulas com proteção contra cópia são marcadas como **Protegido** e puladas. O passo a passo está no [guia de Cursos e Sites](https://getomniget.com/docs/global-downloader).
 
 ## Controlar outro PC
 
@@ -277,13 +291,13 @@ pnpm tauri dev
 
 ## Perguntas frequentes
 
-### O OmniGet baixa o meu curso da Hotmart, da Udemy ou da Kiwify?
+### O OmniGet baixa o meu curso da Hotmart ou da Udemy?
 
 Sim, as aulas que a sua própria conta consegue abrir. Abra o curso em **Cursos e Sites**, entre e marque as aulas. Aulas com proteção contra cópia (DRM) são marcadas como **Protegido** e puladas, e nenhuma configuração muda isso. Veja o [guia de Cursos e Sites](https://getomniget.com/docs/global-downloader).
 
 ### Onde eu baixo, e qual OmniGet é o original?
 
-Em [getomniget.com/download](https://getomniget.com/pt/download) e nas releases deste repositório. Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
+Em [getomniget.com/download](https://getomniget.com/pt/download) e nas [releases de github.com/tonhowtf/omniget](https://github.com/tonhowtf/omniget/releases). Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
 
 ### O Windows ou o meu antivírus mostra um aviso. É seguro?
 
@@ -347,7 +361,7 @@ Assinatura de código gratuita fornecida pela [SignPath.io](https://about.signpa
 
 - Autor e aprovador: [Antonio Leandro](https://github.com/tonhowtf). Cada versão é aprovada à mão antes de ser assinada.
 - Revisão: os pull requests de colaboradores são revisados pelo autor antes do merge.
-- Os binários assinados são compilados pelo GitHub Actions, só a partir deste repositório.
+- Os binários assinados são compilados pelo GitHub Actions, só a partir de github.com/tonhowtf/omniget.
 - Privacidade: veja a [política de privacidade](https://getomniget.com/privacy). O OmniGet não envia nada a outros sistemas sem você pedir.
 
 ## Créditos
