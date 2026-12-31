@@ -172,7 +172,7 @@ Assinatura de código gratuita fornecida pela [SignPath.io](https://about.signpa
 - Autor e aprovador: [Antonio Leandro](https://github.com/tonhowtf). Cada versão é aprovada à mão antes de ser assinada.
 - Revisão: os pull requests de colaboradores são revisados pelo autor antes do merge.
 - Os binários assinados são compilados pelo GitHub Actions, só a partir de github.com/tonhowtf/omniget.
-- Privacidade: veja a [política de privacidade](https://getomniget.com/privacy). O OmniGet não envia nada a outros sistemas sem você pedir.
+- Privacidade: veja a [política de privacidade](https://getomniget.com/privacy). O OmniGet procura atualizações do app ao abrir. Ele não envia dados seus a outros sistemas sem você pedir.
 
 ## Créditos
 

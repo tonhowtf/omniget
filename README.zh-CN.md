@@ -172,7 +172,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 - Authors and approvers: [Antonio Leandro](https://github.com/tonhowtf). Every release is approved by hand before it is signed.
 - Reviewers: pull requests from contributors are reviewed by the author before they are merged.
 - Signed binaries are built by GitHub Actions from github.com/tonhowtf/omniget only.
-- Privacy: see the [privacy policy](https://getomniget.com/privacy). OmniGet sends nothing to other systems unless you ask it to.
+- Privacy: see the [privacy policy](https://getomniget.com/privacy). OmniGet checks for app updates when it opens. It sends none of your data to other systems unless you ask it to.
 
 ## 致谢
 
