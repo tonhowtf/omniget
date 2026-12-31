@@ -59,7 +59,7 @@
 <p align="center"><a href="#controlar-outro-pc"><b>Veja como funciona →</b></a></p>
 
 <p align="center">
-  Este é o OmniGet original. As versões oficiais saem só deste repositório e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
+  Este é o OmniGet original. As versões oficiais saem só de <a href="https://github.com/tonhowtf/omniget">github.com/tonhowtf/omniget</a> e de <a href="https://getomniget.com/pt">getomniget.com</a>. Veja os <a href="#canais-oficiais">canais oficiais</a>.
 </p>
 
 <p align="center">
@@ -124,7 +124,7 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Reinicie a ferramenta e as ferramentas do OmniGet aparecem. Depois é só pedir:
 
 ```text
-Em quais qualidades eu posso baixar este link? <url>
+Em quais qualidades eu posso baixar este link? <url> (macOS, por enquanto)
 Coloque o meu plano de hoje no Canvas, uma nota por tarefa.
 Baixe esta playlist como áudio e me avise quando todos os arquivos terminarem: <url> (macOS, por enquanto)
 Aqui estão 12 links. Coloque na fila, espere e me diga quais falharam e por quê. (macOS, por enquanto)
@@ -150,7 +150,7 @@ O ChatGPT, o Claude na web e o Grok também se conectam: **Configurações → I
 | **Sites e cursos inteiros** | Controlar o navegador embutido, ler uma página dentro de um limite de tokens, baixar um curso em ordem, escrever um conector para um site novo |
 | **Arquivos e mídia** | Converter, ler arquivos prontos, buscar na sua biblioteca de livros |
 | **Ferramentas de desenvolvimento** | Pasta em um arquivo pronto para prompt, página em Markdown limpo, um site inteiro salvo em arquivos, requisições HTTP, portas, JSON, JWT, hashes, regex, FTP e SFTP |
-| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, buscar, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
+| **Contas sociais** | X, Instagram, TikTok, Reddit, Pinterest e GitHub com o seu login: ler, postar, responder, exportar. [Mais abaixo](#suas-contas-sociais-como-ferramentas) |
 | **Conversas** | WhatsApp, Telegram e Discord: ler, enviar, agendar mensagem, baixar mídia, exportar uma conversa |
 | **Raspagem** | Uma página em Markdown, um site inteiro rastreado, um navegador de verdade com a sua sessão, a API por trás de uma página, proxies. [Mais abaixo](#raspagem-e-pesquisa) |
 | **Seu computador** | Procurar lixo e montar um plano de limpeza; a execução espera o seu clique |
@@ -164,9 +164,9 @@ Entre uma vez dentro do OmniGet e o seu agente usa a sessão que você já tem. 
 
 | | Ler | Agir |
 |---|---|---|
-| **X (Twitter)** | Timeline, busca com operadores, perfis, respostas, menções, itens salvos | Postar, responder, curtir, repostar, seguir |
+| **X (Twitter)** | Timeline, perfis, respostas, itens salvos | Postar, responder, curtir, repostar, seguir |
 | **Instagram** | Feed, perfis, posts, comentários, salvos | Curtir, comentar, seguir |
-| **TikTok** | Para Você, busca, perfis, vídeos, comentários | Curtir, comentar, seguir |
+| **TikTok** | Para Você, perfis, vídeos, comentários | Curtir, comentar, seguir |
 | **Reddit** | Página inicial, subreddits, posts, árvores de comentários, busca | Votar, comentar, postar, salvar |
 | **Pinterest** | Feed inicial, pastas, pins, busca | Salvar um pin, seguir |
 | **GitHub** | Repositórios, releases, issues, quem deu estrela, em alta | Dar estrela, seguir, comentar, abrir issue |
@@ -297,7 +297,7 @@ Sim, as aulas que a sua própria conta consegue abrir. Abra o curso em **Cursos 
 
 ### Onde eu baixo, e qual OmniGet é o original?
 
-Em [getomniget.com/download](https://getomniget.com/pt/download) e nas releases deste repositório. Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
+Em [getomniget.com/download](https://getomniget.com/pt/download) e nas [releases de github.com/tonhowtf/omniget](https://github.com/tonhowtf/omniget/releases). Qualquer outra coisa que use o nome é um projeto separado. Veja [Canais oficiais](#canais-oficiais).
 
 ### O Windows ou o meu antivírus mostra um aviso. É seguro?
 
@@ -361,7 +361,7 @@ Assinatura de código gratuita fornecida pela [SignPath.io](https://about.signpa
 
 - Autor e aprovador: [Antonio Leandro](https://github.com/tonhowtf). Cada versão é aprovada à mão antes de ser assinada.
 - Revisão: os pull requests de colaboradores são revisados pelo autor antes do merge.
-- Os binários assinados são compilados pelo GitHub Actions, só a partir deste repositório.
+- Os binários assinados são compilados pelo GitHub Actions, só a partir de github.com/tonhowtf/omniget.
 - Privacidade: veja a [política de privacidade](https://getomniget.com/privacy). O OmniGet não envia nada a outros sistemas sem você pedir.
 
 ## Créditos

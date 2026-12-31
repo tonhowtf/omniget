@@ -59,7 +59,7 @@
 <p align="center"><a href="#control-another-pc"><b>See how it works →</b></a></p>
 
 <p align="center">
-  This is the original OmniGet. Official builds come only from this repository and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
+  This is the original OmniGet. Official builds come only from <a href="https://github.com/tonhowtf/omniget">github.com/tonhowtf/omniget</a> and <a href="https://getomniget.com">getomniget.com</a>. See <a href="#official-channels">official channels</a>.
 </p>
 
 <p align="center">
@@ -125,7 +125,7 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 Restart the tool and the OmniGet tools are there. Then just ask:
 
 ```text
-Which qualities can I download from this link? <url>
+Which qualities can I download from this link? <url> (macOS for now)
 Put my plan for today on the Canvas, one note per task.
 Download this playlist as audio and tell me when every file is done: <url> (macOS for now)
 Here are 12 links. Queue them, wait, and tell me which failed and why. (macOS for now)
@@ -151,7 +151,7 @@ ChatGPT, Claude on the web and Grok connect too: **Settings → AI & agents → 
 | **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
 | **Files and media** | Convert, read finished files, search your book library |
 | **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **Social accounts** | X, Instagram, TikTok, Reddit, Pinterest and GitHub with your own login: read, search, post, reply, export. [More below](#your-social-accounts-as-tools) |
+| **Social accounts** | X, Instagram, TikTok, Reddit, Pinterest and GitHub with your own login: read, post, reply, export. [More below](#your-social-accounts-as-tools) |
 | **Chats** | WhatsApp, Telegram and Discord: read, send, schedule a message, download media, export a conversation |
 | **Scraping** | A page as Markdown, a whole site crawled, a real browser with your session, the API behind a page, proxies. [More below](#scraping-and-research) |
 | **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
@@ -165,9 +165,9 @@ Sign in once inside OmniGet and your agent uses the session you already have. Th
 
 | | Read | Act |
 |---|---|---|
-| **X (Twitter)** | Timeline, search with operators, profiles, replies, mentions, bookmarks | Post, reply, like, repost, follow |
+| **X (Twitter)** | Timeline, profiles, replies, bookmarks | Post, reply, like, repost, follow |
 | **Instagram** | Feed, profiles, posts, comments, saved | Like, comment, follow |
-| **TikTok** | For You, search, profiles, videos, comments | Like, comment, follow |
+| **TikTok** | For You, profiles, videos, comments | Like, comment, follow |
 | **Reddit** | Front page, subreddits, posts, comment trees, search | Vote, comment, post, save |
 | **Pinterest** | Home feed, boards, pins, search | Save a pin, follow |
 | **GitHub** | Repositories, releases, issues, stargazers, trending | Star, follow, comment, open an issue |
@@ -296,7 +296,7 @@ Yes, the lessons your own account can open. Open the course under **Courses & Si
 
 ### Where do I download it, and which OmniGet is the original?
 
-[getomniget.com/download](https://getomniget.com/download) and the releases of this repository. Anything else that uses the name is a separate project. See [Official channels](#official-channels).
+[getomniget.com/download](https://getomniget.com/download) and the [releases of github.com/tonhowtf/omniget](https://github.com/tonhowtf/omniget/releases). Anything else that uses the name is a separate project. See [Official channels](#official-channels).
 
 ### Windows or my antivirus shows a warning. Is it safe?
 
@@ -360,7 +360,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 - Authors and approvers: [Antonio Leandro](https://github.com/tonhowtf). Every release is approved by hand before it is signed.
 - Reviewers: pull requests from contributors are reviewed by the author before they are merged.
-- Signed binaries are built by GitHub Actions from this repository only.
+- Signed binaries are built by GitHub Actions from github.com/tonhowtf/omniget only.
 - Privacy: see the [privacy policy](https://getomniget.com/privacy). OmniGet sends nothing to other systems unless you ask it to.
 
 ## Credits

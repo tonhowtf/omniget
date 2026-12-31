@@ -59,7 +59,7 @@
 <p align="center"><a href="#控制另一台电脑"><b>了解使用方法 →</b></a></p>
 
 <p align="center">
-  这是 OmniGet 原版。官方版本只来自本仓库和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
+  这是 OmniGet 原版。官方版本只来自 <a href="https://github.com/tonhowtf/omniget">github.com/tonhowtf/omniget</a> 和 <a href="https://getomniget.com">getomniget.com</a>。详见<a href="#官方渠道">官方渠道</a>。
 </p>
 
 <p align="center">
@@ -124,7 +124,7 @@ Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the 
 重启该工具，OmniGet 的工具就出现了。然后直接提要求：
 
 ```text
-这个链接里的视频有哪些画质可供下载？<url>
+这个链接里的视频有哪些画质可供下载？<url>（目前仅限 macOS）
 把我今天的计划放到 Canvas 上，每个任务一张便签。
 把这个播放列表下载成音频，所有文件完成后告诉我：<url>（目前仅限 macOS）
 这里有 12 个链接。加入队列，等它们下完，告诉我哪些失败了、为什么。（目前仅限 macOS）
@@ -150,7 +150,7 @@ ChatGPT、网页版 Claude 和 Grok 也能连接：**设置 → AI 与智能体 
 | **整个网站和课程** | 操作内置浏览器，在 token 预算内读取页面，按顺序下载课程，为新网站编写连接器 |
 | **文件和媒体** | 转换格式，读取已完成的文件，搜索你的书库 |
 | **开发者工具** | 文件夹合成一个可直接用于提示词的文件，网页转成干净的 Markdown，整站抓取成文件，HTTP 请求，端口，JSON，JWT，哈希，正则，FTP 和 SFTP |
-| **社交账号** | 用你自己的登录使用 X、Instagram、TikTok、Reddit、Pinterest 和 GitHub：阅读、搜索、发帖、回复、导出。[详见下文](#把你的社交账号变成工具) |
+| **社交账号** | 用你自己的登录使用 X、Instagram、TikTok、Reddit、Pinterest 和 GitHub：阅读、发帖、回复、导出。[详见下文](#把你的社交账号变成工具) |
 | **聊天** | WhatsApp、Telegram 和 Discord：阅读、发送、定时发送、下载媒体、导出对话 |
 | **抓取** | 把页面转成 Markdown、爬取整个网站、带你会话的真实浏览器、页面背后的 API、代理。[详见下文](#抓取与调研) |
 | **你的电脑** | 扫描垃圾文件并制定清理计划；执行要等你点击 |
@@ -164,9 +164,9 @@ ChatGPT、网页版 Claude 和 Grok 也能连接：**设置 → AI 与智能体 
 
 | | 读取 | 操作 |
 |---|---|---|
-| **X (Twitter)** | 时间线、带运算符的搜索、个人主页、回复、提及、书签 | 发帖、回复、点赞、转发、关注 |
+| **X (Twitter)** | 时间线、个人主页、回复、书签 | 发帖、回复、点赞、转发、关注 |
 | **Instagram** | 动态、个人主页、帖子、评论、收藏 | 点赞、评论、关注 |
-| **TikTok** | 推荐页、搜索、个人主页、视频、评论 | 点赞、评论、关注 |
+| **TikTok** | 推荐页、个人主页、视频、评论 | 点赞、评论、关注 |
 | **Reddit** | 首页、子版块、帖子、评论树、搜索 | 投票、评论、发帖、收藏 |
 | **Pinterest** | 首页动态、画板、图钉、搜索 | 保存图钉、关注 |
 | **GitHub** | 仓库、发布、issue、点星用户、趋势 | 点星、关注、评论、新建 issue |
@@ -297,7 +297,7 @@ pnpm tauri dev
 
 ### 在哪里下载，哪个 OmniGet 是原版？
 
-[getomniget.com/zh/download](https://getomniget.com/zh/download) 和本仓库的发布版本。其他使用这个名称的都是独立的项目。参见[官方渠道](#官方渠道)。
+[getomniget.com/zh/download](https://getomniget.com/zh/download) 和 [github.com/tonhowtf/omniget 的发布版本](https://github.com/tonhowtf/omniget/releases)。其他使用这个名称的都是独立的项目。参见[官方渠道](#官方渠道)。
 
 ### Windows 或我的杀毒软件弹出警告。它安全吗？
 
@@ -361,7 +361,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 - Authors and approvers: [Antonio Leandro](https://github.com/tonhowtf). Every release is approved by hand before it is signed.
 - Reviewers: pull requests from contributors are reviewed by the author before they are merged.
-- Signed binaries are built by GitHub Actions from this repository only.
+- Signed binaries are built by GitHub Actions from github.com/tonhowtf/omniget only.
 - Privacy: see the [privacy policy](https://getomniget.com/privacy). OmniGet sends nothing to other systems unless you ask it to.
 
 ## 致谢
