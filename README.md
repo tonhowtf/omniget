@@ -54,7 +54,7 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
   <sub>17 open films by Blender in 720p, downloaded in under two minutes.</sub>
 </p>
 
-<a id="connect-in-one-minute"></a><a id="configure-it-by-hand"></a><a id="what-your-agent-can-do"></a><a id="you-stay-in-control"></a>
+<a id="connect-in-one-minute"></a>
 
 ## Your agent downloads too
 
@@ -63,13 +63,19 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
   <sub>A real run. The terminal is redrawn from Claude Code's own log; OmniGet is a screen recording.</sub>
 </p>
 
-Paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that runs commands, then click **Allow** in OmniGet:
+With OmniGet open, paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that runs commands:
 
 ```text
 Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the steps.
 ```
 
+OmniGet comes to the front with the name of the tool and a short code. **Check that it is the code your agent shows**, then click **Allow**.
+
+<a id="you-stay-in-control"></a>
+
 The MCP server runs on your computer and refuses requests from web pages. Each tool gets its own token, and you choose what it may use: downloads, the built-in browser, or the accounts you are logged in to. **Downloads started by an agent run on macOS for now.**
+
+<a id="what-your-agent-can-do"></a><a id="configure-it-by-hand"></a>
 
 [Everything your agent can do](https://getomniget.com/docs/mcp-server) · [Set up by hand](https://getomniget.com/docs/mcp-client) · [Claude Code plugin](https://getomniget.com/docs/claude-plugin)
 
@@ -84,9 +90,9 @@ The MCP server runs on your computer and refuses requests from web pages. Each t
   </tr>
 </table>
 
-See and use another computer on your network, with its sound, files and every monitor, and keep the same project on both. The two talk directly: no account, no server in the middle, no time limit. [How it works](https://getomniget.com/docs/control-another-pc)
+See and use another computer on your network, with its sound, files and every monitor, and keep the same project on both. The two talk directly: no account, no server in the middle, no time limit. A Linux computer can be controlled in an X11 session only. [How it works](https://getomniget.com/docs/control-another-pc)
 
-<a id="the-canvas"></a><a id="tools"></a>
+<a id="the-canvas"></a>
 
 ## A board for your agents
 
@@ -94,7 +100,11 @@ See and use another computer on your network, with its sound, files and every mo
   <img src="assets/readme/canvas.webp" alt="The Canvas with an agent terminal that fixed a failing test, a second terminal showing the test passing and a note with the plan, joined by cords" width="100%" />
 </p>
 
-Claude Code, Codex, Gemini CLI, OpenCode or a local model side by side. Draw a cord and two agents can talk. There are also [small tools in the same window](https://getomniget.com/docs/superpowers): converter, captions, screen capture, PDF, music, reader and a cleaner that shows its plan before it runs.
+Claude Code, Codex, Gemini CLI, OpenCode or a local model side by side. Draw a cord and two agents can talk.
+
+<a id="tools"></a>
+
+There are also [small tools in the same window](https://getomniget.com/docs/superpowers): converter, captions, screen capture, PDF, music, reader and a cleaner that shows its plan before it runs.
 
 ## Install
 

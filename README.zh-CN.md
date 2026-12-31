@@ -63,11 +63,13 @@
   <sub>真实运行。终端画面根据 Claude Code 自己的日志重绘，OmniGet 部分是屏幕录制。</sub>
 </p>
 
-把这一行粘贴到 Claude Code、Codex、Gemini CLI、Cursor 或任何能运行命令的智能体，然后在 OmniGet 里点击**允许**：
+打开 OmniGet，把这一行粘贴到 Claude Code、Codex、Gemini CLI、Cursor 或任何能运行命令的智能体：
 
 ```text
 Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the steps.
 ```
+
+OmniGet 会跳到前台，显示该工具的名称和一个短验证码。**请核对它与智能体显示的验证码一致**，再点击 **允许**。
 
 MCP 服务器在你的电脑上运行，并拒绝来自网页的请求。每个工具都有自己的令牌，能用什么由你决定：下载、内置浏览器，或你已登录的账号。**由智能体发起的下载目前仅限 macOS。**
 
@@ -84,9 +86,9 @@ MCP 服务器在你的电脑上运行，并拒绝来自网页的请求。每个�
   </tr>
 </table>
 
-查看并使用局域网里的另一台电脑，包括声音、文件和所有显示器，还能让同一个项目在两台电脑上保持一致。两台电脑直接通信：无需账号，没有中间服务器，没有时间限制。[工作原理](https://getomniget.com/docs/control-another-pc)
+查看并使用局域网里的另一台电脑，包括声音、文件和所有显示器，还能让同一个项目在两台电脑上保持一致。两台电脑直接通信：无需账号，没有中间服务器，没有时间限制。Linux 电脑只有在 X11 会话中才能被控制。[工作原理](https://getomniget.com/docs/control-another-pc)
 
-<a id="canvas"></a><a id="工具"></a>
+<a id="canvas"></a>
 
 ## 给智能体用的画布
 
@@ -94,7 +96,11 @@ MCP 服务器在你的电脑上运行，并拒绝来自网页的请求。每个�
   <img src="assets/readme/canvas.webp" alt="Canvas：一个智能体终端修好了失败的测试，另一个终端显示测试通过，还有一张写着计划的便签，三者用连线相连" width="100%" />
 </p>
 
-Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一根线，两个智能体就能对话。同一窗口里还有[一些小工具](https://getomniget.com/docs/superpowers)：格式转换、字幕、截屏录屏、PDF、音乐、阅读器，以及运行前先给你看计划的清理工具。
+Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一根线，两个智能体就能对话。
+
+<a id="工具"></a>
+
+同一窗口里还有[一些小工具](https://getomniget.com/docs/superpowers)：格式转换、字幕、截屏录屏、PDF、音乐、阅读器，以及运行前先给你看计划的清理工具。
 
 ## 安装
 

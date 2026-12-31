@@ -63,11 +63,13 @@ Sem link? Digite algumas palavras na mesma barra e busque. Vem do yt-dlp, do JDo
   <sub>Execução real. O terminal foi redesenhado a partir do registro do próprio Claude Code; o OmniGet é gravação de tela.</sub>
 </p>
 
-Cole esta linha no Claude Code, Codex, Gemini CLI, Cursor ou em qualquer agente que rode comandos e clique em **Permitir** no OmniGet:
+Com o OmniGet aberto, cole esta linha no Claude Code, Codex, Gemini CLI, Cursor ou em qualquer agente que rode comandos:
 
 ```text
 Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the steps.
 ```
+
+O OmniGet vem para a frente com o nome da ferramenta e um código curto. **Confira se é o mesmo código que o seu agente mostra** e clique em **Permitir**.
 
 O servidor MCP roda no seu computador e recusa requisições vindas de páginas web. Cada ferramenta recebe o próprio token, e você escolhe o que ela pode usar: os downloads, o navegador embutido ou as contas em que você já entrou. **Downloads iniciados por um agente funcionam no macOS por enquanto.**
 
@@ -84,9 +86,9 @@ O servidor MCP roda no seu computador e recusa requisições vindas de páginas 
   </tr>
 </table>
 
-Veja e use outro computador da sua rede, com som, arquivos e todos os monitores, e mantenha o mesmo projeto nos dois. Eles conversam direto: sem conta, sem servidor no meio, sem limite de tempo. [Como funciona](https://getomniget.com/docs/control-another-pc)
+Veja e use outro computador da sua rede, com som, arquivos e todos os monitores, e mantenha o mesmo projeto nos dois. Eles conversam direto: sem conta, sem servidor no meio, sem limite de tempo. Um computador com Linux só pode ser controlado em uma sessão X11. [Como funciona](https://getomniget.com/docs/control-another-pc)
 
-<a id="o-canvas"></a><a id="ferramentas"></a>
+<a id="o-canvas"></a>
 
 ## Um quadro para os seus agentes
 
@@ -94,7 +96,11 @@ Veja e use outro computador da sua rede, com som, arquivos e todos os monitores,
   <img src="assets/readme/canvas.webp" alt="O Canvas com um terminal de agente que corrigiu um teste que falhava, um segundo terminal mostrando o teste passando e uma nota com o plano, ligados por cordas" width="100%" />
 </p>
 
-Claude Code, Codex, Gemini CLI, OpenCode ou um modelo local lado a lado. Puxe uma corda e dois agentes conversam. Há também [ferramentas pequenas na mesma janela](https://getomniget.com/docs/superpowers): conversor, legendas, captura de tela, PDF, música, leitor e um limpador que mostra o plano antes de rodar.
+Claude Code, Codex, Gemini CLI, OpenCode ou um modelo local lado a lado. Puxe uma corda e dois agentes conversam.
+
+<a id="ferramentas"></a>
+
+Há também [ferramentas pequenas na mesma janela](https://getomniget.com/docs/superpowers): conversor, legendas, captura de tela, PDF, música, leitor e um limpador que mostra o plano antes de rodar.
 
 ## Instalar
 

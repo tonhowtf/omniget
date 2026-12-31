@@ -2,258 +2,99 @@
 
 > Flattened copy of https://github.com/tonhowtf/omniget/blob/main/README.md without images.
 
-OmniGet
+**A free, open source downloader for Windows, macOS and Linux.**
 
-  English
+  Videos, music, galleries, torrents and the courses you bought, from [1,000+ sites](https://getomniget.com/facts). Your coding agent can use it too.
+
+  Windows · macOS · Linux  |  No account, no ads, no telemetry  |  GPL-3.0
+
+  **English**
   · [Português (Brasil)](https://github.com/tonhowtf/omniget/blob/main/README.pt-BR.md)
   · [Русский](https://github.com/tonhowtf/omniget/blob/main/README.ru.md)
   · [简体中文](https://github.com/tonhowtf/omniget/blob/main/README.zh-CN.md)
 
-An MCP server that gives your coding agent a whole desktop toolbox.
+  Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.
 
-  Downloads, media, files, your chats and your computer, behind one local server.
-  Free, open source, and everything runs on your machine.
+## Paste a link. Keep the file.
 
-  [Connect](https://github.com/tonhowtf/omniget#connect-in-one-minute) · [Tools](https://github.com/tonhowtf/omniget#what-your-agent-can-do) · [Manual setup](https://github.com/tonhowtf/omniget#configure-it-by-hand) · [Safety](https://github.com/tonhowtf/omniget#you-stay-in-control) · [Canvas](https://github.com/tonhowtf/omniget#the-canvas) · [Downloader](https://github.com/tonhowtf/omniget#the-downloader) · [Install](https://github.com/tonhowtf/omniget#install)
+- **Video and audio** from YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, or audio as M4A, MP3, Opus, FLAC and WAV.
+- **Courses you bought** on Hotmart or Udemy, in order, with subtitles and documents. Lessons with copy protection are marked and skipped.
+- **Galleries, torrents and files.** Whole profiles through gallery-dl, magnet links, direct links in parallel chunks and live streams.
+- **A queue that survives a restart**, with resume, retry, speed limit and rules per site.
 
----
+No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownloader or 4K Video Downloader? [See the comparisons, including where OmniGet loses](https://getomniget.com/benchmark).
 
-## Connect in one minute
+### A whole playlist in one go
 
-**1.** Open OmniGet.
+  17 open films by Blender in 720p, downloaded in under two minutes.
 
-**2.** Paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that can run a command:
+## Your agent downloads too
+
+  A real run. The terminal is redrawn from Claude Code's own log; OmniGet is a screen recording.
+
+With OmniGet open, paste this line into Claude Code, Codex, Gemini CLI, Cursor or any agent that runs commands:
 
 ```text
 Connect to OmniGet: run curl -s "http://127.0.0.1:47720/connect" and follow the steps.
 ```
 
-**3.** OmniGet comes to the front with the tool's name and a short code. Check the code and click **Allow**.
+OmniGet comes to the front with the name of the tool and a short code. **Check that it is the code your agent shows**, then click **Allow**.
 
-OmniGet writes its server and a private token into that tool's own config. Restart the tool and the OmniGet tools are there. Prefer buttons? **Settings → AI & agents → Connect to other apps** does the same with one click per tool.
+The MCP server runs on your computer and refuses requests from web pages. Each tool gets its own token, and you choose what it may use: downloads, the built-in browser, or the accounts you are logged in to. **Downloads started by an agent run on macOS for now.**
 
-Then just ask:
+[Everything your agent can do](https://getomniget.com/docs/mcp-server) · [Set up by hand](https://getomniget.com/docs/mcp-client) · [Claude Code plugin](https://getomniget.com/docs/claude-plugin)
 
-```text
-Download this playlist as audio and tell me when every file is done: <url>
-Here are 12 links. Queue them, wait, and tell me which failed and why.
-Turn this folder into one file I can paste into a prompt, under 50k tokens.
-What is using port 3000? Stop it.
-```
+## Your other PC, one click away
 
----
+See and use another computer on your network, with its sound, files and every monitor, and keep the same project on both. The two talk directly: no account, no server in the middle, no time limit. A Linux computer can be controlled in an X11 session only. [How it works](https://getomniget.com/docs/control-another-pc)
 
-## What your agent can do
+## A board for your agents
 
-| | |
-|---|---|
-| **Downloads** | Queue one link or twenty, list formats, wait, pause, retry, read the diagnosis when one fails |
-| **Whole sites and courses** | Drive the built-in browser, read a page within a token budget, download a course in order, write a connector for a new site |
-| **Files and media** | Convert, read finished files, search your book library |
-| **Developer tools** | Folder to one prompt-ready file, page to clean Markdown, a site crawled into files, a pool of rotating proxies, HTTP requests, ports, JSON, JWT, hashes, regex, FTP and SFTP |
-| **Chats and feeds** | Read and reply in your linked chats and social feeds, with your own session |
-| **Agents** | List workspaces, start and follow jobs, read diffs, see pending approvals, drive the Canvas |
-| **Memory** | Recall and teach what the app remembers between sessions |
-| **Your computer** | Scan for junk and plan a cleanup; running it waits for your click |
-| **Another PC** | On a computer of your network that allowed it: look at the screen, click, type, run commands, copy files, sync a project |
+Claude Code, Codex, Gemini CLI, OpenCode or a local model side by side. Draw a cord and two agents can talk.
 
-Results come back as structured data, long ones are cut to a limit and saved to a file, and every error says what to do next.
-
----
-
-## Configure it by hand
-
-The server speaks MCP over HTTP at `http://127.0.0.1:47720/mcp`. Create a connection in **Settings → AI & agents → Connect to other apps → More options** to get a token and a ready-made snippet for your tool.
-
-**Claude Code**
-
-```bash
-read -rs OMNIGET_MCP_TOKEN && export OMNIGET_MCP_TOKEN
-claude mcp add --transport http --scope project omniget http://127.0.0.1:47720/mcp \
-  --header 'Authorization: Bearer ${OMNIGET_MCP_TOKEN}'
-```
-
-**Cursor** (`.cursor/mcp.json`)
-
-```json
-{
-  "mcpServers": {
-    "omniget": {
-      "url": "http://127.0.0.1:47720/mcp",
-      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
-    }
-  }
-}
-```
-
-**VS Code** (`.vscode/mcp.json`)
-
-```json
-{
-  "servers": {
-    "omniget": {
-      "type": "http",
-      "url": "http://127.0.0.1:47720/mcp",
-      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
-    }
-  }
-}
-```
-
-**Codex** (`~/.codex/config.toml`)
-
-```toml
-[mcp_servers.omniget]
-url = "http://127.0.0.1:47720/mcp"
-http_headers = { Authorization = "Bearer YOUR_TOKEN" }
-```
-
-**Claude Desktop and other stdio-only clients**
-
-`omniget-mcp` ships with every release and bridges stdio to the running app.
-
-```json
-{
-  "mcpServers": {
-    "omniget": {
-      "command": "omniget-mcp",
-      "env": {
-        "OMNIGET_MCP_URL": "http://127.0.0.1:47720/mcp",
-        "OMNIGET_MCP_TOKEN": "YOUR_TOKEN"
-      }
-    }
-  }
-}
-```
-
-**It does not connect**
-
-- **`APP_NOT_RUNNING`**: open OmniGet and keep the server on in **Settings → AI & agents**.
-- **`UNAUTHORIZED` or 401**: the token is missing or was revoked. Create a connection again and paste the new snippet.
-- **A tool is missing**: the connection does not have that permission. Tick it under **More options**.
-- **Port in use**: OmniGet tries 47720 to 47729; the settings page shows the one in use.
-
----
-
-## You stay in control
-
-- **Local only.** The server listens on `127.0.0.1` and refuses requests from web pages.
-- **A token per tool.** Each connection has its own token and only the permissions you tick. Revoke one without touching the others.
-- **Your click, not the agent's.** New connections, cleanups and anything written to your Telegram account wait for you in the OmniGet window. Other messages and posts on your accounts wait too when **Ask me first** is on; it is off by default. An agent can never approve its own request.
-- **Nobody gets into your computer without you.** Remote access starts off, works only on your local network and needs your OK, your password or a permission you gave. You see what is done and stop it with one click.
-- **Secrets stay put.** Cookies, tokens and keys are never returned to an agent.
-- **No account, no telemetry** about what you download. OmniGet goes online for the sites you ask for, for updates, and for the model provider you configured.
-
----
-
-## The Canvas
-
-A board where Claude Code, Codex, Gemini CLI, OpenCode or a local model run side by side in terminals. Draw a cord and two agents can talk. Turn on **Lead Mode** and one agent recruits and coordinates the others. Usage limits for each account sit on the edge of the screen.
-
----
-
-## The downloader
-
-Paste a link, pick a quality, press Enter.
-
-| | |
-|---|---|
-| **Video and audio** | Own extractors for YouTube, Instagram, TikTok, X, Reddit, Bilibili, Twitch, Vimeo and more, plus every site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Up to 4K, or audio as M4A, MP3, Opus, FLAC, WAV |
-| **Galleries** | Whole galleries and profiles through [gallery-dl](https://github.com/mikf/gallery-dl) |
-| **Files** | Magnet links and `.torrent`, direct links in parallel chunks, HLS streams, live recordings |
-| **Telegram** | Messages, albums, ranges and whole chats with your own account |
-| **The queue** | Resume, retry with backoff, rules per site, followed channels, survives a restart |
-| **Browser extension** | Chrome, Edge, Brave and Firefox: send a page or its media to OmniGet with your login |
-
-yt-dlp, FFmpeg, aria2 and gallery-dl install and update themselves. No Python, no PATH, no terminal.
-
----
-
-## Control another PC
-
-See and use another computer on your network from the one you are on. Open **Tools → Control another PC** on both, click **Control** and allow it on the other screen. The two computers talk directly, with no account, no server in the middle and no time limit.
-
-- **The session.** Every monitor, sound, mouse and keyboard, shared clipboard, chat, recording, and the resolution of the other screen.
-- **Files and printing.** Two folders side by side, copies in both directions, and printing here a file that is there.
-- **When nobody is there.** A password with a code from your phone, or a permission given once to your own computers. Turn the other one on, lock it, restart it or turn it off.
-- **Your AI, over there.** Ask Claude Code, Codex or the model you connected to check, install or fix something on the other computer. It can ask you before each action.
-- **Projects.** The same folder on both computers. Only what changed is copied, Git history goes along, and a file changed on both sides waits for your choice.
-
-It works on the local network only. Administrator prompts and the Windows lock screen still need someone at that computer, and a Linux computer can be controlled in an X11 session only.
-
----
-
-## Tools
-
-| | |
-|---|---|
-| **Media** | Music · Video Player · Tube Player · Read · Photos |
-| **Download** | Built-in Browser · Telegram |
-| **Create** | Converter · PDF · Remove Background · Capture · Studio · Dictation |
-| **Design** | Palette · Fonts · Icons · Motion · Board · Components |
-| **Social** | Phone Chats · Server Chats · Short Posts · Photo Feed · Clip Feed · Forums · Pin Boards · Code Hub · Research |
-| **Developer** | DevTools · Repo to Prompt · Scrape · API |
-| **System** | Control another PC · Projects · Transfer · System Cleaner |
-
-System Cleaner scans, shows a plan, and runs only after you approve. Files go to a quarantine or the Trash, and **History** undoes it.
-
----
-
-## Quick tools
-
-Loop sits in your menu bar or tray. One click on the icon opens a small panel: keep the computer awake, clipboard history, saved snippets, a live system monitor, volume per app, and shortcuts to capture, dictation and the cleaner. On Windows, macOS and Linux; each system shows only what works there. With the panel closed, only what you turned on keeps running.
+There are also [small tools in the same window](https://getomniget.com/docs/superpowers): converter, captions, screen capture, PDF, music, reader and a cleaner that shows its plan before it runs.
 
 ## Install
 
-**[Download from getomniget.com](https://getomniget.com/download)**. The page lists the SHA-256 of every file. Updates arrive inside the app.
+**[Download OmniGet](https://getomniget.com/download)** · [Installation guide](https://getomniget.com/docs/install) · [Troubleshooting](https://getomniget.com/docs/troubleshooting)
+
+| System | File |
+|---|---|
+| **Windows 10 and 11, 64-bit (x64)** | Run the `.exe` or `.msi` installer, or extract the portable `.zip` first. |
+| **Windows 11 on Arm (arm64)** | Choose a file with `arm64` in its name. These files are not signed yet. The app does not update itself or tell you about new versions, so check the download page. |
+| **macOS 10.15+** | Choose the Apple Silicon or Intel `.dmg` for your Mac. Drag OmniGet into Applications. |
+| **Linux x86_64** | Choose `.deb` for Debian or Ubuntu, `.rpm` for Fedora or openSUSE, or `.AppImage` for other distributions. |
+
+Before opening the file, [check its SHA-256](https://getomniget.com/docs/install#check-the-hash) against the value beside that filename on the download page. If the updater reports a [signature error](https://getomniget.com/docs/troubleshooting#update-signature-error), stop the update.
+
+After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**. Click **Install** next to each missing tool. FFmpeg joins video and audio.
+
+First launch warnings and antivirus
+
+- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
+- **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
+- **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](https://github.com/tonhowtf/omniget/blob/main/SUPPORT.md).
+
+Still stuck? Read the [support guide](https://github.com/tonhowtf/omniget/blob/main/SUPPORT.md) or ask in [public chat](https://getomniget.com/contact#chat). Share your OS, OmniGet version and a redacted error message. Leave out cookies, tokens and private links. [Report vulnerabilities privately](https://github.com/tonhowtf/omniget/blob/main/SECURITY.md).
+
+[Command line](https://getomniget.com/docs/cli) · [Build from source](https://github.com/tonhowtf/omniget/blob/main/CONTRIBUTING.md#setup) · [FAQ](https://getomniget.com/docs/faq)
+
+## Official channels
+
+OmniGet is published in these places and nowhere else:
 
 | | |
 |---|---|
-| **Windows 10 and 11** | Installer `.exe`, portable `.exe`, `.msi` |
-| **macOS 10.15+** | `.dmg` for Apple Silicon and Intel |
-| **Linux** | `.deb`, `.rpm`, `.AppImage` for x86_64 |
+| **Source code and releases** | [github.com/tonhowtf/omniget](https://github.com/tonhowtf/omniget) |
+| **Website and downloads** | [getomniget.com](https://getomniget.com) |
+| **Homebrew** | `tonhowtf/tap` |
+| **Community** | [getomniget.com/community](https://getomniget.com/community) |
+| **Author** | Antonio Leandro: [GitHub](https://github.com/tonhowtf) · [Instagram](https://www.instagram.com/tonhowtf/) · [X](https://x.com/tonhowtf) |
 
-**First launch warnings and antivirus**
+The application identifier of the original is `wtf.tonho.omniget`, and every official file matches the SHA-256 list on the [download page](https://getomniget.com/download).
 
-OmniGet ships without a paid code-signing certificate, so each system asks once.
-
-- **Windows:** SmartScreen shows a blue box. Click **More info**, then **Run anyway**.
-- **macOS:** if Gatekeeper says the app is "damaged", move it to Applications and run:
-
-  ```bash
-  xattr -cr /Applications/omniget.app
-  codesign --force --deep --sign - /Applications/omniget.app
-  ```
-
-- **Linux AppImage:** on a libfuse error, run `sudo apt install libfuse2` or use the `.deb`.
-- **Antivirus:** a few engines flag new unsigned builds by mistake. Compare the file's SHA-256 with `SHA256SUMS`, then report the false positive to the vendor. Do not turn your antivirus off.
-
-**Command line**
-
-`omniget-cli` and `omniget-mcp` come with every release. Add `--json` for machine-readable output.
-
-```bash
-omniget-cli info <url>                        # title, formats and size
-omniget-cli download <url> -q 1080 -o ~/Videos
-omniget-cli batch links.txt -m 3              # one URL per line, 3 at a time
-omniget-cli convert notes.md --to html
-omniget-cli usage --watch 60                  # usage limits per account
-```
-
-The [`claude-plugin/`](https://github.com/tonhowtf/omniget/blob/main/claude-plugin/omniget) folder is a Claude Code plugin that fetches and transcribes media from a link, with or without the desktop app.
-
-**Build from source**
-
-You need [Rust](https://rustup.rs/) (pinned in `rust-toolchain.toml`), [Node.js](https://nodejs.org/) (see `.nvmrc`) and [pnpm](https://pnpm.io/).
-
-```bash
-pnpm install
-pnpm tauri dev
-```
-
-`pnpm tauri dev` uses its own profile, so it never touches an installed OmniGet. `pnpm dev:web` opens the interface in a browser with no Rust build. Read [CONTRIBUTING.md](https://github.com/tonhowtf/omniget/blob/main/CONTRIBUTING.md) before sending code.
-
----
+Forks are legal under GPL-3.0 and welcome, but they are separate projects. A website, store page or package that uses the OmniGet name and sends you to another repository is not ours. That includes the domain `omniget.cn` and the address `OpenSelena/omniget`, which now opens a different project. [getomniget.com/forks](https://getomniget.com/forks) tells them apart.
 
 ## Fair use
 
@@ -261,12 +102,29 @@ OmniGet downloads what your own session can already open. It does not bypass DRM
 
 ## Contributing
 
-[Report a problem](https://getomniget.com/contact) · [Translate](https://hosted.weblate.org/engage/omniget/) · [Community](https://getomniget.com/community) · [Media kit](https://github.com/tonhowtf/omniget/blob/main/MEDIA-KIT.md)
+[Contributing guide](https://github.com/tonhowtf/omniget/blob/main/CONTRIBUTING.md) · [Architecture](https://github.com/tonhowtf/omniget/blob/main/ARCHITECTURE.md) · [Governance](https://github.com/tonhowtf/omniget/blob/main/GOVERNANCE.md) · [Get help](https://github.com/tonhowtf/omniget/blob/main/SUPPORT.md) · [Security policy](https://github.com/tonhowtf/omniget/blob/main/SECURITY.md) · [Code of conduct](https://github.com/tonhowtf/omniget/blob/main/CODE_OF_CONDUCT.md) · [Changelog](https://github.com/tonhowtf/omniget/blob/main/CHANGELOG.md) · [Media kit](https://github.com/tonhowtf/omniget/blob/main/MEDIA-KIT.md)
+
+The interface is translated by volunteers on [Hosted Weblate](https://hosted.weblate.org/engage/omniget/), which hosts OmniGet for free as a libre project. Pick your language there and translate in the browser.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Authors and approvers: [Antonio Leandro](https://github.com/tonhowtf). Every release is approved by hand before it is signed.
+- Reviewers: pull requests from contributors are reviewed by the author before they are merged.
+- Signed binaries are built by GitHub Actions from github.com/tonhowtf/omniget only.
+- Privacy: see the [privacy policy](https://getomniget.com/privacy). OmniGet sends nothing to other systems unless you ask it to.
 
 ## Credits
 
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [gallery-dl](https://github.com/mikf/gallery-dl), [aria2](https://aria2.github.io/), [librqbit](https://github.com/ikatson/rqbit), [grammers](https://github.com/Lonami/grammers), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Tauri](https://tauri.app) and [Svelte](https://svelte.dev). Full list with licenses in [THIRD_PARTY.md](https://github.com/tonhowtf/omniget/blob/main/THIRD_PARTY.md).
 
+Supported by [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [TestingBot](https://testingbot.com) · [Weblate](https://weblate.org).
+
+This project is tested with BrowserStack
+
+Open source programs we have applied to: [Snyk](https://snyk.io) · [BugSnag](https://www.bugsnag.com).
+
 Loop is OmniGet's mascot. Fan art is welcome; the original artwork may not be used commercially or redistributed modified.
 
-  [Download OmniGet](https://getomniget.com/download) · [getomniget.com](https://getomniget.com) · [GPL-3.0](https://github.com/tonhowtf/omniget/blob/main/LICENSE) · Made by [Antonio Leandro](https://tonho.wtf/en/projetos/omniget)
+  [**Download OmniGet**](https://getomniget.com/download) · [getomniget.com](https://getomniget.com) · [GPL-3.0](https://github.com/tonhowtf/omniget/blob/main/LICENSE) · Made by [Antonio Leandro](https://tonho.wtf/en/projetos/omniget) · [@tonhowtf on Instagram](https://www.instagram.com/tonhowtf/)
