@@ -82,7 +82,7 @@ A version of fixes, most of them for Windows. The browser extension updates with
 - The Windows files are not signed yet, so SmartScreen may show a warning. Keep protection enabled and check the SHA-256 for your file on the download page. If your antivirus flags the file, do not turn it off: tell us the name of the detection and which file it was.
 
 ### Contributors
-Thanks to lizehao521 for the report and the proposed fix for .aspx links (#591, #596), and to Rafael Figuereo (rafaelfiguereod-stack) for reporting security problems in private.
+Thanks to Tan665565 for the report about .aspx links (#591), to lizehao521 for the proposed fix (#596), and to Rafael Figuereo (rafaelfiguereod-stack) for reporting security problems in private.
 
 ## 1.0.5 (2026-12-26)
 
