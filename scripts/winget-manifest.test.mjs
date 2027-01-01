@@ -39,7 +39,8 @@ test("an older release supplies its own version, installer digest and links", (t
   const setup = `omniget_${historical}_x64-setup.exe`;
   assert.ok(installer.includes(`InstallerUrl: ${releases}/download/v${historical}/${setup}\n`));
   assert.ok(installer.includes(`InstallerSha256: ${sha.toUpperCase()}\n`));
-  assert.ok(installer.includes(`DisplayVersion: ${historical}\n`));
+  const entries = installer.match(/^AppsAndFeaturesEntries:\n((?:[- ] .*\n)+)/m);
+  assert.ok(entries?.[1].split("\n").includes(`  DisplayVersion: ${historical}`), "DisplayVersion belongs to AppsAndFeaturesEntries");
   assert.match(installer, /^ReleaseDate: 2024-02-29$/m);
   const locale = read(".locale.en-US");
   assert.ok(locale.includes("ReleaseNotes: |-\n  Changes\n  The release notes\n"));
@@ -60,6 +61,20 @@ test("release notes over 10000 characters are truncated on a line boundary", (t)
   assert.ok(extracted.endsWith("\n..."), "expected clean ellipsis terminator");
   const lastContentLine = extracted.split("\n").slice(-2, -1)[0];
   assert.match(lastContentLine, /^- Entry \d{3}: x{48}$/, "expected truncation on a full line");
+});
+
+test("one oversized line keeps its text and never splits an emoji", (t) => {
+  const notes = (locale) => locale.match(/ReleaseNotes: \|-\n([\s\S]*?)\nReleaseNotesUrl:/)[1].replace(/^  /gm, "");
+  const cases = [`## Changes\n${"word ".repeat(3000)}`, `Changes\n${"x".repeat(12000)}`, `a${"\u{1F600}".repeat(6000)}`, `${"\u{1F600}".repeat(6000)}`];
+  for (const long of cases) {
+    const { run, read } = release(t, current, checksum(current), long);
+    const result = run();
+    assert.equal(result.status, 0, result.stderr);
+    const text = notes(read(".locale.en-US"));
+    assert.ok(text.length <= 10000 && text.length > 9900, `got ${text.length}`);
+    assert.ok(text.endsWith("\n..."));
+    assert.ok(!text.includes("\uFFFD"), "an emoji was split");
+  }
 });
 
 test("an unknown publication date and empty notes are omitted", (t) => {

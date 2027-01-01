@@ -73,12 +73,11 @@ function fitReleaseNotes(raw, maxLen) {
     .trim();
   if (cleaned.length <= maxLen) return cleaned;
   const suffix = "\n...";
-  const head = cleaned.slice(0, maxLen - suffix.length);
-  const lineCut = head.lastIndexOf("\n");
-  if (lineCut > 0) return `${head.slice(0, lineCut).trimEnd()}${suffix}`;
-  const wordCut = head.lastIndexOf(" ");
-  if (wordCut > 0) return `${head.slice(0, wordCut).trimEnd()}${suffix}`;
-  return `${head.trimEnd()}${suffix}`;
+  // Drop a high surrogate left alone by the cut, so an emoji is never split.
+  const head = cleaned.slice(0, maxLen - suffix.length).replace(/[\uD800-\uDBFF]$/, "");
+  // A break in the first half would discard most of the notes, so try the next kind of boundary.
+  const cut = ["\n", " "].map((c) => head.lastIndexOf(c)).find((i) => i >= head.length / 2) ?? head.length;
+  return `${head.slice(0, cut).trimEnd()}${suffix}`;
 }
 
 const rawNotes = release.notes ?? "";
