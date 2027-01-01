@@ -194,6 +194,8 @@ Supported by [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](http
 
 Hosted by [Simafri](https://www.simafri.com/en/managed-vps/): OmniGet's documentation and community services have their own secured managed VPS, offered to the project. Simafri handles the nightly backups, the system updates and the monitoring.
 
+[InstallBuilder](https://installbuilder.com/) gave the project a free license. We have tested it on macOS; Tauri still builds the official installers.
+
 Works well with [nekodrop](https://github.com/zheznanohana/nekodrop): send a finished download from your Windows PC to your iPhone. [More programs](https://getomniget.com/docs/works-with).
 
 This project is tested with BrowserStack

@@ -190,6 +190,8 @@ Apoiado por [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https
 
 Hospedado pela [Simafri](https://www.simafri.com/en/managed-vps/): a documentação e os serviços da comunidade do OmniGet têm um VPS gerenciado e protegido só para eles, oferecido ao projeto. A Simafri cuida dos backups noturnos, das atualizações do sistema e do monitoramento.
 
+O [InstallBuilder](https://installbuilder.com/) deu uma licença gratuita ao projeto. Já testamos no macOS; os instaladores oficiais continuam sendo feitos com o Tauri.
+
 Combina com o [nekodrop](https://github.com/zheznanohana/nekodrop): envie um download pronto do PC com Windows para o iPhone. [Mais programas](https://getomniget.com/docs/works-with).
 
 <p align="center">

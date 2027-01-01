@@ -190,6 +190,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 由 [Simafri](https://www.simafri.com/en/managed-vps/) 提供托管：OmniGet 的文档和社区服务运行在一台专用的安全托管 VPS 上，由 Simafri 赞助给本项目。Simafri 负责每晚备份、系统更新和监控。
 
+[InstallBuilder](https://installbuilder.com/) 为本项目提供了免费许可证。我们已在 macOS 上测试过；官方安装包仍由 Tauri 构建。
+
 搭配使用：[nekodrop](https://github.com/zheznanohana/nekodrop) 可以把下载好的文件从 Windows 电脑发送到 iPhone。[更多程序](https://getomniget.com/docs/works-with)。
 
 <p align="center">
