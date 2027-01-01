@@ -46,6 +46,67 @@ pub(crate) fn is_direct_media_or_stream_url(url: &str) -> bool {
         || omniget_core::platforms::is_direct_file_url(url)
 }
 
+// WHY: Chrome's DownloadItem.filename is an absolute local path (e.g.
+// `C:\Users\Alice\Downloads\Quarterly Report.pdf`), while the browser extension
+// only needs the file name (#591). Split on both separators so Windows and POSIX
+// paths collapse to their last segment before sanitization.
+fn bridge_filename_basename(raw: &str) -> String {
+    let last = raw
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(raw);
+    sanitize_filename::sanitize(last)
+}
+
+// WHY: only the takeover flow (no independent page title) should pin the
+// browser-resolved filename as `fixed_title`; a sniffer `title` keeps priority
+// so its caption semantics are unchanged, and a missing filename must not pin
+// a fixed title at all.
+fn should_fix_title_with_bridge_filename(
+    ext_title: Option<&str>,
+    bridge_filename: Option<&str>,
+) -> bool {
+    ext_title.is_none() && bridge_filename.is_some_and(|s| !s.is_empty())
+}
+
+// WHY: the browser download takeover sends `skipPageMeta: true`, so `title` is
+// absent while `filename` carries the browser-resolved name, which already
+// honors Content-Disposition on dynamic endpoints like /download.aspx (#591).
+// `title` still wins when present so sniffer-flow captions are unchanged, and
+// the URL-derived name stays the last resort.
+fn bridge_display_title(meta: &crate::extension_storage::ExtensionMetadata, url: &str) -> String {
+    let from_title = || {
+        meta.title
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(sanitize_filename::sanitize)
+    };
+    let from_filename = || {
+        meta.filename
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(bridge_filename_basename)
+            .filter(|s| !s.is_empty())
+    };
+    let from_url = || {
+        url::Url::parse(url).ok().and_then(|u| {
+            let path = u.path();
+            let last = path.rsplit('/').next()?;
+            if last.is_empty() {
+                return None;
+            }
+            Some(sanitize_filename::sanitize(
+                urlencoding::decode(last).unwrap_or_else(|_| last.into()),
+            ))
+        })
+    };
+    from_title()
+        .or_else(from_filename)
+        .or_else(from_url)
+        .unwrap_or_else(|| "download".to_string())
+}
+
 pub fn is_wake_link(raw_url: &str) -> bool {
     let t = raw_url.trim().trim_end_matches('/');
     t.eq_ignore_ascii_case("omniget://wake") || t.eq_ignore_ascii_case("omniget:wake")
@@ -350,24 +411,7 @@ async fn admit_url(
         } else {
             return None;
         };
-        let title = m
-            .title
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(sanitize_filename::sanitize)
-            .or_else(|| {
-                url::Url::parse(&url).ok().and_then(|u| {
-                    let path = u.path();
-                    let last = path.rsplit('/').next()?;
-                    if last.is_empty() {
-                        return None;
-                    }
-                    Some(sanitize_filename::sanitize(
-                        urlencoding::decode(last).unwrap_or_else(|_| last.into()),
-                    ))
-                })
-            })
-            .unwrap_or_else(|| "download".to_string());
+        let title = bridge_display_title(m, &url);
 
         Some(crate::models::media::MediaInfo {
             title,
@@ -416,8 +460,17 @@ async fn admit_url(
         })
     });
 
+    let bridge_filename = ext_meta
+        .as_ref()
+        .and_then(|m| m.filename.as_deref())
+        .filter(|s| !s.is_empty())
+        .map(bridge_filename_basename)
+        .filter(|s| !s.is_empty());
+    let fix_with_bridge_filename =
+        should_fix_title_with_bridge_filename(ext_title.as_deref(), bridge_filename.as_deref());
     let queue_title = ext_title
         .clone()
+        .or_else(|| bridge_filename.clone())
         .unwrap_or_else(|| crate::core::flight_recorder::redact_url(&url));
     let format_id = ext_format_id.or_else(|| {
         quality
@@ -479,6 +532,15 @@ async fn admit_url(
             None,
             None,
         );
+        // WHY: `queue_title` is only the initial title; the worker later fetches
+        // media_info (direct_file probe, ytdlp, ...) and would overwrite it.
+        // Pinning `fixed_title` carries the browser filename through to the
+        // final on-disk name (#591).
+        if fix_with_bridge_filename {
+            if let Some(name) = bridge_filename {
+                q.fix_title(download_id, name);
+            }
+        }
         let has_direct_ctrl = rule_max_connections.is_some()
             || rule_request_cap_bytes.is_some()
             || ext_meta.as_ref().is_some_and(|m| {
@@ -947,5 +1009,123 @@ mod tests {
     fn find_external_url_arg_skips_irrelevant_args() {
         let args = ["--start-hidden", "--config=/etc/foo"];
         assert_eq!(find_external_url_arg(args.iter().copied()), None);
+    }
+
+    fn extension_meta(
+        title: Option<&str>,
+        filename: Option<&str>,
+    ) -> crate::extension_storage::ExtensionMetadata {
+        crate::extension_storage::ExtensionMetadata {
+            referer: None,
+            headers: None,
+            media_type: None,
+            content_type: None,
+            title: title.map(String::from),
+            thumbnail: None,
+            open_app: None,
+            page_url: None,
+            user_agent: None,
+            audio_url: None,
+            audio_headers: None,
+            draft: None,
+            filename: filename.map(String::from),
+            size: None,
+            decryption_keys: None,
+            final_url: None,
+            expected_mime: None,
+            expected_size: None,
+            post_body: None,
+            post_type: None,
+            subtitles: None,
+            start_seconds: None,
+            format_id: None,
+            action: None,
+        }
+    }
+
+    #[test]
+    fn a_takeover_download_without_a_page_title_uses_the_browsers_filename() {
+        // The takeover bridge sends skipPageMeta: true, so title is absent and
+        // filename carries the browser-resolved name (#591 Case 1).
+        let m = extension_meta(None, Some("Quarterly Report.pdf"));
+        assert_eq!(
+            bridge_display_title(&m, "https://files.test/download.aspx?id=9"),
+            "Quarterly Report.pdf"
+        );
+    }
+
+    #[test]
+    fn a_sniffer_title_still_wins_over_the_captured_filename() {
+        let m = extension_meta(Some("My Trip Video"), Some("videoplayback.mp4"));
+        assert_eq!(
+            bridge_display_title(&m, "https://cb.test/videoplayback?id=1"),
+            "My Trip Video"
+        );
+    }
+
+    #[test]
+    fn without_title_or_filename_the_url_still_supplies_the_name() {
+        let m = extension_meta(None, None);
+        assert_eq!(
+            bridge_display_title(&m, "https://cb.test/media/clip.mp4"),
+            "clip.mp4"
+        );
+        assert_eq!(bridge_display_title(&m, "https://cb.test/"), "download");
+    }
+
+    #[test]
+    fn bridge_filename_basename_strips_windows_and_posix_paths() {
+        assert_eq!(
+            bridge_filename_basename(r"C:\Users\Alice\Downloads\Quarterly Report.pdf"),
+            "Quarterly Report.pdf"
+        );
+        assert_eq!(
+            bridge_filename_basename("/home/alice/Downloads/Report.pdf"),
+            "Report.pdf"
+        );
+        assert_eq!(
+            bridge_filename_basename(r"Downloads\Sub/My:File?.pdf"),
+            "My_File_.pdf"
+        );
+        assert_eq!(
+            bridge_filename_basename("Quarterly Report.pdf"),
+            "Quarterly Report.pdf"
+        );
+    }
+
+    #[test]
+    fn takeover_title_uses_only_the_basename_of_an_absolute_filename() {
+        let m = extension_meta(None, Some(r"C:\Users\Alice\Downloads\Quarterly Report.pdf"));
+        assert_eq!(
+            bridge_display_title(&m, "https://files.test/download.aspx?id=9"),
+            "Quarterly Report.pdf"
+        );
+        let m = extension_meta(None, Some("/home/alice/Downloads/Report.pdf"));
+        assert_eq!(
+            bridge_display_title(&m, "https://files.test/download.aspx?id=9"),
+            "Report.pdf"
+        );
+    }
+
+    #[test]
+    fn fix_title_only_pins_a_browser_filename_without_an_independent_title() {
+        assert!(should_fix_title_with_bridge_filename(
+            None,
+            Some("Quarterly Report.pdf")
+        ));
+        assert!(should_fix_title_with_bridge_filename(
+            None,
+            Some(r"C:\Users\Alice\Downloads\Quarterly Report.pdf")
+        ));
+        assert!(!should_fix_title_with_bridge_filename(
+            Some("My Trip Video"),
+            Some("videoplayback.mp4")
+        ));
+        assert!(!should_fix_title_with_bridge_filename(None, None));
+        assert!(!should_fix_title_with_bridge_filename(None, Some("")));
+        assert!(!should_fix_title_with_bridge_filename(
+            Some(""),
+            Some("a.pdf")
+        ));
     }
 }
