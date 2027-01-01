@@ -137,23 +137,94 @@ fn shared_direct_client(user_agent: Option<&str>) -> anyhow::Result<reqwest::Cli
     Ok(client)
 }
 
+const PROBE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+type CachedRemoteProbe = (
+    std::time::Instant,
+    Option<crate::core::http_fetcher::RemoteProbe>,
+);
+
+fn direct_probe_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, CachedRemoteProbe>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, CachedRemoteProbe>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn cached_probe(url: &str) -> Option<Option<crate::core::http_fetcher::RemoteProbe>> {
+    let cache = direct_probe_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache
+        .get(url)
+        .filter(|(at, _)| at.elapsed() < PROBE_CACHE_TTL)
+        .map(|(_, probe)| probe.clone())
+}
+
+fn store_probe(
+    url: &str,
+    started: std::time::Instant,
+    probe: Option<crate::core::http_fetcher::RemoteProbe>,
+) {
+    let mut cache = direct_probe_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache.retain(|_, (at, _)| at.elapsed() < PROBE_CACHE_TTL);
+    // A concurrent probe that started earlier must not overwrite a fresher cached result.
+    if cache.get(url).is_some_and(|(at, _)| *at >= started) {
+        return;
+    }
+    cache.insert(url.to_string(), (started, probe));
+}
+
 pub async fn probe_file(url: &str) -> Option<crate::core::http_fetcher::RemoteProbe> {
     let target = url::Url::parse(url).ok().filter(can_probe)?;
+    // Reuse the routing probe in get_media_info instead of issuing a second HEAD (#591).
+    if let Some(probe) = cached_probe(url) {
+        return probe;
+    }
+    let started = std::time::Instant::now();
     let client = shared_probe_client()?;
-    crate::core::http_fetcher::probe_remote(
+    let probe = crate::core::http_fetcher::probe_remote_with_options(
         &client,
         target.as_str(),
         None,
         std::time::Duration::from_secs(8),
+        true,
     )
     .await
-    .ok()
+    .ok();
+    store_probe(url, started, probe.clone());
+    probe
 }
 
 const PAGE_EXTENSIONS: &[&str] = &[
     "html", "htm", "php", "asp", "aspx", "jsp", "jspx", "xhtml", "shtml", "cgi", "do", "action",
     "xml", "json", "js", "css", "rss", "atom",
 ];
+
+// WHY: dynamic endpoints (download.aspx?...) serve the real file via Content-Disposition,
+// so their URL extension looks like a page even though the response is a binary attachment (#591).
+const DYNAMIC_ENDPOINT_EXTENSIONS: &[&str] = &[
+    "asp", "aspx", "ashx", "axd", "jsp", "jspx", "cgi", "do", "action", "php",
+];
+
+fn is_dynamic_endpoint_name(name: &str) -> bool {
+    name.rsplit('.')
+        .next()
+        .is_some_and(|ext| DYNAMIC_ENDPOINT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+// WHY: is_direct_media_url searches the whole path for substrings like ".mp4", so
+// /files/video.mp4/download.aspx would be misclassified as direct media (#591).
+// Scope the exclusion to the final path segment only.
+fn is_direct_media_basename(last_segment: &str) -> bool {
+    crate::platforms::generic_ytdlp::is_direct_media_url(&format!(
+        "https://example.invalid/{last_segment}"
+    ))
+    .is_some()
+}
 
 const DIRECT_FILE_MIN_BYTES: u64 = 1024 * 1024;
 
@@ -177,13 +248,18 @@ pub fn has_unknown_extension(url_str: &str) -> bool {
     if !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
         return false;
     }
+    if DYNAMIC_ENDPOINT_EXTENSIONS.contains(&ext) {
+        // Worth probing: the real filename comes from the Content-Disposition header,
+        // not from the URL. The probe itself rejects real pages by content type.
+        return !is_direct_media_basename(last);
+    }
     if PAGE_EXTENSIONS.contains(&ext) {
         return false;
     }
     if crate::platforms::is_direct_file_url(url_str) {
         return false;
     }
-    crate::platforms::generic_ytdlp::is_direct_media_url(url_str).is_none()
+    !is_direct_media_basename(last)
 }
 
 fn is_page_content_type(ct: &str) -> bool {
@@ -200,47 +276,50 @@ pub fn probe_says_direct_file(
     content_length: Option<u64>,
     filename: Option<&str>,
 ) -> bool {
+    // #591: an explicit Content-Disposition attachment filename is authoritative even
+    // when the dynamic endpoint is mislabeled text/html (e.g. /export.php).
+    if filename.is_some_and(|n| !n.trim().is_empty()) {
+        return true;
+    }
     if content_type.map(is_page_content_type).unwrap_or(false) {
         return false;
-    }
-    if filename.is_some() {
-        return true;
     }
     content_length.unwrap_or(0) >= DIRECT_FILE_MIN_BYTES
 }
 
-fn direct_probe_cache(
-) -> &'static std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, bool)>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, bool)>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+fn select_direct_file_title(inferred: &str, probe_filename: Option<&str>) -> String {
+    probe_filename
+        .map(sanitize_filename::sanitize)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| inferred.to_string())
 }
 
 pub async fn looks_like_direct_file(url: &str) -> bool {
     if !has_unknown_extension(url) {
         return false;
     }
-    if let Ok(cache) = direct_probe_cache().lock() {
-        if let Some((at, hit)) = cache.get(url) {
-            if at.elapsed() < std::time::Duration::from_secs(600) {
-                return *hit;
+    let hit = match cached_probe(url) {
+        Some(probe) => probe
+            .map(|p| {
+                probe_says_direct_file(
+                    p.content_type.as_deref(),
+                    p.content_length,
+                    p.filename.as_deref(),
+                )
+            })
+            .unwrap_or(false),
+        None => {
+            match tokio::time::timeout(std::time::Duration::from_secs(5), probe_file(url)).await {
+                Ok(Some(p)) => probe_says_direct_file(
+                    p.content_type.as_deref(),
+                    p.content_length,
+                    p.filename.as_deref(),
+                ),
+                _ => false,
             }
         }
-    }
-    let hit = match tokio::time::timeout(std::time::Duration::from_secs(5), probe_file(url)).await {
-        Ok(Some(p)) => probe_says_direct_file(
-            p.content_type.as_deref(),
-            p.content_length,
-            p.filename.as_deref(),
-        ),
-        _ => false,
     };
     tracing::debug!("[direct_file] probe direct_file={}", hit);
-    if let Ok(mut cache) = direct_probe_cache().lock() {
-        cache.retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(600));
-        cache.insert(url.to_string(), (std::time::Instant::now(), hit));
-    }
     hit
 }
 
@@ -256,19 +335,18 @@ impl PlatformDownloader for DirectFileDownloader {
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
         let inferred = filename_from_url(url);
-        let (title, file_size_bytes) = if inferred != "download" {
-            // Skip redundant HEAD RTT when the URL already yields a concrete filename; Connection 0 probes live.
-            (inferred, None)
-        } else {
-            let probe = probe_file(url).await;
-            let title = probe
-                .as_ref()
-                .and_then(|p| p.filename.clone())
-                .map(|n| sanitize_filename::sanitize(&n))
-                .filter(|n| !n.is_empty())
-                .unwrap_or(inferred);
-            (title, probe.as_ref().and_then(|p| p.content_length))
-        };
+        let (title, file_size_bytes) =
+            if inferred != "download" && !is_dynamic_endpoint_name(&inferred) {
+                // Skip redundant HEAD RTT when the URL already yields a concrete filename; Connection 0 probes live.
+                (inferred, None)
+            } else {
+                let probe = probe_file(url).await;
+                let title = select_direct_file_title(
+                    &inferred,
+                    probe.as_ref().and_then(|p| p.filename.as_deref()),
+                );
+                (title, probe.as_ref().and_then(|p| p.content_length))
+            };
 
         Ok(MediaInfo {
             title,
@@ -448,6 +526,45 @@ mod tests {
         assert!(!has_unknown_extension("ftp://example.com/a.xyz"));
     }
 
+    // #591: dynamic endpoints serve a real file via Content-Disposition even though the
+    // URL extension looks like a page, so they must reach the probe like unknown extensions.
+    #[test]
+    fn dynamic_download_endpoints_are_worth_probing() {
+        assert!(has_unknown_extension(
+            "https://c2rsetup.officeapps.live.com/c2r/download.aspx?ProductreleaseID=O365ProPlusRetail&platform=x64&language=en-us&version=O16GA"
+        ));
+        assert!(has_unknown_extension("https://example.com/get.php?id=1"));
+        assert!(has_unknown_extension("https://example.com/download.jsp"));
+        assert!(has_unknown_extension(
+            "https://example.com/handler.ashx?id=1"
+        ));
+        assert!(has_unknown_extension("https://example.com/script.axd?id=1"));
+        // #591: a media extension in a parent segment must not mask the dynamic endpoint.
+        assert!(has_unknown_extension(
+            "https://example.com/files/video.mp4/download.aspx?id=1"
+        ));
+        assert!(has_unknown_extension(
+            "https://example.com/files/video.mp4/download.xyz"
+        ));
+        assert!(!has_unknown_extension("https://example.com/index.html"));
+        assert!(!has_unknown_extension("https://example.com/data.json"));
+        assert!(!has_unknown_extension(
+            "https://example.com/files/video.mp4/download.mp4"
+        ));
+    }
+
+    #[test]
+    fn dynamic_endpoint_names_still_probe_instead_of_trusting_the_url() {
+        assert!(is_dynamic_endpoint_name("download.aspx"));
+        assert!(is_dynamic_endpoint_name("file.JSP"));
+        assert!(is_dynamic_endpoint_name("get.ashx"));
+        assert!(is_dynamic_endpoint_name("resource.axd"));
+        assert!(!is_dynamic_endpoint_name("OfficeSetup.exe"));
+        assert!(!is_dynamic_endpoint_name("archive.zip"));
+        assert!(!is_dynamic_endpoint_name("download"));
+        assert!(!is_dynamic_endpoint_name("no_ext"));
+    }
+
     #[test]
     fn probe_decides_by_content_type_and_size() {
         assert!(probe_says_direct_file(
@@ -461,10 +578,21 @@ mod tests {
             Some(10),
             Some("x.bin")
         ));
+        // #591: an explicit attachment filename outranks text/html on dynamic endpoints.
+        assert!(probe_says_direct_file(
+            Some("text/html; charset=utf-8"),
+            None,
+            Some("report.xlsx")
+        ));
         assert!(!probe_says_direct_file(
             Some("text/html; charset=utf-8"),
             Some(50_000_000),
             None
+        ));
+        assert!(!probe_says_direct_file(
+            Some("text/html"),
+            None,
+            Some("   ")
         ));
         assert!(!probe_says_direct_file(
             Some("application/octet-stream"),
@@ -472,5 +600,60 @@ mod tests {
             None
         ));
         assert!(!probe_says_direct_file(None, None, None));
+    }
+
+    #[test]
+    fn direct_file_title_prefers_sanitized_probe_filename_and_falls_back_to_url() {
+        assert_eq!(
+            select_direct_file_title("download.aspx", Some("OfficeSetup.exe")),
+            "OfficeSetup.exe"
+        );
+        let safe = select_direct_file_title("download.php", Some("../evil/report.pdf"));
+        assert!(!safe.contains('/') && !safe.contains('\\') && safe.ends_with("report.pdf"));
+        assert_eq!(select_direct_file_title("download", None), "download");
+        assert_eq!(select_direct_file_title("blob.xyz", Some("")), "blob.xyz");
+    }
+
+    #[tokio::test]
+    async fn concrete_url_title_and_plain_html_rejection_work_offline() {
+        let info = DirectFileDownloader::new()
+            .get_media_info("https://example.com/files/archive.zip")
+            .await
+            .unwrap();
+        assert_eq!(info.title, "archive.zip");
+        assert_eq!(info.file_size_bytes, None);
+
+        assert!(!has_unknown_extension("https://example.com/index.html"));
+        assert!(!looks_like_direct_file("https://example.com/index.html").await);
+        assert!(!probe_says_direct_file(
+            Some("text/html; charset=utf-8"),
+            Some(2 * 1024 * 1024),
+            None
+        ));
+    }
+
+    #[test]
+    fn concurrent_probe_cache_never_overwrites_a_fresher_result() {
+        let older = std::time::Instant::now();
+        let newer = older + std::time::Duration::from_millis(1);
+        store_probe(
+            "https://example.com/get.php?id=cache-race",
+            newer,
+            Some(crate::core::http_fetcher::RemoteProbe {
+                content_length: Some(42),
+                accept_ranges: false,
+                content_type: None,
+                filename: Some("fresh.bin".into()),
+                last_modified: None,
+                etag: None,
+                final_url: None,
+                method: "HEAD",
+            }),
+        );
+        store_probe("https://example.com/get.php?id=cache-race", older, None);
+        let cached = cached_probe("https://example.com/get.php?id=cache-race")
+            .flatten()
+            .unwrap();
+        assert_eq!(cached.filename.as_deref(), Some("fresh.bin"));
     }
 }
