@@ -17,6 +17,8 @@
 
 <p align="center">
   <b>English</b>
+  · <a href="README.es.md">Español</a>
+  · <a href="README.ja.md">日本語</a>
   · <a href="README.pt-BR.md">Português (Brasil)</a>
   · <a href="README.ru.md">Русский</a>
   · <a href="README.zh-CN.md">简体中文</a>
@@ -191,6 +193,10 @@ Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org
 Supported by [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 Hosted by [Simafri](https://www.simafri.com/en/managed-vps/): OmniGet's documentation and community services have their own secured managed VPS, offered to the project. Simafri handles the nightly backups, the system updates and the monitoring.
+
+[InstallBuilder](https://installbuilder.com/) gave the project a free license. We have tested it on macOS; Tauri still builds the official installers.
+
+Works well with [nekodrop](https://github.com/zheznanohana/nekodrop): send a finished download from your Windows PC to your iPhone. [More programs](https://getomniget.com/docs/works-with).
 
 This project is tested with BrowserStack
 

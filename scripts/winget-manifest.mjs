@@ -63,15 +63,25 @@ const TAGS = [
   "rust",
 ];
 const MAX_NOTES = 10000;
+function fitReleaseNotes(raw, maxLen) {
+  const cleaned = raw
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^#+\s*/, "").replace(/\*\*/g, "").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const suffix = "\n...";
+  // Drop a high surrogate left alone by the cut, so an emoji is never split.
+  const head = cleaned.slice(0, maxLen - suffix.length).replace(/[\uD800-\uDBFF]$/, "");
+  // A break in the first half would discard most of the notes, so try the next kind of boundary.
+  const cut = ["\n", " "].map((c) => head.lastIndexOf(c)).find((i) => i >= head.length / 2) ?? head.length;
+  return `${head.slice(0, cut).trimEnd()}${suffix}`;
+}
+
 const rawNotes = release.notes ?? "";
-const plainNotes = rawNotes
-  .replace(/\r/g, "")
-  .split("\n")
-  .map((l) => l.replace(/^#+\s*/, "").replace(/\*\*/g, "").trimEnd())
-  .join("\n")
-  .replace(/\n{3,}/g, "\n\n")
-  .trim()
-  .slice(0, MAX_NOTES);
+const plainNotes = fitReleaseNotes(rawNotes, MAX_NOTES);
 const releaseNotes = plainNotes
   .split("\n")
   .map((l) => (l ? `  ${l}` : ""))
@@ -103,6 +113,7 @@ ProductCode: ${productName}
 ${date ? `ReleaseDate: ${date}\n` : ""}AppsAndFeaturesEntries:
 - DisplayName: ${productName}
   Publisher: ${arpPublisher}
+  DisplayVersion: ${version}
   ProductCode: ${productName}
 InstallationMetadata:
   DefaultInstallLocation: '%LocalAppData%\\${productName}'

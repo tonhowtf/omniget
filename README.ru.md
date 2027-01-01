@@ -17,6 +17,8 @@
 
 <p align="center">
   <a href="README.md">English</a>
+  · <a href="README.es.md">Español</a>
+  · <a href="README.ja.md">日本語</a>
   · <a href="README.pt-BR.md">Português (Brasil)</a>
   · <b>Русский</b>
   · <a href="README.zh-CN.md">简体中文</a>
@@ -187,6 +189,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 При поддержке [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 Хостинг предоставлен [Simafri](https://www.simafri.com/en/managed-vps/): документация и сервисы сообщества OmniGet работают на отдельном защищённом управляемом VPS, предоставленном проекту. Simafri отвечает за ночные резервные копии, обновления системы и мониторинг.
+
+[InstallBuilder](https://installbuilder.com/) предоставил проекту бесплатную лицензию. Мы проверили его на macOS; официальные установщики по-прежнему собирает Tauri.
+
+Хорошо сочетается с [nekodrop](https://github.com/zheznanohana/nekodrop): отправьте готовую загрузку с ПК на Windows на iPhone. [Другие программы](https://getomniget.com/docs/works-with).
 
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, маскот OmniGet, протягивает оранжевую посылку с зелёной галочкой" width="420" />

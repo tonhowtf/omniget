@@ -12,7 +12,7 @@ Keep private links, personal data and credentials out of examples, logs and scre
 
 - [ ] `pnpm verify` passes
 - [ ] New feature copy starts in `src/lib/i18n/en.json`. Translation PRs use human translations and preserve placeholders. For either change, `pnpm check:i18n` passes.
-- [ ] If a feature was added, changed or removed, the READMEs (all four) are updated
+- [ ] If a feature was added, changed or removed, the READMEs (all six) are updated
 - [ ] Commits are signed off (`git commit -s`, see CONTRIBUTING.md)
 - [ ] One subject per PR, title in [Conventional Commits](https://www.conventionalcommits.org/) form
 - [ ] An AI tool wrote a meaningful part of this, and I read, ran and can explain all of it (leave unticked if no AI tool was used)
