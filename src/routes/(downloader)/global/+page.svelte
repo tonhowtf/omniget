@@ -27,6 +27,7 @@
     type UrlLookup,
   } from "$lib/global/connector-market";
   import { keepJobOrigins, keptJobOrigins } from "$lib/global/job-origins";
+  import { addToSelection } from "$lib/global/selection";
   import {
     collectDownloadable,
     detectPlatformIdFromUrl,
@@ -1254,7 +1255,7 @@
           onToggleCollapse={toggleCollapse}
           onSelectAll={() => (selected = new Set(leafIds(focusedCourse!)))}
           onSelectNone={() => (selected = new Set())}
-          onSelectIds={(ids) => (selected = new Set(ids))}
+          onSelectIds={(ids) => (selected = addToSelection(selected, ids))}
           onExpandAll={() => (collapsed = new Set())}
           onCollapseAll={() => (collapsed = new Set(collectAllFolderIds(focusedCourse!)))}
           onPickOutDir={pickOutDir}
@@ -1358,7 +1359,7 @@
         onToggleCollapse={toggleCollapse}
         onSelectAll={() => (selected = new Set(leafIds(focusedCourse!)))}
         onSelectNone={() => (selected = new Set())}
-        onSelectIds={(ids) => (selected = new Set(ids))}
+        onSelectIds={(ids) => (selected = addToSelection(selected, ids))}
         onExpandAll={() => (collapsed = new Set())}
         onCollapseAll={() => (collapsed = new Set(collectAllFolderIds(focusedCourse!)))}
         onPickOutDir={pickOutDir}
