@@ -190,6 +190,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 Хостинг предоставлен [Simafri](https://www.simafri.com/en/managed-vps/): документация и сервисы сообщества OmniGet работают на отдельном защищённом управляемом VPS, предоставленном проекту. Simafri отвечает за ночные резервные копии, обновления системы и мониторинг.
 
+Хорошо сочетается с [nekodrop](https://github.com/zheznanohana/nekodrop): отправьте готовую загрузку с ПК на Windows на iPhone. [Другие программы](https://getomniget.com/docs/works-with).
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, маскот OmniGet, протягивает оранжевую посылку с зелёной галочкой" width="420" />
 </p>

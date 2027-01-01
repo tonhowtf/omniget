@@ -190,6 +190,8 @@ Apoiado por [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https
 
 Hospedado pela [Simafri](https://www.simafri.com/en/managed-vps/): a documentação e os serviços da comunidade do OmniGet têm um VPS gerenciado e protegido só para eles, oferecido ao projeto. A Simafri cuida dos backups noturnos, das atualizações do sistema e do monitoramento.
 
+Combina com o [nekodrop](https://github.com/zheznanohana/nekodrop): envie um download pronto do PC com Windows para o iPhone. [Mais programas](https://getomniget.com/docs/works-with).
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, o mascote do OmniGet, entrega um pacote laranja com um visto verde" width="420" />
 </p>

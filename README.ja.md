@@ -194,6 +194,8 @@ OmniGetは、あなた自身のセッションですでに開けるものをダ�
 
 [Simafri](https://www.simafri.com/en/managed-vps/) のホスティング：OmniGet のドキュメントとコミュニティサービスは、プロジェクトに提供された専用の安全なマネージド VPS で動いています。夜間バックアップ、システム更新、監視は Simafri が担当しています。
 
+一緒に使うと便利：[nekodrop](https://github.com/zheznanohana/nekodrop) を使うと、ダウンロードしたファイルを Windows PC から iPhone に送れます。[その他のプログラム](https://getomniget.com/docs/works-with)。
+
 This project is tested with BrowserStack
 
 申請済みのオープンソース支援プログラム： [Snyk](https://snyk.io) · [BugSnag](https://www.bugsnag.com).
