@@ -103,7 +103,7 @@ See and use another computer on your network, with its sound, files and every mo
 ## A board for your agents
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="The Canvas with an agent terminal that fixed a failing test, a second terminal showing the test passing and a note with the plan, joined by cords" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="The Canvas with three agent terminals: one fixed a failing test, one reviewed the fix and asked for another test, and one updated the notes" width="100%" />
 </p>
 
 Claude Code, Codex, Gemini CLI, OpenCode or a local model side by side. Draw a cord and two agents can talk.
@@ -130,7 +130,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the x64 installer, which is not signed yet. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).

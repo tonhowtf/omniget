@@ -74,7 +74,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 
 First launch warnings and antivirus
 
-- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the x64 installer, which is not signed yet. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](https://github.com/tonhowtf/omniget/blob/main/SUPPORT.md).

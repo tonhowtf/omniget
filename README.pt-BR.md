@@ -99,7 +99,7 @@ Veja e use outro computador da sua rede, com som, arquivos e todos os monitores,
 ## Um quadro para os seus agentes
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="O Canvas com um terminal de agente que corrigiu um teste que falhava, um segundo terminal mostrando o teste passando e uma nota com o plano, ligados por cordas" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="O Canvas com três terminais de agentes: um corrigiu um teste que falhava, outro revisou a correção e pediu mais um teste, e o terceiro atualizou as notas" width="100%" />
 </p>
 
 Claude Code, Codex, Gemini CLI, OpenCode ou um modelo local lado a lado. Puxe uma corda e dois agentes conversam.
@@ -126,7 +126,7 @@ Depois da configuração inicial, abra **Configurações → Avançado → Motor
 <details>
 <summary>Avisos na primeira abertura e antivírus</summary>
 
-- O **Windows** pode exibir um aviso porque o instalador x64 ainda usa uma assinatura de teste. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
+- O **Windows** pode exibir um aviso porque o instalador x64 ainda não é assinado. Mantenha a proteção ativa. Se a origem for duvidosa ou o hash divergir, não execute o arquivo.
 - A versão para **macOS** tem assinatura do desenvolvedor e notarização da Apple. Se o sistema indicar que o app está [danificado](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), não abra nem altere essa cópia. Baixe outro DMG para o seu Mac e confira o hash.
 - O **AppImage no Linux** pode precisar do FUSE. Se aparecer um erro de libfuse no Debian ou Ubuntu, tente o `.deb`.
 - Se o **antivírus** emitir um alerta, mantenha a proteção ativa. Ao [pedir ajuda](SUPPORT.md), informe o nome da detecção e a versão do arquivo.

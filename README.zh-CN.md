@@ -99,7 +99,7 @@ MCP 服务器在你的电脑上运行，并拒绝来自网页的请求。每个�
 ## 给智能体用的画布
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="Canvas：一个智能体终端修好了失败的测试，另一个终端显示测试通过，还有一张写着计划的便签，三者用连线相连" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="Canvas 中的三个智能体终端：一个修好了失败的测试，一个审查了修复并要求再加一个测试，还有一个更新了说明" width="100%" />
 </p>
 
 Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一根线，两个智能体就能对话。
@@ -126,7 +126,7 @@ Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-- **Windows** x64 安装程序目前使用测试签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
+- **Windows** x64 安装程序目前尚未签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
 - **macOS** 版本已签名并经 Apple 公证。如果系统提示应用[已损坏](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged)，请勿打开或修改该副本。请重新下载适合你这台 Mac 的 DMG 并核对哈希值。
 - **Linux AppImage** 可能需要 FUSE。如果在 Debian 或 Ubuntu 上遇到 libfuse 报错，可以改用 `.deb`。
 - 如果 **杀毒软件** 发出警报，请保持防护开启。[寻求帮助](SUPPORT.md)时，请提供检测名称和文件版本。
