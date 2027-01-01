@@ -186,6 +186,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 При поддержке [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
+Хостинг предоставлен [Simafri](https://www.simafri.com/en/managed-vps/): документация и сервисы сообщества OmniGet работают на отдельном защищённом управляемом VPS, предоставленном проекту. Simafri отвечает за ночные резервные копии, обновления системы и мониторинг.
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, маскот OmniGet, протягивает оранжевую посылку с зелёной галочкой" width="420" />
 </p>

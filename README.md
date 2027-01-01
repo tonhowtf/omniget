@@ -190,6 +190,8 @@ Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org
 
 Supported by [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
+Hosted by [Simafri](https://www.simafri.com/en/managed-vps/): OmniGet's documentation and community services have their own secured managed VPS, offered to the project. Simafri handles the nightly backups, the system updates and the monitoring.
+
 This project is tested with BrowserStack
 
 Open source programs we have applied to: [Snyk](https://snyk.io) · [BugSnag](https://www.bugsnag.com).

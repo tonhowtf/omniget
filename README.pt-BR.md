@@ -186,6 +186,8 @@ Feito sobre [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.
 
 Apoiado por [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
+Hospedado pela [Simafri](https://www.simafri.com/en/managed-vps/): a documentação e os serviços da comunidade do OmniGet têm um VPS gerenciado e protegido só para eles, oferecido ao projeto. A Simafri cuida dos backups noturnos, das atualizações do sistema e do monitoramento.
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, o mascote do OmniGet, entrega um pacote laranja com um visto verde" width="420" />
 </p>
