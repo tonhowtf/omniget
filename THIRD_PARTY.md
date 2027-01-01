@@ -145,6 +145,12 @@ Each copy lives in `src-tauri/vendor/<name>/` with its license files and a `READ
 
 HEIC images use the HEVC codec, which is covered by patents. The decoder is free software, but builds can leave it out with `default-features = false` on `omniget-core`.
 
+### Test fixtures
+
+- **HEIC test image** by Thomas Braun from [heic-rs](https://github.com/tbraun96/heic-rs). License: **MIT OR Apache-2.0**.
+  - What: a generated 96x32 image with two sequence parameter sets, derived from `tests/fixtures/rgb-strips-96.heic` at commit `258b6eed69482b548b3bdb0c0adc612738b37f1b`.
+  - Where: `src-tauri/crates/omniget-convert/tests/fixtures/multi-parameter-sets.heic` (with `LICENSE-MIT`, `LICENSE-APACHE` and `SOURCE.md`).
+
 ### AI models downloaded on demand
 
 None of these ship inside the installer. Each is downloaded the first time it is needed, from a pinned revision, and checked against a fixed SHA-256 before it is used.
