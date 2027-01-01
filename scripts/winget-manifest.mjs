@@ -63,15 +63,26 @@ const TAGS = [
   "rust",
 ];
 const MAX_NOTES = 10000;
+function fitReleaseNotes(raw, maxLen) {
+  const cleaned = raw
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^#+\s*/, "").replace(/\*\*/g, "").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const suffix = "\n...";
+  const head = cleaned.slice(0, maxLen - suffix.length);
+  const lineCut = head.lastIndexOf("\n");
+  if (lineCut > 0) return `${head.slice(0, lineCut).trimEnd()}${suffix}`;
+  const wordCut = head.lastIndexOf(" ");
+  if (wordCut > 0) return `${head.slice(0, wordCut).trimEnd()}${suffix}`;
+  return `${head.trimEnd()}${suffix}`;
+}
+
 const rawNotes = release.notes ?? "";
-const plainNotes = rawNotes
-  .replace(/\r/g, "")
-  .split("\n")
-  .map((l) => l.replace(/^#+\s*/, "").replace(/\*\*/g, "").trimEnd())
-  .join("\n")
-  .replace(/\n{3,}/g, "\n\n")
-  .trim()
-  .slice(0, MAX_NOTES);
+const plainNotes = fitReleaseNotes(rawNotes, MAX_NOTES);
 const releaseNotes = plainNotes
   .split("\n")
   .map((l) => (l ? `  ${l}` : ""))
@@ -103,6 +114,7 @@ ProductCode: ${productName}
 ${date ? `ReleaseDate: ${date}\n` : ""}AppsAndFeaturesEntries:
 - DisplayName: ${productName}
   Publisher: ${arpPublisher}
+  DisplayVersion: ${version}
   ProductCode: ${productName}
 InstallationMetadata:
   DefaultInstallLocation: '%LocalAppData%\\${productName}'

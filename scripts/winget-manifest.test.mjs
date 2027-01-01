@@ -39,10 +39,27 @@ test("an older release supplies its own version, installer digest and links", (t
   const setup = `omniget_${historical}_x64-setup.exe`;
   assert.ok(installer.includes(`InstallerUrl: ${releases}/download/v${historical}/${setup}\n`));
   assert.ok(installer.includes(`InstallerSha256: ${sha.toUpperCase()}\n`));
+  assert.ok(installer.includes(`DisplayVersion: ${historical}\n`));
   assert.match(installer, /^ReleaseDate: 2024-02-29$/m);
   const locale = read(".locale.en-US");
   assert.ok(locale.includes("ReleaseNotes: |-\n  Changes\n  The release notes\n"));
   assert.ok(locale.includes(`ReleaseNotesUrl: ${releases}/tag/v${historical}\n`));
+});
+
+test("release notes over 10000 characters are truncated on a line boundary", (t) => {
+  const longNotes = Array.from({ length: 220 }, (_, i) => `- Entry ${String(i + 1).padStart(3, "0")}: ${"x".repeat(48)}`).join("\n");
+  assert.ok(longNotes.length > 10000);
+  const { run, read } = release(t, current, checksum(current), longNotes);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const locale = read(".locale.en-US");
+  const match = locale.match(/ReleaseNotes: \|-\n([\s\S]*?)\nReleaseNotesUrl:/);
+  assert.ok(match, "expected ReleaseNotes block");
+  const extracted = match[1].replace(/^  /gm, "");
+  assert.ok(extracted.length <= 10000, `expected <= 10000 chars, got ${extracted.length}`);
+  assert.ok(extracted.endsWith("\n..."), "expected clean ellipsis terminator");
+  const lastContentLine = extracted.split("\n").slice(-2, -1)[0];
+  assert.match(lastContentLine, /^- Entry \d{3}: x{48}$/, "expected truncation on a full line");
 });
 
 test("an unknown publication date and empty notes are omitted", (t) => {
