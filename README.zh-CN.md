@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="应用录屏：粘贴链接，视频卡片出现，选择 1080p，下载完成" width="100%" /><br/>
-  <sub>《Big Buck Bunny》1080p，250 MB，从链接到文件完成。录屏加速时，角落会标出倍数。</sub>
+  <sub>《Big Buck Bunny》1080p，从链接到文件完成。录屏加速时，角落会标出倍数。</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="应用录屏：粘贴播放列表链接，17 部影片全部勾选，队列开始并全部完成" width="100%" /><br/>
-  <sub>17 部 Blender 开放电影，720p，用时不到 2 分钟。</sub>
+  <sub>17 部 Blender 开放电影，720p，只用一个链接下载。</sub>
 </p>
 
 <a id="一分钟完成连接"></a>
@@ -99,7 +99,7 @@ MCP 服务器在你的电脑上运行，并拒绝来自网页的请求。每个�
 ## 给智能体用的画布
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="Canvas：一个智能体终端修好了失败的测试，另一个终端显示测试通过，还有一张写着计划的便签，三者用连线相连" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="Canvas 中的三个智能体终端：一个修好了失败的测试，一个审查了修复并要求再加一个测试，还有一个更新了说明" width="100%" />
 </p>
 
 Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一根线，两个智能体就能对话。
@@ -126,7 +126,7 @@ Claude Code、Codex、Gemini CLI、OpenCode 或本地模型并排运行。拉一
 <details>
 <summary>首次启动的警告和杀毒软件</summary>
 
-- **Windows** x64 安装程序目前使用测试签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
+- **Windows** x64 安装程序目前尚未签名，系统可能发出警告。请保持系统防护开启。如果无法确认来源或哈希值不一致，请勿运行文件。
 - **macOS** 版本已签名并经 Apple 公证。如果系统提示应用[已损坏](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged)，请勿打开或修改该副本。请重新下载适合你这台 Mac 的 DMG 并核对哈希值。
 - **Linux AppImage** 可能需要 FUSE。如果在 Debian 或 Ubuntu 上遇到 libfuse 报错，可以改用 `.deb`。
 - 如果 **杀毒软件** 发出警报，请保持防护开启。[寻求帮助](SUPPORT.md)时，请提供检测名称和文件版本。
@@ -184,7 +184,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、[FFmpeg](https://ffmpeg.org/)、[gallery-dl](https://github.com/mikf/gallery-dl)、[aria2](https://aria2.github.io/)、[librqbit](https://github.com/ikatson/rqbit)、[grammers](https://github.com/Lonami/grammers)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[Tauri](https://tauri.app) 和 [Svelte](https://svelte.dev) 构建。完整列表和许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
-支持方：[Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org)。
+支持方：[Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org)。
 
 由 [Simafri](https://www.simafri.com/en/managed-vps/) 提供托管：OmniGet 的文档和社区服务运行在一台专用的安全托管 VPS 上，由 Simafri 赞助给本项目。Simafri 负责每晚备份、系统更新和监控。
 

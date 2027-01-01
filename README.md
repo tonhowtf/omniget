@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="Recording of the app: a link is pasted, the video card appears, 1080p is picked and the download finishes" width="100%" /><br/>
-  <sub>Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.</sub>
+  <sub>Big Buck Bunny in 1080p, from link to finished file. A number in the corner shows where the recording is sped up.</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="Recording of the app: a playlist link is pasted, all 17 films are ticked, the queue starts and runs to the end" width="100%" /><br/>
-  <sub>17 open films by Blender in 720p, downloaded in under two minutes.</sub>
+  <sub>17 open films by Blender in 720p, downloaded from a single link.</sub>
 </p>
 
 <a id="connect-in-one-minute"></a>
@@ -103,7 +103,7 @@ See and use another computer on your network, with its sound, files and every mo
 ## A board for your agents
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="The Canvas with an agent terminal that fixed a failing test, a second terminal showing the test passing and a note with the plan, joined by cords" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="The Canvas with three agent terminals: one fixed a failing test, one reviewed the fix and asked for another test, and one updated the notes" width="100%" />
 </p>
 
 Claude Code, Codex, Gemini CLI, OpenCode or a local model side by side. Draw a cord and two agents can talk.
@@ -130,7 +130,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 <details>
 <summary>First launch warnings and antivirus</summary>
 
-- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the x64 installer, which is not signed yet. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](SUPPORT.md).
@@ -188,7 +188,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [gallery-dl](https://github.com/mikf/gallery-dl), [aria2](https://aria2.github.io/), [librqbit](https://github.com/ikatson/rqbit), [grammers](https://github.com/Lonami/grammers), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Tauri](https://tauri.app) and [Svelte](https://svelte.dev). Full list with licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Supported by [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
+Supported by [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 Hosted by [Simafri](https://www.simafri.com/en/managed-vps/): OmniGet's documentation and community services have their own secured managed VPS, offered to the project. Simafri handles the nightly backups, the system updates and the monitoring.
 

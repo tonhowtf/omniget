@@ -16,7 +16,7 @@
   SPONSOR: [Swiftproxy](https://www.swiftproxy.net/?ref=omniget)
   Residential proxies for web scraping and browser automation. Free testing, and 10% off with the code **PROXY90**.
 
-  Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.
+  Big Buck Bunny in 1080p, from link to finished file. A number in the corner shows where the recording is sped up.
 
 ## Paste a link. Keep the file.
 
@@ -29,7 +29,7 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
 
 ### A whole playlist in one go
 
-  17 open films by Blender in 720p, downloaded in under two minutes.
+  17 open films by Blender in 720p, downloaded from a single link.
 
 ## Your agent downloads too
 
@@ -74,7 +74,7 @@ After setup, open **Settings → Advanced → Download engine (yt-dlp, FFmpeg)**
 
 First launch warnings and antivirus
 
-- **Windows** may warn about the x64 installer, which still carries a test signature. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
+- **Windows** may warn about the x64 installer, which is not signed yet. Keep protection enabled. If the source is unclear or the hash differs, do not run the file.
 - The **macOS** app is signed with a Developer ID and notarized by Apple. If a copy appears [damaged](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), leave it unopened and unchanged. Download a fresh DMG for your Mac and verify its hash.
 - **Linux AppImage** can require FUSE. On Debian or Ubuntu, try the `.deb` if you see a libfuse error.
 - **Antivirus** alerts need review. Keep protection enabled. Include the detection name and file version when you [ask for help](https://github.com/tonhowtf/omniget/blob/main/SUPPORT.md).
@@ -122,7 +122,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [gallery-dl](https://github.com/mikf/gallery-dl), [aria2](https://aria2.github.io/), [librqbit](https://github.com/ikatson/rqbit), [grammers](https://github.com/Lonami/grammers), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Tauri](https://tauri.app) and [Svelte](https://svelte.dev). Full list with licenses in [THIRD_PARTY.md](https://github.com/tonhowtf/omniget/blob/main/THIRD_PARTY.md).
 
-Supported by [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
+Supported by [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 Hosted by [Simafri](https://www.simafri.com/en/managed-vps/): OmniGet's documentation and community services have their own secured managed VPS, offered to the project. Simafri handles the nightly backups, the system updates and the monitoring.
 

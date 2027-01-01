@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="Запись приложения: вставляют ссылку, появляется карточка видео, выбирают 1080p, загрузка завершается" width="100%" /><br/>
-  <sub>Big Buck Bunny в 1080p, 250 МБ, от ссылки до готового файла. Там, где запись ускорена, в углу показан множитель.</sub>
+  <sub>Big Buck Bunny в 1080p, от ссылки до готового файла. Там, где запись ускорена, в углу показан множитель.</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="Запись приложения: вставляют ссылку на плейлист, все 17 фильмов отмечены, очередь запускается и доходит до конца" width="100%" /><br/>
-  <sub>17 свободных фильмов Blender в 720p, загружены за менее чем 2 минуты.</sub>
+  <sub>17 свободных фильмов Blender в 720p, загружены по одной ссылке.</sub>
 </p>
 
 <a id="подключение-за-минуту"></a>
@@ -99,7 +99,7 @@ MCP-сервер работает на вашем компьютере и отк
 ## Доска для ваших агентов
 
 <p align="center">
-  <img src="assets/readme/canvas.webp" alt="Canvas: терминал агента, исправившего падающий тест, второй терминал с пройденным тестом и заметка с планом, соединённые шнурами" width="100%" />
+  <img src="assets/readme/canvas.webp" alt="Canvas с тремя терминалами агентов: один исправил падающий тест, второй проверил исправление и попросил ещё один тест, третий обновил заметки" width="100%" />
 </p>
 
 Claude Code, Codex, Gemini CLI, OpenCode или локальная модель рядом друг с другом. Протяните шнур, и два агента смогут общаться.
@@ -126,7 +126,7 @@ Claude Code, Codex, Gemini CLI, OpenCode или локальная модель 
 <details>
 <summary>Предупреждения при первом запуске и антивирус</summary>
 
-- **Windows** может показать предупреждение: установщик x64 пока подписан тестовым сертификатом. Оставьте защиту включённой. Если источник неясен или хеш не совпадает, не запускайте файл.
+- **Windows** может показать предупреждение: установщик x64 пока не подписан. Оставьте защиту включённой. Если источник неясен или хеш не совпадает, не запускайте файл.
 - Сборка для **macOS** подписана и прошла нотариальную проверку Apple. Если система сообщает, что приложение [повреждено](https://getomniget.com/docs/troubleshooting#macos-the-app-is-damaged), не открывайте и не изменяйте эту копию. Скачайте новый DMG для своего Mac и проверьте хеш.
 - Для **AppImage в Linux** может потребоваться FUSE. Если в Debian или Ubuntu возникла ошибка libfuse, попробуйте пакет `.deb`.
 - Если сработал **антивирус**, оставьте защиту включённой. При [обращении в поддержку](SUPPORT.md) укажите название угрозы и версию файла.
@@ -184,7 +184,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 Построено на [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [gallery-dl](https://github.com/mikf/gallery-dl), [aria2](https://aria2.github.io/), [librqbit](https://github.com/ikatson/rqbit), [grammers](https://github.com/Lonami/grammers), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Tauri](https://tauri.app) и [Svelte](https://svelte.dev). Полный список с лицензиями в [THIRD_PARTY.md](THIRD_PARTY.md).
 
-При поддержке [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
+При поддержке [Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [TestingBot](https://testingbot.com) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
 Хостинг предоставлен [Simafri](https://www.simafri.com/en/managed-vps/): документация и сервисы сообщества OmniGet работают на отдельном защищённом управляемом VPS, предоставленном проекту. Simafri отвечает за ночные резервные копии, обновления системы и мониторинг.
 
