@@ -184,7 +184,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、[FFmpeg](https://ffmpeg.org/)、[gallery-dl](https://github.com/mikf/gallery-dl)、[aria2](https://aria2.github.io/)、[librqbit](https://github.com/ikatson/rqbit)、[grammers](https://github.com/Lonami/grammers)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[Tauri](https://tauri.app) 和 [Svelte](https://svelte.dev) 构建。完整列表和许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
-支持方：[Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org)。
+支持方：[Algolia DocSearch](https://docsearch.algolia.com) · [Codacy](https://www.codacy.com) · [Codecov](https://about.codecov.io) · [CodeRabbit](https://www.coderabbit.ai) · [DeepSource](https://deepsource.com) · [Greptile](https://www.greptile.com) · [Qodo](https://www.qodo.ai) · [SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/) · [Sourcery](https://www.sourcery.ai) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org)。
 
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="OmniGet 的吉祥物 Loop 递出一个带绿色对勾的橙色包裹" width="420" />
