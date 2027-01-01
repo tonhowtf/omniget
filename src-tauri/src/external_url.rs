@@ -1084,9 +1084,14 @@ mod tests {
             "Report.pdf"
         );
         assert_eq!(
-            bridge_filename_basename(r"Downloads\Sub/My:File?.pdf"),
-            "My_File_.pdf"
+            bridge_filename_basename(r"Downloads\Sub/MyFile.pdf"),
+            "MyFile.pdf"
         );
+        // sanitize_filename replaces illegal chars with '_' on Windows and drops them
+        // on Unix — assert the platform-neutral invariant instead of an exact string.
+        let sanitized = bridge_filename_basename(r"Downloads\Sub/My:File?.pdf");
+        assert!(!sanitized.contains(['/', '\\', ':', '?']));
+        assert!(sanitized.ends_with(".pdf"));
         assert_eq!(
             bridge_filename_basename("Quarterly Report.pdf"),
             "Quarterly Report.pdf"
