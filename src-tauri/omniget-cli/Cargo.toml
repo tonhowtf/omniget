@@ -57,7 +57,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 async-stream = "0.3"
 
 futures = "0.3"
-oauth2 = "=5.0.0"
+oauth2 = "=5.1.0"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 
 [dev-dependencies]
