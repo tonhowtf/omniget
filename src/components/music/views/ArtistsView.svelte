@@ -12,11 +12,13 @@
   let sentinel: HTMLDivElement | undefined = $state();
 
   let lib = $derived(library());
-  let artists = $derived.by(() => {
+  let allArtists = $derived.by(() => {
     void lib.version;
-    const all = groupArtists(lib.tracks, groupAlbums(lib.tracks));
+    return groupArtists(lib.tracks, groupAlbums(lib.tracks));
+  });
+  let artists = $derived.by(() => {
     const f = fold(q.trim());
-    const list = f ? all.filter((a) => fold(a.name).includes(f)) : all;
+    const list = f ? allArtists.filter((a) => fold(a.name).includes(f)) : allArtists;
     return byPlays ? [...list].sort((a, b) => b.plays - a.plays) : list;
   });
 
