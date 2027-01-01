@@ -1,8 +1,6 @@
 import type { ReaderPrefs } from "./foliate";
 import { DEFAULT_PREFS } from "./prefs-defaults";
 
-export { DEFAULT_PREFS };
-
 const KEY = "omniget.read.prefs.v1";
 
 function load(): ReaderPrefs {

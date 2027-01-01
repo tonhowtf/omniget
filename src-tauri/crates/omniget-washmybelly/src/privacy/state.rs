@@ -156,22 +156,6 @@ pub fn service_mode(values: &[RegValue]) -> Option<String> {
     )
 }
 
-pub fn parse_tasks(text: &str) -> Vec<(String, String, bool)> {
-    text.lines()
-        .filter_map(|l| {
-            let mut it = l.trim().splitn(3, '|');
-            let (path, name, state) = (it.next()?, it.next()?, it.next()?);
-            (!name.is_empty()).then(|| {
-                (
-                    path.to_string(),
-                    name.to_string(),
-                    !state.trim().eq_ignore_ascii_case("Disabled"),
-                )
-            })
-        })
-        .collect()
-}
-
 pub fn matching_tasks<'a>(
     tasks: &'a [(String, String, bool)],
     path: &str,
@@ -314,8 +298,8 @@ pub fn jsonc_parse(text: &str) -> Option<serde_json::Value> {
             _ => out.push(c),
         }
     }
-    static TRAILING: once_cell::sync::Lazy<regex::Regex> =
-        once_cell::sync::Lazy::new(|| regex::Regex::new(r",(\s*[}\]])").unwrap());
+    static TRAILING: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r",(\s*[}\]])").unwrap());
     serde_json::from_str(&TRAILING.replace_all(&out, "$1")).ok()
 }
 
@@ -385,34 +369,6 @@ pub fn reg_value<'a>(values: &'a [RegValue], name: &str) -> Option<&'a RegValue>
 pub const SERVICES_KEY: &str = "HKLM\\SYSTEM\\CurrentControlSet\\Services";
 pub const DISALLOW_RUN_KEY: &str =
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\DisallowRun";
-
-pub fn store_apps_argv() -> Vec<String> {
-    vec![
-        "powershell".into(),
-        "-NoProfile".into(),
-        "-NonInteractive".into(),
-        "-Command".into(),
-        "Get-AppxPackage | ForEach-Object { $_.Name }".into(),
-    ]
-}
-
-pub fn task_list_argv() -> Vec<String> {
-    vec![
-        "powershell".into(),
-        "-NoProfile".into(),
-        "-NonInteractive".into(),
-        "-Command".into(),
-        "Get-ScheduledTask | ForEach-Object { $_.TaskPath + '|' + $_.TaskName + '|' + [string]$_.State }".into(),
-    ]
-}
-
-pub fn read_tasks(sys: &dyn Sys) -> Result<Vec<(String, String, bool)>, String> {
-    let o = sys.run(&task_list_argv())?;
-    if !o.ok {
-        return Err(format!("Get-ScheduledTask failed: {}", o.stderr.trim()));
-    }
-    Ok(parse_tasks(&o.stdout))
-}
 
 pub fn defaults_read(
     sys: &dyn Sys,
@@ -511,7 +467,8 @@ impl<'a> Reader<'a> {
 
     fn tasks(&self) -> Result<Vec<(String, String, bool)>, String> {
         let mut g = self.tasks.lock().map_err(|_| "lock")?;
-        g.get_or_insert_with(|| read_tasks(self.sys)).clone()
+        g.get_or_insert_with(crate::windows_query::scheduled_tasks)
+            .clone()
     }
 
     fn service_names(&self) -> Result<Vec<String>, String> {
@@ -531,19 +488,8 @@ impl<'a> Reader<'a> {
 
     fn store_apps(&self) -> Result<Vec<String>, String> {
         let mut g = self.apps.lock().map_err(|_| "lock")?;
-        g.get_or_insert_with(|| {
-            let o = self.sys.run(&store_apps_argv())?;
-            if o.ok {
-                Ok(o.stdout
-                    .lines()
-                    .map(|l| l.trim().to_string())
-                    .filter(|l| !l.is_empty())
-                    .collect())
-            } else {
-                Err(format!("Get-AppxPackage failed: {}", o.stderr.trim()))
-            }
-        })
-        .clone()
+        g.get_or_insert_with(crate::windows_query::store_app_names)
+            .clone()
     }
 
     pub fn service_instances(&self, name: &str) -> Result<Vec<String>, String> {

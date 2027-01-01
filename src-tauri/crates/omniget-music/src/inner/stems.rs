@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -99,16 +99,16 @@ struct Registry {
     next: u64,
 }
 
-static REG: Lazy<Mutex<Registry>> = Lazy::new(|| {
+static REG: LazyLock<Mutex<Registry>> = LazyLock::new(|| {
     Mutex::new(Registry {
         jobs: HashMap::new(),
         tokens: HashMap::new(),
         next: 1,
     })
 });
-static SLOTS: Lazy<Arc<Semaphore>> = Lazy::new(|| Arc::new(Semaphore::new(1)));
-static INSTALL: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
-static SETS: Lazy<std::sync::Mutex<()>> = Lazy::new(|| std::sync::Mutex::new(()));
+static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
+static INSTALL: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static SETS: LazyLock<std::sync::Mutex<()>> = LazyLock::new(|| std::sync::Mutex::new(()));
 
 async fn update(app: &AppHandle, id: u64, f: impl FnOnce(&mut Job)) {
     let snapshot = {

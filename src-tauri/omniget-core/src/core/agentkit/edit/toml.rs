@@ -13,8 +13,6 @@ struct Section {
     body_start: usize,
     end: usize,
     is_root: bool,
-    #[allow(dead_code)]
-    array_item: bool,
     keys: Vec<KeyEntry>,
 }
 
@@ -45,7 +43,6 @@ fn scan(text: &str) -> Result<Scan> {
         body_start: 0,
         end: text.len(),
         is_root: true,
-        array_item: false,
         keys: vec![],
     }];
     let mut current: Vec<Seg> = vec![];
@@ -107,7 +104,6 @@ fn scan(text: &str) -> Result<Scan> {
                 body_start,
                 end: text.len(),
                 is_root: false,
-                array_item: aot,
                 keys: vec![],
             });
             continue;

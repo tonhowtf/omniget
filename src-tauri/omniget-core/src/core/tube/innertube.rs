@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
+use std::sync::LazyLock;
 
 const EMBEDDED_CLIENTS: &str = include_str!("clients.json");
 
@@ -54,11 +54,11 @@ fn parse_clients(text: &str) -> Result<Vec<ClientDef>, String> {
     serde_json::from_str::<Vec<ClientDef>>(text).map_err(|e| e.to_string())
 }
 
-static EMBEDDED: Lazy<Vec<ClientDef>> =
-    Lazy::new(|| parse_clients(EMBEDDED_CLIENTS).expect("embedded clients.json is valid"));
+static EMBEDDED: LazyLock<Vec<ClientDef>> =
+    LazyLock::new(|| parse_clients(EMBEDDED_CLIENTS).expect("embedded clients.json is valid"));
 
-static OVERRIDE: Lazy<RwLock<HashMap<String, ClientDef>>> =
-    Lazy::new(|| RwLock::new(HashMap::new()));
+static OVERRIDE: LazyLock<RwLock<HashMap<String, ClientDef>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 pub fn set_clients_override(path: PathBuf) {
     let Ok(text) = std::fs::read_to_string(&path) else {

@@ -118,7 +118,7 @@
     {:else if diagnosis && (RETRY_REMEDIES.includes(diagnosis.remedy) || diagnosis.remedy === "set_up_pot_provider") && onRetry}
       <button aria-describedby={describedBy} class="btn btn-secondary btn-sm" onclick={onRetry}>{$t("error.remedy.retry")}</button>
     {/if}
-    {#if wantsUpdate || kind === "ffmpeg"}
+    {#if wantsUpdate || kind === "ffmpeg" || kind === "ffmpeg_missing"}
       <a aria-describedby={describedBy} class="btn btn-ghost btn-sm" href="/settings?tab=advanced&section=dependencies">
         {$t("settings.dependencies.title")}
       </a>

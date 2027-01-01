@@ -1,7 +1,7 @@
-export const EXTENSION = "excalidraw";
-export const MAX_NAME_CHARS = 120;
+const EXTENSION = "excalidraw";
+const MAX_NAME_CHARS = 120;
 
-export type NameError = "empty" | "invalid" | "too_long" | "exists";
+type NameError = "empty" | "invalid" | "too_long" | "exists";
 export type NameCheck = { ok: true; name: string } | { ok: false; error: NameError };
 
 const FORBIDDEN = /[/\\:*?"<>|\u0000-\u001f\u007f]/;

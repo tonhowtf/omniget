@@ -1141,7 +1141,6 @@
   },
   "command_palette": {
     "open": "Aller à…",
-    "placeholder": "Aller à une page ou lancer une action…",
     "empty": "Aucun résultat",
     "navigate": "naviguer",
     "select": "sélectionner",
@@ -1151,8 +1150,6 @@
     "search_trigger": "Rechercher…",
     "search_shortcut_hint": "Rechercher pages, cours, outils, paramètres ou actions…",
     "suggested": "Suggestions",
-    "group_courses": "Cours et sites",
-    "group_tools": "Outils et intégrations",
     "group_settings": "Paramètres",
     "group_downloads": "Téléchargements",
     "try_download_url": "Télécharger l'URL depuis l'accueil",
@@ -1199,7 +1196,6 @@
     "loop_tip_drop": "Astuce : déposez ici un fichier .torrent ou une liste .txt.",
     "starter_label": "Actions rapides",
     "chip_clipboard": "Lien détecté — Coller et ouvrir",
-    "chip_courses": "Cours — Udemy, Hotmart et plus",
     "chip_try_speed": "Tester le débit avec un fichier de 5 Mo",
     "course_badge": "Cours en ligne",
     "course_status_signed_in": "Connecté à {{name}} — prêt à charger les leçons.",
@@ -1300,6 +1296,7 @@
     "phase_fetching_info": "Récupération des informations...",
     "phase_starting": "Démarrage du moteur de téléchargement...",
     "phase_connecting": "Connexion au serveur...",
+    "phase_checking_files": "Vérification des fichiers que vous avez déjà…",
     "phase_preparing": "Préparation du téléchargement...",
     "phase_merging": "Fusion de l'audio et de la vidéo...",
     "cancel": "Annuler",
@@ -2016,7 +2013,6 @@
     "external_url_ready": "URL reçue et prête à être téléchargée",
     "external_url_queued": "Téléchargement ajouté depuis l'extension Chrome",
     "file_copied_to_clipboard": "Fichier copié dans le presse-papiers",
-    "generic_download_complete": "{{name}} — téléchargement terminé !",
     "hotkey_queued": "Lien du presse-papiers ajouté aux téléchargements",
     "hotkey_already_queued": "Ce lien est déjà dans vos téléchargements",
     "hotkey_not_a_url": "Le presse-papiers ne contient aucun lien à télécharger",
@@ -2045,7 +2041,6 @@
     "toast_replaced": "Original remplacé. Économisé {{saved}} ({{pct}}%) avec {{encoder}}"
   },
   "settings": {
-    "title": "Paramètres",
     "general": {
       "on_start_title": "Au démarrage de l'ordinateur",
       "on_start_open": "Ouvrir la fenêtre",
@@ -2103,16 +2098,11 @@
         "light": "Clair",
         "light_desc": "Fond clair et texte foncé.",
         "dark": "Sombre",
-        "dark_desc": "Fond sombre, plus reposant le soir.",
-        "fixed_by_theme": "{{name}} a son propre aspect clair ou sombre. Ce choix s'applique quand vous utilisez OmniGet ou un autre style de couleurs."
+        "dark_desc": "Fond sombre, plus reposant le soir."
       },
       "colors": {
-        "title": "Couleurs",
-        "desc": "La palette de toute l'app. Elle change dès que vous cliquez.",
-        "label": "Style de couleurs",
-        "imported": "Thème importé"
+        "title": "Couleurs"
       },
-      "more_themes_desc": "Palettes de la communauté. Chacune a son propre aspect clair ou sombre.",
       "comfort": {
         "title": "Lecture et confort",
         "desc": "Ce qui tient à l'écran et à quel point l'app bouge."
@@ -3029,10 +3019,7 @@
     "playlist_none": "Aucun",
     "playlist_loading": "Chargement de la playlist…",
     "playlist_empty": "Impossible de charger les éléments de la playlist",
-    "playlist_none_selected": "Sélectionnez au moins un élément à télécharger",
-    "torrent_selected": "{{selected}} sur {{total}} fichiers",
     "torrent_loading": "Lecture du contenu du torrent…",
-    "torrent_none_selected": "Sélectionnez au moins un fichier à télécharger",
     "cookie_hint_stale": "Le cookie enregistré de ce site commence à dater.",
     "cookie_hint_expired": "Le cookie enregistré de ce site a expiré — les téléchargements peuvent échouer.",
     "cookie_hint_action": "Mettre à jour",
@@ -3137,6 +3124,11 @@
       },
       "ffmpeg": {
         "title": "La vidéo est enregistrée, mais n'a pas pu être assemblée.",
+        "body": "OmniGet a besoin de FFmpeg pour assembler la vidéo et l'audio.",
+        "action": "Installer FFmpeg"
+      },
+      "ffmpeg_missing": {
+        "title": "Ce téléchargement a besoin de FFmpeg.",
         "body": "OmniGet a besoin de FFmpeg pour assembler la vidéo et l'audio.",
         "action": "Installer FFmpeg"
       },
@@ -3250,38 +3242,17 @@
     "empty": "Aucune note de version disponible."
   },
   "onboarding": {
-    "welcome_title": "Bienvenue sur OmniGet !",
-    "welcome_desc": "Je vous aide a telecharger n'importe quelle video sur Internet. Simple, rapide et gratuit.",
     "next": "Suivant",
     "skip": "Passer",
     "back": "Retour",
-    "finish": "Commencer",
     "step_of": "Étape {{current}} sur {{total}}",
     "language_label": "Langue",
     "theme_label": "Theme",
-    "theme_system": "Systeme",
     "theme_light": "Clair",
     "theme_dark": "Sombre",
-    "deps_title": "Outils necessaires",
-    "deps_desc": "J'ai besoin de quelques outils pour fonctionner. Je peux tout installer automatiquement !",
-    "deps_install_all": "Tout installer",
-    "deps_ready": "Tout est installé. Vous êtes prêt à télécharger.",
-    "done_title": "Tout est prêt !",
-    "done_desc": "Collez une URL dans la barre de recherche et regardez la magie operer.",
     "folder_current": "Dossier actuel :",
     "folder_change": "Changer de dossier",
     "folder_title": "Ou enregistrer vos telechargements ?",
-    "more_later": "Le raccourci global, l'extension de navigateur et la présence Discord se trouvent dans les Réglages, quand vous voulez.",
-    "ai_skip_note": "Facultatif. Vous pouvez passer cette étape et la faire plus tard dans Paramètres › IA et agents.",
-    "intent_title": "Que venez-vous faire aujourd’hui ?",
-    "intent_desc": "Choisissez-en un. OmniGet affiche ce qui convient et écarte le reste.",
-    "intent_agent": "Connecter mon agent de code",
-    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code ou Gemini CLI obtiennent des outils pour télécharger, transcrire, lire des pages et utiliser vos propres comptes sur cet ordinateur.",
-    "intent_downloads": "Télécharger seulement des vidéos et des cours",
-    "intent_downloads_desc": "Collez un lien et récupérez le fichier. Les outils et Canvas restent masqués dans la barre latérale.",
-    "intent_note": "Vous pouvez changer cela à tout moment dans Réglages › Apparence › Téléchargements uniquement.",
-    "done_desc_agent": "Créez maintenant une connexion et collez l’extrait dans votre agent de code. Cela prend environ une minute.",
-    "finish_agent": "Connecter mon agent",
     "v2": {
       "step1_title": "Que voulez-vous télécharger ou connecter aujourd'hui ?",
       "step1_desc": "Choisissez votre flux principal. Tout reste accessible avec {{key}}.",
@@ -3545,8 +3516,7 @@
       "pink": "Pink"
     },
     "identity_disclosure": "Clé d'identité de salle",
-    "used_in_hint": "Affiché dans la barre latérale et lors du partage d'une salle Canvas.",
-    "sidebar_sub": "Profil local"
+    "used_in_hint": "Affiché dans la barre latérale et lors du partage d'une salle Canvas."
   },
   "world": {
     "title": "Canvas",
@@ -3556,9 +3526,6 @@
       "enabled_desc": "Ajoute Canvas à la barre latérale. Désactivé, rien du canevas n'est chargé ni exécuté."
     },
     "disabled": "Le canevas est désactivé. Activez-le dans Réglages › Canvas."
-  },
-  "omni": {
-    "sidebar_profile": "Votre profil"
   },
   "pet": {
     "loading": "Chargement d'Loop…",
@@ -3602,32 +3569,9 @@
     "awake_until": "Éveillé jusqu'à {{time}}"
   },
   "mission": {
-    "task_state": {
-      "pending": "En attente"
-    },
-    "verdict": {
-      "none": "Pas encore vérifié.",
-      "pending": "Vérification en cours"
-    },
-    "presets": {
-      "item": {
-        "dev_review": {
-          "title": "Développement avec relecture"
-        },
-        "research_sources": {
-          "title": "Recherche avec sources"
-        },
-        "reading_curation": {
-          "title": "Curation de lecture"
-        }
-      }
-    },
     "path": {
       "err_absolute": "Saisissez un chemin complet, commençant par / (ou un lecteur comme C:\\\\ sous Windows).",
       "folder_placeholder": "/chemin/du/dossier"
-    },
-    "effect_state": {
-      "pending": "en attente"
     }
   },
   "mcp_connections": {
@@ -3737,8 +3681,8 @@
     "phonechat_write": "Envoyer et programmer des messages WhatsApp à votre nom, marquer comme lu et afficher la saisie (/phonechat)",
     "devtools_read": "Empaqueter des dossiers en prompts, lire et parcourir des pages web, envoyer des requêtes HTTP, voir et tester le groupe de proxys, lister les ports ouverts et utiliser les utilitaires hors ligne (/devtools, /pack, /scrape, /api)",
     "devtools_write": "Arrêter le processus qui écoute sur un port, après un essai à blanc, et modifier le groupe de proxys (/devtools)",
-    "transfer_read": "Lister et télécharger des fichiers depuis vos serveurs FTP, FTPS et SFTP enregistrés, et depuis des serveurs sans mot de passe (/transfer)",
-    "transfer_write": "Envoyer des fichiers, créer des dossiers, renommer et supprimer sur ces serveurs, et enregistrer ou retirer des serveurs ; la suppression exige d'abord un essai à blanc (/transfer)",
+    "transfer_read": "Lister les fichiers de vos serveurs FTP, FTPS et SFTP enregistrés, et de serveurs sans mot de passe (/transfer)",
+    "transfer_write": "Télécharger et envoyer des fichiers, créer des dossiers, renommer et supprimer sur ces serveurs, et enregistrer ou retirer des serveurs ; la suppression exige d'abord un essai à blanc (/transfer)",
     "research_read": "Lire des données publiques des réseaux via ScrapeCreators avec votre clé enregistrée : tous les points d’accès et les parcours créateurs, brief de contenu, suivi des publicités et Reels. Chaque appel consomme vos crédits ScrapeCreators (/research)"
   },
   "mcp_auth": {
@@ -4678,8 +4622,6 @@
       "to_default": "Destinataire par défaut"
     },
     "sources": {
-      "builtin": "Catalogues intégrés",
-      "builtin_hint": "Project Gutenberg, Standard Ebooks et Open Library pour les livres du domaine public ; MangaDex et MANGA Plus pour les mangas publiés avec les ayants droit.",
       "catalogs": "Catalogs",
       "catalogs_hint": "N'importe quel catalogue OPDS (Calibre-Web, Komga, Kavita, Stump, un autre OmniGet) ou un serveur Suwayomi que vous gérez.",
       "kind": "Kind",
@@ -9901,7 +9843,6 @@
     "find_again": "Chercher à nouveau des téléchargements",
     "finding": "Analyse de la page… cela peut prendre quelques secondes.",
     "steps_title": "Comment ça marche",
-    "step_pick": "Choisissez ce que vous voulez et appuyez sur Télécharger.",
     "login_site": "Se connecter à ce site",
     "login_title": "Connectez-vous dans la fenêtre du navigateur",
     "login_hint": "Une fenêtre de navigateur s'est ouverte avec ce site. Connectez-vous comme d'habitude, puis revenez ici.",
@@ -9909,7 +9850,6 @@
     "show_window": "Ouvrir la fenêtre du navigateur",
     "hide_window": "Masquer la fenêtre du navigateur",
     "browser_window_on": "Fenêtre du navigateur ouverte",
-    "import_logins": "Utiliser mes connexions de Chrome, Edge…",
     "import_title": "Utiliser les connexions d'un navigateur de cet ordinateur",
     "import_hint": "OmniGet copie vos connexions dans son propre navigateur, pour vous éviter de vous reconnecter. Votre navigateur est seulement lu, jamais modifié.",
     "import_none": "Aucun navigateur pris en charge n'a été trouvé sur cet ordinateur.",
@@ -9928,8 +9868,8 @@
     "via_page": "Trouvé en analysant la page",
     "items_count": "Items: {{count}}",
     "drm": "Protected",
-    "drm_count": "Protégés, non téléchargeables : {{count}}",
     "drm_tooltip": "Cet élément est protégé contre la copie (DRM), il ne peut donc pas être téléchargé.",
+    "drm_all": "Tout ici est protégé contre la copie (DRM) : OmniGet ne peut rien télécharger.",
     "select_all": "Tout sélectionner",
     "select_none": "Ne rien sélectionner",
     "empty_title": "Aucun téléchargement trouvé sur cette page pour l'instant.",
@@ -10560,34 +10500,6 @@
         "connecting": "Connecting…",
         "previous_session": "— session précédente (app redémarrée) ; un nouveau shell démarre ci-dessous —",
         "exited": "[processus terminé : {{code}}]"
-      },
-      "onboarding": {
-        "title": "Connectez vos outils d'IA",
-        "desc": "OmniGet a trouvé ces CLI de code sur cette machine. Importez leurs sessions comme fils et commencez avec une petite configuration utile.",
-        "detecting": "Recherche des outils d'IA…",
-        "none": "Aucun CLI de programmation trouvé. Vous pourrez en installer un plus tard.",
-        "sessions": "{{count}} sessions",
-        "imported": "{{count}} imported",
-        "importing": "Importing…",
-        "import": "Importer les {{count}} récentes",
-        "import_unavailable": "L'import de sessions n'est pas encore disponible dans cette version.",
-        "no_sessions": "Aucune session enregistrée trouvée pour ces outils.",
-        "stack_title": "Configuration de départ",
-        "stack_desc": "Un serveur MCP de récupération web, une skill de débogage systématique et un profil de permissions « dev », convertis pour chaque outil détecté. Vous voyez le plan avant que quoi que ce soit ne soit écrit.",
-        "stack_plan": "Plan pour {{count}} outils",
-        "planning": "Planning…",
-        "stack_commands": "Commandes qui seront exécutées :",
-        "apply": "Appliquer ({{count}} fichiers)",
-        "applying": "Applying…",
-        "stack_done": "{{count}} éléments installés, {{files}} fichiers écrits. Annulable à tout moment dans Catalogue › Installés.",
-        "unit": {
-          "new": "new",
-          "update": "update",
-          "installed": "déjà installé",
-          "unsupported": "non pris en charge",
-          "conflict": "conflict",
-          "error": "error"
-        }
       }
     }
   },
@@ -14575,14 +14487,7 @@
     "revokedToast": "Téléphone retiré."
   },
   "shell": {
-    "notifications": "Notifications",
-    "extension_on": "Extension active",
-    "extension_off": "Extension inactive",
-    "mcp_on": "MCP prêt",
-    "mcp_off": "MCP inactif",
-    "active_downloads_one": "1 actif",
-    "active_downloads_many": "{{count}} actifs",
-    "ready": "Prêt"
+    "notifications": "Notifications"
   },
   "computers": {
     "title": "Contrôler un autre PC",
@@ -15110,6 +15015,8 @@
       "windows_guarded": "Windows n'a pas accepté le clic ou la touche. Une fenêtre protégée, comme une demande d'administrateur, est sans doute au premier plan.",
       "changed": "Il a changé pendant la synchro. Il partira à la prochaine.",
       "bad_name": "Ce nom ne peut pas être utilisé sur cet ordinateur.",
+      "network_path": "Les adresses réseau de cet ordinateur ne s'ouvrent que depuis celui-ci.",
+      "hidden_repository": "Ce fichier ferait du dossier un dépôt Git caché, il n'a donc pas été copié.",
       "one_way": "Ce projet va dans un seul sens, l'historique Git reste donc tel quel.",
       "git_missing": "Git n'est pas installé, seuls les fichiers sont donc copiés.",
       "git_unreadable": "Impossible de lire le dépôt Git.",

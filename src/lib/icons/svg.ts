@@ -25,7 +25,7 @@ export function clampSize(value: unknown): number {
   return Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(n)));
 }
 
-export function fmt(n: number): string {
+function fmt(n: number): string {
   if (!Number.isFinite(n)) return "0";
   return String(Math.round(n * 1000) / 1000);
 }
@@ -110,12 +110,7 @@ export function buildSvg(icon: IconData, opts: BuildOptions = {}): string {
   return `<svg xmlns="${SVG_NS}" width="${fmt(width)}" height="${fmt(height)}" viewBox="${p.viewBox}">${p.body}</svg>`;
 }
 
-export function previewSvg(icon: IconData, opts: BuildOptions = {}): string {
-  const p = parts(icon, opts);
-  return `<svg xmlns="${SVG_NS}" width="100%" height="100%" viewBox="${p.viewBox}" aria-hidden="true" focusable="false">${p.body}</svg>`;
-}
-
-export function encodeSvgForCss(svg: string): string {
+function encodeSvgForCss(svg: string): string {
   return svg
     .replace(/"/g, "'")
     .replace(/%/g, "%25")
@@ -142,7 +137,7 @@ export function cssBackground(icon: IconData, opts: BuildOptions = {}): string {
   ].join("\n");
 }
 
-export function symbolId(prefix: string, name: string): string {
+function symbolId(prefix: string, name: string): string {
   return `${prefix}-${name}`.replace(/[^a-zA-Z0-9_-]/g, "-");
 }
 

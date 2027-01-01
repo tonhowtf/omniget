@@ -17,7 +17,7 @@ export interface McpServerConfig {
   timeout_ms?: number | null;
 }
 
-export interface McpToolDef {
+interface McpToolDef {
   name: string;
   description: string;
   inputSchema?: unknown;

@@ -213,6 +213,7 @@ fn setup_script_approved_in(file: &Path, repo_root: &Path, command: &str) -> boo
         .is_some_and(|hashes| hashes.contains(&command_hash(command)))
 }
 
+#[cfg(test)]
 fn approve_setup_script_in(file: &Path, repo_root: &Path, command: &str) -> VcsResult<()> {
     if command.trim().is_empty() {
         return Err(VcsError::Invalid("the setup command is empty".into()));
@@ -232,10 +233,6 @@ fn approve_setup_script_in(file: &Path, repo_root: &Path, command: &str) -> VcsR
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, file)?;
     Ok(())
-}
-
-pub fn approve_setup_script(repo_root: &Path, command: &str) -> VcsResult<()> {
-    approve_setup_script_in(&approvals_file()?, repo_root, command)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

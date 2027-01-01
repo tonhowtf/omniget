@@ -657,7 +657,7 @@ mod tests {
     async fn a_stream_sent_by_the_extension_is_made_compatible() {
         use crate::core::http_fetcher::test_server;
         let dir = tempfile::tempdir().unwrap();
-        let made = std::process::Command::new("ffmpeg")
+        let made = crate::core::process::std_command("ffmpeg")
             .args("-y -loglevel error -f lavfi -i testsrc=size=160x120:rate=10 -t 2 -c:v mpeg2video -f hls -hls_time 1 -hls_list_size 0 -hls_segment_filename v%d.ts video.m3u8".split(' '))
             .current_dir(dir.path())
             .status()
@@ -725,7 +725,7 @@ mod tests {
             .download(&info, &opts, tx)
             .await
             .unwrap();
-        let probe = std::process::Command::new("ffprobe")
+        let probe = crate::core::process::std_command("ffprobe")
             .args("-v error -show_entries stream=codec_name -of csv=p=0".split(' '))
             .arg(&saved.file_path)
             .output()

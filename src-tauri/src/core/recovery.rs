@@ -326,9 +326,47 @@ fn youtube_playlist_url(item: &RecoveryItem) -> Option<String> {
     Some(format!("https://www.youtube.com/playlist?list={id}"))
 }
 
+fn public_magnet_url(item: &RecoveryItem) -> Option<String> {
+    if item.platform != "magnet" {
+        return None;
+    }
+    let url = url::Url::parse(&item.url)
+        .ok()
+        .filter(|u| u.scheme() == "magnet")?;
+    let mut hash = None;
+    let mut sources = String::new();
+    for (key, value) in url.query_pairs() {
+        match key.split('.').next()? {
+            "xt" => {
+                let id = value.strip_prefix("urn:btih:")?;
+                if !matches!(id.len(), 32 | 40) || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                    return None;
+                }
+                hash = Some(id.to_owned());
+            }
+            // WHY: a private tracker carries the person's key in its address. Such a link is asked for again.
+            name @ ("tr" | "ws") => {
+                let source = url::Url::parse(&value).ok()?;
+                if crate::core::flight_recorder::redact_url(source.as_str()) != source.as_str() {
+                    return None;
+                }
+                sources.push_str(&format!("&{name}={}", urlencoding::encode(source.as_str())));
+            }
+            "dn" => sources.push_str(&format!(
+                "&dn={}",
+                urlencoding::encode(&crate::core::flight_recorder::redact_urls(&value))
+            )),
+            _ => {}
+        }
+    }
+    Some(format!("magnet:?xt=urn:btih:{}{sources}", hash?))
+}
+
 fn scrub(mut item: RecoveryItem) -> RecoveryItem {
     use crate::core::flight_recorder::{redact_url, redact_urls};
-    item.url = youtube_playlist_url(&item).unwrap_or_else(|| redact_url(&item.url));
+    item.url = youtube_playlist_url(&item)
+        .or_else(|| public_magnet_url(&item))
+        .unwrap_or_else(|| redact_url(&item.url));
     item.title = redact_urls(&item.title);
     item.fixed_title = item.fixed_title.as_deref().map(redact_urls);
     item.referer = item.referer.as_deref().map(redact_url);
@@ -577,6 +615,37 @@ mod tests {
             format!("https://www.youtube.com/playlist?list=eyJ{id}"),
         ] {
             assert!(is_expired(&recover(original)));
+        }
+    }
+
+    #[test]
+    fn a_public_magnet_can_reopen_and_a_private_tracker_key_is_never_saved() {
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        let recover = |url: String| {
+            scrub(RecoveryItem {
+                platform: "magnet".to_owned(),
+                url,
+                torrent_files: Some(vec![0, 2]),
+                ..Default::default()
+            })
+        };
+        let item = recover(format!(
+            "magnet:?xt=urn:btih:{hash}&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.example.org%3A1337&ws=https%3A%2F%2Fexample.org%2Ffiles%2F&x.pe=10.0.0.1:1"
+        ));
+        assert_eq!(
+            item.url,
+            format!("magnet:?xt=urn:btih:{hash}&dn=Big%20Buck%20Bunny&tr=udp%3A%2F%2Ftracker.example.org%3A1337&ws=https%3A%2F%2Fexample.org%2Ffiles%2F")
+        );
+        assert_eq!(scrub(item.clone()), item);
+        assert!(!is_expired(&item));
+        for original in [
+            format!("magnet:?xt=urn:btih:{hash}&tr=https%3A%2F%2Ftracker.example.org%2F{hash}%2Fannounce"),
+            format!("magnet:?xt=urn:btih:{hash}&tr=https%3A%2F%2Ftracker.example.org%2Fannounce%3Fpasskey%3DSYNTHETIC_SECRET"),
+            "magnet:?xt=urn:btih:short".to_owned(),
+            "magnet:?dn=nothing".to_owned(),
+        ] {
+            let item = recover(original);
+            assert!(is_expired(&item), "{}", item.url);
         }
     }
 

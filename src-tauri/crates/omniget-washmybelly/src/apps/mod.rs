@@ -58,6 +58,13 @@ pub fn list() -> Result<Vec<App>, String> {
     Ok(Vec::new())
 }
 
+fn forget_last_list() {
+    #[cfg(target_os = "macos")]
+    macos::forget_last_list();
+    #[cfg(windows)]
+    windows::forget_cache();
+}
+
 pub fn list_quick() -> Result<(Vec<App>, bool), String> {
     #[cfg(windows)]
     return windows::list_quick();
@@ -81,7 +88,11 @@ pub async fn tool_list(a: Value) -> Result<Value, String> {
     let query = omniget_core::core::llm::tool_table::s(&a, "query").to_lowercase();
     let source = omniget_core::core::llm::tool_table::s(&a, "source");
     let quick = a.get("quick").and_then(Value::as_bool).unwrap_or(false);
+    let fresh = a.get("fresh").and_then(Value::as_bool).unwrap_or(false);
     super::tools::blocking(move || {
+        if fresh {
+            forget_last_list();
+        }
         let (mut apps, partial) = if quick {
             list_quick()?
         } else {

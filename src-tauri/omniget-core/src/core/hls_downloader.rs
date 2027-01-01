@@ -2122,7 +2122,7 @@ v.m3u8
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let ffmpeg = |args: &[&str]| {
-            let ok = std::process::Command::new("ffmpeg")
+            let ok = crate::core::process::std_command("ffmpeg")
                 .args(["-y", "-loglevel", "error"])
                 .args(args)
                 .current_dir(&dir)
@@ -2197,7 +2197,7 @@ v.m3u8
             )
             .await
             .unwrap();
-        let streams = std::process::Command::new("ffprobe")
+        let streams = crate::core::process::std_command("ffprobe")
             .args([
                 "-v",
                 "error",

@@ -1052,13 +1052,15 @@ pub fn candidate_interfaces() -> Vec<InterfaceOption> {
     out
 }
 
-fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
+pub(super) fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
     let domain = if addr.is_ipv4() {
         Domain::IPV4
     } else {
         Domain::IPV6
     };
     let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    // WHY: on Windows this option lets a second program take a port that is already open.
+    #[cfg(unix)]
     socket.set_reuse_address(true)?;
     socket.set_nonblocking(true)?;
     socket.bind(&addr.into())?;

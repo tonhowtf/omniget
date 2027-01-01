@@ -1,14 +1,25 @@
+#[cfg(feature = "format-raw")]
 use ::image::metadata::Orientation;
-use ::image::{DynamicImage, ImageBuffer, Rgb, RgbImage};
+use ::image::DynamicImage;
+#[cfg(feature = "format-raw")]
+use ::image::{ImageBuffer, Rgb, RgbImage};
+#[cfg(feature = "format-raw")]
 use rawler::decoders::RawDecodeParams;
+#[cfg(feature = "format-raw")]
 use rawler::imgop::develop::{ProcessingStep, RawDevelop};
+#[cfg(feature = "format-raw")]
 use rawler::rawsource::RawSource;
 
+#[cfg(feature = "format-raw")]
 const MIDDLE_GRAY: f32 = 0.18;
+#[cfg(feature = "format-raw")]
 const MAX_GAIN: f32 = 4.0;
+#[cfg(feature = "format-raw")]
 const SHOULDER: f32 = 0.8;
+#[cfg(feature = "format-raw")]
 const CONTRAST: f32 = 0.25;
 
+#[cfg(feature = "format-raw")]
 pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
     let bad = |e: rawler::RawlerError| format!("This camera RAW file could not be read: {e}.");
     let source = RawSource::new_from_slice(bytes);
@@ -40,6 +51,7 @@ pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
     Ok(img)
 }
 
+#[cfg(feature = "format-raw")]
 pub fn tone_map(linear: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> RgbImage {
     let gain = exposure_gain(linear);
     let lut: Vec<u8> = (0..=u16::MAX)
@@ -55,6 +67,7 @@ pub fn tone_map(linear: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> RgbImage {
     out
 }
 
+#[cfg(feature = "format-raw")]
 fn exposure_gain(linear: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> f32 {
     let pixels = linear.as_raw().chunks_exact(3);
     let step = (pixels.len() / 200_000).max(1);
@@ -72,6 +85,7 @@ fn exposure_gain(linear: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> f32 {
     (MIDDLE_GRAY / average.max(1e-4)).clamp(1.0, MAX_GAIN)
 }
 
+#[cfg(feature = "format-raw")]
 fn curve(x: f32) -> f32 {
     let x = if x > SHOULDER {
         SHOULDER + (1.0 - SHOULDER) * (1.0 - (-(x - SHOULDER) / (1.0 - SHOULDER)).exp())
@@ -87,7 +101,12 @@ fn curve(x: f32) -> f32 {
     srgb + CONTRAST * (s - srgb)
 }
 
-#[cfg(test)]
+#[cfg(not(feature = "format-raw"))]
+pub fn decode(_bytes: &[u8]) -> Result<DynamicImage, String> {
+    Err("This copy of OmniGet was built without camera RAW support.".to_string())
+}
+
+#[cfg(all(test, feature = "format-raw"))]
 pub(crate) mod tests {
     use super::*;
 

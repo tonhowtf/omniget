@@ -1,12 +1,10 @@
-mod common;
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{friends, until, Pc};
+use crate::common::{friends, until, Pc};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use omniget_core::core::peer::identity::Identity;

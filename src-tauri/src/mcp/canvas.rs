@@ -3044,7 +3044,7 @@ async fn dispatch(app: &AppHandle, name: &str, a: Value) -> Result<Value, String
             if name == "routine_update" && r.get("id").and_then(Value::as_str).is_none() {
                 return Err("MISSING_ARGUMENT: id (routine_list gives it)".into());
             }
-            if r.get("createdBy").is_none() {
+            if r.get("createdBy").and_then(Value::as_str).is_none() {
                 r["createdBy"] = json!(who::origin());
             }
             wrap(
@@ -5343,7 +5343,7 @@ async fn filetree(
                     terminal_node(s, &json!({ "nodeId": target }), "nodeId")?;
                 let tid = crate::canvas::launch::ensure_running(&tws, &tfloor, &tn.id).await?;
                 let m = crate::canvas::term::host(&app);
-                let q = quote.clone();
+                let q = omniget_core::core::llm::cli_runtime::claude::plain_paste(&quote);
                 blocking(move || {
                     m.paste(&tid, &q)?;
                     std::thread::sleep(std::time::Duration::from_millis(120));

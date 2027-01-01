@@ -90,7 +90,7 @@ export function toReact(svg: string, name: string): string {
   ].join("\n");
 }
 
-export function escapeSvelte(svg: string): string {
+function escapeSvelte(svg: string): string {
   return svg.replace(/\{/g, "&#123;").replace(/\}/g, "&#125;");
 }
 

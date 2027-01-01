@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 use url::Url;
 
 use super::ctx::AssistCtx;
@@ -366,17 +366,17 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
-static RE_DDG_LINK: Lazy<Regex> = Lazy::new(|| {
+static RE_DDG_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?s)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#).unwrap()
 });
-static RE_DDG_SNIPPET: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?s)class="result__snippet"[^>]*>(.*?)</a>"#).unwrap());
-static RE_BRAVE_HREF: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"<a href="(https?://[^"]+)""#).unwrap());
-static RE_BRAVE_TITLE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"search-snippet-title[^"]*" title="([^"]*)""#).unwrap());
-static RE_BRAVE_DESC: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?s)<div class="content [^"]*"[^>]*>(.*?)</div>"#).unwrap());
+static RE_DDG_SNIPPET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)class="result__snippet"[^>]*>(.*?)</a>"#).unwrap());
+static RE_BRAVE_HREF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"<a href="(https?://[^"]+)""#).unwrap());
+static RE_BRAVE_TITLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"search-snippet-title[^"]*" title="([^"]*)""#).unwrap());
+static RE_BRAVE_DESC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)<div class="content [^"]*"[^>]*>(.*?)</div>"#).unwrap());
 
 fn inline(s: &str) -> String {
     let t = Regex::new(r"(?s)<[^>]*>").unwrap().replace_all(s, " ");
@@ -451,8 +451,8 @@ fn ddg_blocked(status: u16, body: &str) -> bool {
     status == 202 || body.contains("anomaly-modal") || body.contains("anomaly.js")
 }
 
-static LAST_SEARCH: Lazy<tokio::sync::Mutex<Option<std::time::Instant>>> =
-    Lazy::new(|| tokio::sync::Mutex::new(None));
+static LAST_SEARCH: LazyLock<tokio::sync::Mutex<Option<std::time::Instant>>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(None));
 
 pub async fn search(
     policy: &WebPolicy,

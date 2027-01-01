@@ -2,8 +2,6 @@ import { SETTING_ALIASES, SECTION_LABEL_KEYS, CATEGORY_LABEL_KEYS, SETTINGS_CATE
 import { NAV_PARTS } from "./settings-nav";
 import { normalizeSearchText } from "./search-normalize";
 
-export type { SettingsCategory } from "./settings-navigation";
-
 export type SettingSearchEntry = {
   key: string;
   category: SettingsCategory;

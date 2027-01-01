@@ -1,6 +1,6 @@
 [package]
 name = "omniget-link"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 publish = false
 
@@ -31,7 +31,7 @@ socket2 = "0.6"
 spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
 sysinfo = "0.39.6"
 tempfile = "=3.27.0"
-thiserror = "1"
+thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1"

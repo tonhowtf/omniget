@@ -51,7 +51,7 @@ const MAX_LINES = 200;
 
 const tr = (key: string, vars?: Record<string, string | number>) => get(t)(key, vars) as string;
 
-export function readPrefs(): Prefs {
+function readPrefs(): Prefs {
   try {
     return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(PREFS) ?? "{}") as Partial<Prefs>) };
   } catch {

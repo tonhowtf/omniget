@@ -99,42 +99,15 @@ pub fn parse_dshow_audio(stderr: &str) -> Vec<Source> {
     out
 }
 
-fn csv_fields(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut cur = String::new();
-    let mut in_q = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if in_q && chars.peek() == Some(&'"') => {
-                cur.push('"');
-                chars.next();
-            }
-            '"' => in_q = !in_q,
-            ',' if !in_q => fields.push(std::mem::take(&mut cur)),
-            _ => cur.push(c),
-        }
-    }
-    fields.push(cur);
-    fields
-}
-
-pub fn parse_tasklist_windows(csv: &str) -> Vec<Source> {
+pub fn window_sources(titles: impl IntoIterator<Item = String>) -> Vec<Source> {
     let mut out: Vec<Source> = Vec::new();
-    for line in csv.lines() {
-        let f = csv_fields(line.trim());
-        let Some(title) = f.last().map(|s| s.trim()) else {
-            continue;
-        };
-        if f.len() < 9 || title.is_empty() || title == "N/A" || title == "OleMainThreadWndName" {
-            continue;
-        }
-        if out.iter().any(|s| s.name == title) {
+    for title in titles {
+        if title.trim().is_empty() || out.iter().any(|s| s.name == title) {
             continue;
         }
         out.push(Source {
             id: format!("title={title}"),
-            name: title.to_string(),
+            name: title,
             kind: SourceKind::Window,
         });
     }
@@ -227,8 +200,9 @@ pub async fn list_sources() -> Sources {
                 name: "Desktop".to_string(),
                 kind: SourceKind::Screen,
             });
-            if let Some((out, _)) = run_text("tasklist", &["/v", "/fo", "csv", "/nh"]).await {
-                sources.screens.extend(parse_tasklist_windows(&out));
+            if let Ok(windows) = omniget_core::core::desktop::list_windows().await {
+                let titles = windows.into_iter().map(|w| w.title);
+                sources.screens.extend(window_sources(titles));
             }
             if let Some((_, err)) = run_text(
                 "ffmpeg",
@@ -332,15 +306,11 @@ dummy: Immediate exit requested"#;
     }
 
     #[test]
-    fn parses_window_titles_from_tasklist() {
-        let csv = r#""System Idle Process","0","Services","0","8 K","Unknown","NT AUTHORITY\SYSTEM","10:00:00","N/A"
-"chrome.exe","1234","Console","1","200,000 K","Running","PC\me","0:01:00","Docs - ""Plan"" - Chrome"
-"chrome.exe","1240","Console","1","90,000 K","Running","PC\me","0:00:10","N/A"
-"Code.exe","999","Console","1","300,000 K","Running","PC\me","0:05:00","main.rs - omniget""#;
-        let w = parse_tasklist_windows(csv);
+    fn a_window_title_is_kept_as_windows_gives_it() {
+        let titles = ["Relatório \"final\" - Editor", " ", "main.rs", "main.rs"];
+        let w = window_sources(titles.map(String::from));
         assert_eq!(w.len(), 2);
-        assert_eq!(w[0].name, "Docs - \"Plan\" - Chrome");
-        assert_eq!(w[0].id, "title=Docs - \"Plan\" - Chrome");
+        assert_eq!(w[0].id, "title=Relatório \"final\" - Editor");
         assert_eq!(w[1].kind, SourceKind::Window);
     }
 

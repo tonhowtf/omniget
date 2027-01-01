@@ -1,22 +1,34 @@
+#[cfg(feature = "format-cad")]
 pub mod draw;
+#[cfg(feature = "format-cad")]
 pub mod render;
 
+#[cfg(feature = "format-cad")]
 use std::ffi::{OsStr, OsString};
+#[cfg(feature = "format-cad")]
 use std::io::Read;
 use std::path::Path;
+#[cfg(feature = "format-cad")]
 use std::process::Stdio;
+#[cfg(feature = "format-cad")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "format-cad")]
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "format-cad")]
 use acadrust::{CadDocument, DwgReadOptions, DwgReader, DxfReader, DxfWriter};
 
 pub const WORKER_ARG: &str = "--omniget-cad-worker";
 
+#[cfg(feature = "format-cad")]
 const TIMEOUT: Duration = Duration::from_secs(120);
+#[cfg(feature = "format-cad")]
 const MAX_DECOMPRESSED_BYTES: usize = 1 << 30;
 
+#[cfg(feature = "format-cad")]
 static WORKER_HOST: AtomicBool = AtomicBool::new(false);
 
+#[cfg(feature = "format-cad")]
 pub fn worker_entry() -> Option<i32> {
     if let Some(code) = run_worker(std::env::args_os().skip(1)) {
         return Some(code);
@@ -25,6 +37,7 @@ pub fn worker_entry() -> Option<i32> {
     None
 }
 
+#[cfg(feature = "format-cad")]
 fn run_worker(args: impl Iterator<Item = OsString>) -> Option<i32> {
     let args: Vec<OsString> = args.collect();
     if args.first().map(OsString::as_os_str) != Some(OsStr::new(WORKER_ARG)) {
@@ -45,6 +58,7 @@ fn run_worker(args: impl Iterator<Item = OsString>) -> Option<i32> {
     }
 }
 
+#[cfg(feature = "format-cad")]
 pub fn read(path: &Path, from: &str) -> Result<CadDocument, String> {
     let bad = |e: acadrust::DxfError| format!("This drawing could not be read: {e}.");
     let doc = match from {
@@ -66,6 +80,7 @@ pub fn read(path: &Path, from: &str) -> Result<CadDocument, String> {
     Ok(doc)
 }
 
+#[cfg(feature = "format-cad")]
 pub fn convert_in_process(input: &Path, from: &str, output: &Path, to: &str) -> Result<(), String> {
     let doc = read(input, from)?;
     let bytes = match to {
@@ -79,6 +94,7 @@ pub fn convert_in_process(input: &Path, from: &str, output: &Path, to: &str) -> 
     std::fs::write(output, bytes).map_err(|e| format!("Could not write the output: {e}."))
 }
 
+#[cfg(feature = "format-cad")]
 fn too_slow() -> String {
     format!(
         "This drawing took more than {} seconds to read, so OmniGet stopped. The file may be damaged or too complex.",
@@ -86,6 +102,7 @@ fn too_slow() -> String {
     )
 }
 
+#[cfg(feature = "format-cad")]
 pub fn convert_file(input: &Path, from: &str, output: &Path, to: &str) -> Result<(), String> {
     if WORKER_HOST.load(Ordering::Relaxed) {
         if let Ok(exe) = std::env::current_exe() {
@@ -95,6 +112,7 @@ pub fn convert_file(input: &Path, from: &str, output: &Path, to: &str) -> Result
     in_thread(input, from, output, to, TIMEOUT)
 }
 
+#[cfg(feature = "format-cad")]
 fn in_thread(
     input: &Path,
     from: &str,
@@ -126,6 +144,7 @@ fn in_thread(
     rx.recv_timeout(timeout).unwrap_or_else(|_| Err(too_slow()))
 }
 
+#[cfg(feature = "format-cad")]
 fn in_worker(
     exe: &Path,
     input: &Path,
@@ -177,7 +196,17 @@ fn in_worker(
     }
 }
 
-#[cfg(test)]
+#[cfg(not(feature = "format-cad"))]
+pub fn worker_entry() -> Option<i32> {
+    None
+}
+
+#[cfg(not(feature = "format-cad"))]
+pub fn convert_file(_input: &Path, _from: &str, _output: &Path, _to: &str) -> Result<(), String> {
+    Err("This copy of OmniGet was built without CAD support.".to_string())
+}
+
+#[cfg(all(test, feature = "format-cad"))]
 mod tests {
     use super::*;
     use acadrust::entities::{Arc, EntityType, Line, Text};

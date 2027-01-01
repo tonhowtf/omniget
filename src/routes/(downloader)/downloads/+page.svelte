@@ -71,10 +71,10 @@
     return item.quality;
   }
 
-  function platformLabel(platform: string): string {
+  function platformLabel(platform: string, url?: string): string {
     if (!platform) return "";
     if (platform === "generic" || platform === "generic_ytdlp") return "Web";
-    return platformDisplayName(platform);
+    return platformDisplayName(platform, url);
   }
 
   function streamLabel(s: StreamInfo): string {
@@ -114,7 +114,7 @@
   }
 
   const NON_TRANSFER_PHASES = new Set([
-    "preparing", "fetching_info", "starting", "connecting", "queued_starting",
+    "preparing", "fetching_info", "starting", "connecting", "queued_starting", "checking_files",
     "waiting_rate_limit", "merging", "extracting_audio", "embedding_subtitles", "postprocessing",
   ]);
 
@@ -1564,7 +1564,7 @@
 
         <div class="item-meta">
           <PlatformIcon platform={item.platform} size={14} />
-          <span class="meta-text">{platformLabel(item.platform)}</span>
+          <span class="meta-text">{platformLabel(item.platform, item.url)}</span>
           {#if instagramFolder && item.fileCount}
             <span class="meta-sep" aria-hidden="true">·</span>
             <span class="meta-text">{$t("home.saved_count_other", { count: item.fileCount })}</span>

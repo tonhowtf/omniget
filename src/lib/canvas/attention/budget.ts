@@ -1,4 +1,4 @@
-export interface BudgetIncident {
+interface BudgetIncident {
   id: string;
   state: string;
   observed: number;

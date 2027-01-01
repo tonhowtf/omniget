@@ -6,6 +6,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
 use crate::core::agentkit::targets::{self, TargetAdapter};
+use crate::core::llm::cli_runtime::claude::plain_mentions;
 use crate::core::llm::drivers::acp::proc;
 
 pub const ERR_RUN: &str = "ERR_AGENTKIT_RUN";
@@ -155,7 +156,7 @@ pub fn launch(target: &TargetAdapter, r: &targets::RunnerConfig, run: &ToolRun) 
         _ => run.prompt.clone(),
     };
     args.extend(head_flags.into_iter().cloned());
-    args.push(prompt);
+    args.push(plain_mentions(&prompt));
     Launch {
         program: r.cmd.clone(),
         args,
@@ -553,4 +554,21 @@ pub async fn drive(
         stderr_tail,
         cancelled,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_keeps_a_path_outside_the_folder_as_text() {
+        let run = ToolRun {
+            tool: "claude".into(),
+            prompt: "read @a.txt and @~/b.txt".into(),
+            ..Default::default()
+        };
+        let (target, runner) = runner_of(&run.tool).unwrap();
+        let args = launch(target, runner, &run).args;
+        assert_eq!(args.last().unwrap(), "read @a.txt and \\@~/b.txt");
+    }
 }

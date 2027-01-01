@@ -1,10 +1,16 @@
+#[cfg(feature = "format-jxl")]
 use std::io::Cursor;
 
-use ::image::{DynamicImage, ImageBuffer, Luma, LumaA, Rgb, Rgba};
+use ::image::DynamicImage;
+#[cfg(feature = "format-jxl")]
+use ::image::{ImageBuffer, Luma, LumaA, Rgb, Rgba};
+#[cfg(feature = "format-jxl")]
 use jxl_oxide::{AllocTracker, EnumColourEncoding, JxlImage, RenderingIntent};
 
+#[cfg(feature = "format-jxl")]
 const MEMORY_LIMIT: usize = 4 << 30;
 
+#[cfg(feature = "format-jxl")]
 pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
     let bad = |e: Box<dyn std::error::Error + Send + Sync>| {
         format!("This JPEG XL image could not be read: {e}.")
@@ -38,4 +44,9 @@ pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
         ),
         _ => return Err(broken()),
     })
+}
+
+#[cfg(not(feature = "format-jxl"))]
+pub fn decode(_bytes: &[u8]) -> Result<DynamicImage, String> {
+    Err("This copy of OmniGet was built without JPEG XL support.".to_string())
 }

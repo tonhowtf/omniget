@@ -1,6 +1,6 @@
 export type SpringParams = { stiffness: number; damping: number; mass: number; velocity: number };
 
-export type SpringSample = { t: number; x: number };
+type SpringSample = { t: number; x: number };
 
 export type SpringResult = {
   samples: SpringSample[];
@@ -22,11 +22,11 @@ export const SPRING_PRESETS: { id: string; params: SpringParams }[] = [
   { id: "slow", params: { stiffness: 280, damping: 60, mass: 1, velocity: 0 } },
 ];
 
-export const SETTLE_TOLERANCE = 0.001;
+const SETTLE_TOLERANCE = 0.001;
 const MAX_SECONDS = 30;
 const STEP = 1 / 1000;
 
-export function dampingRatio(p: SpringParams): number {
+function dampingRatio(p: SpringParams): number {
   if (p.stiffness <= 0 || p.mass <= 0) return 0;
   return p.damping / (2 * Math.sqrt(p.stiffness * p.mass));
 }

@@ -13,6 +13,5 @@ pub use omniget_washmybelly as _;
 pub use reqwest as _;
 pub use tauri as _;
 pub use tauri_plugin_dialog as _;
-pub use tauri_plugin_fs as _;
 pub use tauri_plugin_notification as _;
 pub use tauri_plugin_shell as _;

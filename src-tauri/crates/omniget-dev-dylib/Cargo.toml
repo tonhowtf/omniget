@@ -27,12 +27,11 @@ ignored = [
     "tauri-plugin-shell",
     "tauri-plugin-dialog",
     "tauri-plugin-notification",
-    "tauri-plugin-fs",
 ]
 
 [dependencies]
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
-omniget-core = { path = "../../omniget-core", default-features = false }
+omniget-core = { path = "../../omniget-core" }
 omniget-canvas-core = { path = "../omniget-canvas-core" }
 omniget-audio = { path = "../omniget-audio" }
 omniget-washmybelly = { path = "../omniget-washmybelly" }
@@ -40,11 +39,10 @@ omniget-telegram = { path = "../omniget-telegram" }
 omniget-convert = { path = "../omniget-convert", default-features = false }
 omniget-devtools = { path = "../omniget-devtools" }
 omniget-phonechat = { path = "../../omniget-phonechat" }
-librqbit = "8.1.1"
+librqbit = { version = "8.1.1", default-features = false, features = ["rust-tls", "http-api-client"] }
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
 tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-fs = "2"
-axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "socks"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query", "ws"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "multipart", "socks"] }

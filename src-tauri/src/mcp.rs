@@ -9,6 +9,7 @@ pub mod company;
 pub mod computers;
 pub mod download_intents;
 pub mod downloads;
+pub mod folders;
 pub mod gateway_grants;
 pub mod global_dl;
 pub mod invoke;
@@ -186,6 +187,23 @@ fn tool_error(error: &str) -> Value {
         }
     }
     out
+}
+
+fn error_text(raw: &str, error: &Value) -> String {
+    if error["code"] != raw {
+        return raw.to_string();
+    }
+    let sentences = [&error["message"], &error["next_step"]];
+    let explained: Vec<&str> = sentences
+        .into_iter()
+        .filter_map(Value::as_str)
+        .filter(|text| *text != raw)
+        .collect();
+    if explained.is_empty() {
+        raw.to_string()
+    } else {
+        format!("{raw}: {}", explained.join(" Next step: "))
+    }
 }
 
 fn status_key(status: &crate::core::queue::QueueStatus) -> &'static str {
@@ -1253,10 +1271,14 @@ pub async fn handle(app: &AppHandle, principal: &policy::Principal, msg: &Value)
                         crate::core::flight_recorder::redact(&e)
                     ),
                 ),
-                Err(e) => rpc_ok(
-                    id,
-                    json!({ "content": [{ "type": "text", "text": crate::core::flight_recorder::redact(&e) }], "structuredContent": {"error": tool_error(&crate::core::flight_recorder::redact(&e))}, "isError": true }),
-                ),
+                Err(e) => {
+                    let e = crate::core::flight_recorder::redact(&e);
+                    let error = tool_error(&e);
+                    rpc_ok(
+                        id,
+                        json!({ "content": [{ "type": "text", "text": error_text(&e, &error) }], "structuredContent": {"error": error}, "isError": true }),
+                    )
+                }
             }
         }
         "resources/list" => rpc_ok(id, json!({ "resources": [] })),
@@ -1425,6 +1447,17 @@ mod tests {
         assert!(isolation_explained(false).0.contains("macOS only"));
         assert!(isolation_explained(false).1.contains("paste the link"));
         assert!(isolation_explained(true).1.contains("reinstall"));
+    }
+
+    #[test]
+    fn the_text_of_an_error_explains_a_bare_code() {
+        let raw = "EXECUTION_ISOLATION_REQUIRED";
+        let text = error_text(raw, &tool_error(raw));
+        let (message, next_step) = isolation_explained(cfg!(target_os = "macos"));
+        assert_eq!(text, format!("{raw}: {message} Next step: {next_step}"));
+        for raw in ["NOT_FOUND: no such download", "NOT_FOUND", "task panicked"] {
+            assert_eq!(error_text(raw, &tool_error(raw)), raw);
+        }
     }
 
     #[test]

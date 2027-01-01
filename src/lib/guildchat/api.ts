@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type DcUser = { id: string; username: string; global_name?: string | null; avatar?: string | null; bot?: boolean };
 export type DcAttachment = { id: string; filename: string; url: string; proxy_url?: string | null; size: number; content_type?: string | null; width?: number | null; height?: number | null };
-export type DcEmbedMedia = { url: string; proxy_url?: string | null; width?: number | null; height?: number | null };
+type DcEmbedMedia = { url: string; proxy_url?: string | null; width?: number | null; height?: number | null };
 export type DcEmbed = {
   type?: string | null;
   title?: string | null;
@@ -53,9 +53,9 @@ export type DcStatus = { accounts: DcAccount[]; active: string | null; connected
 export type DcSaved = { folder: string; paths: string[]; failed: number; skipped: number; cancelled: boolean };
 export type DcExported = { folder: string; files: string[]; messages: number; cancelled: boolean };
 export type MediaKind = "image" | "video" | "audio" | "file";
-export type MediaFilter = { kinds: MediaKind[]; after_ms?: number | null; before_ms?: number | null; include_embeds: boolean };
+type MediaFilter = { kinds: MediaKind[]; after_ms?: number | null; before_ms?: number | null; include_embeds: boolean };
 export type ExportFormat = "html" | "json" | "txt";
-export type ExportOptions = { formats: ExportFormat[]; after_ms?: number | null; before_ms?: number | null; include_media: boolean };
+type ExportOptions = { formats: ExportFormat[]; after_ms?: number | null; before_ms?: number | null; include_media: boolean };
 export type QrEvent =
   | { stage: "code"; svg: string; url: string }
   | { stage: "scanned"; user: { id: string; discriminator: string; username: string; avatar?: string | null } }
@@ -72,7 +72,6 @@ export type ReadEvent = { channel_id: string; message_id: string; mention_count?
 
 export const status = () => invoke<DcStatus>("guildchat_status");
 export const connect = () => invoke<DcStatus>("guildchat_connect");
-export const disconnect = () => invoke<DcStatus>("guildchat_disconnect");
 export const loginToken = (token: string) => invoke<DcAccount>("guildchat_login_token", { token });
 export const qrStart = () => invoke<void>("guildchat_qr_start");
 export const qrCancel = () => invoke<void>("guildchat_qr_cancel");
@@ -96,7 +95,7 @@ export const exportChannel = (jobId: string, channelId: string, dir: string | nu
 export const cancelJob = (jobId: string) => invoke<void>("guildchat_cancel", { jobId });
 export const reveal = (path: string) => invoke<void>("reveal_file", { path });
 
-export function errText(e: unknown): string {
+function errText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return String(e);

@@ -2,7 +2,7 @@ export type FlatToken = { path: string; type: string | null; value: string };
 
 export type FlattenResult = { tokens: FlatToken[]; unresolved: string[]; duplicates: string[] };
 
-export const SHADCN_VARS = [
+const SHADCN_VARS = [
   "background",
   "foreground",
   "card",
@@ -405,7 +405,7 @@ function findBlock(css: string, selector: string): { open: number; close: number
   return null;
 }
 
-export type VarChange = { name: string; before: string | null; after: string };
+type VarChange = { name: string; before: string | null; after: string };
 
 export type ApplyResult = { css: string; changes: VarChange[]; skipped: string[] };
 

@@ -107,9 +107,6 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
       jsdom:
         specifier: ^31.3.0
         version: 31.3.0(@napi-rs/canvas@1.2.1)

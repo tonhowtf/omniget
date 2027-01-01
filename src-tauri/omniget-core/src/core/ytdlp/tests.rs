@@ -137,6 +137,31 @@ fn linha_sem_formato_nao_vira_stream() {
 }
 
 #[test]
+fn the_part_never_goes_past_the_total() {
+    assert_eq!(
+        parse_fragment_progress("download: 99%|fi:124|fc:123"),
+        Some((123, 123))
+    );
+}
+
+#[test]
+fn playlist_header_does_not_count_as_a_finished_download() {
+    let header = "download:100.0%|eta:NA|spd:3000|dl:712|tot:712|est:NA|fi:0|fc:123";
+    let done = "download:100.0%|eta:NA|spd:3000|dl:900|tot:900|est:NA|fi:123|fc:123";
+    let is_header = |line| {
+        super::is_fragment_header(
+            super::parse_progress_line(line).unwrap(),
+            parse_fragment_progress(line),
+        )
+    };
+    assert!(is_header(header));
+    assert!(!is_header(done));
+    assert!(!is_header("download: 23.7%|fi:0|fc:123"));
+    assert!(!is_header("download:100.0%|fi:0|fc:1"));
+    assert!(!is_header("download:100.0%|fi:NA|fc:NA"));
+}
+
+#[test]
 fn plano_de_formatos_e_fases_de_pos() {
     assert_eq!(
         parse_planned_formats("[info] abc: Downloading 2 format(s): 299+140"),
@@ -767,7 +792,6 @@ fn bilibili_412_is_a_platform_block_not_a_restriction() {
     assert!(msg.contains("412"), "{msg}");
     let (category, _) = crate::core::errors::classify_download_error(&msg);
     assert_eq!(category, "blocked_by_platform", "{msg}");
-    assert!(!crate::core::errors::is_terminal_category(category));
     let own = translate_ytdlp_error("ERROR: [BilibiliSpaceVideo] 1: Request is blocked by server (412), please wait and try later.").to_string();
     assert_eq!(
         crate::core::errors::classify_download_error(&own).0,
@@ -804,7 +828,6 @@ fn twitter_500_is_a_retryable_server_error() {
     for text in [err.to_string(), format!("{err:#}")] {
         let (cat, _) = crate::core::errors::classify_download_error(&text);
         assert_eq!(cat, "server_error", "{text}");
-        assert!(!crate::core::errors::is_terminal_category(cat));
     }
 }
 
@@ -1268,6 +1291,20 @@ fn windows_file_names_leave_room_for_temporary_suffixes_in_a_long_folder() {
     let too_long = format!("C:\\{}", "a".repeat(300));
     assert_eq!(super::file_name_budget(Path::new(&too_long), true), 40);
     assert_eq!(super::file_name_budget(Path::new(&too_long), false), 200);
+}
+
+#[test]
+fn a_deep_folder_does_not_shorten_the_file_name() {
+    use std::path::Path;
+    let dir = format!("C:\\{}\\Vídeos", "a".repeat(120));
+    let budget = super::file_name_budget(Path::new(&dir), true);
+    let path = format!("{dir}\\{}", "título ".repeat(60));
+    let kept: String = path
+        .chars()
+        .take(super::trimmed_path_length(Path::new(&dir), budget))
+        .collect();
+    assert_eq!(kept.chars().count() - dir.chars().count() - 1, budget);
+    assert!(kept.encode_utf16().count() + ".f137.mp4.part-Frag12345".len() <= 259);
 }
 
 #[test]

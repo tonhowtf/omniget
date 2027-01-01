@@ -11,11 +11,11 @@ pub mod skins;
 pub mod stats;
 pub mod ws;
 
-use once_cell::sync::Lazy;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
 use tokio::sync::Mutex;
 
 #[derive(Clone)]
@@ -32,12 +32,12 @@ pub struct LeagueStatus {
     pub region: Option<String>,
 }
 
-static CACHED_CLIENT: Lazy<Mutex<Option<LcuClient>>> = Lazy::new(|| Mutex::new(None));
+static CACHED_CLIENT: LazyLock<Mutex<Option<LcuClient>>> = LazyLock::new(|| Mutex::new(None));
 static AUTO_ACCEPT: AtomicBool = AtomicBool::new(false);
-static CS_HANDLED: Lazy<Mutex<HashSet<i64>>> = Lazy::new(|| Mutex::new(HashSet::new()));
-static CS_FIRST_SEEN: Lazy<Mutex<std::collections::HashMap<i64, std::time::Instant>>> =
-    Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
-static CS_DECLARED: Lazy<Mutex<HashSet<i64>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+static CS_HANDLED: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static CS_FIRST_SEEN: LazyLock<Mutex<std::collections::HashMap<i64, std::time::Instant>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+static CS_DECLARED: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 async fn discover_client() -> Option<LcuClient> {
     let (credentials, source) = locator::discover().await?;
@@ -69,7 +69,7 @@ async fn get_client() -> Result<LcuClient, String> {
 // WHY: The two loopback APIs use Riot's private CA, published at https://static.developer.riotgames.com/docs/lol/riotgames.pem.
 const RIOT_CA: &[u8] = include_bytes!("riotgames.pem");
 
-static HTTP_CLIENT: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+static HTTP_CLIENT: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     reqwest::Client::builder()
         .use_rustls_tls()
         .tls_built_in_root_certs(false)
@@ -93,7 +93,8 @@ async fn lcu_reachable(client: &LcuClient) -> bool {
         .is_ok()
 }
 
-static LCU_GATE: Lazy<tokio::sync::Semaphore> = Lazy::new(|| tokio::sync::Semaphore::new(4));
+static LCU_GATE: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(4));
 
 async fn lcu_send(
     client: &LcuClient,
@@ -173,14 +174,15 @@ enum CacheKind {
 const PATCH_STATIC_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 const IMMUTABLE_CAP: usize = 400;
 
-static PATCH_CACHE: Lazy<Mutex<std::collections::HashMap<String, (std::time::Instant, Value)>>> =
-    Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
+static PATCH_CACHE: LazyLock<
+    Mutex<std::collections::HashMap<String, (std::time::Instant, Value)>>,
+> = LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 type ImmutableCache = (
     std::collections::VecDeque<String>,
     std::collections::HashMap<String, Value>,
 );
 
-static IMMUTABLE_CACHE: Lazy<Mutex<ImmutableCache>> = Lazy::new(|| {
+static IMMUTABLE_CACHE: LazyLock<Mutex<ImmutableCache>> = LazyLock::new(|| {
     Mutex::new((
         std::collections::VecDeque::new(),
         std::collections::HashMap::new(),
@@ -257,14 +259,14 @@ async fn lcu_post_raw(client: &LcuClient, path: &str) -> Result<Value, String> {
     lcu_send(client, reqwest::Method::POST, path, None).await
 }
 
-static SETTINGS_CACHE: Lazy<
+static SETTINGS_CACHE: LazyLock<
     std::sync::Mutex<
         Option<(
             omniget_core::models::settings::LeagueSettings,
             std::time::Instant,
         )>,
     >,
-> = Lazy::new(|| std::sync::Mutex::new(None));
+> = LazyLock::new(|| std::sync::Mutex::new(None));
 
 const SETTINGS_TTL: std::time::Duration = std::time::Duration::from_millis(2000);
 
@@ -2969,7 +2971,7 @@ fn estimated_ranks(level: i64) -> [i64; 4] {
 
 type HasteTable = Option<(std::time::Instant, std::collections::HashMap<i64, i64>)>;
 
-static HASTE_TABLE: Lazy<Mutex<HasteTable>> = Lazy::new(|| Mutex::new(None));
+static HASTE_TABLE: LazyLock<Mutex<HasteTable>> = LazyLock::new(|| Mutex::new(None));
 const HASTE_TABLE_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
 
 async fn load_haste_table(http: &reqwest::Client) -> std::collections::HashMap<i64, i64> {

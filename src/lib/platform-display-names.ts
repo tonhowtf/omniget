@@ -1,5 +1,4 @@
 const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
-  mcp_worker: "MCP",
   bilibili: "Bilibili (哔哩哔哩)",
   douyin: "Douyin (抖音)",
   kuaishou: "Kuaishou (快手)",
@@ -56,10 +55,24 @@ const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
   direct_file: "Direct file",
 };
 
-export function platformDisplayName(raw: string): string {
+const SHORT_HOSTS: Record<string, string> = { "youtu.be": "youtube", "fb.watch": "facebook", "redd.it": "reddit", "pin.it": "pinterest" };
+
+function siteName(url: string | undefined): string {
+  let host: string;
+  try {
+    host = new URL(url ?? "").hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "Web";
+  }
+  const short = SHORT_HOSTS[host] ?? host.split(".").at(-2) ?? "";
+  return PLATFORM_DISPLAY_NAMES[short] ?? (host || "Web");
+}
+
+export function platformDisplayName(raw: string, url?: string): string {
   const key = raw.trim();
   if (!key) return "";
   const lower = key.toLowerCase();
+  if (lower === "mcp_worker") return siteName(url);
   if (PLATFORM_DISPLAY_NAMES[lower]) return PLATFORM_DISPLAY_NAMES[lower];
   if (lower.startsWith("course:")) {
     const id = lower.slice("course:".length);

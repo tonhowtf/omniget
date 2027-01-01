@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appImageUpdateInfo, verifyAppImageBackend, verifyAppImageUpdateInfo } from "./release/appimage-update.mjs";
 
@@ -74,6 +74,17 @@ function spawnChecked(cmd, cmdArgs, opts) {
   if (r.status !== 0) fail(`${cmd} exited with ${r.status}${r.error ? ` (${r.error.message})` : ""}`);
 }
 
+// WHY: Windows ships no zip command, but its own tar writes zip files.
+function zipFiles(archive, files) {
+  rmSync(archive, { force: true });
+  const systemTar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+  if (process.platform === "win32" && existsSync(systemTar)) {
+    run(systemTar, ["-a", "-c", "-f", archive, ...files.flatMap((f) => ["-C", dirname(f), basename(f)])]);
+  } else {
+    run("zip", ["-j", "-q", "-9", archive, ...files]);
+  }
+}
+
 function capture(cmd, cmdArgs) {
   const r = spawnSync(cmd, cmdArgs, { cwd: root, encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : null;
@@ -131,7 +142,13 @@ const isMac = target.endsWith("apple-darwin");
 const isWindowsArm = target === "aarch64-pc-windows-msvc";
 const cargoTarget = JSON.parse(capture("cargo", ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", join(root, "src-tauri/Cargo.toml")]) ?? "{}").target_directory;
 if (!cargoTarget) fail("cannot resolve the cargo target directory");
-const bundleDir = join(cargoTarget, target, "release", "bundle");
+const hostTriple = capture("rustc", ["-vV"])?.match(/^host: (.+)$/m)?.[1] ?? null;
+// WHY: omitting --target on host release builds reuses target/release instead of duplicating 8-12 GB in target/<triple>/release.
+const explicitTarget = target !== hostTriple || process.env.OMNIGET_EXPLICIT_TARGET === "1";
+const targetArgs = explicitTarget ? ["--target", target] : [];
+const targetDir = explicitTarget ? join(cargoTarget, target) : cargoTarget;
+const releaseDir = join(targetDir, "release");
+const bundleDir = join(releaseDir, "bundle");
 
 console.log(`release ${tag} for ${target}`);
 console.log(`  output   ${outDir}`);
@@ -146,7 +163,7 @@ if (dryRun) {
   process.exit(0);
 }
 
-const env = { ...process.env, OMNIGET_EXPLICIT_TARGET: "1", TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
+const env = { ...process.env, ...(explicitTarget ? { OMNIGET_EXPLICIT_TARGET: "1" } : {}), TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 const appImageArch = { "x86_64-unknown-linux-gnu": "amd64", "aarch64-unknown-linux-gnu": "aarch64" }[target];
 const formats = flag("--bundles")?.toLowerCase().split(",") ?? ["all"];
 const includeAppImage = appImageArch && (formats.includes("all") || formats.includes("appimage"));
@@ -156,7 +173,6 @@ if (includeAppImage) {
 }
 for (const name of Object.keys(env)) if (name.startsWith("APPLE_") && !env[name]) delete env[name];
 const windowsSign = target.includes("windows") ? process.env.WINDOWS_SIGN_COMMAND : "";
-const releaseDir = join(cargoTarget, target, "release");
 const binExt = target.includes("windows") ? ".exe" : "";
 const cliBins = ["omniget-cli", "omniget-mcp", "omniget-gateway", "omniget-worker"].map((b) => `${b}${binExt}`);
 const fullControl = "omniget-fullcontrol.exe";
@@ -169,13 +185,13 @@ const BUNDLE_TAG = { nsis: "NSS", msi: "MSI" };
 
 function buildCli() {
   const cliBinArgs = ["omniget-cli", "omniget-mcp", "omniget-gateway", "omniget-worker"].flatMap((b) => ["--bin", b]);
-  run("cargo", ["build", "-p", "omniget-cli", ...cliBinArgs, "--release", "--target", target], { cwd: join(root, "src-tauri") });
+  run("cargo", ["build", "-p", "omniget-cli", ...cliBinArgs, "--release", ...targetArgs], { cwd: join(root, "src-tauri") });
   for (const b of cliBins) if (!existsSync(join(releaseDir, b))) fail(`missing ${b} in ${releaseDir}`);
   if (!binExt || process.platform === "win32") run(join(releaseDir, `omniget-cli${binExt}`), ["--version"]);
 }
 
 function buildFullControl() {
-  run("cargo", ["build", "-p", "omniget-fullcontrol", "--release", "--target", target], { cwd: join(root, "src-tauri") });
+  run("cargo", ["build", "-p", "omniget-fullcontrol", "--release", ...targetArgs], { cwd: join(root, "src-tauri") });
   if (!existsSync(join(releaseDir, fullControl))) fail(`missing ${fullControl} in ${releaseDir}`);
 }
 
@@ -240,14 +256,14 @@ function signedFile(dir, name, original) {
   if (original && readFileSync(file).equals(readFileSync(original))) fail(`${name} in ${dir} is identical to the unsigned file`);
   if (process.platform === "win32") {
     const status = capture("powershell", ["-NoProfile", "-Command", `(Get-AuthenticodeSignature -LiteralPath '${file.replaceAll("'", "''")}').Status`]);
-    if (!status || status === "NotSigned") fail(`${name} in ${dir} carries no Authenticode signature`);
+    if (status !== "Valid") fail(`${name} in ${dir} has no signature Windows trusts (${status || "unknown"}); a test certificate is not enough to release`);
   }
   return file;
 }
 
 function compileForSigning() {
-  run("rustup", ["target", "add", target]);
-  run("pnpm", ["tauri", "build", "--target", target, "--no-bundle"], { env });
+  if (explicitTarget) run("rustup", ["target", "add", target]);
+  run("pnpm", ["tauri", "build", ...targetArgs, "--no-bundle"], { env });
   if (!existsSync(mainExe)) fail(`missing ${mainExe}`);
   if (has("--cli")) buildCli();
   buildFullControl();
@@ -276,7 +292,7 @@ function bundleSigned() {
   copyFileSync(take(fullControl), join(releaseDir, fullControl));
   for (const kind of installerKinds) {
     copyFileSync(take(`omniget-${kind}.exe`), mainExe);
-    run("pnpm", ["tauri", "bundle", "--target", target, "--bundles", kind], { env });
+    run("pnpm", ["tauri", "bundle", ...targetArgs, "--bundles", kind], { env });
   }
   copyFileSync(take("omniget.exe"), mainExe);
   const dir = join(signDir, "installers");
@@ -311,14 +327,14 @@ if (stage === "bundle") {
 }
 if (stage === "collect") installSignedInstallers();
 if (stage === "all" && !has("--skip-build")) {
-  run("rustup", ["target", "add", target]);
+  if (explicitTarget) run("rustup", ["target", "add", target]);
   const bundles = flag("--bundles");
   const slimArgs = has("--slim") ? ["--", "--no-default-features", "--features", "heic"] : [];
   const signConfig = windowsSign ? ["--config", JSON.stringify({ bundle: { windows: { signCommand: windowsSign } } })] : [];
-  const buildArgs = ["tauri", "build", "--target", target];
+  const buildArgs = ["tauri", "build", ...targetArgs];
   if (includeAppImage) {
-    const desktopTemplate = join(cargoTarget, target, "omniget.desktop.template");
-    mkdirSync(join(cargoTarget, target), { recursive: true });
+    const desktopTemplate = join(targetDir, "omniget.desktop.template");
+    mkdirSync(targetDir, { recursive: true });
     writeFileSync(desktopTemplate, [
       read("src-tauri/desktop.template").trimEnd(),
       "X-AppImage-Homepage=https://getomniget.com",
@@ -378,10 +394,10 @@ if (isMac) {
     collect(join(bundleDir, "msi"), (f) => f.includes(`_${version}_`) && /\.msi(\.sig)?$/.test(f), (f) => f);
   }
   if (target.includes("windows")) {
-    const exe = join(cargoTarget, target, "release", "omniget.exe");
+    const exe = join(releaseDir, "omniget.exe");
     const portable = `omniget_${version}_${isWindowsArm ? "arm64" : "x64"}-portable.zip`;
     if (existsSync(exe)) {
-      run("zip", ["-j", "-q", "-9", join(outDir, portable), exe]);
+      zipFiles(join(outDir, portable), [exe]);
       copied.push(portable);
     }
   }
@@ -407,7 +423,7 @@ if (has("--cli")) {
   if (target.includes("windows")) {
     if (stage === "all") for (const b of bins) windowsSignFile(join(binDir, b));
     const archive = `omniget-cli-${version}-${target}.zip`;
-    run("zip", ["-j", "-q", join(outDir, archive), ...bins.map((b) => join(binDir, b))]);
+    zipFiles(join(outDir, archive), bins.map((b) => join(binDir, b)));
     copied.push(archive);
   } else {
     if (isMac && env.APPLE_SIGNING_IDENTITY && stage === "all") signMacBinaries(bins.map((b) => join(binDir, b)));

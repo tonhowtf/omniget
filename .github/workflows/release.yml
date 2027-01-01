@@ -17,7 +17,7 @@ on:
         required: false
         default: ''
       assemble:
-        description: 'Assemble all targets for signing (draft only with CI updater signing)'
+        description: 'Assemble all targets for signing (draft only with CI updater signing, which refuses a trial ref)'
         type: boolean
         default: false
 
@@ -49,7 +49,12 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9_.-]+)?$ ]] || { echo "::error::Expected vX.Y.Z"; exit 1; }
-          if [[ "$ASSEMBLE" == true && ( -n "$TRIAL_REF" || -n "$ONLY" ) ]]; then
+          if [[ "$ASSEMBLE" == true && -n "$ONLY" ]]; then
+            echo "::error::Assembly needs every target. Leave the target list empty."
+            exit 1
+          fi
+          # With offline updater signing, assembly only uploads workflow artifacts, so a trial ref is safe.
+          if [[ "$ASSEMBLE" == true && -n "$TRIAL_REF" && "$OMNIGET_UPDATER_SIGNING" != offline ]]; then
             echo "::error::Only complete tag builds can assemble a draft. Disable assembly for trial builds."
             exit 1
           fi
@@ -70,7 +75,7 @@ jobs:
       contents: read
       actions: read
     env:
-      SIGNPATH: ${{ matrix.name == 'windows-x64' && vars.SIGNPATH_POLICY != '' }}
+      SIGNPATH: ${{ matrix.name == 'windows-x64' && vars.SIGNPATH_POLICY != '' && !contains(vars.SIGNPATH_POLICY, 'test') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -392,14 +397,15 @@ jobs:
             (.platforms | has("darwin-aarch64") and has("darwin-x86_64") and has("windows-x86_64") and has("windows-x86_64-msi") and has("linux-x86_64"))
           ' out/latest.json > /dev/null
 
+      # A trial ref must not be attested as the release named by the tag.
       - name: Build provenance for every file in SHA256SUMS
-        if: github.repository == 'tonhowtf/omniget'
+        if: github.repository == 'tonhowtf/omniget' && !github.event.inputs.ref
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: out/SHA256SUMS
 
       - name: Attest the exact checksum list for local verification
-        if: github.repository == 'tonhowtf/omniget' && env.OMNIGET_UPDATER_SIGNING == 'offline'
+        if: github.repository == 'tonhowtf/omniget' && env.OMNIGET_UPDATER_SIGNING == 'offline' && !github.event.inputs.ref
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: out/SHA256SUMS
@@ -411,6 +417,31 @@ jobs:
           name: for-signing-${{ env.TAG }}
           path: out/*
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install the updater signing tool
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # The secret holds the first updater key, the only one OmniGet 0.10.1 and older trust.
+      - name: Sign the update manifest that goes on the GitHub release
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          node scripts/check-release.mjs "$TAG" --notes > "$RUNNER_TEMP/legacy-notes.txt"
+          mkdir -p "$RUNNER_TEMP/legacy"
+          node scripts/release/legacy-manifest.mjs out "$RUNNER_TEMP/legacy-notes.txt" "$RUNNER_TEMP/legacy/latest.json"
+
+      - name: Preserve the update manifest of the GitHub release
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-latest-json-${{ env.TAG }}
+          path: ${{ runner.temp }}/legacy/latest.json
           if-no-files-found: error
           retention-days: 14
 

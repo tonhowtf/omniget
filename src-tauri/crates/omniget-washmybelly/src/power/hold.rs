@@ -187,8 +187,8 @@ impl Holds {
     }
 }
 
-static HOLDS: once_cell::sync::Lazy<Arc<Holds>> =
-    once_cell::sync::Lazy::new(|| Arc::new(Holds::new(super::backend(), Box::new(SystemClock))));
+static HOLDS: std::sync::LazyLock<Arc<Holds>> =
+    std::sync::LazyLock::new(|| Arc::new(Holds::new(super::backend(), Box::new(SystemClock))));
 
 pub fn global() -> Arc<Holds> {
     HOLDS.clone()

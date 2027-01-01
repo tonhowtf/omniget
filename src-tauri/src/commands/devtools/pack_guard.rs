@@ -9,19 +9,19 @@ pub enum Verdict {
     Ask(PathBuf),
 }
 
-fn refused(code: &str, message: String, next_step: &str) -> String {
+pub(crate) fn refused(code: &str, message: String, next_step: &str) -> String {
     let detail = json!({ "message": message, "retryable": false, "next_step": next_step });
     format!("{code}: {detail}")
 }
 
-fn inside(path: &Path, roots: &[PathBuf]) -> bool {
+pub(crate) fn inside(path: &Path, roots: &[PathBuf]) -> bool {
     roots
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
         .any(|root| path.starts_with(root))
 }
 
-fn real_target(path: &Path) -> Option<PathBuf> {
+pub(crate) fn real_target(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }

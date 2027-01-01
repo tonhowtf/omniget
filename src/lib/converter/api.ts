@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ConvertOptions, ConvertOutcome, FormatInfo, InspectResult, ProgressEvent, RunItem, ToolStatus } from "./types";
 
-export const PROGRESS_EVENT = "converter-progress";
+const PROGRESS_EVENT = "converter-progress";
 
 export function tools(): Promise<ToolStatus> {
   return invoke<ToolStatus>("converter_tools");

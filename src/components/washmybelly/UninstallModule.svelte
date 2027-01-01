@@ -61,7 +61,7 @@
     if (picked && picked.source !== "removed") picked = apps.find((a) => a.id === picked?.id) ?? null;
   }
 
-  async function load() {
+  async function load(fresh = false) {
     const seq = ++loadSeq;
     error = null;
     loading = true;
@@ -70,7 +70,7 @@
     try {
       const timeout = $t("washmybelly.uninstall.timeout") as string;
       const quick = await inventoryRead(
-        api.call<AppsList>("wmb_apps_list", { quick: true }),
+        api.call<AppsList>("wmb_apps_list", { quick: true, fresh }),
         caps.os === "windows" ? 20_000 : INVENTORY_TIMEOUT_MS,
         timeout,
         lifetime.signal,
@@ -137,7 +137,7 @@
 
 <ModuleHeader title={$t("washmybelly.modules.uninstall") as string} subtitle={$t("washmybelly.uninstall.subtitle") as string} tile={mod}>
   {#snippet actions()}
-    <button class="btn btn-secondary" type="button" disabled={loading} onclick={() => void load()}>
+    <button class="btn btn-secondary" type="button" disabled={loading} onclick={() => void load(true)}>
       <Icon name="refresh" size={13} />{$t("washmybelly.uninstall.refresh")}
     </button>
   {/snippet}
@@ -228,10 +228,10 @@
     max-height: calc(100vh - 330px);
     min-height: 200px;
     overflow-y: auto;
-    overscroll-behavior: contain;
   }
   .narrow .app-list {
     max-height: none;
+    overflow: visible;
   }
   .detail-pane {
     position: sticky;

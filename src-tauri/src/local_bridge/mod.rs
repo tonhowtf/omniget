@@ -27,7 +27,6 @@ use axum::{
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use socket2::{Domain, Protocol, Socket, Type};
 use tauri::{AppHandle, Emitter};
 use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
@@ -108,33 +107,26 @@ pub fn generate_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf)
 }
 
-fn bind_with_reuse(port: u16) -> std::io::Result<TcpListener> {
-    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
-    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
-    socket.set_reuse_address(true)?;
-    socket.set_nonblocking(true)?;
-    socket.bind(&addr.into())?;
-    socket.listen(128)?;
-    let std_listener: std::net::TcpListener = socket.into();
-    TcpListener::from_std(std_listener)
+fn bind_local(port: u16) -> std::io::Result<TcpListener> {
+    remote::bind_one(([127, 0, 0, 1], port).into())
 }
 
 async fn bind_listener(preferred: u16) -> std::io::Result<(u16, TcpListener)> {
     let range = port_range();
     let keep_preferred = range != DEV_PORT_RANGE || range.contains(&preferred);
     if preferred != 0 && keep_preferred {
-        if let Ok(listener) = bind_with_reuse(preferred) {
+        if let Ok(listener) = bind_local(preferred) {
             return Ok((preferred, listener));
         }
     }
 
     for port in range {
-        if let Ok(listener) = bind_with_reuse(port) {
+        if let Ok(listener) = bind_local(port) {
             return Ok((port, listener));
         }
     }
 
-    let listener = bind_with_reuse(0)?;
+    let listener = bind_local(0)?;
     let port = listener.local_addr()?.port();
     Ok((port, listener))
 }
@@ -1976,6 +1968,15 @@ async fn mcp_get() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_port_already_open_is_never_shared() {
+        let first = bind_local(0).unwrap();
+        let port = first.local_addr().unwrap().port();
+        assert!(bind_local(port).is_err());
+        let (other, _listener) = bind_listener(port).await.unwrap();
+        assert_ne!(other, port);
+    }
 
     #[tokio::test]
     async fn assist_requires_a_grant_before_parsing_and_limits_batches() {

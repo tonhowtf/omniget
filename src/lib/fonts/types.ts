@@ -1,8 +1,8 @@
 export type LicenseClass = "open" | "other";
 
-export type Axis = { tag: string; min: number; default: number; max: number };
+type Axis = { tag: string; min: number; default: number; max: number };
 
-export type InstalledStyle = { name: string; weight: number; italic: boolean; path: string; index: number };
+type InstalledStyle = { name: string; weight: number; italic: boolean; path: string; index: number };
 
 export type InstalledFamily = {
   family: string;
@@ -34,7 +34,7 @@ export type FontFile = { weight: number; style: string; subset: string; ttf: str
 
 export type FontDetails = CatalogFont & { version: string | null; files: FontFile[] };
 
-export type FailedFile = { file_name: string; error: string };
+type FailedFile = { file_name: string; error: string };
 
 export type InstallOutcome = {
   dir: string;
@@ -49,7 +49,7 @@ export type InstallOutcome = {
   coverage: "full" | "subset" | "";
 };
 
-export type InstallState = "downloading" | "saved" | "skipped" | "failed";
+type InstallState = "downloading" | "saved" | "skipped" | "failed";
 
 export type InstallProgress = {
   job_id: string;
@@ -59,7 +59,3 @@ export type InstallProgress = {
   state: InstallState;
   error?: string;
 };
-
-export type FontRef =
-  | { kind: "catalog"; id: string; family: string; category: string; variable: boolean; weights: number[]; styles: string[]; subset: string }
-  | { kind: "installed"; family: string; category: string; variable: boolean; weights: number[]; styles: string[] };

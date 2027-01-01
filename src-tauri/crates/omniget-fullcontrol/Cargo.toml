@@ -1,6 +1,6 @@
 [package]
 name = "omniget-fullcontrol"
-version = "1.0.5"
+version = "1.0.6"
 description = "OmniGet Full Control"
 edition = "2021"
 publish = false
@@ -8,6 +8,7 @@ publish = false
 [[bin]]
 name = "omniget-fullcontrol"
 path = "src/main.rs"
+test = false
 
 [package.metadata.cargo-machete]
 ignored = ["tauri-winres", "omniget-workspace-hack"]

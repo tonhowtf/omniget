@@ -5,7 +5,6 @@ use thiserror::Error;
 
 const DEFAULT_MAX_FRAMES: usize = 8;
 const MAX_ALLOWED_FRAMES: usize = 20;
-const PARAGRAPH_WINDOW_SECS: f64 = 30.0;
 
 #[derive(Debug, Error)]
 pub enum ShareAiError {
@@ -19,13 +18,6 @@ pub enum ShareAiError {
     Io(#[from] std::io::Error),
     #[error("clipboard error: {0}")]
     Clipboard(String),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TranscriptCue {
-    pub start: f64,
-    pub end: f64,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -59,42 +51,6 @@ pub fn format_clock(secs: f64) -> String {
     } else {
         format!("{m}:{s:02}")
     }
-}
-
-pub fn group_transcript_paragraphs(cues: &[TranscriptCue]) -> String {
-    let mut out = String::new();
-    let mut start: Option<f64> = None;
-    let mut buf = String::new();
-    for c in cues {
-        let txt = c.text.trim();
-        if txt.is_empty() {
-            continue;
-        }
-        if start.is_none() {
-            start = Some(c.start);
-        }
-        if !buf.is_empty() {
-            buf.push(' ');
-        }
-        buf.push_str(txt);
-        if c.end - start.unwrap_or(0.0) >= PARAGRAPH_WINDOW_SECS {
-            out.push_str(&format!(
-                "[{}] {}\n\n",
-                format_clock(start.unwrap_or(0.0)),
-                buf
-            ));
-            buf.clear();
-            start = None;
-        }
-    }
-    if !buf.is_empty() {
-        out.push_str(&format!(
-            "[{}] {}\n",
-            format_clock(start.unwrap_or(0.0)),
-            buf
-        ));
-    }
-    out
 }
 
 pub fn select_frame_timestamps(
@@ -394,30 +350,6 @@ async fn copy_markdown_to_clipboard(text: &str) -> Result<(), ShareAiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn groups_cues_into_thirty_second_paragraphs() {
-        let cues = vec![
-            TranscriptCue {
-                start: 0.0,
-                end: 12.0,
-                text: "Hello everyone.".into(),
-            },
-            TranscriptCue {
-                start: 12.5,
-                end: 31.0,
-                text: "Today we test bundles.".into(),
-            },
-            TranscriptCue {
-                start: 32.0,
-                end: 45.0,
-                text: "Next paragraph here.".into(),
-            },
-        ];
-        let out = group_transcript_paragraphs(&cues);
-        assert!(out.contains("[0:00] Hello everyone. Today we test bundles."));
-        assert!(out.contains("[0:32] Next paragraph here."));
-    }
 
     #[test]
     fn selects_scene_and_uniform_fallback_timestamps() {

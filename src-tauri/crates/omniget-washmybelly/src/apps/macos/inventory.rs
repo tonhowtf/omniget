@@ -23,6 +23,12 @@ struct Snapshot {
 
 static CACHE: Mutex<Option<(Instant, Snapshot)>> = Mutex::new(None);
 
+pub fn forget() {
+    if let Ok(mut g) = CACHE.lock() {
+        *g = None;
+    }
+}
+
 fn snapshot(force: bool) -> Result<Snapshot, String> {
     if !force {
         if let Ok(g) = CACHE.lock() {

@@ -93,8 +93,11 @@ const OFFICE_OUT: &[&str] = &["pdf", "docx", "odt", "rtf"];
 const PHOTO_IN: &[&str] = &[
     #[cfg(feature = "heic")]
     "heic",
+    #[cfg(feature = "format-jxl")]
     "jxl",
+    #[cfg(feature = "format-psd")]
     "psd",
+    #[cfg(feature = "format-raw")]
     "raw",
 ];
 const TRACE_IN: &[&str] = &["png", "jpeg", "webp"];
@@ -175,15 +178,19 @@ fn build_edges() -> Vec<Edge> {
             out.push(e(a, b, Engine::Native, 2, lossy));
         }
     }
+    #[cfg(feature = "format-psd")]
     out.push(e("psd", "layers", Engine::Native, 2, false));
     for &a in TRACE_IN {
         out.push(e(a, "svg", Engine::Native, 3, true));
     }
     out.push(e("svg", "png", Engine::Native, 3, false));
-    out.push(e("dwg", "dxf", Engine::Native, 3, false));
-    for a in ["dxf", "dwg"] {
-        for b in ["svg", "pdf"] {
-            out.push(e(a, b, Engine::Native, 3, true));
+    #[cfg(feature = "format-cad")]
+    {
+        out.push(e("dwg", "dxf", Engine::Native, 3, false));
+        for a in ["dxf", "dwg"] {
+            for b in ["svg", "pdf"] {
+                out.push(e(a, b, Engine::Native, 3, true));
+            }
         }
     }
     for a in ["png", "jpeg", "webp"] {
@@ -396,10 +403,21 @@ mod tests {
     #[test]
     fn new_formats_use_the_built_in_engine() {
         let none = ToolStatus::default();
-        for from in ["jxl", "psd", "raw"] {
-            let r = plan(from, "jpeg", &none).unwrap();
-            assert_eq!(r.engines(), vec![Engine::Native], "{from}");
-        }
+        #[cfg(feature = "format-jxl")]
+        assert_eq!(
+            plan("jxl", "jpeg", &none).unwrap().engines(),
+            vec![Engine::Native]
+        );
+        #[cfg(feature = "format-psd")]
+        assert_eq!(
+            plan("psd", "jpeg", &none).unwrap().engines(),
+            vec![Engine::Native]
+        );
+        #[cfg(feature = "format-raw")]
+        assert_eq!(
+            plan("raw", "jpeg", &none).unwrap().engines(),
+            vec![Engine::Native]
+        );
         #[cfg(feature = "heic")]
         assert_eq!(plan("heic", "png", &none).unwrap().steps.len(), 1);
         let svg = plan("svg", "png", &ToolStatus::all()).unwrap();
@@ -407,12 +425,16 @@ mod tests {
         let trace = plan("jpeg", "svg", &none).unwrap();
         assert_eq!(trace.steps.len(), 1);
         assert!(trace.lossy);
-        let layers = plan("psd", "layers", &none).unwrap();
-        assert_eq!(layers.steps.len(), 1);
+        #[cfg(feature = "format-psd")]
+        {
+            let layers = plan("psd", "layers", &none).unwrap();
+            assert_eq!(layers.steps.len(), 1);
+        }
         assert!(targets("png", &none).iter().all(|t| t.format != "layers"));
         assert!(plan("png", "layers", &none).is_none());
     }
 
+    #[cfg(feature = "format-cad")]
     #[test]
     fn drawings_reach_images_and_pdf() {
         let none = ToolStatus::default();

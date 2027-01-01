@@ -431,7 +431,7 @@ pub async fn crawl(request: CrawlRequest) -> Result<Crawled, DevError> {
     let robots = if request.obey_robots == Some(false) {
         Robots::default()
     } else {
-        robots_for(&start, proxy, request.network).await
+        robots_for(&start, proxy, request.network.clone()).await
     };
     let asked = request.delay_ms.unwrap_or(DEFAULT_DELAY_MS);
     let polite = robots.delay.map_or(0, |d| d.as_millis() as u64);
@@ -475,7 +475,7 @@ pub async fn crawl(request: CrawlRequest) -> Result<Crawled, DevError> {
         }
         tokio::time::sleep(pause).await;
         requests += 1;
-        match scrape::get(&url, proxy, request.network).await {
+        match scrape::get(&url, proxy, request.network.clone()).await {
             Ok(fetched) if !fetched.html => fail(&mut state, &url, "NOT_HTML"),
             Ok(fetched) => store_page(&mut state, &plan, &url, depth, &fetched)?,
             Err(DevError::Blocked {

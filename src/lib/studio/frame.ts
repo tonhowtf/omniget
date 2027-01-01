@@ -7,7 +7,7 @@ export function even(v: number): number {
   return Math.max(2, n - (n % 2));
 }
 
-export function aspectRatio(aspect: Aspect): [number, number] | null {
+function aspectRatio(aspect: Aspect): [number, number] | null {
   switch (aspect) {
     case "9:16":
       return [9, 16];
@@ -78,7 +78,7 @@ export function introLayout(width: number, height: number, titles: number, subti
   return { titleSize, subtitleSize, titleYs, subtitleYs };
 }
 
-export function charsPerLine(width: number, fontSize: number): number {
+function charsPerLine(width: number, fontSize: number): number {
   return Math.max(6, Math.floor((width * 0.86) / (fontSize * 0.56)));
 }
 

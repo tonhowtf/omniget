@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{anyhow, bail, Context};
 use omniget_core::core::llm::cli_runtime::accounts::{
-    default_profile_dir, AccountStore, CliAccount, CliKind, SHARE_LINK,
+    default_profile_dir, link_item, AccountStore, CliAccount, CliKind, SHARE_LINK,
 };
 use serde_json::{Map, Value};
 #[cfg(any(target_os = "macos", test))]
@@ -14,7 +14,8 @@ const HOOK_MARK: &str = "# omniget: conta principal do Claude Code";
 fn home() -> anyhow::Result<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
-        .ok_or_else(|| anyhow!("HOME is not set"))
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| anyhow!("home folder not found"))
 }
 
 pub fn main_script_path() -> Option<PathBuf> {
@@ -432,6 +433,14 @@ fn adopt(store: &AccountStore, account: &CliAccount) -> anyhow::Result<CliAccoun
 }
 
 fn link_shared(source: &Path, dest: &Path) -> anyhow::Result<Vec<String>> {
+    link_shared_with(source, dest, link_item)
+}
+
+fn link_shared_with(
+    source: &Path,
+    dest: &Path,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> anyhow::Result<Vec<String>> {
     std::fs::create_dir_all(dest)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let mut linked = Vec::new();
@@ -441,17 +450,20 @@ fn link_shared(source: &Path, dest: &Path) -> anyhow::Result<Vec<String>> {
             continue;
         }
         let to = dest.join(name);
-        if let Ok(meta) = to.symlink_metadata() {
-            if meta.file_type().is_symlink()
-                && std::fs::read_link(&to).ok().as_deref() == Some(&from)
-            {
-                continue;
-            }
-            let backup = dest.join(format!("{name}.before-sync-{stamp}"));
+        if same_file::is_same_file(&from, &to).unwrap_or(false) {
+            continue;
+        }
+        let backup = dest.join(format!("{name}.before-sync-{stamp}"));
+        let kept = to.symlink_metadata().is_ok();
+        if kept {
             std::fs::rename(&to, &backup)?;
         }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&from, &to)?;
+        if let Err(e) = link(&from, &to) {
+            if kept {
+                std::fs::rename(&backup, &to)?;
+            }
+            return Err(e).with_context(|| format!("could not share {name}"));
+        }
         linked.push((*name).to_string());
     }
     Ok(linked)
@@ -641,6 +653,56 @@ mod tests {
                 "/var/folders/bq/7dtfgtc12hg7yhdykjdh_23r0000gn/T/omniget-acc-1"
             )),
             "Claude Code-credentials-417fbab5"
+        );
+    }
+
+    fn two_profiles() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, account) = (dir.path().join("main"), dir.path().join("account"));
+        std::fs::create_dir_all(main.join("skills")).unwrap();
+        std::fs::write(main.join("skills").join("a.md"), "a").unwrap();
+        std::fs::write(main.join("settings.json"), "main").unwrap();
+        std::fs::create_dir_all(account.join("skills")).unwrap();
+        std::fs::write(account.join("settings.json"), "account").unwrap();
+        (dir, main, account)
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_synced_account_sees_the_main_configuration() {
+        let (_dir, main, account) = two_profiles();
+        assert_eq!(
+            link_shared(&main, &account).unwrap(),
+            ["settings.json", "skills"]
+        );
+        let read = |name: &str| std::fs::read_to_string(account.join(name)).unwrap();
+        assert_eq!(read("settings.json"), "main");
+        assert_eq!(read("skills/a.md"), "a");
+        std::fs::write(main.join("settings.json"), "changed").unwrap();
+        assert_eq!(read("settings.json"), "changed");
+
+        let before = names(&account);
+        assert!(link_shared(&main, &account).unwrap().is_empty());
+        assert_eq!(names(&account), before);
+    }
+
+    #[test]
+    fn a_link_that_fails_gives_the_account_its_file_back() {
+        let (_dir, main, account) = two_profiles();
+        let refused = |_: &Path, _: &Path| Err(std::io::Error::other("no links here"));
+        assert!(link_shared_with(&main, &account, refused).is_err());
+        assert_eq!(names(&account), ["settings.json", "skills"]);
+        assert_eq!(
+            std::fs::read_to_string(account.join("settings.json")).unwrap(),
+            "account"
         );
     }
 

@@ -168,7 +168,7 @@
     const fence = sel.text.includes("```") ? "````" : "```";
     const text = `${where}\n${fence}${lang ?? ""}\n${sel.text.replace(/\n$/, "")}\n${fence}\n`;
     try {
-      await termPaste(t.term, text);
+      await termPaste(t.term, text, true);
       await new Promise((r) => setTimeout(r, 120));
       await termKey(t.term, { key: "Enter", code: "Enter" });
     } catch (e) {

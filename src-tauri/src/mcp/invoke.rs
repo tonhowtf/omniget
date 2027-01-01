@@ -1,4 +1,6 @@
 use super::access;
+use super::policy::Principal;
+use omniget_devtools::devtools::{http::NetworkAccess, DevError};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
@@ -49,6 +51,8 @@ const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipbo
 /// Screen commands with a dedicated MCP permission or input policy.
 const HAS_TOOL: &[(&str, &str)] = &[
     ("devtools_http_send", "dev_http"),
+    ("devtools_scrape_select", "dev_scrape"),
+    ("subtitle_translate_file", "media_subtitle_translate"),
     ("devtools_pack_plan", "dev_pack"),
     ("devtools_pack_build", "dev_pack"),
     ("phonechat_send_text", "wa_send"),
@@ -182,7 +186,41 @@ pub fn commands(a: &Value) -> Result<Value, String> {
     }))
 }
 
-pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
+fn addresses(args: &Value, found: &mut Vec<url::Url>) {
+    match args {
+        Value::Object(map) => map.values().for_each(|v| addresses(v, found)),
+        Value::Array(items) => items.iter().for_each(|v| addresses(v, found)),
+        Value::String(text) => found.extend(url::Url::parse(text.trim()).ok().filter(|url| {
+            matches!(
+                url.scheme(),
+                "http" | "https" | "ws" | "wss" | "ftp" | "socks4" | "socks5" | "socks5h"
+            ) && url.host_str().is_some()
+        })),
+        _ => {}
+    }
+}
+
+/// A command that receives an address follows the same list as the tools that take a url.
+async fn check_addresses(access: &NetworkAccess, args: &Value) -> Result<(), String> {
+    let mut found = Vec::new();
+    addresses(args, &mut found);
+    let mut seen = HashSet::new();
+    for url in found {
+        let place = (
+            url.host_str().map(str::to_owned),
+            url.port_or_known_default(),
+        );
+        if !seen.insert(place) {
+            continue;
+        }
+        if let Err(DevError::Refused(reason)) = access.check(&url).await {
+            return Err(reason);
+        }
+    }
+    Ok(())
+}
+
+pub async fn invoke(app: &AppHandle, p: &Principal, a: &Value) -> Result<Value, String> {
     let name = a["command"].as_str().unwrap_or("").trim();
     if let Some(tool) = tool_for(name) {
         return Err(format!(
@@ -220,6 +258,7 @@ pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
             "DESTINATION_DENIED: leave `{key}` out; `{name}` saves to the folder chosen in OmniGet"
         ));
     }
+    check_addresses(&super::downloads::devtools_network(p)?, &args).await?;
     let seconds = a["timeoutSeconds"]
         .as_u64()
         .unwrap_or(DEFAULT_TIMEOUT_S)
@@ -500,6 +539,47 @@ mod tests {
         }
         for name in ["motion_timeline_load", "studio_read_text", "photos_preview"] {
             assert!(!denied(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn commands_that_move_files_or_fetch_pages_freely_are_unavailable() {
+        for name in [
+            "read_organize",
+            "read_save_url",
+            "read_translate_page",
+            "devtools_scrape_select",
+            "subtitle_translate_file",
+        ] {
+            assert!(catalog().iter().any(|c| c["name"] == name), "{name}");
+            assert!(denied(name), "{name}");
+        }
+        for name in ["read_books", "read_scan", "devtools_util"] {
+            assert!(!denied(name), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_address_in_any_argument_follows_the_network_list() {
+        let access = NetworkAccess::PublicOnly;
+        for args in [
+            json!({"url": "http://127.0.0.1:8080/a"}),
+            json!({"urls": ["https://8.8.8.8/", " http://192.168.0.1/ "]}),
+            json!({"request": {"server": "http://[::1]:9/"}}),
+            json!({"proxy": "socks5://127.0.0.1:7890"}),
+        ] {
+            assert_eq!(
+                check_addresses(&access, &args).await,
+                Err("LOCAL_NETWORK_NOT_GRANTED".into()),
+                "{args}"
+            );
+        }
+        for args in [
+            json!({"url": "https://8.8.8.8/"}),
+            json!({"text": "see http://127.0.0.1/ for details"}),
+            json!({"path": "C:/a/b.txt", "id": 3}),
+        ] {
+            assert_eq!(check_addresses(&access, &args).await, Ok(()), "{args}");
         }
     }
 

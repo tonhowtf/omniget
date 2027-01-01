@@ -63,7 +63,7 @@ export function srgbToOklch(rgb: Rgb, alpha = 1): Oklch {
   return { ...oklabToOklch(linearRgbToOklab(lin)), alpha };
 }
 
-export function oklchToLinearRgb(color: Oklch): Rgb {
+function oklchToLinearRgb(color: Oklch): Rgb {
   return oklabToLinearRgb(oklchToOklab(color));
 }
 
@@ -72,7 +72,7 @@ export function oklchToSrgb(color: Oklch): Rgb {
   return { r: linearToSrgb(lin.r), g: linearToSrgb(lin.g), b: linearToSrgb(lin.b) };
 }
 
-export function linearSrgbToLinearP3({ r, g, b }: Rgb): Rgb {
+function linearSrgbToLinearP3({ r, g, b }: Rgb): Rgb {
   return {
     r: 0.8224621209 * r + 0.1775378791 * g,
     g: 0.0331941989 * r + 0.9668058011 * g,
@@ -88,7 +88,7 @@ export function linearP3ToLinearSrgb({ r, g, b }: Rgb): Rgb {
   };
 }
 
-export function oklchToP3(color: Oklch): Rgb {
+function oklchToP3(color: Oklch): Rgb {
   const p3 = linearSrgbToLinearP3(oklchToLinearRgb(color));
   return { r: linearToSrgb(p3.r), g: linearToSrgb(p3.g), b: linearToSrgb(p3.b) };
 }
@@ -105,7 +105,7 @@ export function inP3(color: Oklch): boolean {
   return within(linearSrgbToLinearP3(oklchToLinearRgb(color)));
 }
 
-export function inGamut(color: Oklch, gamut: Gamut): boolean {
+function inGamut(color: Oklch, gamut: Gamut): boolean {
   return gamut === "p3" ? inP3(color) : inSrgb(color);
 }
 
@@ -169,17 +169,17 @@ export function formatOklch(color: Oklch): string {
   return `oklch(${trim(color.l * 100, 2)}% ${trim(c, 4)} ${trim(c === 0 ? 0 : color.h, 2)}${alphaTail(color.alpha)})`;
 }
 
-export function formatOklab(color: Oklch): string {
+function formatOklab(color: Oklch): string {
   const lab = oklchToOklab(color);
   return `oklab(${trim(lab.l * 100, 2)}% ${trim(lab.a, 4)} ${trim(lab.b, 4)}${alphaTail(color.alpha)})`;
 }
 
-export function formatRgb(color: Oklch): string {
+function formatRgb(color: Oklch): string {
   const [r, g, b] = toRgb255(color);
   return `rgb(${r} ${g} ${b}${alphaTail(color.alpha)})`;
 }
 
-export function rgbToHsl({ r, g, b }: Rgb): { h: number; s: number; l: number } {
+function rgbToHsl({ r, g, b }: Rgb): { h: number; s: number; l: number } {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const l = (max + min) / 2;
@@ -206,7 +206,7 @@ export function formatHsl(color: Oklch): string {
   return `hsl(${trim(hsl.h, 1)} ${trim(hsl.s * 100, 1)}% ${trim(hsl.l * 100, 1)}%${alphaTail(color.alpha)})`;
 }
 
-export function formatP3(color: Oklch): string {
+function formatP3(color: Oklch): string {
   const p3 = oklchToP3(fitToGamut(color, "p3"));
   const ch = (v: number) => trim(clamp(v, 0, 1), 4);
   return `color(display-p3 ${ch(p3.r)} ${ch(p3.g)} ${ch(p3.b)}${alphaTail(color.alpha)})`;
@@ -346,7 +346,7 @@ export function parseColor(input: string): Oklch | null {
   return parseFunction(m[1], m[2]);
 }
 
-export function deltaEOk(a: Oklch, b: Oklch): number {
+function deltaEOk(a: Oklch, b: Oklch): number {
   const x = oklchToOklab(a);
   const y = oklchToOklab(b);
   return Math.hypot(x.l - y.l, x.a - y.a, x.b - y.b);

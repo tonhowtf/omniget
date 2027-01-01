@@ -715,7 +715,7 @@ async fn download_attempt_with_options(
     }
 
     std::fs::rename(&part_path, output)?;
-    let _ = std::fs::remove_file(etag_path_for(&part_path));
+    let _ = discard_part(&part_path);
     if preserve_last_modified {
         if let Some(ref lm) = probe.last_modified {
             apply_last_modified(output, lm);
@@ -1953,6 +1953,35 @@ mod tests {
             left.is_empty(),
             "stray files after a failed attempt: {left:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_server_without_ranges_leaves_only_the_finished_file() {
+        let body = payload(3 * 1024 * 1024);
+        let served = body.clone();
+        let (base, _log) =
+            test_server::spawn(move |_, _| test_server::Reply::new(200, served.clone())).await;
+        let out = scratch("no-range.exe");
+        std::fs::write(sidecar_path_for(&part_path_for(&out)), b"stale").unwrap();
+        download_attempt(
+            &reqwest::Client::new(),
+            &format!("{base}/no-range.exe"),
+            &out,
+            &sink(),
+            None,
+            None,
+            false,
+            &FAST,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+        let left: Vec<_> = std::fs::read_dir(out.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["no-range.exe"]);
     }
 
     #[test]

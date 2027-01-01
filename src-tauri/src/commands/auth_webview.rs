@@ -79,7 +79,7 @@ pub async fn open_auth_webview(
     let nav_login_host = login_host.clone();
     let nav_login_path = login_path.clone();
 
-    let mut builder = crate::core::portable::with_dev_webview_dir(
+    let mut builder = crate::core::portable::with_profile_webview_dir(
         tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(parsed_url)),
     )
     .title(&request.title)

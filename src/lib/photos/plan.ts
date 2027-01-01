@@ -21,7 +21,7 @@ export const ASPECTS: { id: string; ratio: number | null }[] = [
   { id: "16:9", ratio: 16 / 9 },
 ];
 
-export const MIN_CROP = 0.05;
+const MIN_CROP = 0.05;
 
 export const SIMILARITY = { close: 6, similar: 12 } as const;
 
@@ -54,7 +54,7 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/[\\/]+$/, "") : p;
 }
 
-export function baseName(p: string): string {
+function baseName(p: string): string {
   const parts = trimSlash(p).split(/[\\/]/);
   return parts[parts.length - 1] || p;
 }

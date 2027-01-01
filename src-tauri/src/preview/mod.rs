@@ -267,11 +267,9 @@ fn build(
     let main = main_window(app)?;
     let app_load = app.clone();
     let app_title = app.clone();
-    let builder = crate::core::portable::with_dev_webview_dir(tauri::WebviewWindowBuilder::new(
-        app,
-        label,
-        WebviewUrl::External(url.clone()),
-    ))
+    let builder = crate::core::portable::with_profile_webview_dir(
+        tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::External(url.clone())),
+    )
     .title(window_title(label))
     .decorations(false)
     .resizable(false)

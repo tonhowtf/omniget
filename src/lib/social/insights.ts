@@ -1,7 +1,7 @@
 import { NET, type Platform, type Post } from "./api";
 
 export type Report = "summary" | "posts" | "times" | "media" | "hashtags" | "words" | "trend" | "outliers" | "compare" | "repos";
-export const REPORTS: Report[] = ["summary", "posts", "times", "media", "hashtags", "words", "trend", "outliers", "compare"];
+const REPORTS: Report[] = ["summary", "posts", "times", "media", "hashtags", "words", "trend", "outliers", "compare"];
 export const SAMPLES = [20, 50, 100, 200];
 export const REPO_SORTS = ["stars", "forks", "open_issues", "pushed"] as const;
 export type RepoRow = { repo: string; url: string; description: string; stars: number | null; forks: number | null; open_issues: number | null; pushed: number | null; language: string | null; fork: boolean; archived: boolean };
@@ -16,7 +16,7 @@ export function hasReplies(p: Platform): boolean {
 }
 
 export type Metric = { available: boolean; posts?: number; total?: number; mean?: number; median?: number };
-export type Unavailable = { metric: string; reason: string };
+type Unavailable = { metric: string; reason: string };
 export type Summary = {
   sample: number;
   analyzed: number;
@@ -66,7 +66,7 @@ export type Envelope<T> = {
   partial_reason?: string;
 };
 
-export type Surge = { surge: boolean; today: number; trailing_average: number | null; days_used: number; multiple: number; min_today: number; reason?: string };
+type Surge = { surge: boolean; today: number; trailing_average: number | null; days_used: number; multiple: number; min_today: number; reason?: string };
 export type MonitorOptions = {
   phrase?: string;
   any?: string[];
@@ -116,7 +116,7 @@ export type Monitor = {
   unread: number;
   total_stored: number;
 };
-export type Hit = { post: Post; seen_at: number; read: boolean };
+type Hit = { post: Post; seen_at: number; read: boolean };
 export type MonitorList = { monitors: Monitor[]; unread: number; kinds: string[]; mentions_inbox: { available: boolean; reason?: string } };
 export type MonitorDetail = {
   monitor: Monitor;

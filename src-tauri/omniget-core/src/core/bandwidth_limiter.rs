@@ -161,10 +161,6 @@ impl Limiter {
 
 static GLOBAL_LIMITER: LazyLock<Arc<Limiter>> = LazyLock::new(|| Arc::new(Limiter::new(None)));
 
-pub fn global_limiter() -> Arc<Limiter> {
-    Arc::clone(&GLOBAL_LIMITER)
-}
-
 pub fn parse_speed_limit_bps(raw: &str) -> u64 {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -226,10 +222,6 @@ pub fn set_global_limit_str(raw: &str) -> u64 {
     let bps = parse_speed_limit_bps(raw);
     set_global_limit_bps(bps);
     bps
-}
-
-pub fn global_limit_bps() -> u64 {
-    GLOBAL_LIMITER.get().unwrap_or(0)
 }
 
 pub async fn throttle(bytes: usize, cancel: Option<&CancellationToken>) {

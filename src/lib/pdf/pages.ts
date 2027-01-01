@@ -14,7 +14,7 @@ export const A4: Size = { width: 595.28, height: 841.89 };
 
 let seq = 0;
 
-export function newKey(): string {
+function newKey(): string {
   seq += 1;
   return `p${seq}`;
 }
@@ -142,7 +142,7 @@ export function joinPath(dir: string, name: string): string {
   return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
 }
 
-export function safeFileName(name: string): string {
+function safeFileName(name: string): string {
   const cleaned = name
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
     .replace(/\s+/g, " ")

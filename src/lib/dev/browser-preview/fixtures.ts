@@ -638,6 +638,7 @@ export const fixtures: Record<string, Fixture> = {
   "plugin:app|tauri_version": () => "2.0.0",
   get_updater_proxy_url: empty,
   log_update_check_failure: empty,
+  published_release_notes: empty,
   "plugin:resources|close": empty,
   "plugin:updater|check": () => {
     const mode = localStorage.getItem("omniget.preview.update");

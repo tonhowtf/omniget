@@ -7940,7 +7940,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Translate a local .srt or .vtt subtitle file into target_lang using the configured BYOK AI provider.",
+      "description": "Translate a local .srt or .vtt subtitle file into target_lang using the configured BYOK AI provider. The new file goes next to the source, or to output_path in the same folder, the OmniGet download folder or a folder granted to this connection, and never replaces a file.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -20962,7 +20962,7 @@
             "type": "string"
           },
           "saveBodyTo": {
-            "description": "File to create with the full response body; it must not exist yet",
+            "description": "Needs devtools_write. File to create with the full response body, inside the OmniGet download folder, a folder granted to this connection or the temp folder; it must not exist yet",
             "type": "string"
           },
           "timeoutMs": {
@@ -21848,7 +21848,7 @@
             "type": "string"
           },
           "output": {
-            "description": "Folder for the pages and crawl.json; run makes a new temp folder when omitted, and continues the crawl a folder already holds",
+            "description": "Folder for the pages and crawl.json, inside the OmniGet download folder, a folder granted to this connection or the temp folder; run makes a new temp folder when omitted, and continues the crawl a folder already holds",
             "type": "string"
           },
           "proxy": {
@@ -23582,7 +23582,7 @@
             "type": "string"
           },
           "saveTo": {
-            "description": "Absolute local file path, or an existing local folder to keep the remote name",
+            "description": "Absolute local file path, or an existing local folder to keep the remote name; inside the OmniGet download folder or a folder granted to this connection",
             "type": "string"
           },
           "server": {
@@ -23695,7 +23695,7 @@
             "type": "string"
           },
           "localPath": {
-            "description": "Absolute local file",
+            "description": "Absolute local file, inside the OmniGet download folder or a folder granted to this connection",
             "type": "string"
           },
           "overwrite": {

@@ -10,7 +10,7 @@ export type Keyframe = { id: string; time: number; value: number | string; ease:
 
 export type StageKind = "box" | "text" | "image";
 
-export type Stage = { kind: StageKind; text: string; imageName: string | null };
+type Stage = { kind: StageKind; text: string; imageName: string | null };
 
 export type Timeline = {
   version: 1;
@@ -22,7 +22,7 @@ export type Timeline = {
 
 export type Frame = { x: number; y: number; scale: number; rotate: number; opacity: number; color: string };
 
-export const DEFAULTS: Frame = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, color: "#ff9f0a" };
+const DEFAULTS: Frame = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, color: "#ff9f0a" };
 
 export const LIMITS: Record<Exclude<TrackProp, "color">, { min: number; max: number; step: number; unit: string }> = {
   x: { min: -400, max: 400, step: 1, unit: "px" },
@@ -123,7 +123,7 @@ export function frameAt(tl: Timeline, time: number): Frame {
   };
 }
 
-export function colorProperty(stage: Stage): "background-color" | "color" {
+function colorProperty(stage: Stage): "background-color" | "color" {
   return stage.kind === "text" ? "color" : "background-color";
 }
 
@@ -148,7 +148,7 @@ function cssProperty(prop: TrackProp, stage: Stage): string {
   return prop;
 }
 
-export function activeTracks(tl: Timeline): TrackProp[] {
+function activeTracks(tl: Timeline): TrackProp[] {
   return TRACK_PROPS.filter((p) => tl.tracks[p].length > 0);
 }
 
@@ -246,7 +246,7 @@ function isBezier(v: unknown): v is Bezier {
   return Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number" && Number.isFinite(n));
 }
 
-export type ParseError = "not_object" | "bad_version" | "bad_tracks";
+type ParseError = "not_object" | "bad_version" | "bad_tracks";
 
 export type ParseResult = { ok: true; timeline: Timeline; imageDropped: boolean } | { ok: false; error: ParseError };
 

@@ -1523,7 +1523,7 @@
 
   function errorAction(kind: ErrorKind) {
     if (kind === "login" || kind === "age") goto("/settings?tab=cookies");
-    else if (kind === "ffmpeg") goto("/settings?tab=advanced&section=dependencies");
+    else if (kind === "ffmpeg" || kind === "ffmpeg_missing") goto("/settings?tab=advanced&section=dependencies");
     else if (kind === "folder") goto("/settings?tab=downloads");
     else if (kind === "worker_files") goto("/settings?tab=advanced&section=dependencies");
     else if (kind === "unsupported") openSupportedSites();

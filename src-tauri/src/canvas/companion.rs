@@ -174,7 +174,7 @@ pub fn toggle_window(app: &AppHandle, show: Option<bool>) -> Result<bool, String
     if show == Some(false) {
         return Ok(false);
     }
-    let w = crate::core::portable::with_dev_webview_dir(WebviewWindowBuilder::new(
+    let w = crate::core::portable::with_profile_webview_dir(WebviewWindowBuilder::new(
         app,
         OMNI_WINDOW,
         WebviewUrl::App("/omni".into()),
@@ -565,18 +565,9 @@ pub fn act(id: &str, index: Option<usize>, text: Option<String>) -> Result<Value
         .find(|e| e.id == id)
         .cloned()
         .ok_or_else(|| format!("CANVAS_NOT_FOUND: companion entry {id}"))?;
-    let text = match text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
-        Some(t) => t,
-        None => {
-            let i = index.unwrap_or(0);
-            if i == 3 {
-                entry.command.clone()
-            } else {
-                entry.suggestions.get(i).cloned()
-            }
-            .ok_or_else(|| "CANVAS_INVALID: no such suggestion".to_string())?
-        }
-    };
+    let text = entry
+        .answer(index, text)
+        .ok_or_else(|| "CANVAS_INVALID: no such suggestion".to_string())?;
     send_to_node(&entry.node_id, &text)?;
     dismiss(id);
     Ok(json!({ "ok": true, "nodeId": entry.node_id, "text": text }))

@@ -22,9 +22,9 @@ export type Project = {
 
 export type ProjectsFile = { version: 1; activeId: string | null; projects: Project[] };
 
-export type Seed = { key: string; token: string; base: Oklch; hueShift: number };
+type Seed = { key: string; token: string; base: Oklch; hueShift: number };
 
-export const DEFAULT_SEEDS: Seed[] = [
+const DEFAULT_SEEDS: Seed[] = [
   { key: "brand", token: "brand", base: { l: 0.6, c: 0.2, h: 262 }, hueShift: -8 },
   { key: "neutral", token: "neutral", base: { l: 0.6, c: 0.014, h: 262 }, hueShift: 0 },
   { key: "accent", token: "accent", base: { l: 0.68, c: 0.17, h: 48 }, hueShift: 10 },
@@ -57,7 +57,7 @@ export function uniqueToken(token: string, taken: string[], selfIndex = -1): str
   return `${token}-${n}`;
 }
 
-export function defaultGradient(a: Oklch, b: Oklch): GradientDef {
+function defaultGradient(a: Oklch, b: Oklch): GradientDef {
   return {
     stops: [
       { color: { ...a, alpha: 1 }, pos: 0 },
@@ -92,7 +92,7 @@ function finite(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
-export function readColor(v: unknown): Oklch | null {
+function readColor(v: unknown): Oklch | null {
   if (typeof v === "string") return parseColor(v);
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
@@ -128,7 +128,7 @@ function readGradient(v: unknown, fallback: GradientDef): GradientDef {
 
 export type PaletteNamer = (n: number) => string;
 
-export function readPalette(v: unknown, index: number, untitled: PaletteNamer): PaletteDef | null {
+function readPalette(v: unknown, index: number, untitled: PaletteNamer): PaletteDef | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const base = readColor(o.base);

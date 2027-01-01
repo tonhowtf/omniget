@@ -281,9 +281,18 @@ pub async fn subtitle_translate_file(
     target_lang: String,
     output_path: Option<String>,
 ) -> Result<TranslateResult, String> {
+    translate_subtitles(input_path, target_lang, output_path, true).await
+}
+
+pub async fn translate_subtitles(
+    input_path: String,
+    target_lang: String,
+    output_path: Option<String>,
+    replace: bool,
+) -> Result<TranslateResult, String> {
     let inp = PathBuf::from(input_path);
     let out = output_path.map(PathBuf::from);
-    subtitle_translate::translate_subtitle_file(&inp, &target_lang, out.as_deref())
+    subtitle_translate::translate_subtitle_file(&inp, &target_lang, out.as_deref(), replace)
         .await
         .map_err(map_err)
 }

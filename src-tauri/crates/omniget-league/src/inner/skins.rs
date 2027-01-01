@@ -1,9 +1,9 @@
 use super::{ensure_enabled, get_client, lcu_get_raw, lcu_send, LcuClient};
-use once_cell::sync::Lazy;
 use rand::RngExt;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::sync::LazyLock;
 use tokio::sync::Mutex;
 
 pub const HISTORY_WINDOW: usize = 5;
@@ -123,9 +123,10 @@ pub fn roll<R: rand::Rng>(
     })
 }
 
-static HISTORY: Lazy<Mutex<HashMap<i64, VecDeque<i64>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
-static ROLLED_FOR: Lazy<Mutex<Option<i64>>> = Lazy::new(|| Mutex::new(None));
-static WARD_ROLLED: Lazy<Mutex<bool>> = Lazy::new(|| Mutex::new(false));
+static HISTORY: LazyLock<Mutex<HashMap<i64, VecDeque<i64>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static ROLLED_FOR: LazyLock<Mutex<Option<i64>>> = LazyLock::new(|| Mutex::new(None));
+static WARD_ROLLED: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(false));
 
 pub async fn reset_session() {
     *ROLLED_FOR.lock().await = None;

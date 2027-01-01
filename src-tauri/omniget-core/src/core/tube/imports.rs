@@ -1,8 +1,8 @@
 use std::io::{Cursor, Read};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 
 use super::model::{ImportedSub, ImportedWatch, LocalSub};
 
@@ -14,10 +14,10 @@ pub struct Imported {
     pub playlists: Vec<(String, Vec<String>)>,
 }
 
-static CHANNEL_ID: Lazy<Regex> = Lazy::new(|| Regex::new(r"UC[\w-]{22}").unwrap());
-static CHANNEL_ID_EXACT: Lazy<Regex> = Lazy::new(|| Regex::new(r"^UC[\w-]{22}$").unwrap());
-static VIDEO_ID_EXACT: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[\w-]{11}$").unwrap());
-static VIDEO_IN_URL: Lazy<Regex> = Lazy::new(|| {
+static CHANNEL_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"UC[\w-]{22}").unwrap());
+static CHANNEL_ID_EXACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^UC[\w-]{22}$").unwrap());
+static VIDEO_ID_EXACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w-]{11}$").unwrap());
+static VIDEO_IN_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([\w-]{11})(?:[^\w-]|$)").unwrap()
 });
 
@@ -363,10 +363,10 @@ fn parse_opml(text: &str) -> Option<Imported> {
             }
         }
         Err(_) => {
-            static OUTLINE: Lazy<Regex> =
-                Lazy::new(|| Regex::new(r"(?is)<outline\b[^>]*>").unwrap());
-            static TITLE: Lazy<Regex> =
-                Lazy::new(|| Regex::new(r#"(?i)\b(?:title|text)\s*=\s*"([^"]*)""#).unwrap());
+            static OUTLINE: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r"(?is)<outline\b[^>]*>").unwrap());
+            static TITLE: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r#"(?i)\b(?:title|text)\s*=\s*"([^"]*)""#).unwrap());
             for m in OUTLINE.find_iter(text) {
                 if let Some(id) = channel_id_from(m.as_str()) {
                     let name = TITLE
@@ -391,8 +391,8 @@ fn unescape(s: &str) -> String {
 }
 
 fn parse_history_html(text: &str) -> Option<Imported> {
-    static LINK: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"<a href="([^"]+)">([^<]*)</a>"#).unwrap());
+    static LINK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"<a href="([^"]+)">([^<]*)</a>"#).unwrap());
     let mut out = Imported {
         format: "takeout_history".into(),
         ..Default::default()

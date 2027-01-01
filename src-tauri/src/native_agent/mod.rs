@@ -282,7 +282,7 @@ async fn call_inner(
             let mut state = registry().lock().map_err(|_| "SESSION_BUSY")?;
             state.windows.retain(|label, _| windows.contains_key(label));
             let list:Vec<Value>=windows.keys().map(|label|json!({"windowId":label,"bridgeReady":state.windows.contains_key(label)})).collect();
-            json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"devIdentity":dev_identity(),"platform":std::env::consts::OS,"windows":list,"capabilities":{"inspect":true,"control":true,"capture":cfg!(target_os="macos"),"record":{"supported":cfg!(target_os="macos"),"targetFps":5,"requires":"FFmpeg","audio":false,"cursor":false}},"warnings":["Only explicitly marked presentation actions are allowed. Synthetic DOM input does not provide trusted OS gestures. Recording availability is reported separately."]})
+            json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"devIdentity":dev_identity(),"platform":std::env::consts::OS,"windows":list,"capabilities":{"inspect":true,"control":true,"capture":cfg!(any(target_os="macos",windows)),"record":{"supported":cfg!(target_os="macos"),"targetFps":5,"requires":"FFmpeg","audio":false,"cursor":false}},"warnings":["Only explicitly marked presentation actions are allowed. Synthetic DOM input does not provide trusted OS gestures. Recording availability is reported separately."]})
         }
         "omniget_app_catalog" => {
             let screens: Value =

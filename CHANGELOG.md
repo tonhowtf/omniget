@@ -2,6 +2,88 @@
 
 What changed in each OmniGet release, newest first. Downloads and checksums are on [getomniget.com/download](https://getomniget.com/download).
 
+## 1.0.6 (2027-01-01)
+
+A version of fixes, most of them for Windows. The browser extension updates with Chrome open, TikTok and X search work again, the app survives a frozen FFmpeg, and remote access is stricter.
+
+### New
+- **Windows on Arm:** there are now downloads for PCs with an Arm processor. Choose a file with `arm64` in its name. The app does not update itself there yet, so check the download page.
+
+### Improved
+- When a site changes, the app really updates yt-dlp, and offers its test version if you already have the newest one.
+- Playlists show what is already in your imported yt-dlp history, and you can still download it again.
+- A torrent added over a folder that already has part of the files shows "Checking the files you already have".
+- System Cleaner asks Windows directly for disks, apps, privacy, tweaks and startup items, instead of opening PowerShell.
+- Radio comes back by itself after the internet drops.
+- Notifications can be opened, read and closed with the keyboard alone.
+- With "Downloads only" on, the menu has a button that shows the tools.
+- A download asked for by an agent shows the name of the site and its cover, and YouTube playlists have a cover too.
+- On Windows, an agent with permission can take a picture of the app window.
+- An agent that asks for a download on Windows or Linux is told why it was refused and what to do. For now, downloads started by an agent work on macOS only.
+
+### Fixed
+**Downloads**
+- Links ending in .aspx, .php and similar save the file under its real name, instead of download.aspx or a false DRM error. (#591)
+- TikTok photo posts download their photos, and "Audio only" saves just the sound.
+- The progress bar no longer jumps to 100% at the start of some YouTube downloads.
+- Videos in formats that take no cover image, such as AVI, no longer end in an error: the cover stays beside the file.
+- "Most compatible" also applies to courses, links sent from the phone and streams from the extension.
+- After an unexpected close, torrents and Bilibili lists also come back to the queue, with what you picked.
+- Pausing a torrent that was just added pauses it right away.
+- When FFmpeg is missing the app says so, instead of saying the video was saved. Refused access is no longer shown as a request to slow down.
+- Leftover .part.resume.json files and video parts beside the finished file are now removed.
+- An FFmpeg that never answers no longer freezes the app: it says so and lets you install it again.
+- When only ffprobe is missing, the app names it instead of blaming FFmpeg.
+- "Split by chapters" saves the parts in the download folder. They used to land in the folder of the program.
+- A torrent with selected files leaves only those files in the folder.
+
+**Courses**
+- Lessons hosted on YouTube or Vimeo keep their name, the course folder and the page they came from.
+- Courses with protected lessons list the ones left out, and a fully protected course says so before you start.
+- Courses with names Windows refuses, or names that are too long, download in full.
+- Downloading a course no longer switches screens when "always ask where to save" is on.
+
+**Search and accounts**
+- X search, X profile posts and TikTok search work again.
+- The app no longer says you are signed out of your networks when its browser just has no open tab.
+- Reddit search by relevance across the whole site brings results again.
+- Pinterest only shows as connected when an account is open.
+
+**Windows**
+- Updating the browser extension from the app works while Chrome is open and keeps it connected.
+- In portable mode the browser extension is saved in the app's own folder.
+- No black window flashes or steals the keyboard any more.
+- MP3 radio stations play: they used to stay silent or stop.
+- A long folder path no longer cuts the file name short.
+- The cleaner's Privacy screen opens again, the mouse wheel scrolls the app list, and Refresh reads the PC again.
+- If a program's own uninstaller fails, its files stay where they are.
+- The port list shows the name of every program, and screen recording lists only the windows that are really open.
+- Copying a file from the app no longer brings along what was copied before.
+- A new Claude or Codex account shares the settings and skills of your main one without needing developer mode.
+- The Claude Code plugin finds the Python you have installed and keeps accented text intact in memories.
+- On a PC with MSYS2 installed, downloads work from the first use.
+- The terminal memory limit works, and missions that deliver a folder finish checked.
+- Two copies of OmniGet open at once no longer end up on the same local port.
+
+**App**
+- The app no longer closes when an agent uses the Canvas.
+- An agent that waits for a finished download gets the answer right away.
+- The What's new screen shows the notes of the version again.
+- People still on 0.10.1 can update from inside the app again.
+
+### Security
+- Remote access is stricter about network addresses, one-time codes and synced projects.
+- The app window accepts only its own scripts.
+- Security fixes.
+
+### Before installing
+- Install 1.0.6 on both computers to control one from the other or to sync a project.
+- If you connected an AI app to OmniGet: it now reaches your local network only at the addresses you list for that connection ("Allowed IP addresses and ports"), and saving a file from a server needs write permission.
+- The Windows files are not signed yet, so SmartScreen may show a warning. Keep protection enabled and check the SHA-256 for your file on the download page. If your antivirus flags the file, do not turn it off: tell us the name of the detection and which file it was.
+
+### Contributors
+Thanks to lizehao521 for the report and the proposed fix for .aspx links (#591, #596), and to Rafael Figuereo (rafaelfiguereod-stack) for reporting security problems in private.
+
 ## 1.0.5 (2026-12-26)
 
 See and control another PC on your network, let your AI work on it, and keep a project the same on both computers. This version also fixes the black window some people got in 1.0.4, brings back the sound of videos saved without it, and no longer uses hidden PowerShell scripts to control windows and read the clipboard, the most likely reason for the antivirus alerts on Windows.

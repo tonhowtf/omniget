@@ -179,7 +179,7 @@
   .table { border-radius: var(--radius-lg, 12px); background: var(--surface); box-shadow: inset 0 0 0 var(--hairline, 1px) var(--content-border, var(--separator)); overflow: hidden; }
   .row { display: grid; grid-template-columns: minmax(0, 2.2fr) 64px 84px 88px minmax(0, 1fr) 64px 64px; align-items: center; gap: 8px; padding: 0 12px; min-height: 32px; font-size: 12.5px; border-top: var(--hairline, 1px) solid var(--separator); }
   .row.head { border-top: none; min-height: 30px; }
-  .body { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
+  .body { max-height: 420px; overflow-y: auto; }
   .body .row:first-child { border-top: var(--hairline, 1px) solid var(--separator); }
   .row.empty { display: flex; color: var(--text-dim); }
   .end, .num { text-align: right; }

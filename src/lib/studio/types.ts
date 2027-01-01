@@ -28,7 +28,7 @@ export type RawSegment = { start_ms: number; end_ms: number; text: string; words
 
 export type Transcript = { lang: string; model: string; segments: RawSegment[] };
 
-export type AsrModel = { id: string; label: string; bytes: number; downloaded: boolean; default: boolean };
+type AsrModel = { id: string; label: string; bytes: number; downloaded: boolean; default: boolean };
 
 export type AsrStatus = {
   runtime_installed: boolean;
@@ -79,7 +79,7 @@ export type IntroSettings = {
   fade: boolean;
 };
 
-export type IntroRequest = {
+type IntroRequest = {
   seconds: number;
   title_lines: string[];
   subtitle_lines: string[];

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CompressOutcome, ImageLayout, OutputPlan, PdfInfo, Preset, ProgressEvent, SavedFile } from "./types";
 
-export const PROGRESS_EVENT = "pdf-progress";
+const PROGRESS_EVENT = "pdf-progress";
 
 export function inspect(paths: string[]): Promise<PdfInfo[]> {
   return invoke<PdfInfo[]>("pdf_inspect", { paths });

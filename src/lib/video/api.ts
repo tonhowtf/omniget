@@ -113,7 +113,6 @@ export const transcriptSearch = (query: string, courseId: number | null = null) 
 export const silences = (mediaId: number, minS = 0.6, noiseDb = -35) =>
   invoke<[number, number][]>("video_silences", { mediaId, minS, noiseDb });
 export const sourceForKey = (key: string) => invoke<SourceRef>("video_source_for_key", { key });
-export const openPath = (path: string) => invoke<PlaybackInfo>("video_open_path", { path });
 export const ask = (key: string, question: string, mode: "ask" | "summary" | "quiz" | "chapters" = "ask") =>
   invoke<string>("video_ask", { key, question, mode });
 

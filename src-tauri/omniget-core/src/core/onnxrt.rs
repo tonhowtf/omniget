@@ -1,8 +1,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{anyhow, Context};
-use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use serde::Serialize;
 
@@ -270,15 +270,22 @@ fn missing_runtime_error() -> anyhow::Error {
 }
 
 pub fn init() -> anyhow::Result<&'static Environment> {
-    static RUNTIME: OnceCell<Environment> = OnceCell::new();
-    RUNTIME.get_or_try_init(|| {
-        let path = resolve_path().ok_or_else(missing_runtime_error)?;
-        ort::init_from(&path)
-            .map_err(|e| anyhow!("could not load {}: {}", path.display(), e))?
-            .with_name("omniget")
-            .build()
-            .map_err(|e| anyhow!("could not initialize ONNX Runtime: {e}"))
-    })
+    static RUNTIME: OnceLock<Environment> = OnceLock::new();
+    static INIT_LOCK: Mutex<()> = Mutex::new(());
+    if let Some(env) = RUNTIME.get() {
+        return Ok(env);
+    }
+    let _guard = INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(env) = RUNTIME.get() {
+        return Ok(env);
+    }
+    let path = resolve_path().ok_or_else(missing_runtime_error)?;
+    let env = ort::init_from(&path)
+        .map_err(|e| anyhow!("could not load {}: {}", path.display(), e))?
+        .with_name("omniget")
+        .build()
+        .map_err(|e| anyhow!("could not initialize ONNX Runtime: {e}"))?;
+    Ok(RUNTIME.get_or_init(|| env))
 }
 
 fn sha256_of(path: &Path) -> anyhow::Result<String> {

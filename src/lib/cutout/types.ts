@@ -1,6 +1,6 @@
-export type SourceKind = "image" | "video";
+type SourceKind = "image" | "video";
 
-export type SourceInfo = {
+type SourceInfo = {
   path: string;
   name: string;
   kind: SourceKind;
@@ -16,7 +16,7 @@ export type Inspected = {
   error: string | null;
 };
 
-export type ModelInfo = {
+type ModelInfo = {
   id: string;
   name: string;
   bytes: number;
@@ -67,7 +67,7 @@ export type CutOutcome = {
   error: string | null;
 };
 
-export type ProgressState = "queued" | "running" | "done" | "failed";
+type ProgressState = "queued" | "running" | "done" | "failed";
 
 export type ProgressEvent = {
   batch_id: string;

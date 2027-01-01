@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.tonhowtf/omniget",
   "title": "OmniGet",
-  "description": "Desktop toolbox for coding agents: downloads, files, pages, ports, chats and cleanup, in OmniGet",
-  "version": "1.0.5",
-  "websiteUrl": "https://getomniget.com",
+  "description": "Local tools for Claude Code, Codex and Cursor: your logged-in accounts, browser and files.",
+  "version": "1.0.6",
+  "websiteUrl": "https://getomniget.com/mcp",
   "repository": {
     "url": "https://github.com/tonhowtf/omniget",
     "source": "github"
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/tonhowtf/omniget/releases/download/v1.0.5/omniget-mcp.mcpb",
+      "identifier": "https://github.com/tonhowtf/omniget/releases/download/v1.0.6/omniget-mcp.mcpb",
       "transport": {
         "type": "stdio"
       },

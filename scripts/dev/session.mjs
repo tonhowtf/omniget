@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 import {spawn, spawnSync} from 'node:child_process';
-import {readFileSync,writeFileSync,mkdirSync,existsSync,watch,openSync,closeSync,unlinkSync,appendFileSync,renameSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,watch,openSync,closeSync,unlinkSync,appendFileSync,renameSync,readdirSync,rmSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
 import {revisions,backendInputs} from './inputs.mjs';
-import {copyChanged,fileDigest} from './artifacts.mjs';
+import {refillEmpty,copyChanged,fileDigest} from './artifacts.mjs';
+import {executable,isBuildOutput,stopTree,wantsDylib} from './platform.mjs';
 import {cargoEnv} from '../cargo-env.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const argv=process.argv.slice(2), command=argv[0]??'start';
 const option=(name,fallback)=>argv.includes(name)?argv[argv.indexOf(name)+1]:fallback;
 const directory=path.resolve(option('--session',path.join(root,'docs/dev-experience/session')));
+const stopRequest='stop-request.json';
 const stateFile=path.join(directory,'state.json');
 const read=()=>JSON.parse(readFileSync(stateFile,'utf8'));
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -75,7 +77,12 @@ else if(command==='status'||command==='doctor') {
  }
  throw Error('DEADLINE_EXCEEDED: '+last);
 } else if(command==='stop') {
- const state=read();if(state.phase!=='stopped'&&alive(state.supervisorPid))process.kill(state.supervisorPid,'SIGTERM');
+ const state=read();
+ if(state.phase!=='stopped'&&alive(state.supervisorPid)){
+  // WHY: Windows has no SIGTERM; killing the supervisor there skips its cleanup.
+  if(process.platform!=='win32')process.kill(state.supervisorPid,'SIGTERM');
+  else {writeFileSync(path.join(directory,stopRequest),'{}');const deadline=Date.now()+30000;while(alive(state.supervisorPid)){if(Date.now()>deadline)throw Error('STOP_DEADLINE_EXCEEDED');await delay(150);}}
+ }
 } else if(command==='start') await start();
 else throw Error('Expected start|status|doctor|revision|wait|capture|stop');
 } catch(error) {
@@ -88,6 +95,7 @@ async function start() {
  const lock=path.join(directory,'supervisor.lock');
  if(existsSync(lock)){const pid=Number(readFileSync(lock,'utf8'));if(alive(pid))throw Error('SESSION_BUSY');unlinkSync(lock);}
  const fd=openSync(lock,'wx',0o600);writeFileSync(fd,String(process.pid));closeSync(fd);
+ rmSync(path.join(directory,stopRequest),{force:true});
  const port=Number(option('--port','1430'));
  const sessionId=randomUUID(),profile=path.join(directory,'profile');mkdirSync(profile,{recursive:true,mode:0o700});
  const env={...cargoEnv(),OMNIGET_DATA_DIR:profile,OMNIGET_DEV_SESSION:sessionId,OMNIGET_DEV_URL:`http://localhost:${port}`,OMNIGET_TEST_DRIVER:'1',TAURI_CONFIG:JSON.stringify({build:{devUrl:`http://localhost:${port}`}})};
@@ -95,10 +103,9 @@ async function start() {
  let app,vite,buildChild,stopping=false,busy=false,again=false,timer;let backendGeneration=0;const watchers=[];
  function save(extra={}){const previousPhase=state.phase;Object.assign(state,extra,{updatedAt:new Date().toISOString()});writeFileSync(stateFile+'.tmp',JSON.stringify(state,null,2),{mode:0o600});renameSync(stateFile+'.tmp',stateFile);appendFileSync(path.join(directory,'events.jsonl'),JSON.stringify(state)+'\n');if(previousPhase!==state.phase)emit({phase:state.phase,requestedRevision:state.requestedRevision,cargoMs:state.cargoMs,bootId:state.bootId,...(state.error?{error:state.error}:{})});}
  function log(stream,data){appendFileSync(path.join(directory,stream+'.log'),data);}
- function signalChild(child,signal){try{if(process.platform==='win32')child.kill(signal);else process.kill(-child.pid,signal);}catch(e){if(e.code!=='ESRCH')throw e;}}
  async function stopChild(child){if(!child||(child.exitCode!==null||child.signalCode!==null))return;
-  const exited=new Promise(r=>child.once('exit',r));signalChild(child,'SIGTERM');await Promise.race([exited,delay(5000)]);
-  if(child.exitCode===null&&child.signalCode===null){signalChild(child,'SIGKILL');await exited;}
+  const exited=new Promise(r=>child.once('exit',r));stopTree(child,'SIGTERM');await Promise.race([exited,delay(5000)]);
+  if(child.exitCode===null&&child.signalCode===null){stopTree(child,'SIGKILL');await exited;}
  }
  async function stop(exitCode=0){if(stopping)return;stopping=true;clearTimeout(timer);watchers.forEach(w=>w.close());await stopChild(buildChild);await stopChild(app);await stopChild(vite);save({phase:exitCode===0?'stopped':'failed',stale:true});unlinkSync(lock);process.exit(exitCode);}
  process.on('SIGINT',()=>void stop());process.on('SIGTERM',()=>void stop());
@@ -122,11 +129,11 @@ async function start() {
   try {
    do {
     again=false;const generation=backendGeneration;const requested=revisions(root);save({...requested,phase:'building',error:null,stale:true});const started=performance.now();
-    const args=['build','-p','omniget','-p','omniget-cli','--bin','omniget','--bin','omniget-worker','--bin','omniget-mcp','--message-format=json',...(process.env.OMNIGET_DEV_DYLIB==='1'?['--features','omniget/dev-dylib']:[])];
+    const args=['build','-p','omniget','-p','omniget-cli','--bin','omniget','--bin','omniget-worker','--bin','omniget-mcp','--message-format=json',...(wantsDylib(process.env,argv)?['--features','omniget/dev-dylib']:[])];
     buildChild=spawn('cargo',args,{cwd:path.join(root,'src-tauri'),env,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});let stdout='',stderr='',lockStarted=null,lockWaitMs=0;
     buildChild.stdout.on('data',b=>{if(lockStarted!==null){lockWaitMs=performance.now()-lockStarted;lockStarted=null;}stdout+=b;log('cargo',b);});buildChild.stderr.on('data',b=>{if(String(b).includes('Blocking waiting for file lock'))lockStarted=performance.now();stderr+=b;log('cargo',b);});
     const compiling=buildChild;let timedOut=false;
-    const buildTimer=setTimeout(()=>{timedOut=true;signalChild(compiling,'SIGKILL');},Number(option('--build-timeout','900000')));
+    const buildTimer=setTimeout(()=>{timedOut=true;stopTree(compiling,'SIGKILL');},Number(option('--build-timeout','900000')));
     let code;try{code=await new Promise((resolve,reject)=>{compiling.on('error',reject);compiling.on('close',resolve);});}finally{clearTimeout(buildTimer);}
     if(timedOut)throw Error('BUILD_DEADLINE_EXCEEDED');
     const cargoMs=performance.now()-started;save({cargoMs,lockWaitMs});
@@ -134,19 +141,23 @@ async function start() {
     if(backendGeneration!==generation||revisions(root).backendRevision!==requested.backendRevision){again=true;continue;}
     if(code!==0){const diagnostics=stdout.split('\n').flatMap(line=>{try{const v=JSON.parse(line);return v.reason==='compiler-message'?[v.message.rendered??v.message.message]:[];}catch{return [];}}).join('\n');save({phase:'failed',error:(stderr+diagnostics).slice(-12000),cargoMs,stale:true});break;}
     const artifacts=stdout.split('\n').flatMap(line=>{try{const v=JSON.parse(line);return v.reason==='compiler-artifact'&&v.executable?[v]:[];}catch{return [];}});
-    const binary=name=>{const v=artifacts.find(a=>a.target.name===name);if(!v)throw Error('MISSING_ARTIFACT: '+name);return v.executable;};
+    const binary=name=>{const v=artifacts.find(a=>a.target.name===name);if(!v)throw Error('MISSING_ARTIFACT: '+name);return refillEmpty(v.executable);};
     const backendBuildId=fileDigest(binary('omniget')),workerBuildId=fileDigest(binary('omniget-worker'));
     if(app&&app.exitCode===null&&app.signalCode===null&&state.backendBuildId===backendBuildId&&state.workerBuildId===workerBuildId){
       save({...revisions(root),phase:'ready',stale:false,cargoMs,workerCopied:false,reused:true});continue;
     }
-    const run=path.join(directory,'artifacts',backendBuildId+'-'+workerBuildId);mkdirSync(run,{recursive:true});
-    copyChanged(binary('omniget'),path.join(run,'omniget'),backendBuildId);copyChanged(binary('omniget-mcp'),path.join(directory,'omniget-mcp'));const worker=copyChanged(binary('omniget-worker'),path.join(run,'omniget-worker'),workerBuildId);
+    const runName=backendBuildId+'-'+workerBuildId;
+    const artifactsDir=path.join(directory,'artifacts');
+    const run=path.join(artifactsDir,runName);mkdirSync(run,{recursive:true});
+    copyChanged(binary('omniget'),path.join(run,executable('omniget')),backendBuildId);copyChanged(binary('omniget-mcp'),path.join(directory,executable('omniget-mcp')));const worker=copyChanged(binary('omniget-worker'),path.join(run,executable('omniget-worker')),workerBuildId);
     let route='/downloads';try{const view=(await rpc(state,'inspect')).structuredContent;if(!view.sensitive)route=view.route;}catch{}
     save({phase:'restarting',cargoMs,backendBuildId,workerBuildId,workerCopied:worker.copied,stale:true});await stopChild(app);
+    // WHY: each dev rebuild copies ~600 MB of binaries into artifacts/<hash>; retain only the current and previous runs.
+    try{const entries=readdirSync(artifactsDir,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>({name:d.name,mtime:statSync(path.join(artifactsDir,d.name)).mtimeMs})).sort((a,b)=>b.mtime-a.mtime);for(const stale of entries.filter(e=>e.name!==runName).slice(1))rmSync(path.join(artifactsDir,stale.name),{recursive:true,force:true});}catch{}
     const bootId=randomUUID();save({bootId});
-    app=spawn(path.join(run,'omniget'),[],{cwd:root,env:{...env,OMNIGET_BACKEND_BUILD_ID:backendBuildId,OMNIGET_WORKER_BUILD_ID:workerBuildId,OMNIGET_BOOT_ID:bootId},detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});
+    app=spawn(path.join(run,executable('omniget')),[],{cwd:root,env:{...env,OMNIGET_BACKEND_BUILD_ID:backendBuildId,OMNIGET_WORKER_BUILD_ID:workerBuildId,OMNIGET_BOOT_ID:bootId},detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});
     const launched=app;app.on('exit',code=>{if(!stopping&&app===launched&&state.phase==='ready')save({phase:'failed',stale:true,error:'APP_EXITED: '+code});});
-    app.stdout.on('data',b=>log('app',b));app.stderr.on('data',b=>log('app',b));save({appPid:app.pid,appExecutable:path.join(run,'omniget'),workerExecutable:path.join(run,'omniget-worker')});
+    app.stdout.on('data',b=>log('app',b));app.stderr.on('data',b=>log('app',b));save({appPid:app.pid,appExecutable:path.join(run,executable('omniget')),workerExecutable:path.join(run,executable('omniget-worker'))});
     const launch=performance.now(),deadline=Date.now()+90000;let ready=false,last;
     while(Date.now()<deadline&&!stopping){try{
       if(app.exitCode!==null)throw Object.assign(Error('APP_EXITED: '+app.exitCode),{fatal:true});
@@ -165,9 +176,9 @@ async function start() {
   vite.stdout.on('data',b=>log('vite',b));vite.stderr.on('data',b=>log('vite',b));
   vite.on('exit',code=>{if(!stopping){save({phase:'failed',error:'VITE_EXITED: '+code});void stop(1);}});
   const changed=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(stopping)return;try{const next=revisions(root);if(next.backendRevision!==state.backendRevision)void build();else if(next.requestedRevision!==state.requestedRevision)save(next);}catch(error){log('watcher',String(error)+'\n');changed();}},200);};
-  for(const dir of ['src-tauri','src','static','browser-extension','scripts/dev'])watchers.push(watch(path.join(root,dir),{recursive:true},(_event,file)=>{if(file&&!/(^|\/)(target|binaries)(\/|$)/.test(file)){if(env.CARGO_TARGET_DIR){const target=path.resolve(root,'src-tauri',env.CARGO_TARGET_DIR);const eventPath=path.resolve(root,dir,String(file));if(eventPath===target||eventPath.startsWith(target+path.sep))return;}const rel=path.posix.join(dir,String(file).split(path.sep).join('/'));if(backendInputs.some(input=>rel===input||rel.startsWith(input+'/')))backendGeneration++;changed();}}));
+  for(const dir of ['src-tauri','src','static','browser-extension','scripts/dev'])watchers.push(watch(path.join(root,dir),{recursive:true},(_event,file)=>{if(file&&!isBuildOutput(String(file))){if(env.CARGO_TARGET_DIR){const target=path.resolve(root,'src-tauri',env.CARGO_TARGET_DIR);const eventPath=path.resolve(root,dir,String(file));if(eventPath===target||eventPath.startsWith(target+path.sep))return;}const rel=path.posix.join(dir,String(file).split(path.sep).join('/'));if(backendInputs.some(input=>rel===input||rel.startsWith(input+'/')))backendGeneration++;changed();}}));
   watchers.push(watch(root,(_event,file)=>{if(file&&/^(vite.config.js|tsconfig.json|package.json|pnpm-lock.yaml|rust-toolchain.toml|LICENSE)$/.test(file)){if(backendInputs.includes(file))backendGeneration++;changed();}}));
-  watchers.push(watch(directory,(_event,file)=>{if(file==='prepare-request.json')void build();}));
+  watchers.push(watch(directory,(_event,file)=>{if(file==='prepare-request.json')void build();if(file===stopRequest&&existsSync(path.join(directory,stopRequest))){rmSync(path.join(directory,stopRequest),{force:true});void stop();}}));
   save({vitePid:vite.pid});emit({session:directory,supervisorPid:process.pid});await build();
  }catch(e){save({phase:'failed',error:e.message});await stop(1);}
 }

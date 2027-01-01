@@ -1,8 +1,8 @@
 use std::sync::OnceLock;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 use super::compiler::{self, Call, CategoryData, Collection, Compiler, Node, ScriptData, Visit};
 use crate::{Os, Risk};
@@ -33,7 +33,7 @@ pub const LINUX_YAML: &str = "";
 
 pub const EXTREME_TOPS: &[&str] = &["Privacy over security", "Remove bloatware"];
 
-static LEFT_OUT: Lazy<Regex> = Lazy::new(|| {
+static LEFT_OUT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)defender|smartscreen|windows security|spectre|meltdown|virtualization-based|\bvbs\b|\bucpd\b|smart app control|bitlocker|sehop|control flow guard|exploit guard|\bamsi\b|antimalware")
         .unwrap()
 });
@@ -887,4 +887,22 @@ pub fn config_probes(os: Os, name: &str) -> Option<Fact> {
         on: on.into(),
         off: off.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalog_of_this_computer_opens() {
+        let os = if cfg!(windows) {
+            Os::Windows
+        } else if cfg!(target_os = "macos") {
+            Os::Macos
+        } else {
+            Os::Linux
+        };
+        let found = catalog(os).unwrap();
+        assert!(found.items.len() > 50, "{}", found.items.len());
+    }
 }

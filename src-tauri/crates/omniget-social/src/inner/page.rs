@@ -66,7 +66,26 @@ pub async fn cookie(b: &Browser, p: Platform, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-pub async fn logged_in(b: &Browser, p: Platform) -> bool {
+pub fn session_state(awake: bool, has_session: bool) -> Option<bool> {
+    awake.then_some(has_session)
+}
+
+pub async fn logged_in(b: &Browser, p: Platform) -> Option<bool> {
+    let awake = b.keep_awake().await;
+    session_state(awake, awake && has_session(b, p).await)
+}
+
+// WHY: this site gives visitors the same session cookie, and only this flag tells an open account apart.
+fn is_account_flag(value: &str) -> bool {
+    value.trim_matches('"') == "1"
+}
+
+async fn has_session(b: &Browser, p: Platform) -> bool {
+    if p == Platform::PinBoard {
+        return cookie(b, p, "_auth")
+            .await
+            .is_some_and(|v| is_account_flag(&v));
+    }
     if cookie(b, p, session_cookie(p)).await.is_some() {
         return true;
     }
@@ -124,15 +143,23 @@ pub async fn ensure_tab(b: &Browser, p: Platform) -> Result<(), String> {
 
 pub async fn ready(p: Platform) -> Result<Arc<Browser>, String> {
     let b = ensure_browser().await?;
-    if !logged_in(&b, p).await {
-        return Err(format!(
-            "NOT_LOGGED_IN: sign in to {} in OmniGet first (open the {} screen and press Sign in)",
-            p.label(),
-            p.label()
-        ));
-    }
+    sign_in_check(p, logged_in(&b, p).await)?;
     ensure_tab(&b, p).await?;
     Ok(b)
+}
+
+pub fn sign_in_check(p: Platform, state: Option<bool>) -> Result<(), String> {
+    match state {
+        Some(true) => Ok(()),
+        Some(false) => Err(format!(
+            "NOT_LOGGED_IN: sign in to {0} in OmniGet first (open the {0} screen and press Sign in)",
+            p.label()
+        )),
+        None => Err(format!(
+            "BROWSER_UNAVAILABLE: the OmniGet browser has no open tab, so the {} sign-in cannot be read; open a tab in it and try again",
+            p.label()
+        )),
+    }
 }
 
 pub async fn fetch(
@@ -210,6 +237,24 @@ pub fn query(pairs: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod origin_tests {
     use super::*;
+
+    #[test]
+    fn a_visitor_flag_is_not_an_open_account() {
+        assert!(is_account_flag("1"));
+        assert!(is_account_flag("\"1\""));
+        assert!(!is_account_flag("0"));
+        assert!(!is_account_flag(""));
+    }
+
+    #[test]
+    fn a_missing_tab_is_not_a_missing_sign_in() {
+        let check = |awake, session| {
+            sign_in_check(Platform::ClipFeed, session_state(awake, session)).unwrap_err()
+        };
+        assert!(check(false, false).starts_with("BROWSER_UNAVAILABLE"));
+        assert!(check(true, false).starts_with("NOT_LOGGED_IN"));
+        assert!(sign_in_check(Platform::ClipFeed, session_state(true, true)).is_ok());
+    }
 
     #[test]
     fn a_regional_pinboard_tab_gives_the_origin_to_call() {

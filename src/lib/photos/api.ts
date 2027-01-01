@@ -14,8 +14,8 @@ import type {
   RemoveMode,
 } from "./types";
 
-export const INDEX_EVENT = "photos-index-progress";
-export const EXPORT_EVENT = "photos-export-progress";
+const INDEX_EVENT = "photos-index-progress";
+const EXPORT_EVENT = "photos-export-progress";
 
 export function folders(): Promise<Folders> {
   return invoke<Folders>("photos_folders");

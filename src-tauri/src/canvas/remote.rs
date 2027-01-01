@@ -10,6 +10,7 @@ use omniget_canvas_core::canvas::model::{CanvasNode, TerminalData};
 use omniget_canvas_core::canvas::ops::Op;
 use omniget_canvas_core::canvas::store::CanvasStore;
 use omniget_canvas_core::term::agent::AgentState;
+use omniget_core::core::llm::cli_runtime::claude::plain_paste;
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
@@ -618,6 +619,11 @@ async fn api_prompt(
         None => body["text"].as_str().unwrap_or("").to_string(),
     };
     let text: String = text.chars().take(8_000).collect();
+    let text = if body["quoted"] == true {
+        plain_paste(&text)
+    } else {
+        text
+    };
     if text.trim().is_empty() {
         return reply(Err("CANVAS_INVALID: empty prompt".into()), &d);
     }
@@ -1495,7 +1501,7 @@ function render(){
     c.appendChild(el("div",null,e.summary));
     if(scope==="drive")(e.suggestions||[]).forEach(function(s){
       var b=el("button","sugg",s); b.addEventListener("click",function(){
-        b.disabled=true; api("POST","/remote/api/canvas/nodes/"+encodeURIComponent(e.nodeId)+"/prompt",{text:s}).then(function(){b.textContent="Sent: "+s;}).catch(function(x){b.disabled=false;$("err").textContent=x.message;});
+        b.disabled=true; api("POST","/remote/api/canvas/nodes/"+encodeURIComponent(e.nodeId)+"/prompt",{text:s,quoted:true}).then(function(){b.textContent="Sent: "+s;}).catch(function(x){b.disabled=false;$("err").textContent=x.message;});
       }); c.appendChild(b);});
     omni.appendChild(c);
   });

@@ -138,4 +138,11 @@ describe("classifyError", () => {
     translateBackendError(msg, (k) => k);
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  it("names ffprobe when only that program is missing", () => {
+    const only = "ffprobe not found. FFmpeg is made of two programs and this one is missing. Install both in Settings.";
+    const wrapped = `FFmpeg is required for this download. Install it from Settings. (${only})`;
+    expect(translateBackendError(only, t)).toBe("errors.ffprobe_missing");
+    expect(translateBackendError(wrapped, t)).toBe("errors.ffprobe_missing");
+  });
 });

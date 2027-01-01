@@ -1,17 +1,18 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::LazyLock;
 
 use super::model::{Finding, Sink, Validator};
 use super::rules::sev;
 use super::shell::WEBHOOK_CATCHER;
 use super::text::{CodeCtx, CodeMap, LineIndex};
 
-static PLAIN_URL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?i)\b(https?|ftp|file|sftp|smb)://[^\s<>"'`)\]\}|\\]+"#).unwrap());
-static MD_LINK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(\s*([^)\s]+)").unwrap());
+static PLAIN_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(https?|ftp|file|sftp|smb)://[^\s<>"'`)\]\}|\\]+"#).unwrap()
+});
+static MD_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(\s*([^)\s]+)").unwrap());
 
 const NAMESPACE_HOSTS: &[&str] = &[
     "www.w3.org",

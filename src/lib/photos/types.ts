@@ -17,7 +17,7 @@ export type Folder = { path: string; exists: boolean };
 
 export type Folders = { folders: Folder[]; chosen: boolean };
 
-export type Stage = "idle" | "scanning" | "indexing" | "done" | "cancelled" | "failed";
+type Stage = "idle" | "scanning" | "indexing" | "done" | "cancelled" | "failed";
 
 export type IndexProgress = {
   stage: Stage;
@@ -28,7 +28,7 @@ export type IndexProgress = {
   error: string | null;
 };
 
-export type DupKind = "exact" | "similar";
+type DupKind = "exact" | "similar";
 
 export type DupGroup = { kind: DupKind; keep: string; paths: string[]; bytes: number };
 

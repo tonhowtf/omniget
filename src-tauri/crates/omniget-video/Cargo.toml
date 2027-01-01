@@ -14,7 +14,7 @@ ignored = ["omniget-workspace-hack"]
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
 base64 = "0.23.1"
 chrono = { version = "0.4", features = ["serde"] }
-constant_time_eq = "0.4"
+constant_time_eq = "0.6"
 dirs = "6"
 futures = "0.3"
 hex = "0.4"

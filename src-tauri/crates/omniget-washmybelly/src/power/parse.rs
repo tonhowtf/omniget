@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct PmsetSettings {
@@ -53,7 +53,7 @@ pub struct SleepBlocker {
     pub display: bool,
 }
 
-static ASSERTION: Lazy<Regex> = Lazy::new(|| {
+static ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"^\s*pid (\d+)\(([^)]*)\): \[[^\]]*\] \S+ (\w+) named: "(.*)"\s*$"#).unwrap()
 });
 
@@ -99,7 +99,7 @@ pub fn pmset_assertions(text: &str) -> Vec<SleepBlocker> {
     out
 }
 
-static SCHEME: Lazy<Regex> = Lazy::new(|| {
+static SCHEME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s+\(([^)]*)\)(\s*\*)?",
     )
@@ -195,7 +195,7 @@ pub fn overlay_name(guid: &str) -> &'static str {
 }
 
 pub fn is_guid(s: &str) -> bool {
-    static RE: Lazy<Regex> = Lazy::new(|| {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").unwrap()
     });
     RE.is_match(s)
@@ -306,7 +306,8 @@ pub struct ChargeLimit {
 }
 
 pub fn valid_battery_name(n: &str) -> bool {
-    static RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$").unwrap());
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$").unwrap());
     RE.is_match(n)
 }
 

@@ -1,5 +1,5 @@
 export type ScheduleStatus = "draft" | "scheduled" | "sending" | "sent" | "failed" | "missed" | "cancelled";
-export type ScheduleKind = "post" | "thread" | "repost" | "reply" | "quote";
+type ScheduleKind = "post" | "thread" | "repost" | "reply" | "quote";
 
 export type ScheduleItem = {
   id: number;
@@ -25,7 +25,7 @@ export type ScheduleItem = {
 
 export type Slot = { weekday: string; time: string };
 
-export type Feed = {
+type Feed = {
   id: number;
   url: string;
   template: string;
@@ -64,8 +64,8 @@ export type ImportReport = {
 };
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-export const SHORT_LIMIT = 280;
-export const LONG_LIMIT = 4000;
+const SHORT_LIMIT = 280;
+const LONG_LIMIT = 4000;
 
 const URL_RE =
   /https?:\/\/[^\s<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|dev|app|me|tv|ai|br|uk|de|fr|es|it|jp|ru|in|info|xyz|gg|ly|to|edu|gov|us|ca|au|nl|ch|se|pt|mx|ar)\b(?:\/[^\s<>"']*)?/gi;
@@ -142,7 +142,7 @@ export function isoToLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function dayKey(iso: string): string {
+function dayKey(iso: string): string {
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

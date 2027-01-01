@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type MediaKind = "video" | "audio" | "image" | "page" | "site";
+type MediaKind = "video" | "audio" | "image" | "page" | "site";
 
 export interface LibraryItem {
   id: number;
@@ -58,7 +58,7 @@ export interface LibraryPage {
   total: number;
 }
 
-export interface AiAssignment {
+interface AiAssignment {
   item_id: number;
   category: string;
   tags: string[];
@@ -118,14 +118,6 @@ export async function listCategories(): Promise<CategoriesSummary> {
 
 export async function createCategory(name: string, color = ""): Promise<LibraryCategory> {
   return invoke<LibraryCategory>("library_category_create", { name, color });
-}
-
-export async function renameCategory(id: number, newName: string): Promise<LibraryCategory> {
-  return invoke<LibraryCategory>("library_category_rename", { id, newName });
-}
-
-export async function mergeCategories(fromId: number, intoId: number): Promise<number> {
-  return invoke<number>("library_category_merge", { fromId, intoId });
 }
 
 export async function deleteCategory(id: number): Promise<void> {

@@ -37,7 +37,10 @@ fn check_portable_mode() {
 fn use_dev_profile() {
     use omniget_lib::core::paths;
     let Some(dir) = paths::dev_profile_dir(
-        std::env::var_os("OMNIGET_DATA_DIR").is_some(),
+        std::env::var_os("OMNIGET_DATA_DIR")
+            .filter(|d| !d.is_empty())
+            .as_deref()
+            .map(std::path::Path::new),
         std::env::var("OMNIGET_PORTABLE").ok().as_deref() == Some("1"),
         std::env::var(paths::DEV_REAL_PROFILE_ENV).ok().as_deref(),
         dirs::data_dir().as_deref(),
@@ -51,6 +54,15 @@ fn use_dev_profile() {
         && std::env::var_os("OMNIGET_OMNIDISC_KEYRING").is_none()
     {
         std::env::set_var("OMNIGET_KEYRING", "0");
+    }
+}
+
+fn keep_second_profile_out_of_the_keyring() {
+    if omniget_lib::core::portable::runs_on_second_profile()
+        && std::env::var_os("OMNIGET_KEYRING").is_none()
+        && std::env::var_os("OMNIGET_OMNIDISC_KEYRING").is_none()
+    {
+        std::env::set_var("OMNIGET_KEYRING", omniget_lib::secrets::KEYRING_NEVER);
     }
 }
 
@@ -110,6 +122,7 @@ fn main() {
     use_dev_profile();
     #[cfg(windows)]
     check_fixed_webview_runtime();
+    keep_second_profile_out_of_the_keyring();
     setup_environment();
     omniget_lib::run()
 }

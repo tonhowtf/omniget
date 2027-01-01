@@ -447,7 +447,7 @@ impl CliRuntime {
                     disallowed_tools: if external {
                         vec![claude::EXTERNAL_DENIED.to_string()]
                     } else if side.is_some() {
-                        Vec::new()
+                        vec![claude::NO_MENTIONS_RULE.to_string()]
                     } else if restrict {
                         vec![claude::PROJECTLESS_DENIED.to_string()]
                     } else {
@@ -486,7 +486,7 @@ impl CliRuntime {
                     env,
                     scrub,
                     cwd,
-                    stdin: Some(stdin),
+                    stdin: Some(claude::plain_mentions(&stdin)),
                     ..SpawnSpec::default()
                 };
                 let parser = claude::ClaudeParser::new(self.options.partial_messages);
@@ -989,6 +989,31 @@ mod tests {
         }
     }
 
+    fn launch_plan() -> LaunchPlan {
+        LaunchPlan {
+            cwd: None,
+            projectless: false,
+            resume: None,
+            resume_kind: crate::core::assist::runs::ResumeKind::New,
+            mcp_config: None,
+            permission_prompt_tool: None,
+            restrict_tools: true,
+            external: false,
+            lean_project: false,
+            effort_flag: false,
+            run_mode: None,
+            auto_mode: false,
+            approve_for_me: false,
+            hook_settings: None,
+            baseline_request: None,
+            app_server: None,
+            side: None,
+            at_computer: false,
+            strict_mcp: false,
+            tool_server: None,
+        }
+    }
+
     #[test]
     fn an_agent_at_another_computer_has_no_reach_on_this_one() {
         let root = tmp("at-computer");
@@ -998,26 +1023,15 @@ mod tests {
         )
         .unwrap();
         let launch = LaunchPlan {
-            cwd: None,
-            projectless: false,
-            resume: None,
-            resume_kind: crate::core::assist::runs::ResumeKind::New,
             mcp_config: Some(root.join("mcp.json")),
             permission_prompt_tool: Some("mcp__omniget__approve".into()),
-            restrict_tools: true,
-            external: false,
             lean_project: true,
-            effort_flag: false,
             run_mode: Some(crate::core::llm::run_mode::RunMode::FullAccess),
             auto_mode: true,
             approve_for_me: true,
-            hook_settings: None,
-            baseline_request: None,
-            app_server: None,
-            side: None,
             at_computer: true,
             strict_mcp: true,
-            tool_server: None,
+            ..launch_plan()
         };
         let line = |cli: CliKind| {
             let account = CliAccount {
@@ -1053,6 +1067,196 @@ mod tests {
         assert!(codex.contains("features.shell_tool=false"), "{codex}");
         assert!(codex.contains("mcp_servers.mail.enabled=false"), "{codex}");
         assert!(!codex.contains("--approve-for-me"), "{codex}");
+    }
+
+    fn claude_spec(root: &std::path::Path, req: &TurnRequest, launch: &LaunchPlan) -> SpawnSpec {
+        let account = CliAccount {
+            id: "max-1".into(),
+            cli: CliKind::Claude,
+            config_dir: root.to_path_buf(),
+            label: "Max #1".into(),
+            disabled: false,
+            sandbox: SandboxMode::Full,
+        };
+        let accounts = Arc::new(AccountStore::at(root.join("accounts.json")));
+        CliRuntime::new(accounts, Arc::new(CliCapacity::new()))
+            .plan_with(&account, PathBuf::from("claude"), req, None, Some(launch))
+            .0
+    }
+
+    #[test]
+    fn a_turn_without_file_tools_opens_no_file_its_text_names() {
+        let root = tmp("mentions");
+        let side = SideLaunch {
+            replace_system: true,
+            no_persist: true,
+            no_tools: true,
+            strict_mcp: true,
+        };
+        let turns = [
+            LaunchPlan {
+                side: Some(side),
+                ..launch_plan()
+            },
+            LaunchPlan {
+                external: true,
+                projectless: true,
+                ..launch_plan()
+            },
+            LaunchPlan {
+                at_computer: true,
+                ..launch_plan()
+            },
+            LaunchPlan {
+                projectless: true,
+                ..launch_plan()
+            },
+        ];
+        for launch in &turns {
+            let spec = claude_spec(&root, &request("sonnet"), launch);
+            let at = spec.args.iter().position(|a| a == "--disallowedTools");
+            let denied = at.map(|i| spec.args[i + 1].as_str()).unwrap_or_default();
+            assert!(denied.ends_with("Read(//**)"), "{launch:?}: {denied}");
+            let off = spec.env.get("CLAUDE_CODE_DISABLE_ATTACHMENTS");
+            assert_eq!(off.is_some(), launch.side.is_some(), "{launch:?}");
+        }
+    }
+
+    #[test]
+    fn a_turn_with_file_tools_keeps_only_the_mentions_of_its_folder() {
+        let root = tmp("mentions-folder");
+        let mut req = request("sonnet");
+        req.messages = vec![
+            Message::text(Role::System, "@/etc/hosts"),
+            Message::text(Role::Assistant, "@~/.ssh/id_rsa"),
+            Message::text(Role::User, "fix @src/main.rs like @../other/main.rs"),
+        ];
+        let first = claude_spec(&root, &req, &launch_plan());
+        assert_eq!(
+            first.stdin.as_deref(),
+            Some("System: \\@/etc/hosts\n\nAssistant: \\@~/.ssh/id_rsa\n\nUser: fix @src/main.rs like \\@../other/main.rs")
+        );
+        assert!(!first.args.iter().any(|a| a.contains("Read(//**)")));
+        let resumed = LaunchPlan {
+            resume: Some("s-1".into()),
+            ..launch_plan()
+        };
+        assert_eq!(
+            claude_spec(&root, &req, &resumed).stdin.as_deref(),
+            Some("fix @src/main.rs like \\@../other/main.rs")
+        );
+    }
+
+    #[test]
+    fn only_a_mention_that_leaves_the_folder_turns_into_text() {
+        let out = claude::plain_mentions;
+        for path in [
+            "@/etc/hosts",
+            "@~/.ssh/id_rsa",
+            "@~",
+            "@..",
+            "@..#L1",
+            "@../secret",
+            "@./../secret",
+            "@src/../../secret",
+            "@src\\..\\..\\secret",
+            "@\"/etc/my hosts\"",
+            "@\" ~/my notes\"",
+            "@\"src/../../my secret\"",
+            "@C:\\Users\\ana",
+            "@\"C:/Users/ana maria\"",
+            "@\\\\server\\share",
+            "@files:note://1",
+            "@files:note:1",
+        ] {
+            for before in ["", "see ", "a\n", "a\t", "a。"] {
+                let text = format!("{before}{path} ok");
+                let safe = format!("{before}\\{path} ok");
+                assert_eq!(out(&text), safe);
+                assert_eq!(out(&safe), safe);
+            }
+        }
+        for text in [
+            "@src/main.rs @.env @. @\"my notes.md\" @a..b",
+            "@água/x.md @文档/说明.md @ملف/x.md @документы/x.md @メモ/x.md",
+            "ask @ana about @types/node@20 and mail ana@/x",
+            "import x from \"@/lib/x\"; (@/lib/x) `@/lib/x`",
+            "@@ -1,2 +1,2 @@\nm @ .. => 1\n@media print\n@",
+            "@src/main.rs:12 @ana: <a @update:open=\"x\">",
+            "@Get(':id/items/:itemId') @app.route(\"/a/<int:b>/c/<int:d>\")",
+        ] {
+            assert_eq!(out(text), text);
+        }
+        for long in [
+            format!("@{}../../secret", "./".repeat(2000)),
+            format!("@\"{}/etc/hosts\"", " ".repeat(2000)),
+            format!("@\" {}../secret\"", "./".repeat(256)),
+        ] {
+            assert_eq!(out(&long), format!("\\{long}"));
+        }
+    }
+
+    #[test]
+    fn a_character_that_is_not_drawn_hides_no_mention() {
+        for hidden in [
+            '\u{1b}',
+            '\u{85}',
+            '\u{a0}',
+            '\u{ad}',
+            '\u{34f}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1c89}',
+            '\u{200b}',
+            '\u{202e}',
+            '\u{2800}',
+            '\u{3000}',
+            '\u{3164}',
+            '\u{e000}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{16d40}',
+            '\u{e0041}',
+        ] {
+            for (text, safe) in [
+                (format!("a{hidden}@~/x"), format!("a{hidden}\\@~/x")),
+                (format!("a @{hidden}/x"), format!("a \\@{hidden}/x")),
+                (format!("a @.{hidden}./x"), format!("a \\@.{hidden}./x")),
+                (
+                    format!("a @{hidden}\"/x y\""),
+                    format!("a \\@{hidden}\"/x y\""),
+                ),
+            ] {
+                assert_eq!(claude::plain_mentions(&text), safe, "{hidden:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_paste_is_read_and_never_acted_on() {
+        for text in [
+            "!cat notes.txt",
+            "\n\u{1b}!cat notes.txt",
+            "/Users/ana/a.png",
+            "'~/my picture.JPG'",
+            "\\/Users/ana/my\\ picture.webp",
+            "C:\\Users\\ana\\a.jpeg",
+            "/Users/ana/a.pn\\g",
+            "/Users/ana/a.png /Users/ana/notes.txt",
+            "/Users/ana/notes.txt /Users/ana/a.png",
+        ] {
+            assert_eq!(claude::plain_paste(text), format!("({text})"));
+        }
+        for text in [
+            "run the tests!",
+            "/compact",
+            "shots/a.png",
+            "compare a.png and /Users/ana/b.png",
+        ] {
+            assert_eq!(claude::plain_paste(text), text);
+        }
+        assert_eq!(claude::plain_paste("see @~/x"), "see \\@~/x");
     }
 
     #[cfg(unix)]

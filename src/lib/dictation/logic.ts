@@ -65,7 +65,7 @@ export function keyFromCode(code: string): string | null {
   return null;
 }
 
-export function modifiersOf(e: KeyLike): string[] {
+function modifiersOf(e: KeyLike): string[] {
   const mods: string[] = [];
   if (e.ctrlKey) mods.push("Ctrl");
   if (e.altKey) mods.push("Alt");
@@ -213,10 +213,6 @@ export function languageLabel(code: string, uiLocale: string | null | undefined)
     return code;
   }
   return code;
-}
-
-export function isBusy(state: StateEvent | null): boolean {
-  return state?.phase === "listening" || state?.phase === "transcribing";
 }
 
 export function acceptState(current: StateEvent | null, next: StateEvent): boolean {

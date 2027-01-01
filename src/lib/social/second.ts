@@ -6,7 +6,7 @@ export type NamedFilter = { name: string; kind: "quick" | "saved"; about?: strin
 export type FilterList = { total: number; saved: number; max_saved: number; items: NamedFilter[] };
 
 export type Counted = { word?: string; hashtag?: string; location?: string; accounts: number };
-export type CountedList = { total: number; returned: number; truncated: boolean; items: Counted[] };
+type CountedList = { total: number; returned: number; truncated: boolean; items: Counted[] };
 export type Interests = {
   followers: number;
   with_bio: number;
@@ -23,9 +23,9 @@ export type Interests = {
 };
 
 export type Recommendation = { id: string; message: string; numbers: Record<string, number | string | null>; act_with: { tool: string; args: Record<string, unknown>; note?: string } };
-export type Recommendations = { total: number; items: Recommendation[]; not_triggered: { id: string; reason: string }[]; empty_reason?: string };
+type Recommendations = { total: number; items: Recommendation[]; not_triggered: { id: string; reason: string }[]; empty_reason?: string };
 
-export type DigestPeople = { total: number; returned: number; truncated: boolean; items: { handle: string; name: string; url: string }[] };
+type DigestPeople = { total: number; returned: number; truncated: boolean; items: { handle: string; name: string; url: string }[] };
 export type Digest = {
   platform: Platform;
   since: number;
@@ -40,8 +40,8 @@ export type Digest = {
   recommendations: Recommendations;
 };
 
-export type Diff = { a: number | null; b: number | null; diff: number | null; pct: number | null };
-export type PeriodSide = { from: number; to: number; days: number; posts: number; engagement: Metric; metrics: Record<string, Metric> };
+type Diff = { a: number | null; b: number | null; diff: number | null; pct: number | null };
+type PeriodSide = { from: number; to: number; days: number; posts: number; engagement: Metric; metrics: Record<string, Metric> };
 export type Periods = {
   a: PeriodSide;
   b: PeriodSide;
@@ -55,14 +55,13 @@ export const SERIES_KEYS = ["likes", "replies", "reposts", "saves", "views"] as 
 export type SeriesKey = (typeof SERIES_KEYS)[number];
 export type SeriesPoint = { at: number } & Record<SeriesKey, number | null>;
 export type Series = { post_id: string; total: number; points: SeriesPoint[]; change: Record<SeriesKey, number | null>; first_at: number | null; last_at: number | null; empty_reason?: string };
-export type Tracked = { total: number; items: { post_id: string; points: number; first_at: number; last_at: number }[] };
 
 export type Engaged = { id?: string; handle: string; name: string; avatar?: string | null; verified?: boolean; follows_me?: boolean; post?: { text: string; url: string } };
 export type EngagementPage = { available: boolean; count: number; items: Engaged[]; next_cursor: string | null; reason?: string; empty_reason?: string };
 export const ENGAGEMENT_KINDS = ["reposts", "quotes", "replies", "likes"] as const;
 export type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
 
-export type Placed = { handle: string; rank: string };
+type Placed = { handle: string; rank: string };
 export type DrawResult = {
   seed: string;
   method: string;

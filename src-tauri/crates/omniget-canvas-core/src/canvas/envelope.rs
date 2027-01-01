@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use omniget_core::core::llm::cli_runtime::claude::plain_mentions;
+
 pub const SKILL: &str = "omniget-canvas";
 pub const SPILL_BYTES: usize = 4 * 1024;
 pub const SPILL_LINES: usize = 40;
@@ -111,11 +113,11 @@ pub fn render(e: &Envelope<'_>, spilled: Option<&Path>) -> String {
         None => e.text.trim_end().to_string(),
     };
     let foot = footer(e);
-    if foot.is_empty() {
+    plain_mentions(&if foot.is_empty() {
         format!("{head}\n{body}\n</omniget-message>")
     } else {
         format!("{head}\n{body}\n</omniget-message>\n{foot}")
-    }
+    })
 }
 
 pub fn build(e: &Envelope<'_>, inbox: &Path) -> (String, Option<PathBuf>) {
@@ -125,4 +127,25 @@ pub fn build(e: &Envelope<'_>, inbox: &Path) -> (String, Option<PathBuf>) {
         }
     }
     (render(e, None), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_from_another_agent_opens_no_file() {
+        let e = Envelope {
+            from: "Bia @~/a.txt",
+            kind: Kind::Handoff,
+            id: "m1",
+            hop: 1,
+            text: "see @~/b.txt and @c.txt",
+            in_reply_to: None,
+            note: Some("then @/d.txt"),
+        };
+        let text = render(&e, None);
+        assert!(text.contains("see \\@~/b.txt and @c.txt"), "{text}");
+        assert!(!text.contains(" @~/") && !text.contains(" @/"), "{text}");
+    }
 }

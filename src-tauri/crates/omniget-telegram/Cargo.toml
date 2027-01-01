@@ -19,7 +19,6 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 base64 = "0.23.1"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
-cipher = "0.5"
 ctr = "0.10"
 dashmap = "6"
 dirs = "6"
@@ -43,7 +42,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 sys-locale = "0.3"
-tempfile = "=3.27.0"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
@@ -52,4 +50,4 @@ uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["test-util"] }
+tempfile = "=3.27.0"

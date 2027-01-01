@@ -249,61 +249,6 @@ pub fn parse_cookie_input(input: &str, target_cookie: &str) -> ParsedInput {
     }
 }
 
-pub fn parse_bearer_input(input: &str) -> String {
-    let trimmed = input.trim();
-
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            for key in &[
-                "access_token",
-                "token",
-                "idToken",
-                "bearerToken",
-                "bearer_token",
-            ] {
-                if let Some(t) = val.get(*key).and_then(|v| v.as_str()) {
-                    return t.to_string();
-                }
-            }
-
-            let cookie_array = if let Some(arr) = val.get("cookies").and_then(|c| c.as_array()) {
-                arr.clone()
-            } else if let Some(arr) = val.as_array() {
-                arr.clone()
-            } else {
-                Vec::new()
-            };
-
-            for cookie_obj in &cookie_array {
-                if let Some(value) = cookie_obj.get("value").and_then(|v| v.as_str()) {
-                    if value.starts_with("eyJ") && value.len() > 50 {
-                        return value.to_string();
-                    }
-                }
-            }
-
-            for cookie_obj in &cookie_array {
-                if let (Some(name), Some(value)) = (
-                    cookie_obj.get("name").and_then(|n| n.as_str()),
-                    cookie_obj.get("value").and_then(|v| v.as_str()),
-                ) {
-                    let lower = name.to_lowercase();
-                    if (lower.contains("token")
-                        || lower.contains("auth")
-                        || lower.contains("session")
-                        || lower.contains("sid"))
-                        && value.len() > 20
-                    {
-                        return value.to_string();
-                    }
-                }
-            }
-        }
-    }
-
-    trimmed.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,51 +469,6 @@ mod tests {
         let parsed = parse_cookie_input("a=b; token=eyJabcdef", "");
 
         assert_eq!(parsed.token, "eyJabcdef");
-    }
-
-    #[test]
-    fn parse_bearer_input_extracts_access_token_from_json() {
-        let input = r#"{"access_token":"secret123"}"#;
-
-        assert_eq!(parse_bearer_input(input), "secret123");
-    }
-
-    #[test]
-    fn parse_bearer_input_prefers_access_token_over_token_field() {
-        let input = r#"{"access_token":"want_this","token":"not_this"}"#;
-
-        assert_eq!(parse_bearer_input(input), "want_this");
-    }
-
-    #[test]
-    fn parse_bearer_input_extracts_jwt_value_from_cookies_array() {
-        let input = r#"[{"name":"sess","value":"eyJhbGciOiJIUzI1NiJ9.payloadpayloadpayloadpayloadpayloadpayload.sig"}]"#;
-
-        let out = parse_bearer_input(input);
-        assert!(out.starts_with("eyJ"));
-        assert!(out.len() > 50);
-    }
-
-    #[test]
-    fn parse_bearer_input_falls_back_to_auth_like_cookie_name() {
-        let input =
-            r#"{"cookies":[{"name":"auth_session","value":"long_enough_session_value_xyz"}]}"#;
-
-        assert_eq!(parse_bearer_input(input), "long_enough_session_value_xyz");
-    }
-
-    #[test]
-    fn parse_bearer_input_returns_raw_when_not_json() {
-        let input = "raw_bearer_token_xyz";
-
-        assert_eq!(parse_bearer_input(input), "raw_bearer_token_xyz");
-    }
-
-    #[test]
-    fn parse_bearer_input_rejects_short_auth_values() {
-        let input = r#"{"cookies":[{"name":"auth","value":"short"}]}"#;
-
-        assert_eq!(parse_bearer_input(input), input);
     }
 
     #[test]

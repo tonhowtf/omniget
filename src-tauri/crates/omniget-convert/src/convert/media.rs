@@ -267,7 +267,7 @@ mod tests {
     }
 
     fn ffmpeg_present() -> bool {
-        std::process::Command::new("ffmpeg")
+        omniget_core::core::process::std_command("ffmpeg")
             .arg("-version")
             .output()
             .map(|o| o.status.success())

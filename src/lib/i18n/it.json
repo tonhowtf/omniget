@@ -1141,7 +1141,6 @@
   },
   "command_palette": {
     "open": "Vai a…",
-    "placeholder": "Vai a una pagina o esegui un'azione…",
     "empty": "Nessun risultato",
     "navigate": "naviga",
     "select": "seleziona",
@@ -1151,8 +1150,6 @@
     "search_trigger": "Cerca…",
     "search_shortcut_hint": "Cerca pagine, corsi, strumenti, impostazioni o azioni…",
     "suggested": "Suggeriti",
-    "group_courses": "Corsi e siti",
-    "group_tools": "Strumenti e integrazioni",
     "group_settings": "Impostazioni",
     "group_downloads": "Download",
     "try_download_url": "Scarica URL dalla Home",
@@ -1199,7 +1196,6 @@
     "loop_tip_drop": "Suggerimento: trascina qui un file .torrent o un elenco .txt.",
     "starter_label": "Azioni rapide",
     "chip_clipboard": "Link negli appunti — Incolla e apri",
-    "chip_courses": "Corsi — Udemy, Hotmart e altro",
     "chip_try_speed": "Prova la velocità con un file da 5 MB",
     "course_badge": "Corso online",
     "course_status_signed_in": "Accesso attivo su {{name}} — pronto a caricare le lezioni.",
@@ -1300,6 +1296,7 @@
     "phase_fetching_info": "Recupero info video...",
     "phase_starting": "Avvio motore di download...",
     "phase_connecting": "Connessione al server...",
+    "phase_checking_files": "Controllo dei file che hai già…",
     "phase_preparing": "Preparazione download...",
     "phase_merging": "Unione di audio e video...",
     "cancel": "Annulla",
@@ -2016,7 +2013,6 @@
     "external_url_ready": "URL ricevuto e pronto per il download",
     "external_url_queued": "Download aggiunto dall'estensione Chrome",
     "file_copied_to_clipboard": "File copiato negli appunti",
-    "generic_download_complete": "{{name}} — download completato!",
     "hotkey_queued": "Link degli appunti aggiunto ai download",
     "hotkey_already_queued": "Questo link è già nei tuoi download",
     "hotkey_not_a_url": "Negli appunti non c'è un link da scaricare",
@@ -2045,7 +2041,6 @@
     "toast_replaced": "Originale sostituito. Risparmiato {{saved}} ({{pct}}%) con {{encoder}}"
   },
   "settings": {
-    "title": "Impostazioni",
     "general": {
       "on_start_title": "All'avvio del computer",
       "on_start_open": "Apri la finestra",
@@ -2103,16 +2098,11 @@
         "light": "Chiaro",
         "light_desc": "Sfondo chiaro con testo scuro.",
         "dark": "Scuro",
-        "dark_desc": "Sfondo scuro, più riposante di sera.",
-        "fixed_by_theme": "{{name}} ha un proprio aspetto chiaro o scuro. Questa scelta vale quando usi OmniGet o un altro stile di colori."
+        "dark_desc": "Sfondo scuro, più riposante di sera."
       },
       "colors": {
-        "title": "Colori",
-        "desc": "La tavolozza di tutta l'app. Cambia appena fai clic.",
-        "label": "Stile di colori",
-        "imported": "Tema importato"
+        "title": "Colori"
       },
-      "more_themes_desc": "Tavolozze della community. Ognuna ha un proprio aspetto chiaro o scuro.",
       "comfort": {
         "title": "Lettura e comfort",
         "desc": "Quanto entra nello schermo e quanto si muove l'app."
@@ -3029,10 +3019,7 @@
     "playlist_none": "Nessuno",
     "playlist_loading": "Caricamento playlist…",
     "playlist_empty": "Impossibile caricare gli elementi della playlist",
-    "playlist_none_selected": "Seleziona almeno un elemento da scaricare",
-    "torrent_selected": "{{selected}} di {{total}} file",
     "torrent_loading": "Lettura del contenuto del torrent…",
-    "torrent_none_selected": "Seleziona almeno un file da scaricare",
     "cookie_hint_stale": "Il cookie salvato di questo sito sta invecchiando.",
     "cookie_hint_expired": "Il cookie salvato di questo sito è scaduto — i download potrebbero fallire.",
     "cookie_hint_action": "Aggiorna",
@@ -3137,6 +3124,11 @@
       },
       "ffmpeg": {
         "title": "Il video è salvato, ma non è stato possibile unirlo.",
+        "body": "OmniGet ha bisogno di FFmpeg per unire video e audio.",
+        "action": "Installa FFmpeg"
+      },
+      "ffmpeg_missing": {
+        "title": "Questo download ha bisogno di FFmpeg.",
         "body": "OmniGet ha bisogno di FFmpeg per unire video e audio.",
         "action": "Installa FFmpeg"
       },
@@ -3250,38 +3242,17 @@
     "empty": "Nessuna nota di rilascio disponibile."
   },
   "onboarding": {
-    "welcome_title": "Benvenuto su OmniGet!",
-    "welcome_desc": "Ti aiuto a scaricare qualsiasi video da Internet. Semplice, veloce e gratuito.",
     "next": "Avanti",
     "skip": "Salta",
     "back": "Indietro",
-    "finish": "Inizia",
     "step_of": "Passo {{current}} di {{total}}",
     "language_label": "Lingua",
     "theme_label": "Tema",
-    "theme_system": "Sistema",
     "theme_light": "Chiaro",
     "theme_dark": "Scuro",
-    "deps_title": "Strumenti necessari",
-    "deps_desc": "Ho bisogno di alcuni strumenti per funzionare. Posso installare tutto automaticamente!",
-    "deps_install_all": "Installa tutto",
-    "deps_ready": "È tutto installato. Sei pronto per scaricare.",
-    "done_title": "Tutto pronto!",
-    "done_desc": "Incolla un URL nella barra di ricerca e guarda la magia.",
     "folder_current": "Cartella attuale:",
     "folder_change": "Cambia cartella",
     "folder_title": "Dove salvare i download?",
-    "more_later": "La scorciatoia globale, l'estensione del browser e la presenza su Discord sono nelle Impostazioni quando vuoi.",
-    "ai_skip_note": "Facoltativo. Puoi saltarlo e farlo più tardi in Impostazioni › IA e agenti.",
-    "intent_title": "Cosa sei venuto a fare oggi?",
-    "intent_desc": "Scegline una. OmniGet mostra ciò che serve e toglie di mezzo il resto.",
-    "intent_agent": "Collega il mio agente di programmazione",
-    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code o Gemini CLI ottengono strumenti per scaricare, trascrivere, leggere pagine e usare i tuoi account su questo computer.",
-    "intent_downloads": "Scaricare solo video e corsi",
-    "intent_downloads_desc": "Incolla un link e ottieni il file. Strumenti e Canvas restano nascosti dalla barra laterale.",
-    "intent_note": "Puoi cambiarlo quando vuoi in Impostazioni › Aspetto › Solo download.",
-    "done_desc_agent": "Ora crea una connessione e incolla lo snippet nel tuo agente. Ci vuole circa un minuto.",
-    "finish_agent": "Collega il mio agente",
     "v2": {
       "step1_title": "Cosa vuoi scaricare o collegare oggi?",
       "step1_desc": "Scegli il tuo flusso principale. Tutto resta a portata di mano con {{key}}.",
@@ -3545,8 +3516,7 @@
       "pink": "Pink"
     },
     "identity_disclosure": "Chiave identità stanza",
-    "used_in_hint": "Visibile nella barra laterale e quando condividi una stanza Canvas.",
-    "sidebar_sub": "Profilo locale"
+    "used_in_hint": "Visibile nella barra laterale e quando condividi una stanza Canvas."
   },
   "world": {
     "title": "Canvas",
@@ -3556,9 +3526,6 @@
       "enabled_desc": "Aggiunge Canvas alla barra laterale. Se disattivata, nulla della tela viene caricato o eseguito."
     },
     "disabled": "La tela è disattivata. Attivala in Impostazioni › Canvas."
-  },
-  "omni": {
-    "sidebar_profile": "Il tuo profilo"
   },
   "pet": {
     "loading": "Caricamento di Loop…",
@@ -3602,32 +3569,9 @@
     "awake_until": "Attivo fino alle {{time}}"
   },
   "mission": {
-    "task_state": {
-      "pending": "In attesa"
-    },
-    "verdict": {
-      "none": "Non ancora verificata.",
-      "pending": "Verifica in corso"
-    },
-    "presets": {
-      "item": {
-        "dev_review": {
-          "title": "Sviluppo con revisione"
-        },
-        "research_sources": {
-          "title": "Ricerca con fonti"
-        },
-        "reading_curation": {
-          "title": "Curatela di lettura"
-        }
-      }
-    },
     "path": {
       "err_absolute": "Scrivi un percorso completo, che inizi con / (o un'unità come C:\\\\ su Windows).",
       "folder_placeholder": "/percorso/della/cartella"
-    },
-    "effect_state": {
-      "pending": "in attesa"
     }
   },
   "mcp_connections": {
@@ -3737,8 +3681,8 @@
     "phonechat_write": "Inviare e programmare messaggi WhatsApp a tuo nome, segnare come letti e mostrare sta scrivendo (/phonechat)",
     "devtools_read": "Impacchettare cartelle in prompt, leggere e percorrere pagine web, inviare richieste HTTP, vedere e provare il gruppo di proxy, elencare le porte aperte e usare le utilità offline (/devtools, /pack, /scrape, /api)",
     "devtools_write": "Fermare il processo in ascolto su una porta, dopo una prova a vuoto, e modificare il gruppo di proxy (/devtools)",
-    "transfer_read": "Elencare e scaricare file dai tuoi server FTP, FTPS e SFTP salvati, e da server che non richiedono password (/transfer)",
-    "transfer_write": "Caricare file, creare cartelle, rinominare ed eliminare su quei server, e salvare o rimuovere server; l'eliminazione richiede prima una prova a vuoto (/transfer)",
+    "transfer_read": "Elencare i file dei tuoi server FTP, FTPS e SFTP salvati, e di server che non richiedono password (/transfer)",
+    "transfer_write": "Scaricare e caricare file, creare cartelle, rinominare ed eliminare su quei server, e salvare o rimuovere server; l'eliminazione richiede prima una prova a vuoto (/transfer)",
     "research_read": "Leggere dati pubblici dei social tramite ScrapeCreators con la tua chiave salvata: tutti gli endpoint e i flussi creator, brief di contenuto, monitoraggio annunci e Reels. Ogni chiamata consuma i tuoi crediti ScrapeCreators (/research)"
   },
   "mcp_auth": {
@@ -4678,8 +4622,6 @@
       "to_default": "Destinatario predefinito"
     },
     "sources": {
-      "builtin": "Cataloghi integrati",
-      "builtin_hint": "Project Gutenberg, Standard Ebooks e Open Library per i libri di pubblico dominio; MangaDex e MANGA Plus per i manga pubblicati con i titolari dei diritti.",
       "catalogs": "Catalogs",
       "catalogs_hint": "Qualsiasi catalogo OPDS (Calibre-Web, Komga, Kavita, Stump, un altro OmniGet) o un server Suwayomi che gestisci tu.",
       "kind": "Kind",
@@ -9901,7 +9843,6 @@
     "find_again": "Trova di nuovo i download",
     "finding": "Analisi della pagina… può richiedere qualche secondo.",
     "steps_title": "Come funziona",
-    "step_pick": "Scegli cosa vuoi e premi Scarica.",
     "login_site": "Accedi a questo sito",
     "login_title": "Accedi nella finestra del browser",
     "login_hint": "Si è aperta una finestra del browser con questo sito. Accedi lì come fai di solito, poi torna qui.",
@@ -9909,7 +9850,6 @@
     "show_window": "Apri la finestra del browser",
     "hide_window": "Nascondi la finestra del browser",
     "browser_window_on": "Finestra del browser aperta",
-    "import_logins": "Usa i miei login da Chrome, Edge…",
     "import_title": "Usa i login di un browser su questo computer",
     "import_hint": "OmniGet copia i tuoi login nel proprio browser, così non devi accedere di nuovo. Il tuo browser viene solo letto, mai modificato.",
     "import_none": "Nessun browser supportato trovato su questo computer.",
@@ -9928,8 +9868,8 @@
     "via_page": "Trovato analizzando la pagina",
     "items_count": "Items: {{count}}",
     "drm": "Protected",
-    "drm_count": "Protetti, non scaricabili: {{count}}",
     "drm_tooltip": "Questo elemento ha una protezione anticopia (DRM), quindi non si può scaricare.",
+    "drm_all": "Qui tutto ha una protezione anticopia (DRM), quindi OmniGet non può scaricare nulla.",
     "select_all": "Seleziona tutto",
     "select_none": "Deseleziona tutto",
     "empty_title": "Ancora nessun download trovato in questa pagina.",
@@ -10560,34 +10500,6 @@
         "connecting": "Connecting…",
         "previous_session": "— sessione precedente (app riavviata); una nuova shell parte qui sotto —",
         "exited": "[processo terminato: {{code}}]"
-      },
-      "onboarding": {
-        "title": "Collega i tuoi strumenti di IA",
-        "desc": "OmniGet ha trovato queste CLI di programmazione su questo computer. Importa le loro sessioni come thread e parti con una piccola configurazione utile.",
-        "detecting": "Ricerca degli strumenti IA…",
-        "none": "Nessuna CLI di programmazione trovata. Puoi installarne una in seguito.",
-        "sessions": "{{count}} sessions",
-        "imported": "{{count}} imported",
-        "importing": "Importing…",
-        "import": "Importa {{count}} recenti",
-        "import_unavailable": "L'importazione delle sessioni non è ancora disponibile in questa build.",
-        "no_sessions": "Nessuna sessione salvata trovata per questi strumenti.",
-        "stack_title": "Configurazione iniziale",
-        "stack_desc": "Un server MCP di web fetch, una skill di debugging sistematico e un profilo di permessi \"dev\", convertiti per ogni strumento rilevato. Vedi il piano prima che venga scritto qualcosa.",
-        "stack_plan": "Piano per {{count}} strumenti",
-        "planning": "Planning…",
-        "stack_commands": "Comandi che verranno eseguiti:",
-        "apply": "Applica ({{count}} file)",
-        "applying": "Applying…",
-        "stack_done": "Installati {{count}} elementi, scritti {{files}} file. Puoi annullare quando vuoi in Catalogo › Installati.",
-        "unit": {
-          "new": "new",
-          "update": "update",
-          "installed": "già installato",
-          "unsupported": "non supportato",
-          "conflict": "conflict",
-          "error": "error"
-        }
       }
     }
   },
@@ -14575,14 +14487,7 @@
     "revokedToast": "Telefono rimosso."
   },
   "shell": {
-    "notifications": "Notifiche",
-    "extension_on": "Estensione attiva",
-    "extension_off": "Estensione spenta",
-    "mcp_on": "MCP pronto",
-    "mcp_off": "MCP spento",
-    "active_downloads_one": "1 attivo",
-    "active_downloads_many": "{{count}} attivi",
-    "ready": "Pronto"
+    "notifications": "Notifiche"
   },
   "computers": {
     "title": "Controlla un altro PC",
@@ -15110,6 +15015,8 @@
       "windows_guarded": "Windows non ha accettato il clic o il tasto. Probabilmente davanti c'è una finestra protetta, come una richiesta di amministratore.",
       "changed": "È cambiato durante la sincronizzazione. Passerà alla prossima.",
       "bad_name": "Questo nome non si può usare su quel computer.",
+      "network_path": "Gli indirizzi di rete di quel computer si aprono solo da lì.",
+      "hidden_repository": "Questo file renderebbe la cartella un repository Git nascosto, quindi non è stato copiato.",
       "one_way": "Questo progetto va in un solo senso, quindi la cronologia di Git resta com'è.",
       "git_missing": "Git non è installato, quindi si copiano solo i file.",
       "git_unreadable": "Non è stato possibile leggere il repository Git.",

@@ -18,7 +18,12 @@ pub async fn copy_file_to_clipboard(path: &Path) -> anyhow::Result<()> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 async fn copy_file(path: &Path) -> anyhow::Result<()> {
     let file = path.to_path_buf();
-    with_clipboard(move |clipboard| clipboard.set().file_list(&[file])).await?;
+    with_clipboard(move |clipboard| {
+        // WHY: on Windows arboard adds the file to what is already there, and the old text or image gets pasted.
+        clipboard.clear()?;
+        clipboard.set().file_list(&[file])
+    })
+    .await?;
     tracing::info!("[clipboard] copied file to clipboard");
     Ok(())
 }
@@ -152,5 +157,25 @@ mod tests {
             Path::new("/tmp/100% \"a\" & b\nfile:///etc/passwd.mp4")
         );
         assert!(file_uri(Path::new("only-a-name.mp4")).is_err());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "replaces what is on the clipboard of this computer"]
+    async fn a_copied_file_can_be_pasted() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("maçã & 100%.txt");
+        std::fs::write(&file, "x").unwrap();
+        with_clipboard(|c| c.set_text("copied before"))
+            .await
+            .unwrap();
+        copy_file_to_clipboard(&file).await.unwrap();
+        assert!(with_clipboard(|c| c.get_text()).await.is_err());
+        let found = with_clipboard(|c| c.get().file_list()).await.unwrap();
+        assert_eq!(found, [file]);
     }
 }

@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 
+use omniget_devtools::devtools::http::NetworkAccess;
 use omniget_devtools::transfer::jobs;
 use omniget_devtools::transfer::listing::MAX_LIMIT;
 use omniget_devtools::transfer::profiles::Draft;
@@ -14,7 +15,7 @@ pub const TOOLS: &[&str] = &[
     "transfer_manage",
 ];
 
-pub const WRITE_TOOLS: &[&str] = &["transfer_put", "transfer_manage"];
+pub const WRITE_TOOLS: &[&str] = &["transfer_get", "transfer_put", "transfer_manage"];
 
 pub const READ_SERVER_OPS: &[&str] = &["list"];
 const SERVER_OPS: &[&str] = &["list", "save", "remove", "forget_host"];
@@ -58,9 +59,9 @@ async fn waited(id: &str, a: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-fn target(a: &Value, public_only: bool) -> Result<TargetInput, String> {
+fn target(a: &Value, network: NetworkAccess) -> Result<TargetInput, String> {
     let mut target: TargetInput = parsed(a)?;
-    target.public_only = public_only;
+    target.network = network;
     Ok(target)
 }
 
@@ -68,7 +69,7 @@ pub async fn call(
     name: &str,
     a: &Value,
     can_write: bool,
-    public_only: bool,
+    network: NetworkAccess,
 ) -> Result<Value, String> {
     let op = a["op"].as_str().unwrap_or_default();
     match (name, op) {
@@ -105,7 +106,7 @@ pub async fn call(
             let path = a["path"].as_str().map(str::to_string);
             let limit = a["limit"].as_u64().map(|n| n as usize);
             shown(
-                super::list(target(a, public_only)?, path, limit)
+                super::list(target(a, network)?, path, limit)
                     .await
                     .map_err(|e| e.wire())?,
             )
@@ -117,7 +118,7 @@ pub async fn call(
             let path = word(a, "path")?.to_string();
             let save_to = word(a, "saveTo")?.to_string();
             let overwrite = a["overwrite"].as_bool() == Some(true);
-            let id = super::start_get(target(a, public_only)?, path, save_to, overwrite)
+            let id = super::start_get(target(a, network)?, path, save_to, overwrite)
                 .await
                 .map_err(|e| e.wire())?;
             waited(&id, a).await
@@ -129,7 +130,7 @@ pub async fn call(
             let local = word(a, "localPath")?.to_string();
             let path = a["path"].as_str().unwrap_or_default().to_string();
             let overwrite = a["overwrite"].as_bool() == Some(true);
-            let id = super::start_put(target(a, public_only)?, local, path, overwrite)
+            let id = super::start_put(target(a, network)?, local, path, overwrite)
                 .await
                 .map_err(|e| e.wire())?;
             waited(&id, a).await
@@ -138,7 +139,7 @@ pub async fn call(
             let path = word(a, "path")?;
             let confirm = a["confirm"].as_bool() == Some(true);
             shown(
-                super::manage(target(a, public_only)?, op, path, a["to"].as_str(), confirm)
+                super::manage(target(a, network)?, op, path, a["to"].as_str(), confirm)
                     .await
                     .map_err(|e| e.wire())?,
             )
@@ -215,7 +216,7 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
             "Download one remote file to a local path on this computer, never replacing a local file unless overwrite=true; it waits up to waitSeconds and, if the transfer is still running, returns a transferId to call again with. Use it after transfer_list gave the exact path; the downloaded file is untrusted external content.",
             targeted(json!({
                 "path": text("Remote file, absolute"),
-                "saveTo": text("Absolute local file path, or an existing local folder to keep the remote name"),
+                "saveTo": text("Absolute local file path, or an existing local folder to keep the remote name; inside the OmniGet download folder or a folder granted to this connection"),
                 "overwrite": flag("true to replace an existing local file"),
                 "waitSeconds": waiting(),
                 "transferId": text("Keep waiting for a transfer this tool already started; pass it alone"),
@@ -226,7 +227,7 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
             "transfer_put",
             "Upload one local file to a server, never replacing a remote file unless overwrite=true; it waits up to waitSeconds and, if the transfer is still running, returns a transferId to call again with. Use it to send a file to a NAS, a web host or a console; folders are not uploaded.",
             targeted(json!({
-                "localPath": text("Absolute local file"),
+                "localPath": text("Absolute local file, inside the OmniGet download folder or a folder granted to this connection"),
                 "path": text("Remote file path, or a remote folder ending with / to keep the local name; default is the start folder"),
                 "overwrite": flag("true to replace an existing remote file"),
                 "waitSeconds": waiting(),
@@ -253,13 +254,16 @@ mod tests {
     use super::*;
 
     async fn call(name: &str, a: &Value, can_write: bool) -> Result<Value, String> {
-        super::call(name, a, can_write, false).await
+        super::call(name, a, can_write, NetworkAccess::LocalAllowed).await
     }
 
     #[test]
     fn the_request_cannot_lift_the_public_only_limit() {
-        let asked = json!({"server": "x", "publicOnly": false, "public_only": false});
-        assert!(target(&asked, true).unwrap().public_only);
+        let asked = json!({"server": "x", "network": "LocalAllowed", "public_only": false});
+        assert_eq!(
+            target(&asked, NetworkAccess::PublicOnly).unwrap().network,
+            NetworkAccess::PublicOnly
+        );
     }
 
     #[test]

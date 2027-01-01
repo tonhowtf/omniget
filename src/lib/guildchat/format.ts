@@ -1,9 +1,9 @@
 import type { DcAttachment, DcChannel, DcGuild, DcMessage, DcReadState, DcUser } from "./api";
 
-export const EPOCH = 1420070400000n;
+const EPOCH = 1420070400000n;
 const CDN = "https://cdn.discordapp.com";
 
-export function snowflakeMs(id: string | null | undefined): number {
+function snowflakeMs(id: string | null | undefined): number {
   if (!id || !/^\d+$/.test(id)) return 0;
   return Number((BigInt(id) >> 22n) + EPOCH);
 }
@@ -91,10 +91,6 @@ export function formatBytes(n: number): string {
     i++;
   }
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`;
-}
-
-export function sameDay(a: string, b: string): boolean {
-  return a.slice(0, 10) === b.slice(0, 10) && new Date(a).toDateString() === new Date(b).toDateString();
 }
 
 export function groupedWith(prev: DcMessage | undefined, m: DcMessage): boolean {

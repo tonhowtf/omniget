@@ -398,7 +398,19 @@ async fn admit_url(
         .map(String::from);
     let ext_thumbnail = ext_meta.as_ref().and_then(|m| m.thumbnail.clone());
 
-    let preview_media_info = ext_media_info.or_else(|| {
+    let ext_file_info = ext_meta
+        .as_ref()
+        .filter(|_| platform_name == "direct_file")
+        .and_then(|m| {
+            omniget_core::platforms::direct_file::info_named_by_browser(
+                &url,
+                m.filename.as_deref(),
+                m.expected_size.or(m.size),
+            )
+        });
+    let file_title = ext_file_info.as_ref().map(|info| info.title.clone());
+
+    let preview_media_info = ext_file_info.or(ext_media_info).or_else(|| {
         if ext_title.is_none() && ext_thumbnail.is_none() {
             return None;
         }
@@ -416,8 +428,8 @@ async fn admit_url(
         })
     });
 
-    let queue_title = ext_title
-        .clone()
+    let queue_title = file_title
+        .or_else(|| ext_title.clone())
         .unwrap_or_else(|| crate::core::flight_recorder::redact_url(&url));
     let format_id = ext_format_id.or_else(|| {
         quality

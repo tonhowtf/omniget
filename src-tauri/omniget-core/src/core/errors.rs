@@ -12,20 +12,6 @@ pub fn full_chain(error: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
-pub fn is_terminal_category(category: &str) -> bool {
-    matches!(
-        category,
-        "not_found"
-            | "broken_source"
-            | "postprocess_failed"
-            | "restricted"
-            | "auth_required"
-            | "access_denied"
-            | "invalid_output"
-            | "folder_permission"
-    )
-}
-
 fn http_status(lower: &str) -> Option<u16> {
     for marker in [
         "http error ",
@@ -350,34 +336,6 @@ pub fn classify_download_error(error: &str) -> (&str, &str) {
     }
 
     ("unknown", error)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorAction {
-    SignIn,
-    Verify,
-    RecordLive,
-    UseExtension,
-    CheckProxy,
-    Retry,
-    RepairTools,
-    None,
-}
-
-pub fn classify_download_error_action(error: &str) -> (&str, &str, ErrorAction) {
-    let (cat, msg) = classify_download_error(error);
-    let action = match cat {
-        "auth_required" => ErrorAction::SignIn,
-        "captcha_required" | "bot_check" => ErrorAction::Verify,
-        "live_stream" => ErrorAction::RecordLive,
-        "extractor_failure" | "unsupported_url" | "format_unavailable" => ErrorAction::UseExtension,
-        "egress_failed" | "geo_blocked" | "access_denied" => ErrorAction::CheckProxy,
-        "rate_limited" | "network" | "timeout" => ErrorAction::Retry,
-        "ffmpeg_needed" | "ytdlp_needed" | "ytdlp_outdated" => ErrorAction::RepairTools,
-        _ => ErrorAction::None,
-    };
-    (cat, msg, action)
 }
 
 #[cfg(test)]

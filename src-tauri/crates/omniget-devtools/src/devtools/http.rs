@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::net::SocketAddr;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ pub const MAX_TIMEOUT_MS: u64 = 60_000;
 pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
 pub(super) const USER_AGENT: &str = concat!("OmniGet-DevTools/", env!("CARGO_PKG_VERSION"));
 const MAX_REDIRECTS: usize = 10;
+const DNS_TIMEOUT: Duration = Duration::from_secs(3);
 const ENV_PREFIX: &str = "{{env.";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -260,52 +261,139 @@ pub(super) fn network_error(error: reqwest::Error) -> DevError {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum NetworkAccess {
     PublicOnly,
+    /// Public addresses plus these exact ones.
+    Listed(Arc<BTreeSet<SocketAddr>>),
     #[default]
     LocalAllowed,
 }
 
 impl NetworkAccess {
-    fn permits(self, url: &url::Url) -> bool {
-        if !matches!(url.scheme(), "http" | "https") {
+    fn lists(&self, ip: IpAddr, port: u16) -> bool {
+        match self {
+            Self::PublicOnly => false,
+            Self::Listed(list) => list
+                .iter()
+                .any(|a| a.port() == port && a.ip().to_canonical() == ip.to_canonical()),
+            Self::LocalAllowed => true,
+        }
+    }
+
+    fn permits(&self, url: &url::Url) -> bool {
+        let (true, Some(port)) = (
+            matches!(url.scheme(), "http" | "https"),
+            url.port_or_known_default(),
+        ) else {
             return false;
-        }
-        if self == Self::LocalAllowed {
-            return url.host().is_some();
-        }
+        };
+        let reaches = |ip: IpAddr| is_public(ip) || self.lists(ip, port);
         match url.host() {
-            Some(url::Host::Ipv4(ip)) => is_public(ip.into()),
-            Some(url::Host::Ipv6(ip)) => is_public(ip.into()),
+            Some(url::Host::Ipv4(ip)) => reaches(ip.into()),
+            Some(url::Host::Ipv6(ip)) => reaches(ip.into()),
             Some(url::Host::Domain(host)) => {
                 let host = host.trim_end_matches('.');
-                !host.is_empty() && host != "localhost" && !host.ends_with(".localhost")
+                *self != Self::PublicOnly
+                    || (!host.is_empty() && host != "localhost" && !host.ends_with(".localhost"))
             }
             None => false,
         }
     }
+
+    /// The addresses of one DNS answer that may be connected to on every one of `ports`.
+    pub fn admit(&self, found: &[SocketAddr], ports: &[u16]) -> Vec<SocketAddr> {
+        if *self == Self::LocalAllowed || found.iter().all(|a| is_public(a.ip())) {
+            return found.to_vec();
+        }
+        found
+            .iter()
+            .filter(|a| !ports.is_empty() && ports.iter().all(|port| self.lists(a.ip(), *port)))
+            .copied()
+            .collect()
+    }
+
+    /// Resolves the host of `url` and refuses it when nothing it answers with may be reached.
+    pub async fn check(&self, url: &url::Url) -> Result<(), DevError> {
+        if *self == Self::LocalAllowed {
+            return Ok(());
+        }
+        let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+            return Err(DevError::InvalidInput("the URL has no host or port".into()));
+        };
+        let failed = || DevError::Network {
+            message: "DNS_FAILURE".into(),
+            timeout: false,
+        };
+        let found: Vec<_> = tokio::time::timeout(
+            DNS_TIMEOUT,
+            tokio::net::lookup_host((host.trim_matches(['[', ']']), port)),
+        )
+        .await
+        .map_err(|_| failed())?
+        .map_err(|_| failed())?
+        .collect();
+        if self.admit(&found, &[port]).is_empty() {
+            return Err(refused());
+        }
+        Ok(())
+    }
 }
 
-fn public_addresses(addresses: &[SocketAddr]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|address| is_public(address.ip()))
+fn proxy_address(raw: &str) -> Result<url::Url, DevError> {
+    let invalid = || DevError::InvalidInput("the proxy cannot be used".into());
+    let url = url::Url::parse(raw).map_err(|_| invalid())?;
+    let port = url.port_or_known_default().unwrap_or(1080);
+    let host = url.host_str().ok_or_else(invalid)?;
+    // WHY: An http URL normalizes the host and keeps the port for the address checks.
+    url::Url::parse(&format!("http://{host}:{port}/")).map_err(|_| invalid())
 }
 
-struct PublicResolver;
+fn refused() -> DevError {
+    DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into())
+}
 
-impl reqwest::dns::Resolve for PublicResolver {
+/// Ports asked for each host by one client. A DNS lookup carries no port, so the resolver reads
+/// them from here.
+type AskedPorts = Arc<Mutex<BTreeMap<String, BTreeSet<u16>>>>;
+
+fn ask(asked: &AskedPorts, url: &url::Url) {
+    if let (Some(host), Some(port), Ok(mut asked)) =
+        (url.host_str(), url.port_or_known_default(), asked.lock())
+    {
+        asked
+            .entry(host.to_ascii_lowercase())
+            .or_default()
+            .insert(port);
+    }
+}
+
+struct GuardedResolver {
+    access: NetworkAccess,
+    asked: AskedPorts,
+}
+
+impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        Box::pin(async move {
-            let addresses: Vec<_> = tokio::time::timeout(
-                Duration::from_secs(3),
-                tokio::net::lookup_host((name.as_str(), 0)),
-            )
-            .await??
+        let access = self.access.clone();
+        let ports: Vec<u16> = self
+            .asked
+            .lock()
+            .ok()
+            .and_then(|asked| asked.get(&name.as_str().to_ascii_lowercase()).cloned())
+            .unwrap_or_default()
+            .into_iter()
             .collect();
-            if !public_addresses(&addresses) {
-                return Err(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()).into());
+        Box::pin(async move {
+            let found: Vec<_> =
+                tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host((name.as_str(), 0)))
+                    .await??
+                    .collect();
+            let admitted = access.admit(&found, &ports);
+            if admitted.is_empty() {
+                return Err(refused().into());
             }
-            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+            Ok(Box::new(admitted.into_iter()) as reqwest::dns::Addrs)
         })
     }
 }
@@ -341,20 +429,34 @@ impl Route {
         hops: Option<Arc<Mutex<Vec<Redirect>>>>,
     ) -> Result<reqwest::ClientBuilder, DevError> {
         if !access.permits(target) {
-            return Err(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()));
+            return Err(refused());
         }
+        let asked = AskedPorts::default();
+        ask(&asked, target);
+        let guarded = |builder: reqwest::ClientBuilder| {
+            builder.no_proxy().dns_resolver(Arc::new(GuardedResolver {
+                access: access.clone(),
+                asked: asked.clone(),
+            }))
+        };
         let builder = reqwest::Client::builder();
-        let builder = match access {
-            NetworkAccess::LocalAllowed => self.apply(builder)?,
-            NetworkAccess::PublicOnly => {
-                // WHY: A proxy may resolve the target independently of the checked resolver.
-                if self.proxy.is_some() {
-                    return Err(DevError::Refused(
-                        "LOCAL_NETWORK_NOT_GRANTED: proxy resolution is unavailable".into(),
-                    ));
-                }
-                builder.no_proxy().dns_resolver(Arc::new(PublicResolver))
+        let builder = match (&access, &self.proxy) {
+            (NetworkAccess::LocalAllowed, _) => self.apply(builder)?,
+            // WHY: A proxy may resolve the target independently of the checked resolver.
+            (NetworkAccess::PublicOnly, Some(_)) => {
+                return Err(DevError::Refused(
+                    "LOCAL_NETWORK_NOT_GRANTED: proxy resolution is unavailable".into(),
+                ));
             }
+            (NetworkAccess::Listed(_), Some(proxy)) => {
+                let proxy = proxy_address(proxy)?;
+                if !access.permits(&proxy) {
+                    return Err(refused());
+                }
+                ask(&asked, &proxy);
+                self.apply(guarded(builder))?
+            }
+            (_, None) => guarded(builder),
         };
         Ok(
             builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
@@ -362,8 +464,9 @@ impl Route {
                     return attempt.error("too many redirects");
                 }
                 if !access.permits(attempt.url()) {
-                    return attempt.error(DevError::Refused("LOCAL_NETWORK_NOT_GRANTED".into()));
+                    return attempt.error(refused());
                 }
+                ask(&asked, attempt.url());
                 if let Some(mut hops) = hops.as_ref().and_then(|seen| seen.lock().ok()) {
                     hops.push(Redirect {
                         status: attempt.status().as_u16(),
@@ -599,7 +702,7 @@ mod tests {
                 let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
                 let answer = if request.starts_with("GET /start") {
                     let target = if request.contains("by-name") {
-                        format!("http://internal.localhost:{}/secret", address.port())
+                        format!("http://localhost:{}/secret", address.port())
                     } else {
                         format!("http://{address}/secret")
                     };
@@ -634,23 +737,97 @@ mod tests {
                 .map_err(network_error)
         };
         for query in ["by-ip", "by-name"] {
-            let refused = get(NetworkAccess::PublicOnly, query).await.unwrap_err();
-            assert!(matches!(refused, DevError::Refused(_)), "{refused:?}");
+            for access in [NetworkAccess::PublicOnly, listed(&["127.0.0.1:1"])] {
+                let refused = get(access, query).await.unwrap_err();
+                assert!(matches!(refused, DevError::Refused(_)), "{refused:?}");
+            }
         }
         assert_eq!(reached.load(Ordering::SeqCst), 0);
         let allowed = get(NetworkAccess::LocalAllowed, "by-ip").await.unwrap();
         assert_eq!(allowed.text().await.unwrap(), "secret");
         assert_eq!(reached.load(Ordering::SeqCst), 1);
+        for query in ["by-ip", "by-name"] {
+            let listed = get(listed(&[&address.to_string()]), query).await.unwrap();
+            assert_eq!(listed.text().await.unwrap(), "secret");
+        }
+        assert_eq!(reached.load(Ordering::SeqCst), 3);
+    }
+
+    fn listed(addresses: &[&str]) -> NetworkAccess {
+        NetworkAccess::Listed(Arc::new(
+            addresses.iter().map(|a| a.parse().unwrap()).collect(),
+        ))
+    }
+
+    #[test]
+    fn a_list_opens_only_its_own_addresses_and_ports() {
+        let access = listed(&["192.168.0.5:8080"]);
+        let permits = |raw: &str| access.permits(&checked_url(raw).unwrap());
+        assert!(permits("http://192.168.0.5:8080/a"));
+        assert!(permits("http://8.8.8.8/"));
+        for raw in [
+            "http://192.168.0.5/",
+            "http://192.168.0.5:8081/",
+            "http://192.168.0.6:8080/",
+            "http://127.0.0.1:8080/",
+            "http://[::1]:8080/",
+        ] {
+            assert!(!permits(raw), "{raw}");
+        }
+        let at = |raw: &str| raw.parse::<SocketAddr>().unwrap();
+        let answer = [at("192.168.0.5:0"), at("192.168.0.6:0")];
+        assert_eq!(access.admit(&answer, &[8080]), [answer[0]]);
+        assert!(access.admit(&answer, &[80]).is_empty());
+        assert!(access.admit(&answer, &[8080, 80]).is_empty());
+        assert!(access.admit(&answer, &[]).is_empty());
+        let mapped = [at("[::ffff:192.168.0.5]:0")];
+        assert_eq!(access.admit(&mapped, &[8080]), mapped);
+    }
+
+    #[test]
+    fn a_listed_connection_uses_a_public_or_listed_proxy() {
+        let url = checked_url("https://docs.example/").unwrap();
+        let through = |proxy: &str, access| {
+            Route {
+                proxy: Some(proxy.into()),
+                ..Route::default()
+            }
+            .client_builder(&url, access, None)
+            .is_ok()
+        };
+        assert!(through("http://8.8.8.8:3128", listed(&[])));
+        assert!(through(
+            "socks5://127.0.0.1:7890",
+            listed(&["127.0.0.1:7890"])
+        ));
+        assert!(!through(
+            "socks5://127.0.0.1:7890",
+            listed(&["127.0.0.1:80"])
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_first_check_follows_the_same_list() {
+        let local = checked_url("http://localhost:8123/").unwrap();
+        for access in [NetworkAccess::PublicOnly, listed(&["127.0.0.1:80"])] {
+            assert!(matches!(
+                access.check(&local).await,
+                Err(DevError::Refused(_))
+            ));
+        }
+        let open = listed(&["127.0.0.1:8123", "[::1]:8123"]);
+        assert_eq!(open.check(&local).await, Ok(()));
     }
 
     #[test]
     fn public_resolution_rejects_empty_private_and_mixed_results() {
         let public = std::net::SocketAddr::from(([8, 8, 8, 8], 0));
         let private = std::net::SocketAddr::from(([192, 168, 1, 1], 0));
-        assert!(!public_addresses(&[]));
-        assert!(!public_addresses(&[private]));
-        assert!(!public_addresses(&[public, private]));
-        assert!(public_addresses(&[public]));
+        let admitted = |found: &[SocketAddr]| NetworkAccess::PublicOnly.admit(found, &[443]);
+        assert!(admitted(&[]).is_empty());
+        assert!(admitted(&[private]).is_empty());
+        assert!(admitted(&[public, private]).is_empty());
+        assert_eq!(admitted(&[public]), [public]);
     }
 
     #[test]

@@ -47,7 +47,7 @@ export type ParsedRegistry = {
   skipped: number;
 };
 
-export type FetchError = { code: string; detail: string | null };
+type FetchError = { code: string; detail: string | null };
 
 export type FetchResult = {
   url: string;
@@ -75,7 +75,7 @@ export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
 export type BuiltCommand = { program: string; args: string[]; display: string };
 
-export type RunLine = { stream: "stdout" | "stderr"; line: string };
+type RunLine = { stream: "stdout" | "stderr"; line: string };
 
 export type RunOutcome = { ok: boolean; code: number | null; cancelled: boolean; error: string | null; output?: RunLine[] };
 

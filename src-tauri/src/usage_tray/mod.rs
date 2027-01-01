@@ -522,41 +522,40 @@ pub(crate) fn show_panel(app: &AppHandle, rect: Option<Rect>) {
     if rect.is_some() {
         state().anchor = rect;
     }
-    let window = match app.get_webview_window(PANEL_LABEL) {
-        Some(w) => w,
-        None => match crate::core::portable::with_dev_webview_dir(WebviewWindowBuilder::new(
-            app,
-            PANEL_LABEL,
-            WebviewUrl::App("/usage-panel".into()),
-        ))
-        .title("OmniGet")
-        .inner_size(PANEL_W, PANEL_H)
-        .resizable(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible_on_all_workspaces(true)
-        .accept_first_mouse(true)
-        .visible(false)
-        .build()
-        {
-            Ok(w) => {
-                let handle = app.clone();
-                w.on_window_event(move |e| {
-                    if let tauri::WindowEvent::Focused(false) = e {
-                        hide_panel(&handle);
-                    }
-                });
-                w
-            }
-            Err(e) => {
-                tracing::warn!("usage panel: {e}");
-                return;
-            }
-        },
-    };
+    let window =
+        match app.get_webview_window(PANEL_LABEL) {
+            Some(w) => w,
+            None => match crate::core::portable::with_profile_webview_dir(
+                WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("/usage-panel".into())),
+            )
+            .title("OmniGet")
+            .inner_size(PANEL_W, PANEL_H)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible_on_all_workspaces(true)
+            .accept_first_mouse(true)
+            .visible(false)
+            .build()
+            {
+                Ok(w) => {
+                    let handle = app.clone();
+                    w.on_window_event(move |e| {
+                        if let tauri::WindowEvent::Focused(false) = e {
+                            hide_panel(&handle);
+                        }
+                    });
+                    w
+                }
+                Err(e) => {
+                    tracing::warn!("usage panel: {e}");
+                    return;
+                }
+            },
+        };
     place(&window, PANEL_H);
     let _ = window.show();
     let _ = window.set_focus();

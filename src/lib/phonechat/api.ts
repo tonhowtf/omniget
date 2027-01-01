@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type WaState = "idle" | "starting" | "pairing" | "connected" | "offline" | "logged_out";
+type WaState = "idle" | "starting" | "pairing" | "connected" | "offline" | "logged_out";
 
-export type MessageKind =
+type MessageKind =
   | "text"
   | "image"
   | "video"
@@ -18,7 +18,7 @@ export type MediaKind = "image" | "video" | "audio" | "document" | "sticker";
 
 export type ExportFormat = "json" | "txt" | "html";
 
-export interface WaAccount {
+interface WaAccount {
   jid: string;
   push_name: string | null;
   platform: string | null;
@@ -73,19 +73,19 @@ export interface WaMessage {
   reactions: WaReaction[];
 }
 
-export interface WaReaction {
+interface WaReaction {
   emoji: string;
   count: number;
   mine: boolean;
 }
 
-export type RuleTrigger =
+type RuleTrigger =
   | { kind: "keyword"; mode: "contains" | "exact" | "starts_with"; words: string[] }
   | { kind: "first_message" }
   | { kind: "outside_hours"; open_minute: number; close_minute: number }
   | { kind: "any" };
 
-export type RuleAction =
+type RuleAction =
   | { kind: "reply"; text: string }
   | { kind: "react"; emoji: string }
   | { kind: "ai"; instructions: string; fallback: string | null; draft: boolean };
@@ -166,13 +166,13 @@ export interface WaMediaStats {
   saved: number;
 }
 
-export interface WaSavedFile {
+interface WaSavedFile {
   message_id: string;
   path: string;
   skipped: boolean;
 }
 
-export interface WaDownloadJob {
+interface WaDownloadJob {
   job_id: string;
   total: number;
   dir: string;
@@ -206,7 +206,7 @@ export interface WaDownloadDone {
   errors: Record<string, number>;
 }
 
-export interface WaExportLabels {
+interface WaExportLabels {
   you: string;
   media_omitted: string;
   attached: string;
@@ -263,7 +263,7 @@ const KNOWN_ERRORS = [
   "upload_failed",
 ] as const;
 
-export type KnownError = (typeof KNOWN_ERRORS)[number];
+type KnownError = (typeof KNOWN_ERRORS)[number];
 
 export function knownError(raw: string | null | undefined): KnownError | null {
   if (!raw) return null;

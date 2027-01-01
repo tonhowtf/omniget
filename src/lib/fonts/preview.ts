@@ -1,7 +1,7 @@
 import { cssString } from "./scale";
 import type { CatalogFont, InstalledFamily } from "./types";
 
-export const CDN_BASE = "https://cdn.jsdelivr.net/fontsource/fonts";
+const CDN_BASE = "https://cdn.jsdelivr.net/fontsource/fonts";
 
 export const MAX_COMPARE = 3;
 
@@ -57,7 +57,7 @@ export function nearestWeight(weights: number[], wanted: number): number {
   }, weights[0]);
 }
 
-export function weightRange(weights: number[]): [number, number] {
+function weightRange(weights: number[]): [number, number] {
   if (weights.length === 0) return [400, 400];
   return [Math.min(...weights), Math.max(...weights)];
 }

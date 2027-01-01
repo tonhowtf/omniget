@@ -642,10 +642,10 @@ mod tests {
     fn transfer_tools_split_reading_from_writing() {
         assert!(SCOPES.contains(&"transfer_read"));
         assert!(SCOPES.contains(&"transfer_write"));
-        for tool in ["transfer_servers", "transfer_list", "transfer_get"] {
+        for tool in ["transfer_servers", "transfer_list"] {
             assert_eq!(scope(tool), Some("transfer_read"), "{tool}");
         }
-        for tool in ["transfer_put", "transfer_manage"] {
+        for tool in ["transfer_get", "transfer_put", "transfer_manage"] {
             assert_eq!(scope(tool), Some("transfer_write"), "{tool}");
         }
         let reader = Principal {
@@ -654,6 +654,7 @@ mod tests {
             scopes: vec!["transfer_read".into(), "transfer".into()],
         };
         assert!(allowed(&reader, "transfer_list"));
+        assert!(!allowed(&reader, "transfer_get"));
         assert!(!allowed(&reader, "transfer_put"));
         assert!(!allowed(&reader, "transfer_manage"));
     }

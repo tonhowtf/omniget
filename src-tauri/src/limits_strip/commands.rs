@@ -140,7 +140,7 @@ fn build(app: &AppHandle, transparent: bool) -> tauri::Result<WebviewWindow> {
         "/limits-strip?solid=1"
     };
     let (w, h) = placement::window_size(prefs::Edge::Top, 1, false);
-    crate::core::portable::with_dev_webview_dir(WebviewWindowBuilder::new(
+    crate::core::portable::with_profile_webview_dir(WebviewWindowBuilder::new(
         app,
         WINDOW_LABEL,
         WebviewUrl::App(url.into()),

@@ -121,7 +121,7 @@ const DESIGN_EXTRA_KEYWORDS: Record<CuratedDesign, string> = {
 
 const foldCache = new Map<string, string>();
 
-export function foldSearchText(value: string): string {
+function foldSearchText(value: string): string {
   const cached = foldCache.get(value);
   if (cached !== undefined) return cached;
   const folded = normalizeSearchText(value);

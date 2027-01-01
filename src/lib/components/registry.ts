@@ -1,6 +1,6 @@
 import type { ItemDetail, ItemFile, ItemSummary, ParsedRegistry, RegistrySource } from "./types";
 
-export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const HIDDEN_TYPES = new Set(["example", "internal", "style", "font"]);
 const MAX_TEXT = 2_000;
 const MAX_LIST = 200;

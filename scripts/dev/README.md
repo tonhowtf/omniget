@@ -14,8 +14,8 @@ reaches a production build or the native window.
 
 # Native development loop
 
-From the repository root, run `pnpm dev:app` (or `pnpm dev:app:fast` to enable
-`OMNIGET_DEV_DYLIB=1` / `--features dev-dylib` for fast incremental relinks). Keep this
+From the repository root, run `pnpm dev:app` (or `pnpm dev:app:fast` for fast
+incremental relinks with `--features dev-dylib`; on Windows it opens like `dev:app`). Keep this
 terminal open. The session owns one Vite process and one Cargo lifecycle watcher. Do not
 also run `tauri dev` against that session. Default Vite port: 1430; override with
 `--port 1431`.

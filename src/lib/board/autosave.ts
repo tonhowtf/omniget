@@ -19,7 +19,7 @@ export type SaveEvent =
   | { type: "ok"; revision: number; at: number }
   | { type: "fail"; revision: number; reason: string; retryInMs: number | null };
 
-export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
 export function initialSaveState(): SaveState {
   return { status: { kind: "clean" }, revision: 0, savedRevision: 0, failures: 0 };

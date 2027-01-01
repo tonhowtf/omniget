@@ -37,7 +37,7 @@ async function proxyUrl(): Promise<string | undefined> {
   return url ?? undefined;
 }
 
-export async function getInstallInfo(): Promise<InstallInfo> {
+async function getInstallInfo(): Promise<InstallInfo> {
   try {
     const info = await invoke<InstallInfo>("get_install_info");
     const official = ["windows", "macos", "linux"].some((os) => info.download_url === `${DOWNLOAD_PAGE}/${os}`);

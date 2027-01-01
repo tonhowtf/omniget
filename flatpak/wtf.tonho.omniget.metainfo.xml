@@ -83,6 +83,12 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.6" date="2027-01-01">
+      <description>
+        <p>OmniGet 1.0.6 is a version of fixes. Links ending in .aspx or .php save the file under its real name, "Most compatible" also applies to courses and to links sent from the phone or the extension, torrents and lists come back to the queue after an unexpected close, courses with protected lessons say which ones were left out, and radio returns by itself after the internet drops.</p>
+        <p>It also tells you when FFmpeg is missing or frozen, updates yt-dlp when a site changes, shows which playlist items are already in your imported history, adds keyboard control to notifications, keeps the app open when an agent uses the Canvas, makes remote access stricter, and brings the first downloads for Windows on Arm.</p>
+      </description>
+    </release>
     <release version="1.0.5" date="2026-12-26">
       <description>
         <p>OmniGet 1.0.5 lets you see and control another PC on your local network, straight from one computer to the other, with every monitor, sound, a shared clipboard, file copies, recording, chat, and a password with a phone code for when nobody is there. The AI you already use can work on the other computer too, and Projects keep the same folder on both, Git history included, waiting for your choice when a file changed on both sides.</p>

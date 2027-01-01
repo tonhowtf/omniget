@@ -60,8 +60,18 @@ pub async fn term_text(app: AppHandle, id: String, text: String) -> Result<(), S
 }
 
 #[tauri::command(root = "omniget_ipc")]
-pub async fn term_paste(app: AppHandle, id: String, text: String) -> Result<(), String> {
+pub async fn term_paste(
+    app: AppHandle,
+    id: String,
+    text: String,
+    quoted: Option<bool>,
+) -> Result<(), String> {
     let m = host(&app);
+    let text = if quoted == Some(true) {
+        omniget_core::core::llm::cli_runtime::claude::plain_paste(&text)
+    } else {
+        text
+    };
     crate::omniget_ipc::spawn_blocking(move || m.paste(&id, &text))
         .await
         .map_err(|e| format!("PTY_WRITE: {e}"))?

@@ -132,24 +132,22 @@ pub fn winget_rows() -> Vec<parse::WingetRow> {
     }
 }
 
-const APPX_LIST_SCRIPT: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-AppxPackage | Select-Object Name,PackageFullName,PackageFamilyName,InstallLocation,SignatureKind,IsFramework,IsResourcePackage,NonRemovable,Version,Publisher | ConvertTo-Json -Depth 3 -Compress";
-
 pub fn appx_packages() -> Vec<parse::AppxPkg> {
-    let mut cmd = std::process::Command::new(run::powershell(&run::system_root()));
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        APPX_LIST_SCRIPT,
-    ]);
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    match run::sys::output_with_timeout(cmd, 90) {
-        Ok(o) => parse::parse_appx_json(&String::from_utf8_lossy(&o.stdout)),
-        Err(_) => Vec::new(),
-    }
+    crate::windows_query::store_packages()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !p.framework && !p.resource)
+        .map(|p| parse::AppxPkg {
+            non_removable: p.signature == "System",
+            publisher: Some(parse::publisher_of_dn(&p.publisher)).filter(|p| !p.is_empty()),
+            name: p.name,
+            full_name: p.full_name,
+            family: p.family,
+            install_location: p.location,
+            signature: p.signature.to_string(),
+            version: Some(p.version),
+        })
+        .collect()
 }
 
 pub fn steam_exe() -> Option<String> {

@@ -17,8 +17,8 @@ import type {
 } from "./api";
 import { mentionsMe, mergeOlder, snowflakeCmp, trimWindow, upsertMessage } from "./format";
 
-export const PAGE = 50;
-export const WINDOW = 250;
+const PAGE = 50;
+const WINDOW = 250;
 
 export type Feed = {
   messages: DcMessage[];

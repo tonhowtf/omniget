@@ -3,7 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { EQ_FREQS } from "./eq";
 import { shuffled } from "./library";
 import { currentOs } from "$lib/platform";
-import { createRadioWatch, nextRadioRetry, radioUsesGraph } from "./radio-watch";
+import { openRadioStream } from "./radio-stream";
+import { createRadioWatch, nextRadioRetry, radioRetryDelay, radioUsesGraph } from "./radio-watch";
 import {
   coverUrl,
   ensureStatus,
@@ -89,6 +90,7 @@ type Deck = {
   offset: number;
   transcoded: boolean;
   hls: { destroy(): void } | null;
+  stream: AbortController | null;
 };
 
 let ctx: AudioContext | null = null;
@@ -109,6 +111,7 @@ let radioUnlisten: UnlistenFn[] = [];
 let radioRetries = 0;
 let radioConnectedAt = 0;
 let radioTimer: ReturnType<typeof setInterval> | null = null;
+let radioRetryTimer: ReturnType<typeof setTimeout> | null = null;
 const needsTranscode = new Set<number>();
 
 function newAudio(routed = true): HTMLAudioElement {
@@ -144,7 +147,7 @@ function wireDeck(d: Deck) {
 }
 
 function makeDeck(): Deck {
-  const d: Deck = { el: newAudio(), source: null, rg: null, fade: null, trackId: null, offset: 0, transcoded: false, hls: null };
+  const d: Deck = { el: newAudio(), source: null, rg: null, fade: null, trackId: null, offset: 0, transcoded: false, hls: null, stream: null };
   wireDeck(d);
   return d;
 }
@@ -304,6 +307,8 @@ function saveSession() {
 }
 
 function stopHls(d: Deck) {
+  d.stream?.abort();
+  d.stream = null;
   if (d.hls) {
     d.hls.destroy();
     d.hls = null;
@@ -511,7 +516,7 @@ function onEnded(d: Deck) {
 function onError(d: Deck) {
   if (d !== decks[active]) return;
   if (player.radio) {
-    failRadio(`media_${d.el.error?.code ?? 0}`);
+    retryOrFailRadio(`media_${d.el.error?.code ?? 0}`, radioUsesGraph(currentOs()));
     return;
   }
   const t = d.trackId != null ? trackById(d.trackId) : undefined;
@@ -656,25 +661,14 @@ export function clearQueue(keepCurrent = true) {
 
 export async function toggle() {
   if (player.radio) {
-    const d = decks[active];
-    if (player.error.startsWith("radio_failed")) {
-      await playStation(player.radio);
+    if (player.playing) {
+      pause();
       return;
     }
-    if (d.el.paused) {
-      ensureGraph();
-      try {
-        await d.el.play();
-        player.playing = true;
-        player.error = "";
-      } catch (e) {
-        failRadio((e as Error)?.name ?? "unknown");
-      }
-    } else {
-      d.el.pause();
-      player.playing = false;
-    }
-    updateMediaSession();
+    ensureGraph();
+    radioRetries = 0;
+    player.error = "";
+    await connectStation(player.radio, radioSession, radioUsesGraph(currentOs()));
     return;
   }
   if (!player.current) {
@@ -700,6 +694,7 @@ export async function toggle() {
 
 export function pause() {
   for (const d of decks) d.el.pause();
+  if (player.radio) disconnectRadio();
   player.playing = false;
   saveSession();
   updateMediaSession();
@@ -815,30 +810,43 @@ function stopRadio() {
   player.radioMeta = { title: "", artist: "", station: "" };
 }
 
-function failRadio(reason: string) {
+function disconnectRadio() {
   stopRadioWatch();
-  decks[active]?.el.pause();
+  const d = decks[active];
+  if (d) replaceElement(d, !!d.source);
+  player.buffering = false;
+}
+
+function failRadio(reason: string) {
+  disconnectRadio();
   player.error = `radio_failed:${reason}`;
   player.playing = false;
-  player.buffering = false;
   updateMediaSession();
 }
 
 function retryOrFailRadio(reason: string, routed: boolean) {
   const st = player.radio;
-  if (!st) return;
+  if (!st || radioRetryTimer) return;
   const retry = nextRadioRetry(radioRetries, performance.now() - radioConnectedAt);
   if (retry === null) {
     failRadio(reason);
     return;
   }
   radioRetries = retry;
-  void connectStation(st, radioSession, routed);
+  disconnectRadio();
+  player.buffering = true;
+  const session = radioSession;
+  radioRetryTimer = setTimeout(() => {
+    radioRetryTimer = null;
+    if (session === radioSession) void connectStation(st, session, routed);
+  }, radioRetryDelay(retry));
 }
 
 function stopRadioWatch() {
   if (radioTimer) clearInterval(radioTimer);
+  if (radioRetryTimer) clearTimeout(radioRetryTimer);
   radioTimer = null;
+  radioRetryTimer = null;
 }
 
 function outputLevel(): number {
@@ -869,8 +877,8 @@ function watchRadio(session: string) {
       routed,
       contextRunning: ctx?.state === "running",
     });
-    if (verdict === "stalled") retryOrFailRadio("stalled", routed);
-    if (verdict === "silent") void connectStation(player.radio, session, false);
+    if (verdict === "stalled" || d.el.paused) retryOrFailRadio(d.el.paused ? "paused" : "stalled", routed);
+    else if (verdict === "silent") void connectStation(player.radio, session, false);
   }, 1000);
 }
 
@@ -879,17 +887,19 @@ async function connectStation(st: Station, session: string, routed: boolean) {
   radioConnectedAt = performance.now();
   const d = decks[active];
   replaceElement(d, routed);
+  const el = d.el;
+  player.playing = true;
   player.buffering = true;
   let url = st.url;
   try {
     url = await invoke<string>("music_radio_resolve", { url: st.url });
   } catch {
   }
-  if (session !== radioSession) return;
+  if (session !== radioSession || el !== d.el) return;
   const isHls = st.hls || /\.m3u8(\?|$)/i.test(url);
   if (isHls) {
     const { default: Hls } = await import("hls.js");
-    if (session !== radioSession) return;
+    if (session !== radioSession || el !== d.el) return;
     if (Hls.isSupported()) {
       const hls = new Hls({
         xhrSetup: (xhr: XMLHttpRequest, u: string) => xhr.open("GET", proxyUrl(u), true),
@@ -902,7 +912,7 @@ async function connectStation(st: Station, session: string, routed: boolean) {
           hls.recoverMediaError();
           return;
         }
-        failRadio(`hls_${data.details}`);
+        retryOrFailRadio(`hls_${data.details}`, routed);
       });
       let recovered = false;
       hls.loadSource(url);
@@ -912,18 +922,33 @@ async function connectStation(st: Station, session: string, routed: boolean) {
     } else {
       d.el.src = proxyUrl(url);
     }
+  } else if (routed || currentOs() !== "windows") {
+    el.src = radioUrl(url, session);
   } else {
-    d.el.src = radioUrl(url, session);
+    try {
+      const stream = await openRadioStream(el, radioUrl(url, session), (reason) => {
+        if (session === radioSession && el === d.el) retryOrFailRadio(reason, routed);
+      });
+      if (session !== radioSession || el !== d.el) {
+        stream.abort();
+        return;
+      }
+      d.stream = stream;
+    } catch (e) {
+      if (session === radioSession && el === d.el) retryOrFailRadio((e as Error).message, routed);
+      return;
+    }
   }
-  const el = d.el;
-  watchRadio(session);
   try {
-    await el.play();
+    const started = el.play();
+    watchRadio(session);
+    await started;
     if (session !== radioSession || el !== d.el) return;
-    player.playing = true;
   } catch (e) {
     if (session !== radioSession || el !== d.el) return;
-    failRadio((e as Error)?.name ?? "unknown");
+    const name = (e as Error)?.name ?? "unknown";
+    if (name === "NotAllowedError") failRadio(name);
+    else retryOrFailRadio(name, routed);
   }
   updateMediaSession();
 }

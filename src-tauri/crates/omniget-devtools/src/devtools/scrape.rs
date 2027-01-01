@@ -1246,7 +1246,7 @@ pub(super) async fn get(
     let mut attempt = 1;
     loop {
         let route = http::route(proxy, &url)?;
-        let result = get_once(&url, &route, network).await;
+        let result = get_once(&url, &route, network.clone()).await;
         route.report(!matches!(&result, Err(e) if switches_route(e)));
         let error = match result {
             Ok(mut fetched) => {
@@ -1330,7 +1330,12 @@ fn build_page(
 }
 
 pub async fn fetch(request: FetchRequest) -> Result<Page, DevError> {
-    let fetched = get(&request.url, request.proxy.as_deref(), request.network).await?;
+    let fetched = get(
+        &request.url,
+        request.proxy.as_deref(),
+        request.network.clone(),
+    )
+    .await?;
     let mut page = match request.selector.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(selector) => {
             let base = url::Url::parse(&fetched.final_url).ok();
@@ -1402,7 +1407,7 @@ pub async fn fetch_many(request: FetchRequest) -> Result<Pages, DevError> {
 async fn markup(request: &SelectRequest) -> Result<String, DevError> {
     match (&request.html, &request.url) {
         (Some(html), _) => Ok(html.clone()),
-        (None, Some(url)) => Ok(get(url, request.proxy.as_deref(), request.network)
+        (None, Some(url)) => Ok(get(url, request.proxy.as_deref(), request.network.clone())
             .await?
             .body),
         (None, None) => Err(DevError::InvalidInput("pass url or html".into())),

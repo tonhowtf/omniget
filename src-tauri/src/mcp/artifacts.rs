@@ -62,6 +62,36 @@ pub fn revoke_root(id: &str) -> Result<(), String> {
     })
 }
 
+/// Folders the person opened to this connection and that are still the same ones.
+pub fn granted_folders(p: &Principal) -> Result<Vec<std::path::PathBuf>, String> {
+    policy::active(p)?;
+    let rows = policy::with_db(|c| {
+        let mut stmt = c
+            .prepare("SELECT id,path,identity FROM file_roots WHERE principal=?1 AND revoked=0")
+            .map_err(|_| "ROOTS_UNAVAILABLE")?;
+        let rows = stmt
+            .query_map([&p.id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|_| "ROOTS_UNAVAILABLE")?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "ROOTS_UNAVAILABLE".into())
+    })?;
+    Ok(rows
+        .into_iter()
+        .filter(|(id, path, identity)| {
+            exec_grant_alive(&p.id, id)
+                && serde_json::from_str::<Identity>(identity)
+                    .is_ok_and(|identity| Root::open(Path::new(path), Some(&identity)).is_ok())
+        })
+        .map(|(_, path, _)| path.into())
+        .collect())
+}
+
 pub fn exec_root(
     principal: &str,
     grant_id: &str,

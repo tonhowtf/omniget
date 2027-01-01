@@ -37,6 +37,7 @@
     platformName,
     platformVisual,
     protectedAlongside,
+    protectedLeaves,
     sessionPlatformId,
     type GdTreeNode,
   } from "$lib/global/platform-visuals";
@@ -1312,6 +1313,16 @@
             />
           {/each}
         </div>
+      </section>
+    {:else if downloadable.length === 0 && resolved.drm > 0}
+      <section class="card">
+        <h2 class="sub">{resolved.tree.title}</h2>
+        <p class="hint">{$t("global_dl.drm_all")}</p>
+        <ul class="drm-names">
+          {#each protectedLeaves(resolved.tree) as item (item.id)}
+            <li>{item.title}</li>
+          {/each}
+        </ul>
       </section>
     {:else if downloadable.length === 0}
       <section class="card">

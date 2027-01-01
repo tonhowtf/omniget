@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type StemFormat = "flac" | "mp3" | "wav";
 
-export type StemJobState = "queued" | "preparing" | "running" | "done" | "failed" | "cancelled";
+type StemJobState = "queued" | "preparing" | "running" | "done" | "failed" | "cancelled";
 
-export type StemOut = { stem: string; path: string; track_id: number | null };
+type StemOut = { stem: string; path: string; track_id: number | null };
 
 export type StemJob = {
   id: number;
@@ -28,7 +28,7 @@ export type StemSet = {
   created_at: number;
 };
 
-export type StemModel = {
+type StemModel = {
   id: string;
   label: string;
   bytes: number;
@@ -109,7 +109,7 @@ export type MediaClock = { time: number; paused: boolean; rate: number };
 
 export type SyncPlan = { seek: number | null; play: boolean | null; rate: number | null };
 
-export const DRIFT_LIMIT_S = 0.12;
+const DRIFT_LIMIT_S = 0.12;
 
 export function syncPlan(main: MediaClock, companion: MediaClock, limit = DRIFT_LIMIT_S): SyncPlan {
   const play = main.paused === companion.paused ? null : !main.paused;

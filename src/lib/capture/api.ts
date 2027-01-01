@@ -13,8 +13,8 @@ import type {
   Sources,
 } from "./types";
 
-export const RECORDING_EVENT = "capture-recording";
-export const EXPORT_EVENT = "capture-export-progress";
+const RECORDING_EVENT = "capture-recording";
+const EXPORT_EVENT = "capture-export-progress";
 
 export const sources = () => invoke<Sources>("capture_sources");
 export const defaultDir = () => invoke<string>("capture_default_dir");

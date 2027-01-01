@@ -12,9 +12,9 @@ import type {
   Transcript,
 } from "./types";
 
-export const RENDER_EVENT = "studio-render-progress";
-export const TRANSCRIBE_EVENT = "studio-transcribe-progress";
-export const ASR_EVENT = "studio-asr-progress";
+const RENDER_EVENT = "studio-render-progress";
+const TRANSCRIBE_EVENT = "studio-transcribe-progress";
+const ASR_EVENT = "studio-asr-progress";
 
 export function tools(): Promise<Tools> {
   return invoke<Tools>("studio_tools");

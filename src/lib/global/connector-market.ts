@@ -21,7 +21,7 @@ export type MarketEntry = {
   has_options: boolean;
 };
 
-export type InvalidConnector = { id: string; dir: string; dev: boolean; error: string };
+type InvalidConnector = { id: string; dir: string; dev: boolean; error: string };
 
 export type MarketView = {
   entries: MarketEntry[];

@@ -1,5 +1,4 @@
 use serde::Serialize;
-use serde_json::Value;
 
 use super::super::parse::{reg_query, RegValue};
 use super::super::startup::Sys;
@@ -294,7 +293,7 @@ pub const HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 pub const ULTIMATE_TEMPLATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 pub fn parse_guid(text: &str) -> Option<String> {
-    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
         )
@@ -321,33 +320,16 @@ pub fn scheme_matches(scheme: &str, active: &str, ultimate: Option<&str>) -> boo
     }
 }
 
-pub const FEATURE_SCRIPT: &str = "$ErrorActionPreference='Stop'; $n=$env:OMNIGET_WMB_FEATURE; if ($n -notmatch '^[A-Za-z0-9.-]+$') { exit 2 }; $f=Get-CimInstance -ClassName Win32_OptionalFeature -Filter (\"Name='\" + $n + \"'\"); if ($f) { $f.InstallState } else { 'missing' }";
-
-pub fn parse_feature_state(text: &str) -> Option<Option<bool>> {
-    match text.trim() {
-        "1" => Some(Some(true)),
-        "2" | "3" => Some(Some(false)),
-        "missing" => Some(None),
-        _ => None,
-    }
-}
-
-pub fn feature_enabled(sys: &dyn Sys, name: &str) -> Option<Option<bool>> {
+pub fn feature_enabled(name: &str) -> Option<Option<bool>> {
     if !super::catalog::FEATURES.contains(&name) {
         return None;
     }
-    let argv = [
-        "powershell",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        FEATURE_SCRIPT,
-    ]
-    .map(String::from);
-    let o = sys
-        .run_env(&argv, &[("OMNIGET_WMB_FEATURE".into(), name.to_string())])
-        .ok()?;
-    o.ok.then(|| parse_feature_state(&o.stdout)).flatten()
+    match crate::windows_query::optional_feature(name).ok()? {
+        Some(1) => Some(Some(true)),
+        Some(2 | 3) => Some(Some(false)),
+        None => Some(None),
+        Some(_) => None,
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -365,35 +347,9 @@ pub struct Gpu {
     pub vendor: String,
 }
 
-pub const HW_SCRIPT: &str = "$ErrorActionPreference='SilentlyContinue'; $g=@(Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,AdapterDACType); $c=Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model; [pscustomobject]@{gpus=$g;system=$c} | ConvertTo-Json -Compress -Depth 3";
-
-pub fn parse_hw(json: &str) -> Option<(Vec<Gpu>, String)> {
-    let v: Value = serde_json::from_str(json.trim().trim_start_matches('\u{feff}')).ok()?;
-    let s = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let list = match v.get("gpus") {
-        Some(Value::Array(a)) => a.clone(),
-        Some(o @ Value::Object(_)) => vec![o.clone()],
-        _ => vec![],
-    };
-    let gpus = list
-        .iter()
-        .map(|g| Gpu {
-            name: s(g, "Name"),
-            vendor: s(g, "AdapterCompatibility"),
-        })
-        .collect();
-    let sys = v.get("system").cloned().unwrap_or(Value::Null);
-    Some((
-        gpus,
-        format!("{} {}", s(&sys, "Manufacturer"), s(&sys, "Model"))
-            .trim()
-            .to_string(),
-    ))
-}
-
 pub fn dedicated(g: &Gpu) -> bool {
-    static INTEL_DGPU: once_cell::sync::Lazy<regex::Regex> =
-        once_cell::sync::Lazy::new(|| regex::Regex::new(r"\barc\b.*\b[ab]\d{3}m?\b").unwrap());
+    static INTEL_DGPU: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\barc\b.*\b[ab]\d{3}m?\b").unwrap());
     let n = g.name.to_ascii_lowercase();
     let v = g.vendor.to_ascii_lowercase();
     if n.contains("nvidia") || v.contains("nvidia") {
@@ -504,22 +460,15 @@ pub fn read_facts(sys: &dyn Sys, want_hags: bool) -> Facts {
             ValState::Present { data, .. } => data.parse().ok(),
             _ => None,
         };
-        let argv = [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            HW_SCRIPT,
-        ]
-        .map(String::from);
-        let hw = sys
-            .run(&argv)
-            .ok()
-            .filter(|o| o.ok)
-            .and_then(|o| parse_hw(&o.stdout));
-        f.hags_blocked = match hw {
-            Some((gpus, model)) => hags_blocked(&gpus, &model, wddm),
-            None => Some("unknown"),
+        f.hags_blocked = match crate::windows_query::graphics_and_model() {
+            Ok((cards, model)) => {
+                let gpus: Vec<Gpu> = cards
+                    .into_iter()
+                    .map(|(name, vendor)| Gpu { name, vendor })
+                    .collect();
+                hags_blocked(&gpus, &model, wddm)
+            }
+            Err(_) => Some("unknown"),
         };
     }
     f
@@ -599,7 +548,7 @@ pub fn op_state(r: &Reader, op: &TweakOp, facts: &Facts) -> OpState {
             Some(_) => NotApplied,
             None => Unknown,
         },
-        TweakOp::OptionalFeature { name, enabled } => match feature_enabled(sys, name) {
+        TweakOp::OptionalFeature { name, enabled } => match feature_enabled(name) {
             Some(Some(e)) if e == *enabled => Applied,
             Some(Some(_)) => NotApplied,
             Some(None) => NotApplicable,

@@ -33,7 +33,12 @@ fn chrome_zip_url() -> String {
 }
 
 fn extension_export_dir(app: &AppHandle, browser: &str) -> Option<PathBuf> {
-    let base = app.path().app_data_dir().ok()?;
+    // WHY: a moved data folder keeps the old location, which is where the browser loads the extension from.
+    let base = if std::env::var_os("OMNIGET_DATA_DIR").is_some() {
+        omniget_core::core::paths::app_data_dir()?
+    } else {
+        app.path().app_data_dir().ok()?
+    };
     Some(base.join("browser-extension").join(browser))
 }
 
@@ -112,6 +117,31 @@ pub struct ExtensionExportResult {
     pub browser: String,
 }
 
+fn replace_files(fresh: &Path, dst: &Path, backup: &Path) -> std::io::Result<()> {
+    copy_recursive(dst, backup)?;
+    if let Err(e) = copy_recursive(fresh, dst) {
+        let _ = copy_recursive(backup, dst);
+        return Err(e);
+    }
+    remove_leftovers(fresh, dst);
+    Ok(())
+}
+
+fn remove_leftovers(fresh: &Path, dst: &Path) {
+    for entry in std::fs::read_dir(dst).into_iter().flatten().flatten() {
+        let (path, wanted) = (entry.path(), fresh.join(entry.file_name()));
+        if !wanted.exists() {
+            let _ = if path.is_dir() {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+        } else if path.is_dir() {
+            remove_leftovers(&wanted, &path);
+        }
+    }
+}
+
 fn export_extension_files(src: &Path, dst: &Path, browser: &str) -> Result<(), String> {
     if !src.join("manifest.json").is_file() {
         return Err(format!(
@@ -137,10 +167,15 @@ fn export_extension_files(src: &Path, dst: &Path, browser: &str) -> Result<(), S
         ));
     }
     if dst.exists() {
-        std::fs::rename(dst, &old).map_err(|e| {
+        // WHY: Windows refuses to rename the folder while the browser that loaded it is open.
+        if std::fs::rename(dst, &old).is_err() {
+            let replaced = replace_files(&fresh, dst, &old);
             let _ = std::fs::remove_dir_all(&fresh);
-            format!("replace {}: {e}", dst.display())
-        })?;
+            if replaced.is_ok() {
+                let _ = std::fs::remove_dir_all(&old);
+            }
+            return replaced.map_err(|e| format!("replace {}: {e}", dst.display()));
+        }
     }
     if let Err(e) = std::fs::rename(&fresh, dst) {
         let _ = std::fs::rename(&old, dst);
@@ -239,6 +274,27 @@ mod tests {
         export_extension_files(&src, &dst, "chrome").unwrap();
         assert!(dst.join("manifest.json").is_file());
         assert!(dst.join("popup").join("popup.js").is_file());
+    }
+
+    #[test]
+    fn an_update_works_while_the_browser_holds_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("chrome"));
+        for (root, text) in [(&src, "new"), (&dst, "old")] {
+            std::fs::create_dir_all(root.join("popup")).unwrap();
+            std::fs::write(root.join("manifest.json"), text).unwrap();
+            std::fs::write(root.join("popup").join("popup.js"), text).unwrap();
+        }
+        std::fs::write(dst.join("popup").join("gone.js"), "old").unwrap();
+        let held = std::fs::File::open(dst.join("popup").join("popup.js")).unwrap();
+        export_extension_files(&src, &dst, "chrome").unwrap();
+        drop(held);
+        for file in ["manifest.json", "popup/popup.js"] {
+            assert_eq!(std::fs::read(dst.join(file)).unwrap(), b"new", "{file}");
+        }
+        assert!(!dst.join("popup").join("gone.js").exists());
+        assert!(!dir.path().join("chrome.old").exists());
+        assert!(!dir.path().join("chrome.new").exists());
     }
 
     #[test]

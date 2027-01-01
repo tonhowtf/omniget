@@ -1,11 +1,7 @@
-#![cfg(target_os = "linux")]
-
-mod common;
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{friends, until};
+use crate::common::{friends, until};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use omniget_core::core::desktop;

@@ -984,74 +984,6 @@ pub struct AppxPkg {
     pub non_removable: bool,
 }
 
-pub fn parse_appx_json(text: &str) -> Vec<AppxPkg> {
-    let v: serde_json::Value =
-        match serde_json::from_str(text.trim().trim_start_matches('\u{feff}')) {
-            Ok(v) => v,
-            Err(_) => return Vec::new(),
-        };
-    let items = match v {
-        serde_json::Value::Array(a) => a,
-        o @ serde_json::Value::Object(_) => vec![o],
-        _ => Vec::new(),
-    };
-    let s = |o: &serde_json::Value, k: &str| {
-        o.get(k)
-            .and_then(|x| x.as_str())
-            .map(str::trim)
-            .filter(|x| !x.is_empty())
-            .map(str::to_string)
-    };
-    let b = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
-    items
-        .iter()
-        .filter(|o| !b(o, "IsFramework") && !b(o, "IsResourcePackage"))
-        .filter_map(|o| {
-            let name = s(o, "Name")?;
-            let full_name = s(o, "PackageFullName").unwrap_or_else(|| name.clone());
-            let family = s(o, "PackageFamilyName").unwrap_or_else(|| name.clone());
-            let signature = match o.get("SignatureKind") {
-                Some(serde_json::Value::Number(n)) => match n.as_u64() {
-                    Some(0) => "None",
-                    Some(1) => "Developer",
-                    Some(2) => "Enterprise",
-                    Some(3) => "Store",
-                    Some(4) => "System",
-                    _ => "None",
-                }
-                .to_string(),
-                Some(serde_json::Value::String(x)) => x.clone(),
-                _ => "None".to_string(),
-            };
-            let version = match o.get("Version") {
-                Some(serde_json::Value::String(x)) => Some(x.clone()),
-                Some(obj @ serde_json::Value::Object(_)) => {
-                    let n = |k: &str| obj.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
-                    Some(format!(
-                        "{}.{}.{}.{}",
-                        n("Major"),
-                        n("Minor"),
-                        n("Build"),
-                        n("Revision")
-                    ))
-                }
-                _ => None,
-            };
-            let publisher = s(o, "Publisher").map(|p| publisher_of_dn(&p));
-            Some(AppxPkg {
-                install_location: s(o, "InstallLocation"),
-                non_removable: b(o, "NonRemovable"),
-                name,
-                full_name,
-                family,
-                signature,
-                version,
-                publisher,
-            })
-        })
-        .collect()
-}
-
 pub fn publisher_of_dn(dn: &str) -> String {
     let part = |key: &str| {
         dn.split(',')
@@ -1518,33 +1450,6 @@ mod tests {
         assert_eq!(app.installdir, "Counter-Strike Global Offensive");
         assert_eq!(app.size, Some(35_000_000_000));
         assert!(steam_manifest("\"AppState\" { \"name\" \"x\" }").is_none());
-    }
-
-    #[test]
-    fn appx_json_in_both_powershells() {
-        let pkgs = parse_appx_json(&fixture("appx.json"));
-        assert!(
-            pkgs.iter().all(|p| p.name != "Microsoft.VCLibs.140.00"),
-            "frameworks dropped"
-        );
-        let news = pkgs
-            .iter()
-            .find(|p| p.name == "Microsoft.BingNews")
-            .unwrap();
-        assert_eq!(news.signature, "Store");
-        assert_eq!(news.version.as_deref(), Some("4.55.62231.0"));
-        assert_eq!(news.publisher.as_deref(), Some("Microsoft Corporation"));
-        let sys = pkgs
-            .iter()
-            .find(|p| p.name == "Microsoft.Windows.ShellExperienceHost")
-            .unwrap();
-        assert_eq!(sys.signature, "System");
-        let one = parse_appx_json(
-            r#"{"Name":"A.B","PackageFullName":"A.B_1","SignatureKind":"Store","Version":"1.0"}"#,
-        );
-        assert_eq!(one.len(), 1);
-        assert_eq!(one[0].version.as_deref(), Some("1.0"));
-        assert!(parse_appx_json("not json").is_empty());
     }
 
     #[test]

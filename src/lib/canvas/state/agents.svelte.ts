@@ -19,7 +19,7 @@ const NODE_STATE_EVENT = 'canvas://node-state';
 const NODE_COST_EVENT = 'canvas://node-cost';
 const OUTCOMES = new Set(['failed', 'limit', 'refused']);
 
-export interface NodeCost {
+interface NodeCost {
   usd: number;
   tokens: number;
   unpriced: boolean;

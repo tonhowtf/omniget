@@ -1,4 +1,4 @@
-export type ProxyChecked = {
+type ProxyChecked = {
   ok: boolean;
   ms: number | null;
   ip: string | null;

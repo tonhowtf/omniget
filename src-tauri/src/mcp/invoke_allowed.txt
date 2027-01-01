@@ -141,7 +141,6 @@ dependency_install_dir
 dependency_last_custom_path
 detect_platform
 devtools_ports_list
-devtools_scrape_select
 devtools_util
 diagnose_download_error
 dictation_cancel
@@ -535,13 +534,11 @@ read_meta_lookup
 read_notes_dir
 read_opds_download_url
 read_opds_open
-read_organize
 read_prepare
 read_remove_books
 read_roots_add
 read_roots_remove
 read_save_progress
-read_save_url
 read_scan
 read_scan_cancel
 read_search
@@ -571,7 +568,6 @@ read_tracker_link
 read_tracker_login
 read_tracker_search
 read_tracker_status
-read_translate_page
 read_update_book
 read_update_settings
 read_updates_check
@@ -616,7 +612,6 @@ studio_read_text
 studio_render
 studio_tools
 studio_transcribe
-subtitle_translate_file
 sync_channels_tray
 sync_llm_notify_strings
 sync_llm_prompts

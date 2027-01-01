@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::plan::{Copy, Old, Removal};
-use super::scan::{clean_path, lines_of, stamp_of, with_lines, Hasher};
+use super::scan::{clean_path, lines_of, stamp_of, starts_a_repository, with_lines, Hasher};
 use crate::error::{LinkError, Result};
 use crate::proto::{BLOB, JSON};
 use crate::wire::{FrameReader, FrameWriter};
@@ -335,6 +335,9 @@ impl Landing {
     fn land(self, out: std::fs::File, part: &Path) -> std::result::Result<(), String> {
         let text = |e: std::io::Error| e.to_string();
         let target = target_of(&self.root, &self.path, self.replaces.as_ref())?;
+        if starts_a_repository(&self.path, &start_of(part)) {
+            return Err(crate::says::HIDDEN_REPOSITORY.into());
+        }
         if self.normalize && self.size <= MAX_CONVERT && self.replaces.is_some() {
             let old = std::fs::read(&target).map_err(text)?;
             let new = std::fs::read(part).map_err(text)?;
@@ -372,13 +375,16 @@ impl Landing {
     }
 }
 
+fn start_of(file: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut start = Vec::new();
+    let _ = std::fs::File::open(file).and_then(|f| f.take(40).read_to_end(&mut start));
+    start
+}
+
 #[cfg(unix)]
 fn starts_as_script(file: &Path) -> bool {
-    use std::io::Read;
-    let mut start = [0; 2];
-    std::fs::File::open(file)
-        .and_then(|mut f| f.read_exact(&mut start))
-        .is_ok_and(|()| &start == b"#!")
+    start_of(file).starts_with(b"#!")
 }
 
 fn keep(
@@ -558,6 +564,24 @@ mod tests {
         assert_eq!(parts_left(&place.to), 0);
         let times = |root: &Path| std::fs::metadata(root.join("same.txt")).unwrap().modified();
         assert_eq!(times(&place.from).unwrap(), times(&place.to).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_folder_shaped_like_a_repository_never_arrives_whole() {
+        let place = place();
+        for folder in ["sub/objects", "sub/refs", "notes"] {
+            std::fs::create_dir_all(place.from.join(folder)).unwrap();
+        }
+        std::fs::write(place.from.join("sub/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(place.from.join("sub/config"), "[core]\n").unwrap();
+        std::fs::write(place.from.join("sub/objects/a"), "a").unwrap();
+        std::fs::write(place.from.join("sub/refs/b"), "b").unwrap();
+        std::fs::write(place.from.join("notes/head"), "a head of lettuce").unwrap();
+        let landed = carry(&place, copies(&place.from, &place.to, false), false).await;
+        assert_eq!(landed.failed.len(), 1, "{:?}", landed.failed);
+        assert_eq!(landed.failed[0].0, "sub/HEAD");
+        assert!(!place.to.join("sub/HEAD").exists() && place.to.join("notes/head").exists());
+        assert_eq!(parts_left(&place.to), 0);
     }
 
     #[tokio::test]

@@ -33,7 +33,7 @@ export type ScaleStep = {
   lineHeight: number;
 };
 
-export function round(value: number, places = 4): number {
+function round(value: number, places = 4): number {
   const f = 10 ** places;
   return Math.round(value * f) / f;
 }
@@ -96,7 +96,7 @@ export function cssString(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-export function fontStackValue(family: string | null, fallback: string): string {
+function fontStackValue(family: string | null, fallback: string): string {
   return family ? `${cssString(family)}, ${fallback}` : fallback;
 }
 
@@ -111,7 +111,7 @@ export function toCssVariables(steps: ScaleStep[], family: string | null = null,
   return lines.join("\n");
 }
 
-export function tailwindFontToken(category: string): "sans" | "serif" | "mono" {
+function tailwindFontToken(category: string): "sans" | "serif" | "mono" {
   if (category === "monospace") return "mono";
   if (category === "serif") return "serif";
   return "sans";

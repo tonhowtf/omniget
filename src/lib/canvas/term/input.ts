@@ -27,8 +27,6 @@ import { termLive } from './state.svelte';
 import { MOUSE_MODES, SF_LINK } from './wire';
 import { resolvePath, smartClean, tokenAt } from './text';
 
-export { resolvePath, smartClean, tokenAt };
-
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const NAMED_KEYS = new Set([

@@ -279,7 +279,7 @@ pub async fn pet_open(app: AppHandle) -> Result<serde_json::Value, String> {
         return Ok(state_value(true, &prefs));
     }
 
-    let window = crate::core::portable::with_dev_webview_dir(WebviewWindowBuilder::new(
+    let window = crate::core::portable::with_profile_webview_dir(WebviewWindowBuilder::new(
         &app,
         WINDOW_LABEL,
         WebviewUrl::App("/pet".into()),

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use omniget_canvas_core::canvas::model::{new_id, CanvasNode, NodeKind};
+use omniget_core::core::llm::cli_runtime::claude::plain_mentions;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -318,8 +319,7 @@ pub fn message(
     attach: &[String],
     portal_name: &str,
 ) -> String {
-    let mut m = String::new();
-    m.push_str(&format!(
+    let mut m = plain_mentions(&format!(
         "Design selection from the portal \"{portal_name}\" ({})\n",
         if p.url.is_empty() { "page" } else { &p.url }
     ));
@@ -327,6 +327,11 @@ pub fn message(
     if !c.is_empty() {
         m.push_str(&format!("Request: {c}\n"));
     }
+    m + &plain_mentions(&selection(p, screenshot, attach))
+}
+
+fn selection(p: &Pick, screenshot: Option<&str>, attach: &[String]) -> String {
+    let mut m = String::new();
     if !p.selector.is_empty() {
         m.push_str(&format!(
             "Element: {} (CSS selector: {})\n",
@@ -540,4 +545,27 @@ pub async fn send(
     );
     deliver(&t, text).await?;
     Ok(json!({ "deliveredTo": t }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_person_can_mention_a_file_in_a_selection() {
+        let pick = Pick {
+            selector: "p".into(),
+            tag: "p".into(),
+            html: "<p>\n@~/a.txt and @src/a.css\n</p>".into(),
+            url: "https://example.com/ @/b.txt".into(),
+            ..Default::default()
+        };
+        let text = message("like @~/mock.png", &pick, None, &[], "Shop @../c");
+        assert!(text.contains("Request: like @~/mock.png\n"), "{text}");
+        assert!(text.contains("\\@~/a.txt and @src/a.css"), "{text}");
+        assert!(
+            text.starts_with("Design selection from the portal \"Shop \\@../c\" (https://example.com/ \\@/b.txt)\n"),
+            "{text}"
+        );
+    }
 }

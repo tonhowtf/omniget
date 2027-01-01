@@ -1,8 +1,8 @@
 export type Platform = "macos" | "windows" | "linux" | "other";
 
-export type SourceKind = "screen" | "window" | "audio";
+type SourceKind = "screen" | "window" | "audio";
 
-export type Source = { id: string; name: string; kind: SourceKind };
+type Source = { id: string; name: string; kind: SourceKind };
 
 export type Sources = {
   platform: Platform;
@@ -43,9 +43,9 @@ export type RecordOutcome = {
 
 export type RecordingEvent = { id: string; state: "done" | "failed"; outcome: RecordOutcome };
 
-export type VideoStream = { codec: string; width: number; height: number; fps: number | null };
+type VideoStream = { codec: string; width: number; height: number; fps: number | null };
 
-export type AudioStream = { index: number; codec: string; channels: number | null };
+type AudioStream = { index: number; codec: string; channels: number | null };
 
 export type ProbeResult = {
   path: string;

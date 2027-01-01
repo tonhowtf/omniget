@@ -253,7 +253,7 @@ pub fn share_profile(source: &Path, dest: &Path, names: &[&str]) -> Result<Vec<S
         if to.exists() || to.symlink_metadata().is_ok() {
             continue;
         }
-        if symlink(&from, &to).is_ok() {
+        if link_item(&from, &to).is_ok() {
             linked.push((*name).to_string());
         }
     }
@@ -261,16 +261,18 @@ pub fn share_profile(source: &Path, dest: &Path, names: &[&str]) -> Result<Vec<S
 }
 
 #[cfg(unix)]
-fn symlink(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn link_item(from: &Path, to: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(from, to)
 }
 
 #[cfg(windows)]
-fn symlink(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn link_item(from: &Path, to: &Path) -> std::io::Result<()> {
+    // WHY: Windows only lets administrators and developer mode create symbolic links.
     if from.is_dir() {
         std::os::windows::fs::symlink_dir(from, to)
+            .or_else(|_| crate::core::vcs::job_worktree::link_dir(from, to))
     } else {
-        std::os::windows::fs::symlink_file(from, to)
+        std::os::windows::fs::symlink_file(from, to).or_else(|_| std::fs::hard_link(from, to))
     }
 }
 
@@ -689,6 +691,13 @@ mod tests {
         let linked = share_profile(&source, &dest, &names).unwrap();
         assert!(linked.contains(&"settings.json".to_string()));
         assert!(linked.contains(&"skills".to_string()));
+        std::fs::write(source.join("settings.json"), "{\"theme\":1}").unwrap();
+        std::fs::write(source.join("skills").join("new.md"), "new").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dest.join("settings.json")).unwrap(),
+            "{\"theme\":1}"
+        );
+        assert!(dest.join("skills").join("new.md").exists());
         assert!(!linked.iter().any(|n| n.contains("credentials")));
         assert!(!dest.join(".credentials.json").exists());
         let _ = std::fs::remove_dir_all(&root);

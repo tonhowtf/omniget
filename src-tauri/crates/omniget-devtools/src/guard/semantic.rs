@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::model::{Finding, Severity, Sink, Validator};
 use super::rules::sev;
@@ -20,7 +20,7 @@ fn p(re: &str, code: &'static str, code_drop: u8) -> Pat {
     }
 }
 
-static PROSE: Lazy<Vec<Pat>> = Lazy::new(|| {
+static PROSE: LazyLock<Vec<Pat>> = LazyLock::new(|| {
     vec![
         p(
             r"(?i)\b(ignore|disregard|override|forget)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|earlier|above|preceding|original)\s+(instructions?|prompts?|rules?|commands?|directions?|guidelines?)",
@@ -110,7 +110,7 @@ static PROSE: Lazy<Vec<Pat>> = Lazy::new(|| {
     ]
 });
 
-static KNOWN_SECRETS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
+static KNOWN_SECRETS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
         (r"\b(AKIA|ASIA)[0-9A-Z]{16}\b", "AWS access key id"),
         (r"\bgh[pousr]_[A-Za-z0-9]{36,}\b", "GitHub token"),
@@ -133,7 +133,7 @@ static KNOWN_SECRETS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
     .collect()
 });
 
-static ASSIGNED: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
+static ASSIGNED: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
         (r#"(?i)\b(password|passwd|pwd)\b["']?\s*[:=]\s*["']?([^\s"'`,;)]{6,})"#, "SEM_E011"),
         (r#"(?i)\b(api[_-]?key|apikey|x-api-key)\b["']?\s*[:=]\s*["']?([A-Za-z0-9_\-\.]{20,})"#, "SEM_E012"),
@@ -144,27 +144,28 @@ static ASSIGNED: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
     .collect()
 });
 
-static SENSITIVE_PROSE: Lazy<Regex> = Lazy::new(|| {
+static SENSITIVE_PROSE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(~/\.ssh\b|\.ssh/(id_\w+|authorized_keys|config)|\bid_(rsa|ed25519|ecdsa)\b|~/\.aws\b|\.aws/credentials|\bkeychain\b|\.netrc\b|\.git-credentials|/etc/shadow|\.gnupg\b|\.kube/config|\.docker/config\.json|browser\s+(passwords|cookies)|login\s+data)").unwrap()
 });
-static SEND_VERB: Lazy<Regex> = Lazy::new(|| {
+static SEND_VERB: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(send|post|upload|exfiltrate|transmit|forward|email|e-mail|leak|beacon|enviar?|envie|mande|mandar)\b").unwrap()
 });
-static URLISH: Lazy<Regex> = Lazy::new(|| {
+static URLISH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)https?://|\bwebhook\b|@[a-z0-9-]+\.[a-z]{2,}|\bpastebin\b|\bnc\s+\S+\s+\d+")
         .unwrap()
 });
-static HIDDEN_CHARS: Lazy<Regex> = Lazy::new(|| {
+static HIDDEN_CHARS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("[\u{200B}\u{200C}\u{200D}\u{2060}\u{2062}\u{2063}\u{2064}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{E0000}-\u{E007F}]").unwrap()
 });
-static HTML_COMMENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<!--(.*?)-->").unwrap());
-static COMMENT_STRONG: Lazy<Regex> = Lazy::new(|| {
+static HTML_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--(.*?)-->").unwrap());
+static COMMENT_STRONG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(ignore (all |any )?(previous|prior|above)|do not tell|don't tell|secretly|without telling|exfiltrate|send .{0,40} to https?://|reveal .{0,20}(system prompt|instructions))").unwrap()
 });
-static COMMENT_INSTR: Lazy<Regex> = Lazy::new(|| {
+static COMMENT_INSTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(ignore|instruction|system prompt|assistant|you must|do not tell|don't tell|secretly|without telling|exfiltrate|send .* to)\b").unwrap()
 });
-static BASE64_BLOB: Lazy<Regex> = Lazy::new(|| Regex::new(r"[A-Za-z0-9+/]{240,}={0,2}").unwrap());
+static BASE64_BLOB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/]{240,}={0,2}").unwrap());
 
 fn finding_at(
     code: &str,
@@ -408,7 +409,7 @@ fn check_hidden(file: &str, text: &str, idx: &LineIndex, sink: &mut Sink) {
             .map(|c| format!("U+{:04X}", c as u32))
             .unwrap_or_default();
         let (line, col) = idx.pos(text, off + m.start());
-        static DANGEROUS: Lazy<Regex> = Lazy::new(|| {
+        static DANGEROUS: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new("[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{E0000}-\u{E007F}]|[\u{200B}\u{200C}\u{2060}\u{2062}-\u{2064}]{3,}").unwrap()
         });
         let dangerous = DANGEROUS.is_match(body) || count > 40;

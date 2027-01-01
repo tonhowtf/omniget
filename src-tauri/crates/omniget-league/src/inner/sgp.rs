@@ -1,6 +1,6 @@
 use super::{ensure_enabled, get_client, lcu_get_raw, LcuClient};
-use once_cell::sync::Lazy;
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 use tokio::sync::Mutex;
 
 #[derive(Clone, Copy, Debug)]
@@ -144,7 +144,7 @@ struct Tokens {
     fetched: std::time::Instant,
 }
 
-static TOKENS: Lazy<Mutex<Option<Tokens>>> = Lazy::new(|| Mutex::new(None));
+static TOKENS: LazyLock<Mutex<Option<Tokens>>> = LazyLock::new(|| Mutex::new(None));
 const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 async fn tokens(client: &LcuClient) -> Result<Tokens, String> {
@@ -180,7 +180,7 @@ pub async fn forget_tokens() {
     *TOKENS.lock().await = None;
 }
 
-static HTTP: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()

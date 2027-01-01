@@ -188,9 +188,12 @@ pub async fn get(
                 .map_err(|e| local_error(parent, e))?;
         }
         let mut partial = local.clone().into_os_string();
-        partial.push(".part");
+        partial.push(format!(".{}.part", uuid::Uuid::new_v4().simple()));
         let partial = PathBuf::from(partial);
-        let mut file = tokio::fs::File::create(&partial)
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
             .await
             .map_err(|e| local_error(&partial, e))?;
         let copied =
@@ -205,9 +208,14 @@ pub async fn get(
                 return Err(e);
             }
         };
-        tokio::fs::rename(&partial, &local)
-            .await
-            .map_err(|e| local_error(&local, e))?;
+        if !overwrite && tokio::fs::try_exists(&local).await.unwrap_or(true) {
+            let _ = tokio::fs::remove_file(&partial).await;
+            return Err(TransferError::AlreadyExists(local.display().to_string()));
+        }
+        if let Err(e) = tokio::fs::rename(&partial, &local).await {
+            let _ = tokio::fs::remove_file(&partial).await;
+            return Err(local_error(&local, e));
+        }
         Ok(Transferred {
             remote,
             local,

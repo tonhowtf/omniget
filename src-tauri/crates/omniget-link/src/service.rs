@@ -259,6 +259,7 @@ impl Service {
         }
         let book = Book::open(file);
         let paused = book.settings().paused;
+        let used_code = crate::admission::used_before(book.read(|c| c.used_code));
         let card = Card {
             pin: identity.pin.clone(),
             name: book
@@ -295,7 +296,7 @@ impl Service {
             viewed: Mutex::default(),
             guard: Guard::default(),
             refusals: Guard::default(),
-            used_code: Mutex::default(),
+            used_code: Mutex::new(used_code),
             works: crate::transfers::Works::default(),
             syncs: crate::sync::Syncs::default(),
             home,

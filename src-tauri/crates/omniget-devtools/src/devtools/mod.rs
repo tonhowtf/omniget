@@ -107,6 +107,9 @@ impl DevError {
             }
             Self::PrivateFolder(_) => "choose a project folder; nothing was read",
             Self::NotFound(_) => "call dev_ports with op=list to see what is listening; nothing was killed",
+            Self::Refused(reason) if reason.starts_with("LOCAL_NETWORK") => {
+                "nothing was sent. This address is not on the list of this client; use a public address, or ask the person to create a connection with the local network permission and this IP address and port"
+            }
             Self::Refused(_) => "choose another target; nothing was killed",
             Self::Unavailable(_) => "this operation is not available on this machine",
         }

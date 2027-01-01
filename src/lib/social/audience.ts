@@ -74,7 +74,7 @@ export type Person = {
 
 export type SyncedAt = { followers: number | null; following: number | null };
 
-export type ListSide = { fetched: number; expected: number | null; source: "site" | "export"; at: number | null };
+type ListSide = { fetched: number; expected: number | null; source: "site" | "export"; at: number | null };
 
 export type Completeness = { followers: ListSide | null; following: ListSide | null };
 

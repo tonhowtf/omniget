@@ -1141,7 +1141,6 @@
   },
   "command_palette": {
     "open": "前往…",
-    "placeholder": "跳转到页面或执行操作…",
     "empty": "无结果",
     "navigate": "导航",
     "select": "选择",
@@ -1151,8 +1150,6 @@
     "search_trigger": "搜索…",
     "search_shortcut_hint": "搜索页面、课程、工具、设置或快捷操作…",
     "suggested": "推荐",
-    "group_courses": "课程与网站",
-    "group_tools": "工具与集成",
     "group_settings": "设置",
     "group_downloads": "下载",
     "try_download_url": "在主页下载此链接",
@@ -1199,7 +1196,6 @@
     "loop_tip_drop": "提示：将 .torrent 文件或 .txt 链接列表拖放到此处。",
     "starter_label": "快捷操作",
     "chip_clipboard": "检测到剪贴板链接 — 粘贴并打开",
-    "chip_courses": "课程 — Udemy、Hotmart 等",
     "chip_try_speed": "试用 5 MB 测速文件",
     "course_badge": "在线课程",
     "course_status_signed_in": "已登录 {{name}} — 准备加载课程内容。",
@@ -1300,6 +1296,7 @@
     "phase_fetching_info": "正在获取视频信息...",
     "phase_starting": "正在启动下载引擎...",
     "phase_connecting": "正在连接服务器...",
+    "phase_checking_files": "正在检查已有的文件…",
     "phase_preparing": "正在准备下载...",
     "phase_merging": "正在合并音频和视频...",
     "cancel": "取消",
@@ -2016,7 +2013,6 @@
     "external_url_ready": "已收到 URL，可以开始下载",
     "external_url_queued": "已从 Chrome 扩展添加下载",
     "file_copied_to_clipboard": "文件已复制到剪贴板",
-    "generic_download_complete": "{{name}} — 下载完成！",
     "hotkey_queued": "已将剪贴板中的链接加入下载",
     "hotkey_already_queued": "该链接已在下载列表中",
     "hotkey_not_a_url": "剪贴板中没有可下载的链接",
@@ -2045,7 +2041,6 @@
     "toast_replaced": "已替换原始文件。使用 {{encoder}} 节省 {{saved}}（{{pct}}%）"
   },
   "settings": {
-    "title": "设置",
     "general": {
       "on_start_title": "电脑启动时",
       "on_start_open": "打开窗口",
@@ -2103,16 +2098,11 @@
         "light": "浅色",
         "light_desc": "浅色背景,深色文字。",
         "dark": "深色",
-        "dark_desc": "深色背景,夜间更护眼。",
-        "fixed_by_theme": "{{name}} 自带浅色或深色外观。此选项在使用 OmniGet 或其他配色风格时生效。"
+        "dark_desc": "深色背景,夜间更护眼。"
       },
       "colors": {
-        "title": "配色",
-        "desc": "整个应用的调色板。点击后立即生效。",
-        "label": "配色风格",
-        "imported": "导入的主题"
+        "title": "配色"
       },
-      "more_themes_desc": "社区调色板。每个都有自己的浅色或深色外观。",
       "comfort": {
         "title": "阅读与舒适",
         "desc": "屏幕上能显示多少内容,以及应用的动效多少。"
@@ -3029,10 +3019,7 @@
     "playlist_none": "全不选",
     "playlist_loading": "正在加载播放列表…",
     "playlist_empty": "无法加载播放列表项目",
-    "playlist_none_selected": "请至少选择一个项目进行下载",
-    "torrent_selected": "{{selected}} / {{total}} 个文件",
     "torrent_loading": "正在读取种子内容…",
-    "torrent_none_selected": "请至少选择一个文件进行下载",
     "cookie_hint_stale": "该网站保存的 Cookie 正在变旧。",
     "cookie_hint_expired": "该网站保存的 Cookie 已过期——下载可能失败。",
     "cookie_hint_action": "更新",
@@ -3137,6 +3124,11 @@
       },
       "ffmpeg": {
         "title": "视频已保存，但未能合并。",
+        "body": "OmniGet 需要 FFmpeg 来合并视频和音频。",
+        "action": "安装 FFmpeg"
+      },
+      "ffmpeg_missing": {
+        "title": "此下载需要 FFmpeg。",
         "body": "OmniGet 需要 FFmpeg 来合并视频和音频。",
         "action": "安装 FFmpeg"
       },
@@ -3250,38 +3242,17 @@
     "empty": "暂无发行说明。"
   },
   "onboarding": {
-    "welcome_title": "欢迎使用 OmniGet！",
-    "welcome_desc": "我会帮你从互联网下载任何视频。简单、快速、免费。",
     "next": "下一步",
     "skip": "跳过",
     "back": "返回",
-    "finish": "开始使用",
     "step_of": "第 {{current}} 步，共 {{total}} 步",
     "language_label": "语言",
     "theme_label": "主题",
-    "theme_system": "跟随系统",
     "theme_light": "浅色",
     "theme_dark": "深色",
-    "deps_title": "必要工具",
-    "deps_desc": "我需要一些工具才能正常工作。我可以自动安装所有工具！",
-    "deps_install_all": "全部安装",
-    "deps_ready": "全部安装完成。可以开始下载了。",
-    "done_title": "一切就绪！",
-    "done_desc": "在搜索栏粘贴链接，见证奇迹。",
     "folder_current": "当前文件夹：",
     "folder_change": "更改文件夹",
     "folder_title": "下载保存到哪里？",
-    "more_later": "全局快捷键、浏览器扩展和 Discord 状态都在设置中，随时可以开启。",
-    "ai_skip_note": "可选。你可以跳过，稍后在 设置 › AI 与智能体 中完成。",
-    "intent_title": "你今天想用 OmniGet 做什么？",
-    "intent_desc": "选一个。OmniGet 只显示合适的功能，其余的不打扰你。",
-    "intent_agent": "连接我的编程智能体",
-    "intent_agent_desc": "让 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI 获得在这台电脑上下载、转写、读取网页并使用你自己账号的工具。",
-    "intent_downloads": "只下载视频和课程",
-    "intent_downloads_desc": "粘贴链接，拿到文件。工具和 Canvas 会从侧边栏隐藏。",
-    "intent_note": "随时可以在 设置 › 外观 › 仅下载 中更改。",
-    "done_desc_agent": "接下来创建一个连接，把代码片段粘贴到你的编程智能体中，大约一分钟。",
-    "finish_agent": "连接我的智能体",
     "v2": {
       "step1_title": "今天想下载或连接什么？",
       "step1_desc": "选择主要用途，按 {{key}} 随时搜索全部功能。",
@@ -3545,8 +3516,7 @@
       "pink": "Pink"
     },
     "identity_disclosure": "房间身份密钥",
-    "used_in_hint": "显示在侧边栏以及你共享 Canvas 房间时。",
-    "sidebar_sub": "本地资料"
+    "used_in_hint": "显示在侧边栏以及你共享 Canvas 房间时。"
   },
   "world": {
     "title": "Canvas",
@@ -3556,9 +3526,6 @@
       "enabled_desc": "把 Canvas 加到侧边栏。关闭时，画布的任何内容都不会加载或运行。"
     },
     "disabled": "画布已关闭。在 设置 › Canvas 中打开。"
-  },
-  "omni": {
-    "sidebar_profile": "你的个人资料"
   },
   "pet": {
     "loading": "正在加载 Loop…",
@@ -3602,32 +3569,9 @@
     "awake_until": "保持唤醒至 {{time}}"
   },
   "mission": {
-    "task_state": {
-      "pending": "等待中"
-    },
-    "verdict": {
-      "none": "尚未检查。",
-      "pending": "正在检查"
-    },
-    "presets": {
-      "item": {
-        "dev_review": {
-          "title": "带审阅的开发"
-        },
-        "research_sources": {
-          "title": "带来源的研究"
-        },
-        "reading_curation": {
-          "title": "阅读策展"
-        }
-      }
-    },
     "path": {
       "err_absolute": "请输入完整路径，以 / 开头（Windows 上为 C:\\\\ 这样的盘符）。",
       "folder_placeholder": "/文件夹/路径"
-    },
-    "effect_state": {
-      "pending": "待处理"
     }
   },
   "mcp_connections": {
@@ -3737,8 +3681,8 @@
     "phonechat_write": "以你的名义发送和定时发送 WhatsApp 消息，标记已读并显示正在输入 (/phonechat)",
     "devtools_read": "把文件夹打包成提示词、读取并爬取网页、发送 HTTP 请求、查看并测试代理池、列出开放端口并使用离线工具（/devtools、/pack、/scrape、/api）",
     "devtools_write": "在试运行之后停止监听某个端口的进程，并修改代理池（/devtools）",
-    "transfer_read": "列出并下载已保存的 FTP、FTPS 和 SFTP 服务器以及无需密码的服务器上的文件（/transfer）",
-    "transfer_write": "在这些服务器上上传文件、新建文件夹、重命名和删除，并保存或移除服务器；删除前必须先试运行（/transfer）",
+    "transfer_read": "列出已保存的 FTP、FTPS 和 SFTP 服务器以及无需密码的服务器上的文件（/transfer）",
+    "transfer_write": "在这些服务器上下载和上传文件、新建文件夹、重命名和删除，并保存或移除服务器；删除前必须先试运行（/transfer）",
     "research_read": "用你保存的 API 密钥通过 ScrapeCreators 读取公开社交数据：所有平台接口以及创作者、内容简报、广告监测和 Reels 流程。每次调用都会消耗你的 ScrapeCreators 额度（/research）"
   },
   "mcp_auth": {
@@ -4678,8 +4622,6 @@
       "to_default": "默认收件人"
     },
     "sources": {
-      "builtin": "内置目录",
-      "builtin_hint": "Project Gutenberg、Standard Ebooks 和 Open Library 提供公有领域书籍；MangaDex 和 MANGA Plus 提供经版权方授权发布的漫画。",
       "catalogs": "Catalogs",
       "catalogs_hint": "任何 OPDS 目录（Calibre-Web、Komga、Kavita、Stump、另一个 OmniGet），或你运行的 Suwayomi 服务器。",
       "kind": "Kind",
@@ -9901,7 +9843,6 @@
     "find_again": "重新查找下载",
     "finding": "正在查看页面…可能需要几秒钟。",
     "steps_title": "使用方法",
-    "step_pick": "选择你想要的内容，然后按“下载”。",
     "login_site": "登录此网站",
     "login_title": "在浏览器窗口中登录",
     "login_hint": "已打开该网站的浏览器窗口。像平常一样在那里登录，然后回到这里。",
@@ -9909,7 +9850,6 @@
     "show_window": "打开浏览器窗口",
     "hide_window": "隐藏浏览器窗口",
     "browser_window_on": "浏览器窗口已打开",
-    "import_logins": "使用我在 Chrome、Edge… 中的登录信息",
     "import_title": "使用这台电脑上浏览器的登录信息",
     "import_hint": "OmniGet 会把你的登录信息复制到它自己的浏览器中，你无需再次登录。只读取你的浏览器，绝不修改。",
     "import_none": "这台电脑上没有找到受支持的浏览器。",
@@ -9928,8 +9868,8 @@
     "via_page": "通过查看页面找到",
     "items_count": "Items: {{count}}",
     "drm": "Protected",
-    "drm_count": "受保护，无法下载：{{count}}",
     "drm_tooltip": "此项目带有版权保护（DRM），因此无法下载。",
+    "drm_all": "这里的内容全部有版权保护（DRM），OmniGet 没有可下载的内容。",
     "select_all": "全选",
     "select_none": "全不选",
     "empty_title": "此页面上暂未找到可下载的内容。",
@@ -10560,34 +10500,6 @@
         "connecting": "Connecting…",
         "previous_session": "— 上一个会话（应用已重启）；新的 shell 从下方开始 —",
         "exited": "[进程已退出：{{code}}]"
-      },
-      "onboarding": {
-        "title": "连接你的 AI 工具",
-        "desc": "OmniGet 在这台电脑上找到了这些编程 CLI。把它们的会话导入为对话线程，并从一套实用的小配置开始。",
-        "detecting": "正在查找 AI 工具…",
-        "none": "未找到编程 CLI。你可以稍后安装。",
-        "sessions": "{{count}} sessions",
-        "imported": "{{count}} imported",
-        "importing": "Importing…",
-        "import": "导入最近 {{count}} 个",
-        "import_unavailable": "此版本暂不支持导入会话。",
-        "no_sessions": "没有找到这些工具保存的会话。",
-        "stack_title": "入门配置",
-        "stack_desc": "一个网页抓取 MCP 服务器、一个系统化调试技能和一个“dev”权限配置，会为每个检测到的工具分别转换。写入任何内容之前，你都会先看到计划。",
-        "stack_plan": "{{count}} 个工具的计划",
-        "planning": "Planning…",
-        "stack_commands": "将运行以下命令：",
-        "apply": "应用（{{count}} 个文件）",
-        "applying": "Applying…",
-        "stack_done": "已安装 {{count}} 项，写入 {{files}} 个文件。可随时在 目录 › 已安装 中撤销。",
-        "unit": {
-          "new": "new",
-          "update": "update",
-          "installed": "已安装",
-          "unsupported": "不支持",
-          "conflict": "conflict",
-          "error": "error"
-        }
       }
     }
   },
@@ -14575,14 +14487,7 @@
     "revokedToast": "手机已移除。"
   },
   "shell": {
-    "notifications": "通知",
-    "extension_on": "扩展已连接",
-    "extension_off": "扩展未连接",
-    "mcp_on": "MCP 就绪",
-    "mcp_off": "MCP 已关闭",
-    "active_downloads_one": "1 个进行中",
-    "active_downloads_many": "{{count}} 个进行中",
-    "ready": "就绪"
+    "notifications": "通知"
   },
   "computers": {
     "title": "控制另一台电脑",
@@ -15110,6 +15015,8 @@
       "windows_guarded": "Windows 未接受点击或按键。前面可能有受保护的窗口，例如管理员权限提示。",
       "changed": "同步期间内容有改动，将在下次同步时复制。",
       "bad_name": "那台电脑无法使用此名称。",
+      "network_path": "那台电脑上的网络地址只能在那台电脑上打开。",
+      "hidden_repository": "此文件会把文件夹变成隐藏的 Git 仓库，因此没有复制。",
       "one_way": "此项目仅单向同步，因此 Git 历史记录保持不变。",
       "git_missing": "未安装 Git，因此只复制文件。",
       "git_unreadable": "无法读取 Git 仓库。",

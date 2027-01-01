@@ -55,24 +55,6 @@ pub fn is_github_download_url(raw: &str) -> bool {
         || path.contains("/raw/")
 }
 
-pub fn build_mirror_url(mirror_prefix: &str, github_url: &str) -> Option<String> {
-    let prefix = mirror_prefix.trim().trim_end_matches('/');
-    if prefix.is_empty() || (!prefix.starts_with("https://") && !prefix.starts_with("http://")) {
-        return None;
-    }
-    Some(format!("{}/{}", prefix, github_url))
-}
-
-pub fn sanitize_proxy_headers(
-    headers: Option<&reqwest::header::HeaderMap>,
-) -> Option<reqwest::header::HeaderMap> {
-    let mut map = headers?.clone();
-    map.remove(reqwest::header::AUTHORIZATION);
-    map.remove(reqwest::header::COOKIE);
-    map.remove(reqwest::header::PROXY_AUTHORIZATION);
-    Some(map)
-}
-
 fn filename_from_github_url(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -237,26 +219,5 @@ mod tests {
         assert!(!is_github_download_url(
             "https://github.com/owner/repo/issues/1"
         ));
-    }
-
-    #[test]
-    fn strips_credentials_before_using_third_party_mirrors() {
-        let mut h = reqwest::header::HeaderMap::new();
-        h.insert(
-            reqwest::header::AUTHORIZATION,
-            reqwest::header::HeaderValue::from_static("Bearer secret"),
-        );
-        h.insert(
-            reqwest::header::COOKIE,
-            reqwest::header::HeaderValue::from_static("session=xyz"),
-        );
-        h.insert(
-            reqwest::header::USER_AGENT,
-            reqwest::header::HeaderValue::from_static("OmniGet"),
-        );
-        let cleaned = sanitize_proxy_headers(Some(&h)).unwrap();
-        assert!(cleaned.get(reqwest::header::AUTHORIZATION).is_none());
-        assert!(cleaned.get(reqwest::header::COOKIE).is_none());
-        assert_eq!(cleaned.get(reqwest::header::USER_AGENT).unwrap(), "OmniGet");
     }
 }

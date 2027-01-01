@@ -333,7 +333,16 @@ async fn with_password(
         )
         .await;
         match tried {
-            Ok(true) => break,
+            Ok(true) => {
+                if settings.code_secret.is_some() {
+                    let used = *service.used_code.lock().unwrap_or_else(|e| e.into_inner());
+                    service.book.write(|c| {
+                        c.used_code = used;
+                        Ok(())
+                    })?;
+                }
+                break;
+            }
             Ok(false) => conn.writer.json(&Gate::Again).await?,
             Err(LinkError::Refused(reason)) => refuse(conn, &reason).await?,
             Err(e) => return Err(e),

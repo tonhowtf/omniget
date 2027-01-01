@@ -29,7 +29,7 @@ import type {
   Working,
 } from "./types";
 
-export interface SettingsChange {
+interface SettingsChange {
   available?: boolean;
   name?: string;
   permissions?: Permissions;
@@ -37,9 +37,9 @@ export interface SettingsChange {
   lockWhenDone?: boolean;
 }
 
-export type ComputerChange = Partial<Pick<Computer, "name" | "favorite" | "permissions">> & { access?: Access };
+type ComputerChange = Partial<Pick<Computer, "name" | "favorite" | "permissions">> & { access?: Access };
 
-export interface Decision {
+interface Decision {
   allow: boolean;
   always?: boolean;
   block?: boolean;

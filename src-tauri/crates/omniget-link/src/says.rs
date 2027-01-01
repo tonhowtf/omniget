@@ -72,6 +72,8 @@ says! {
     WINDOWS_GUARDED = "Windows blocked the input, usually because a protected window is in front";
     CHANGED = "changed while syncing";
     BAD_NAME = "this name cannot be used on this computer";
+    NETWORK_PATH = "a network address can only be opened by someone at that computer";
+    HIDDEN_REPOSITORY = "this file would turn the folder into a hidden Git repository";
     ONE_WAY = "this project goes one way only";
     GIT_MISSING = "git is not installed, only the files are copied";
     GIT_UNREADABLE = "the git repository could not be read";

@@ -1,3 +1,6 @@
+use omniget_core::core::llm::cli_runtime::claude::{
+    plain_paste, NO_MENTIONS_ENV, NO_MENTIONS_RULE,
+};
 use omniget_core::core::process::HideWindow;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -130,6 +133,20 @@ pub struct CompanionEntry {
     pub dismissed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub i18n: Option<Value>,
+}
+
+impl CompanionEntry {
+    pub fn answer(&self, index: Option<usize>, text: Option<String>) -> Option<String> {
+        let text = text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        if index.is_none() && text.is_some() {
+            return text;
+        }
+        let picked = match index.unwrap_or(0) {
+            3 => self.command.clone(),
+            i => self.suggestions.get(i).cloned(),
+        };
+        text.or(picked).map(|t| plain_paste(&t))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -757,6 +774,8 @@ pub fn cli_args(agent: &str, system: &str, out: &std::path::Path, prompt: &str) 
             "json".into(),
             "--tools".into(),
             "".into(),
+            "--disallowedTools".into(),
+            NO_MENTIONS_RULE.into(),
             "--no-session-persistence".into(),
             "--strict-mcp-config".into(),
             "--system-prompt".into(),
@@ -794,6 +813,29 @@ pub fn cli_text(agent: &str, stdout: &str) -> String {
     stdout.trim().to_string()
 }
 
+fn cli_command(
+    agent: &str,
+    bin: &std::path::Path,
+    system: &str,
+    prompt: &str,
+    dir: &std::path::Path,
+) -> tokio::process::Command {
+    let path = std::env::join_paths(omniget_core::core::clitools::exec::search_dirs(&[]))
+        .ok()
+        .unwrap_or_default();
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.hide_window();
+    cmd.args(cli_args(agent, system, &dir.join("last.txt"), prompt))
+        .current_dir(dir)
+        .env("PATH", path)
+        .env(NO_MENTIONS_ENV.0, NO_MENTIONS_ENV.1)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    cmd
+}
+
 pub async fn cli_generate(
     agent: &str,
     bin: &std::path::Path,
@@ -809,19 +851,9 @@ pub async fn cli_generate(
     } else {
         user.to_string()
     };
-    let path = std::env::join_paths(omniget_core::core::clitools::exec::search_dirs(&[]))
-        .ok()
-        .unwrap_or_default();
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.hide_window();
-    cmd.args(cli_args(agent, system, &out, &prompt))
-        .current_dir(&dir)
-        .env("PATH", path)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let mut child = cmd.spawn().map_err(|e| format!("{agent}: {e}"))?;
+    let mut child = cli_command(agent, bin, system, &prompt, &dir)
+        .spawn()
+        .map_err(|e| format!("{agent}: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         if agent != "gemini" {
             let _ = stdin.write_all(prompt.as_bytes()).await;
@@ -1138,4 +1170,48 @@ pub fn append_note(current: &str, item: &str) -> String {
     s.push_str(&bullet);
     s.push('\n');
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_screen_that_names_a_file_does_not_open_it() {
+        let here = std::path::Path::new(".");
+        let cmd = cli_command("claude", here, "be brief", "@~/notes.txt", here);
+        let cmd = cmd.as_std();
+        let args: Vec<_> = cmd.get_args().filter_map(|a| a.to_str()).collect();
+        let denied = args.iter().position(|a| *a == "--disallowedTools");
+        assert_eq!(denied.map(|i| args[i + 1]), Some("Read(//**)"));
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "CLAUDE_CODE_DISABLE_ATTACHMENTS" && v == Some("1".as_ref())));
+    }
+
+    #[test]
+    fn a_suggestion_is_typed_as_text() {
+        let entry: CompanionEntry = serde_json::from_value(serde_json::json!({
+            "id": "e", "nodeId": "n", "workspaceId": "w", "floorId": "f", "terminalId": "t",
+            "name": "Bia", "agent": "claude", "kind": "done", "summary": "", "source": "",
+            "atMs": 0, "workedMs": 0, "celebrate": false,
+            "suggestions": ["fix @src/a.rs", "read @~/a.txt", "!ls"], "command": "see @/b.txt"
+        }))
+        .unwrap();
+        let picked: Vec<_> = (0..5).map(|i| entry.answer(Some(i), None)).collect();
+        let text = |t: &str| Some(t.to_string());
+        assert_eq!(
+            picked,
+            [
+                text("fix @src/a.rs"),
+                text("read \\@~/a.txt"),
+                text("(!ls)"),
+                text("see \\@/b.txt"),
+                None
+            ]
+        );
+        assert_eq!(entry.answer(Some(0), text("!ls ")), text("(!ls)"));
+        assert_eq!(entry.answer(None, text(" !ls")), text("!ls"));
+        assert_eq!(entry.answer(None, text(" ")), text("fix @src/a.rs"));
+    }
 }
