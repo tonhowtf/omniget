@@ -28,3 +28,9 @@ The list covers each domain and all of its subdomains.
 | Domains | Added |
 |---|---|
 | `kiwify.com.br`, `kiwify.com`, `kiwify.app` | 2026-09-24 |
+
+## Other requests
+
+| Date | Who asked | What was asked | Status |
+|---|---|---|---|
+| 2026-04 | Apura Cyber Security, hired by Afya | Remove the `omniget-plugin-courses` repository | The repository is private. The OmniGet code does not mention Afya, and no Afya domain is on the opt-out list. |
