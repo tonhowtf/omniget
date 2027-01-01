@@ -23,6 +23,12 @@
 </p>
 
 <p align="center">
+  <sub>СПОНСОР</sub><br/>
+  <a href="https://www.swiftproxy.net/?ref=omniget"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/swiftproxy-dark.png" /><img src="assets/readme/swiftproxy.png" alt="Swiftproxy" height="48" /></picture></a><br/>
+  <sub>Резидентные прокси для сбора данных в вебе и автоматизации браузера. Бесплатный тест и скидка 10% по коду <b>PROXY90</b>.</sub>
+</p>
+
+<p align="center">
   <img src="assets/readme/download.webp" alt="Запись приложения: вставляют ссылку, появляется карточка видео, выбирают 1080p, загрузка завершается" width="100%" /><br/>
   <sub>Big Buck Bunny в 1080p, 250 МБ, от ссылки до готового файла. Там, где запись ускорена, в углу показан множитель.</sub>
 </p>

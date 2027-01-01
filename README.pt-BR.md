@@ -23,6 +23,12 @@
 </p>
 
 <p align="center">
+  <sub>PATROCÍNIO</sub><br/>
+  <a href="https://www.swiftproxy.net/?ref=omniget"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/swiftproxy-dark.png" /><img src="assets/readme/swiftproxy.png" alt="Swiftproxy" height="48" /></picture></a><br/>
+  <sub>Proxies residenciais para coleta de dados na web e automação de navegador. Teste grátis e 10% de desconto com o código <b>PROXY90</b>.</sub>
+</p>
+
+<p align="center">
   <img src="assets/readme/download.webp" alt="Gravação do app: um link é colado, o cartão do vídeo aparece, 1080p é escolhido e o download termina" width="100%" /><br/>
   <sub>Big Buck Bunny em 1080p, 250 MB, do link ao arquivo pronto. O número aparece no canto quando a gravação acelera.</sub>
 </p>

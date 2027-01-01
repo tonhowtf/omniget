@@ -23,6 +23,12 @@
 </p>
 
 <p align="center">
+  <sub>赞助商</sub><br/>
+  <a href="https://www.swiftproxy.net/?ref=omniget"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/swiftproxy-dark.png" /><img src="assets/readme/swiftproxy.png" alt="Swiftproxy" height="48" /></picture></a><br/>
+  <sub>用于网页数据采集和浏览器自动化的住宅代理。可免费试用，使用优惠码 <b>PROXY90</b> 可享 10% 折扣。</sub>
+</p>
+
+<p align="center">
   <img src="assets/readme/download.webp" alt="应用录屏：粘贴链接，视频卡片出现，选择 1080p，下载完成" width="100%" /><br/>
   <sub>《Big Buck Bunny》1080p，250 MB，从链接到文件完成。录屏加速时，角落会标出倍数。</sub>
 </p>
