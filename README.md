@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="Recording of the app: a link is pasted, the video card appears, 1080p is picked and the download finishes" width="100%" /><br/>
-  <sub>Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.</sub>
+  <sub>Big Buck Bunny in 1080p, from link to finished file. A number in the corner shows where the recording is sped up.</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="Recording of the app: a playlist link is pasted, all 17 films are ticked, the queue starts and runs to the end" width="100%" /><br/>
-  <sub>17 open films by Blender in 720p, downloaded in under two minutes.</sub>
+  <sub>17 open films by Blender in 720p, downloaded from a single link.</sub>
 </p>
 
 <a id="connect-in-one-minute"></a>

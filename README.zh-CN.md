@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="应用录屏：粘贴链接，视频卡片出现，选择 1080p，下载完成" width="100%" /><br/>
-  <sub>《Big Buck Bunny》1080p，250 MB，从链接到文件完成。录屏加速时，角落会标出倍数。</sub>
+  <sub>《Big Buck Bunny》1080p，从链接到文件完成。录屏加速时，角落会标出倍数。</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="应用录屏：粘贴播放列表链接，17 部影片全部勾选，队列开始并全部完成" width="100%" /><br/>
-  <sub>17 部 Blender 开放电影，720p，用时不到 2 分钟。</sub>
+  <sub>17 部 Blender 开放电影，720p，只用一个链接下载。</sub>
 </p>
 
 <a id="一分钟完成连接"></a>

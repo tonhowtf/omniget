@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="assets/readme/download.webp" alt="Gravação do app: um link é colado, o cartão do vídeo aparece, 1080p é escolhido e o download termina" width="100%" /><br/>
-  <sub>Big Buck Bunny em 1080p, 250 MB, do link ao arquivo pronto. O número aparece no canto quando a gravação acelera.</sub>
+  <sub>Big Buck Bunny em 1080p, do link ao arquivo pronto. O número aparece no canto quando a gravação acelera.</sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Sem link? Digite algumas palavras na mesma barra e busque. Vem do yt-dlp, do JDo
 
 <p align="center">
   <img src="assets/readme/playlist.webp" alt="Gravação do app: o link de uma playlist é colado, os 17 filmes aparecem marcados, a fila começa e tudo termina" width="100%" /><br/>
-  <sub>17 filmes livres da Blender em 720p, baixados em menos de 2 minutos.</sub>
+  <sub>17 filmes livres da Blender em 720p, baixados com um link só.</sub>
 </p>
 
 <a id="conecte-em-um-minuto"></a>
