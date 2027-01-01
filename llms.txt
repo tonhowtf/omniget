@@ -91,6 +91,6 @@ Loop sits in your menu bar or tray. One click on the icon opens a small panel: k
 - [Full README as plain text](https://raw.githubusercontent.com/tonhowtf/omniget/main/llms-full.txt): The whole README flattened, without images.
 - [Media kit](https://github.com/tonhowtf/omniget/blob/main/MEDIA-KIT.md): Descriptions in three lengths, facts, claims to avoid, post templates.
 - [Download](https://getomniget.com/download): Installers and checksums.
-- [Support the project](https://github.com/sponsors/tonhowtf): GitHub Sponsors.
+- [Support the project](https://getomniget.com/sponsors): sponsors and contact address.
 - [Third-party credits](https://github.com/tonhowtf/omniget/blob/main/THIRD_PARTY.md): Libraries and licenses.
 - [Translations on Weblate](https://hosted.weblate.org/engage/omniget/)
