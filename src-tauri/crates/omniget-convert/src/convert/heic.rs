@@ -24,3 +24,17 @@ fn unreadable(e: heic_rs::Error) -> String {
 pub fn decode(_bytes: &[u8]) -> Result<DynamicImage, String> {
     Err("This copy of OmniGet was built without HEIC support.".to_string())
 }
+
+#[cfg(all(test, feature = "heic"))]
+mod multi_parameter_sets_tests {
+    #[test]
+    fn colour_follows_the_active_parameter_set() {
+        let bytes = include_bytes!("../../tests/fixtures/multi-parameter-sets.heic");
+        let img = super::decode(bytes).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (96, 32));
+        let img = img.into_raw();
+        assert_eq!(&img[6208..6212], &[254, 0, 0, 255]);
+        assert_eq!(&img[6336..6340], &[1, 255, 1, 255]);
+        assert_eq!(&img[6464..6468], &[0, 0, 254, 255]);
+    }
+}

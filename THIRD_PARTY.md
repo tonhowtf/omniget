@@ -135,7 +135,7 @@ Each copy lives in `src-tauri/vendor/<name>/` with its license files and a `READ
 
 | Crate | License | Used for |
 |---|---|---|
-| `heic-rs` =0.1.4 | MIT OR Apache-2.0 | iPhone photos (HEIC/HEIF), behind the `heic` feature |
+| `heic-rs` =0.2.1 | MIT OR Apache-2.0 | iPhone photos (HEIC/HEIF), behind the `heic` feature |
 | `jxl-oxide` 0.12 | MIT OR Apache-2.0 | JPEG XL |
 | `moxcms` (through `jxl-oxide`) | BSD-3-Clause OR Apache-2.0 | Color conversion of JPEG XL to sRGB |
 | `rawler` 0.8 | LGPL-2.1 | Camera RAW |
@@ -144,6 +144,12 @@ Each copy lives in `src-tauri/vendor/<name>/` with its license files and a `READ
 | `visioncortex` 0.8 | MIT OR Apache-2.0 | Image to SVG |
 
 HEIC images use the HEVC codec, which is covered by patents. The decoder is free software, but builds can leave it out with `default-features = false` on `omniget-core`.
+
+### Test fixtures
+
+- **HEIC test image** by Thomas Braun from [heic-rs](https://github.com/tbraun96/heic-rs). License: **MIT OR Apache-2.0**.
+  - What: a generated 96x32 image with two sequence parameter sets, derived from `tests/fixtures/rgb-strips-96.heic` at commit `258b6eed69482b548b3bdb0c0adc612738b37f1b`.
+  - Where: `src-tauri/crates/omniget-convert/tests/fixtures/multi-parameter-sets.heic` (with `LICENSE-MIT`, `LICENSE-APACHE` and `SOURCE.md`).
 
 ### AI models downloaded on demand
 
