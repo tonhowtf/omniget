@@ -16,7 +16,7 @@
   SPONSOR: [Swiftproxy](https://www.swiftproxy.net/?ref=omniget)
   Residential proxies for web scraping and browser automation. Free testing, and 10% off with the code **PROXY90**.
 
-  Big Buck Bunny in 1080p, 250 MB, from link to finished file. A number in the corner shows where the recording is sped up.
+  Big Buck Bunny in 1080p, from link to finished file. A number in the corner shows where the recording is sped up.
 
 ## Paste a link. Keep the file.
 
@@ -29,7 +29,7 @@ No link? Type a few words in the same bar and search. Coming from yt-dlp, JDownl
 
 ### A whole playlist in one go
 
-  17 open films by Blender in 720p, downloaded in under two minutes.
+  17 open films by Blender in 720p, downloaded from a single link.
 
 ## Your agent downloads too
 
