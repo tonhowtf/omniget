@@ -13,7 +13,7 @@ This file is for anyone writing a post, thread, video script or article about Om
 - Download: https://getomniget.com/download
 - Author: Antonio Leandro (Tonho), an independent developer in Recife, Brazil ([tonho.wtf](https://tonho.wtf))
 - Community: https://getomniget.com/community and the community chat at https://discord.gg/jgdxyPy7Vn
-- Support the project: https://github.com/sponsors/tonhowtf
+- Support the project: https://getomniget.com/sponsors
 - License: GPL-3.0. Free, no account.
 
 ## What it is
