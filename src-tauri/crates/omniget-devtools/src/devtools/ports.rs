@@ -443,8 +443,9 @@ Active Connections\r
             let port = socket.local_addr().unwrap().port();
             let listener = found.iter().find(|l| l.port == port).unwrap();
             assert_eq!(listener.pid, std::process::id());
+            // Linux keeps only the first 15 bytes of a process name.
             assert!(
-                listener.process.starts_with("omniget_devtools"),
+                listener.process.starts_with("omniget_devtool"),
                 "{listener:?}"
             );
             assert!(listener.command.is_some(), "{listener:?}");
