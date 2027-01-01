@@ -86,7 +86,7 @@
   "license": "GPL-3.0",
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@sveltekit-i18n/extension-stores": "^3.3.0",
+    "@sveltekit-i18n/extension-stores": "^3.3.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
@@ -101,7 +101,7 @@
     "dashjs": "^5.3.0",
     "hls.js": "^1.7.5",
     "lottie-web": "^5.13.0",
-    "marked": "^18.4.2",
+    "marked": "^18.4.5",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -109,19 +109,19 @@
     "thinking-orbs": "^0.3.2"
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.5.3",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@sveltejs/adapter-static": "^4.0.2",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.3.0",
-    "svelte": "^5.61.1",
-    "svelte-check": "^4.8.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "typescript": "~6.0.3",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "overrides": {
