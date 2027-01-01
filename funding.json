@@ -28,12 +28,6 @@
   "funding": {
     "channels": [
       {
-        "guid": "github-sponsors",
-        "type": "payment-provider",
-        "address": "https://github.com/sponsors/tonhowtf",
-        "description": "GitHub Sponsors, recurring or one-off."
-      },
-      {
         "guid": "bank",
         "type": "bank",
         "description": "Bank transfer for grants and invoiced sponsorships. Details on request."
@@ -45,40 +39,10 @@
         "status": "active",
         "name": "A year of maintenance",
         "description": "What it costs to keep OmniGet alive for twelve months: builds and code signing across three platforms, plus the constant repair of extractors as the sites they read change underneath them. One person does all of it.",
-        "amount": 18000,
+        "amount": 25000,
         "currency": "USD",
         "frequency": "yearly",
-        "channels": ["bank", "github-sponsors"]
-      },
-      {
-        "guid": "in-app",
-        "status": "active",
-        "name": "In-app sponsor",
-        "description": "Your logo on the Community screen of the app itself, bundled with the binary so the page never calls home. Unlike a README, this is seen again every time someone opens the app.",
-        "amount": 1500,
-        "currency": "USD",
-        "frequency": "monthly",
-        "channels": ["github-sponsors", "bank"]
-      },
-      {
-        "guid": "readme",
-        "status": "active",
-        "name": "README sponsor",
-        "description": "Your logo in the README, above the fold.",
-        "amount": 500,
-        "currency": "USD",
-        "frequency": "monthly",
-        "channels": ["github-sponsors", "bank"]
-      },
-      {
-        "guid": "apoio",
-        "status": "active",
-        "name": "Supporter",
-        "description": "For people who use OmniGet and want it maintained. Your name on the sponsors page.",
-        "amount": 5,
-        "currency": "USD",
-        "frequency": "monthly",
-        "channels": ["github-sponsors"]
+        "channels": ["bank"]
       }
     ],
     "history": []
