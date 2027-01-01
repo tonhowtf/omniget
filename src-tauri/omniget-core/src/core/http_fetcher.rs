@@ -2893,6 +2893,19 @@ pub async fn probe_remote(
     headers: Option<&reqwest::header::HeaderMap>,
     timeout: Duration,
 ) -> anyhow::Result<RemoteProbe> {
+    probe_remote_with_options(client, url, headers, timeout, false).await
+}
+
+/// Like `probe_remote`, but with `require_filename` a HEAD response that has a
+/// `Content-Length` but no filename does not short-circuit the range GET probe.
+/// Some attachment endpoints only expose `Content-Disposition` on GET (#591).
+pub async fn probe_remote_with_options(
+    client: &reqwest::Client,
+    url: &str,
+    headers: Option<&reqwest::header::HeaderMap>,
+    timeout: Duration,
+    require_filename: bool,
+) -> anyhow::Result<RemoteProbe> {
     let mut req = client.head(url);
     if let Some(h) = headers {
         req = req.headers(h.clone());
@@ -2929,6 +2942,7 @@ pub async fn probe_remote(
         }
     };
 
+    let mut head_probe = None;
     if let Some(resp) = head {
         let final_url = resp.url().to_string();
         let h = resp.headers();
@@ -2938,31 +2952,55 @@ pub async fn probe_remote(
             .and_then(|v| v.to_str().ok())
             .map(|v| v.contains("bytes"))
             .unwrap_or(false);
-        if content_length.is_some() {
-            return Ok(RemoteProbe {
-                content_length,
-                accept_ranges,
-                content_type: h
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .map(|s| s.to_string()),
-                filename: header_filename(h).or_else(|| query_disposition_filename(&final_url)),
-                last_modified: h
-                    .get(reqwest::header::LAST_MODIFIED)
-                    .and_then(|v| v.to_str().ok())
-                    .map(|s| s.to_string()),
-                etag: strong_etag(h),
-                final_url: Some(final_url),
-                method: "HEAD",
-            });
+        let filename = header_filename(h).or_else(|| query_disposition_filename(&final_url));
+        let probe = RemoteProbe {
+            content_length,
+            accept_ranges,
+            content_type: h
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string()),
+            filename: filename.clone(),
+            last_modified: h
+                .get(reqwest::header::LAST_MODIFIED)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string()),
+            etag: strong_etag(h),
+            final_url: Some(final_url),
+            method: "HEAD",
+        };
+        if content_length.is_some() && (!require_filename || filename.is_some()) {
+            return Ok(probe);
         }
+        head_probe = Some(probe);
     }
 
-    let range_probe = send_range_probe(client, url, headers, "bytes=1-1", timeout).await?;
+    let range_probe = send_range_probe(client, url, headers, "bytes=1-1", timeout).await;
+    if let Ok(ref p) = range_probe {
+        let usable = if require_filename {
+            p.filename.is_some()
+        } else {
+            p.accept_ranges || p.content_length.is_some_and(|n| n > 1)
+        };
+        if usable {
+            return Ok(p.clone());
+        }
+    }
+    if require_filename {
+        if let Ok(p) = send_range_probe(client, url, headers, "bytes=0-0", timeout).await {
+            if p.filename.is_some() {
+                return Ok(p);
+            }
+        }
+        if let Some(probe) = head_probe {
+            return Ok(probe);
+        }
+        return range_probe;
+    }
+    let range_probe = range_probe?;
     if range_probe.accept_ranges || range_probe.content_length.is_some_and(|n| n > 1) {
         return Ok(range_probe);
     }
-
     send_range_probe(client, url, headers, "bytes=0-0", timeout).await
 }
 
