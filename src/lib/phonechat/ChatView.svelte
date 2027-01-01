@@ -22,6 +22,7 @@
   type Bubble = WaMessage & { pending?: boolean; failed?: string; replyId?: string | null };
 
   let items = $state<Bubble[]>([]);
+  const messagesById = $derived(api.indexMessages(items));
   let pendingSeq = 0;
   const isDraft = (m: Bubble) => m.id.startsWith("pending-");
   let loading = $state(true);
@@ -492,7 +493,7 @@
             <div class="msg-who">{m.sender_name}</div>
           {/if}
           {#if m.quote_id && !m.deleted}
-            {@const quoted = items.find((x) => x.id === m.quote_id)}
+            {@const quoted = messagesById.get(m.quote_id)}
             <div class="quote">
               {#if quoted && !quoted.deleted}
                 <span class="quote-who">{who(quoted)}</span>
