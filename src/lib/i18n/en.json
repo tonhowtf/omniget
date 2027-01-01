@@ -9217,6 +9217,7 @@
     "subtitle": "Browse your chats and download their media.",
     "disabled_title": "Telegram is turned off",
     "boot": "Checking your Telegram session…",
+    "api_setup": "Create a Telegram application. Save its numeric api_id and its api_hash string in the private JSON file below. On macOS and Linux, use file permissions 0600.",
     "boot_error": "Could not reach Telegram to check your session",
     "tabs": {
       "login": "Sign in",

@@ -14,11 +14,12 @@
   import WatchRules from "$lib/telegram/WatchRules.svelte";
   import UploadPanel from "$lib/telegram/UploadPanel.svelte";
   import ClonePanel from "$lib/telegram/ClonePanel.svelte";
-  import { errText, type TelegramChat } from "$lib/telegram/api";
+  import { open as openUrl } from "@tauri-apps/plugin-shell";
+  import { tg, errText, type TelegramChat } from "$lib/telegram/api";
   import { attachNet, detachNet, netState, scanNet, hasWorkingRoute } from "$lib/telegram/net.svelte";
   import { attachSessionEvents, detachSessionEvents, ensureSession, resetSession } from "$lib/telegram/session.svelte";
 
-  type Stage = "boot" | "wizard" | "login" | "ready";
+  type Stage = "boot" | "setup" | "wizard" | "login" | "ready";
   type Tab = "login" | "chats" | "watch" | "upload" | "links" | "export" | "clone" | "connection" | "account";
 
   const WIZARD_DONE_KEY = "telegram.wizard_done";
@@ -27,6 +28,7 @@
   let stage = $state<Stage>("boot");
   let tab = $state<Tab>("login");
   let bootError = $state<string | null>(null);
+  let apiPath = $state("");
   let outputDir = $state("");
   let uploadChat = $state<TelegramChat | null>(null);
   let cloneSource = $state<TelegramChat | null>(null);
@@ -46,6 +48,26 @@
       localStorage.setItem(WIZARD_DONE_KEY, "1");
     } catch {
     }
+  }
+
+  async function startTelegram() {
+    if (!enabled) return;
+    stage = "boot";
+    bootError = null;
+    try {
+      const config = await tg.apiStatus();
+      apiPath = config.path;
+      if (!config.ready) {
+        stage = "setup";
+        return;
+      }
+    } catch (e) {
+      bootError = errText(e);
+      stage = "setup";
+      return;
+    }
+    if (wizardDone()) await checkSession();
+    else stage = "wizard";
   }
 
   async function checkSession() {
@@ -97,11 +119,7 @@
   onMount(() => {
     outputDir = getSettings()?.download?.default_output_dir ?? "";
     void attachSessionEvents();
-    void attachNet().then(() => {
-      if (!enabled) return;
-      if (wizardDone()) void checkSession();
-      else stage = "wizard";
-    });
+    void attachNet().then(startTelegram);
   });
 
   onDestroy(() => {
@@ -131,12 +149,22 @@
       </div>
     </header>
 
-    <StatusStrip onOpenConnection={openConnection} />
+    {#if stage !== "setup" && stage !== "boot"}
+      <StatusStrip onOpenConnection={openConnection} />
+    {/if}
 
     {#if stage === "boot"}
       <div class="boot">
         <span class="spinner"></span>
         <span>{$t("telegram.boot")}</span>
+      </div>
+    {:else if stage === "setup"}
+      <div class="empty-state">
+        <div class="empty-state-title">Telegram API</div>
+        <div class="empty-state-hint">{bootError || $t("telegram.api_setup")}</div>
+        {#if apiPath}<code class="config-path" dir="auto">{apiPath}</code>{/if}
+        <button class="btn btn-secondary" onclick={() => void openUrl("https://my.telegram.org/apps")}>my.telegram.org/apps</button>
+        <button class="btn btn-primary" onclick={() => void startTelegram()}>{$t("telegram.common.retry")}</button>
       </div>
     {:else if stage === "wizard"}
       <ConnectWizard onDone={afterWizard} onOpenConnection={openConnection} />
@@ -206,6 +234,12 @@
     padding: var(--space-4) var(--space-5) var(--space-6);
     min-height: 0;
     overflow-y: auto;
+  }
+
+  .config-path {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 
   .tg.off {

@@ -428,6 +428,11 @@ pub async fn telegram_call(
     args: Option<Value>,
 ) -> Result<Value, String> {
     let args = args.unwrap_or(Value::Null);
+    if command == "telegram_api_status" {
+        let (path, ready) =
+            omniget_telegram::client::auth::api_config_status().map_err(|err| err.to_string())?;
+        return Ok(json!({ "path": path, "ready": ready }));
+    }
     if command == "telegram_add_to_watch" {
         let mut paths: Vec<PathBuf> = match args.get("paths").or(args.get("path")) {
             Some(Value::Array(a)) => a

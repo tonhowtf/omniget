@@ -9217,6 +9217,7 @@
     "subtitle": "浏览你的聊天，下载里面的媒体。",
     "disabled_title": "Telegram 已关闭",
     "boot": "正在检查 Telegram 登录状态…",
+    "api_setup": "创建 Telegram 应用，将数字 api_id 和字符串 api_hash 保存到下方的私有 JSON 文件。在 macOS 和 Linux 上，将文件权限设为 0600。",
     "boot_error": "连不上 Telegram，无法检查登录状态",
     "tabs": {
       "login": "登录",

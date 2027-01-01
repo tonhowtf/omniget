@@ -61,8 +61,53 @@ pub fn metadata_put(cache: &MetadataCache, chat_id: i64, message_id: i32, meta: 
     cache.insert((chat_id, message_id), meta);
 }
 
-const API_ID: i32 = 15055931;
-const API_HASH: &str = "021d433426cbb920eeb95164498fe3d3";
+#[derive(serde::Deserialize)]
+struct ApiConfig {
+    api_id: i32,
+    api_hash: String,
+}
+
+fn read_api_config(path: &std::path::Path) -> anyhow::Result<ApiConfig> {
+    use std::io::Read;
+    let invalid = || {
+        anyhow!("Set api_id and api_hash in the private telegram/api.json file in the OmniGet data folder (Unix mode 0600).")
+    };
+    let meta = std::fs::symlink_metadata(path).map_err(|_| invalid())?;
+    if !meta.is_file() || meta.len() > 4096 {
+        return Err(invalid());
+    }
+    let file = std::fs::File::open(path).map_err(|_| invalid())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata()?;
+        if opened.mode() & 0o077 != 0
+            || opened.nlink() != 1
+            || opened.dev() != meta.dev()
+            || opened.ino() != meta.ino()
+        {
+            return Err(invalid());
+        }
+    }
+    let config: ApiConfig = serde_json::from_reader(file.take(4096)).map_err(|_| invalid())?;
+    if config.api_id <= 0
+        || config.api_hash.len() != 32
+        || !config.api_hash.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(invalid());
+    }
+    Ok(config)
+}
+
+pub fn api_config_status() -> anyhow::Result<(std::path::PathBuf, bool)> {
+    let path = crate::host::session_dir()?.join("api.json");
+    let ready = read_api_config(&path).is_ok();
+    Ok((path, ready))
+}
+
+fn api_config() -> anyhow::Result<ApiConfig> {
+    read_api_config(&crate::host::session_dir()?.join("api.json"))
+}
 
 pub type TelegramSessionHandle = Arc<Mutex<TelegramState>>;
 
@@ -111,6 +156,22 @@ fn open_session() -> anyhow::Result<Arc<SqliteSession>> {
     let path = session_file_path()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&path)?;
+        let meta = std::fs::symlink_metadata(&path)?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.ino() != file.metadata()?.ino() {
+            return Err(anyhow!("Invalid Telegram session file"));
+        }
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
     let session = SqliteSession::open(path)?;
     Ok(Arc::new(session))
@@ -206,9 +267,10 @@ async fn connection_params() -> anyhow::Result<ConnectionParams> {
 
 async fn create_client_with_updates(
 ) -> anyhow::Result<(Client, mpsc::UnboundedReceiver<UpdatesLike>)> {
+    let config = api_config()?;
     let params = connection_params().await?;
     let session = open_session()?;
-    let pool = SenderPool::with_configuration(session, API_ID, params);
+    let pool = SenderPool::with_configuration(session, config.api_id, params);
     let client = Client::with_configuration(
         &pool,
         ClientConfiguration {
@@ -237,6 +299,7 @@ fn remove_session_files(path: &std::path::Path) -> std::io::Result<()> {
 }
 
 pub async fn check_session(handle: &TelegramSessionHandle) -> anyhow::Result<String> {
+    api_config()?;
     ensure_route().await;
     let check = async {
         let (existing_client, existing_phone) = {
@@ -303,9 +366,10 @@ fn token_to_qr(token_data: &tl::types::auth::LoginToken) -> anyhow::Result<QrLog
 }
 
 async fn export_login_token(client: &Client) -> anyhow::Result<tl::enums::auth::LoginToken> {
+    let ApiConfig { api_id, api_hash } = api_config()?;
     let request = tl::functions::auth::ExportLoginToken {
-        api_id: API_ID,
-        api_hash: API_HASH.to_string(),
+        api_id,
+        api_hash,
         except_ids: vec![],
     };
     client
@@ -411,6 +475,7 @@ async fn handle_migrate(
 }
 
 pub async fn qr_login_start(handle: &TelegramSessionHandle) -> anyhow::Result<QrLoginResult> {
+    api_config()?;
     ensure_route().await;
     super::flood::patiently(|| async {
         tokio::time::timeout(QR_NETWORK_TIMEOUT, qr_login_start_inner(handle))
@@ -588,7 +653,8 @@ pub async fn send_code(handle: &TelegramSessionHandle, phone: &str) -> anyhow::R
     guard.phone = phone.to_string();
     drop(guard);
 
-    let token = super::flood::patiently(|| client.request_login_code(phone, API_HASH))
+    let config = api_config()?;
+    let token = super::flood::patiently(|| client.request_login_code(phone, &config.api_hash))
         .await
         .map_err(|e| describe_invocation_error("Failed to send code", &e))?;
 
@@ -696,6 +762,43 @@ pub enum VerifyError {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn telegram_api_config_requires_a_positive_id_and_private_hex_hash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("api.json");
+        assert!(super::read_api_config(&path).is_err());
+        for (id, hash, ok) in [
+            (0, "a".repeat(32), false),
+            (1, "g".repeat(32), false),
+            (1, "a".repeat(31), false),
+            (1, "A".repeat(32), true),
+        ] {
+            std::fs::write(
+                &path,
+                serde_json::json!({"api_id":id,"api_hash":hash}).to_string(),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+                assert!(super::read_api_config(&path).is_err());
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            let result = super::read_api_config(&path);
+            assert_eq!(result.is_ok(), ok);
+            if let Err(error) = result {
+                assert!(!error.to_string().contains(&hash));
+            }
+        }
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link.json");
+            std::os::unix::fs::symlink(path, &link).unwrap();
+            assert!(super::read_api_config(&link).is_err());
+        }
+    }
+
     #[test]
     fn no_log_line_of_the_login_carries_what_the_person_typed() {
         let source = include_str!("auth.rs").replace("\r\n", "\n");

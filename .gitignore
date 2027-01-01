@@ -66,3 +66,11 @@ Desktop.ini
 
 # Files exchanged with SignPath during a Windows release (scripts/release-local.mjs --stage)
 /signpath/
+
+# Local Telegram credentials and sessions
+**/telegram/api.json
+**/telegram/accounts.json
+**/telegram/accounts/
+**/telegram/backups/
+telegram.session
+telegram.session-*

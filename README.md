@@ -143,6 +143,10 @@ Still stuck? Read the [support guide](SUPPORT.md) or ask in [public chat](https:
 
 [Command line](https://getomniget.com/docs/cli) · [Build from source](CONTRIBUTING.md#setup) · [FAQ](https://getomniget.com/docs/faq)
 
+### How do I connect Telegram?
+
+Create your own application at [my.telegram.org](https://my.telegram.org/apps). In the OmniGet data folder, create a private `telegram/api.json` file with a numeric `api_id` and a string `api_hash` from Telegram. On macOS and Linux, set the directory permissions to `0700` and the file permissions to `0600`. Keep this file private. Open Telegram in OmniGet to see the exact file path, then retry after saving the file. Reconnect Telegram after replacing the credentials.
+
 ## Official channels
 
 OmniGet is published in these places and nowhere else:

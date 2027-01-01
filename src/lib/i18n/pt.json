@@ -9217,6 +9217,7 @@
     "subtitle": "Navegue pelos seus chats e baixe a mídia deles.",
     "disabled_title": "O Telegram está desligado",
     "boot": "Verificando sua sessão do Telegram…",
+    "api_setup": "Crie um aplicativo no Telegram e salve o api_id como número e o api_hash como texto no arquivo JSON privado abaixo. No macOS e no Linux, use a permissão 0600.",
     "boot_error": "Não deu para falar com o Telegram para verificar sua sessão",
     "tabs": {
       "login": "Entrar",

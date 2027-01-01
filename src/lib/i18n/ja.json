@@ -9217,6 +9217,7 @@
     "subtitle": "チャットを閲覧して、メディアをダウンロードします。",
     "disabled_title": "Telegram はオフです",
     "boot": "Telegram のセッションを確認中…",
+    "api_setup": "Telegram アプリを作成し、下の非公開 JSON ファイルに api_id を数値、api_hash を文字列として保存してください。macOS と Linux ではファイルの権限を 0600 に設定します。",
     "boot_error": "セッションを確認するために Telegram に接続できませんでした",
     "tabs": {
       "login": "Sign in",
