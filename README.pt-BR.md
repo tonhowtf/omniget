@@ -186,6 +186,8 @@ Feito sobre [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.
 
 Apoiado por [Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org).
 
+Hospedado pela [Simafri](https://www.simafri.com/en/managed-vps/): a documentação e os serviços da comunidade do OmniGet têm um VPS gerenciado e protegido só para eles, oferecido ao projeto. A Simafri cuida dos backups noturnos, das atualizações do sistema e do monitoramento.
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="Loop, o mascote do OmniGet, entrega um pacote laranja com um visto verde" width="420" />
 </p>

@@ -186,6 +186,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 支持方：[Greptile](https://www.greptile.com) · [Icons8](https://icons8.com) · [LowPing](https://www.lowping.com.br) · [SignPath Foundation](https://signpath.org) · [VPSDime](https://vpsdime.com/?utm_source=omniget) · [Weblate](https://weblate.org)。
 
+由 [Simafri](https://www.simafri.com/en/managed-vps/) 提供托管：OmniGet 的文档和社区服务运行在一台专用的安全托管 VPS 上，由 Simafri 赞助给本项目。Simafri 负责每晚备份、系统更新和监控。
+
 <p align="center">
   <img src="assets/readme/loop-install.webp" alt="OmniGet 的吉祥物 Loop 递出一个带绿色对勾的橙色包裹" width="420" />
 </p>
