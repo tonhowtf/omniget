@@ -44,13 +44,15 @@ fn is_leftover(path: &Path, len: u64, piece_len: u64, started: SystemTime) -> bo
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    if !meta.is_file() || meta.len() > len {
+    // WHY: content alone never proves that this download created the file.
+    let ours = meta.created().is_ok_and(|created| created >= started);
+    if !ours || !meta.is_file() || meta.len() > len {
         return false;
     }
     if meta.len() == len && len > piece_len.saturating_mul(2) {
         return is_blank(path, piece_len, len - piece_len).unwrap_or(false);
     }
-    meta.created().is_ok_and(|created| created >= started)
+    true
 }
 
 fn is_blank(path: &Path, from: u64, to: u64) -> std::io::Result<bool> {
@@ -137,11 +139,13 @@ mod tests {
             entry(dir.path(), "a.bin", &[1; 5000]),
             entry(dir.path(), "full.bin", &[9; 5000]),
             entry(dir.path(), "small.txt", b"notes"),
+            entry(dir.path(), "blank.img", &[0; 5000]),
         ];
         let started = SystemTime::now() + Duration::from_secs(60);
         assert_eq!(remove(dir.path(), &entries, &[0], PIECE, started), 0);
         assert!(dir.path().join("full.bin").exists());
         assert!(dir.path().join("small.txt").exists());
+        assert!(dir.path().join("blank.img").exists());
     }
 
     #[test]

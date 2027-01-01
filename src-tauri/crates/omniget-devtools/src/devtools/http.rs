@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -294,8 +294,11 @@ impl NetworkAccess {
             Some(url::Host::Ipv6(ip)) => reaches(ip.into()),
             Some(url::Host::Domain(host)) => {
                 let host = host.trim_end_matches('.');
-                *self != Self::PublicOnly
-                    || (!host.is_empty() && host != "localhost" && !host.ends_with(".localhost"))
+                let this_computer =
+                    host.is_empty() || host == "localhost" || host.ends_with(".localhost");
+                !this_computer
+                    || self.lists(Ipv4Addr::LOCALHOST.into(), port)
+                    || self.lists(Ipv6Addr::LOCALHOST.into(), port)
             }
             None => false,
         }
@@ -771,9 +774,14 @@ mod tests {
             "http://192.168.0.6:8080/",
             "http://127.0.0.1:8080/",
             "http://[::1]:8080/",
+            "http://localhost:8080/",
+            "http://app.localhost:8080/",
         ] {
             assert!(!permits(raw), "{raw}");
         }
+        let here = listed(&["127.0.0.1:3000"]);
+        assert!(here.permits(&checked_url("http://localhost:3000/").unwrap()));
+        assert!(!here.permits(&checked_url("http://localhost:3001/").unwrap()));
         let at = |raw: &str| raw.parse::<SocketAddr>().unwrap();
         let answer = [at("192.168.0.5:0"), at("192.168.0.6:0")];
         assert_eq!(access.admit(&answer, &[8080]), [answer[0]]);

@@ -200,6 +200,14 @@ fn addresses(args: &Value, found: &mut Vec<url::Url>) {
     }
 }
 
+/// The aria2 commands also take an address without a scheme.
+fn aria2_endpoint(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    let address = name
+        .starts_with("aria2_remote_")
+        .then(|| args["address"].as_str())??;
+    Some(crate::commands::aria2_remote::normalize_endpoint(address).map(Value::String))
+}
+
 /// A command that receives an address follows the same list as the tools that take a url.
 async fn check_addresses(access: &NetworkAccess, args: &Value) -> Result<(), String> {
     let mut found = Vec::new();
@@ -258,7 +266,11 @@ pub async fn invoke(app: &AppHandle, p: &Principal, a: &Value) -> Result<Value, 
             "DESTINATION_DENIED: leave `{key}` out; `{name}` saves to the folder chosen in OmniGet"
         ));
     }
-    check_addresses(&super::downloads::devtools_network(p)?, &args).await?;
+    let network = super::downloads::devtools_network(p)?;
+    check_addresses(&network, &args).await?;
+    if let Some(endpoint) = aria2_endpoint(name, &args) {
+        check_addresses(&network, &endpoint?).await?;
+    }
     let seconds = a["timeoutSeconds"]
         .as_u64()
         .unwrap_or(DEFAULT_TIMEOUT_S)
@@ -581,6 +593,28 @@ mod tests {
         ] {
             assert_eq!(check_addresses(&access, &args).await, Ok(()), "{args}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_aria2_address_without_a_scheme_follows_the_list() {
+        let listed = |list: &[&str]| {
+            NetworkAccess::Listed(std::sync::Arc::new(
+                list.iter().map(|a| a.parse().unwrap()).collect(),
+            ))
+        };
+        for address in ["192.168.1.10", "127.0.0.1:6800", "http://127.0.0.1:6800"] {
+            let args = json!({ "address": address, "secret": "" });
+            let endpoint = aria2_endpoint("aria2_remote_overview", &args)
+                .unwrap()
+                .unwrap();
+            assert!(
+                check_addresses(&listed(&[]), &endpoint).await.is_err(),
+                "{address}"
+            );
+            let open = listed(&["192.168.1.10:6800", "127.0.0.1:6800"]);
+            assert_eq!(check_addresses(&open, &endpoint).await, Ok(()), "{address}");
+        }
+        assert!(aria2_endpoint("queue_add", &json!({ "address": "127.0.0.1" })).is_none());
     }
 
     #[test]

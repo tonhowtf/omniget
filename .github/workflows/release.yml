@@ -421,12 +421,12 @@ jobs:
           retention-days: 14
 
       - name: Install the updater signing tool
-        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline' && !github.event.inputs.ref
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       # The secret holds the first updater key, the only one OmniGet 0.10.1 and older trust.
       - name: Sign the update manifest that goes on the GitHub release
-        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline' && !github.event.inputs.ref
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -437,7 +437,7 @@ jobs:
           node scripts/release/legacy-manifest.mjs out "$RUNNER_TEMP/legacy-notes.txt" "$RUNNER_TEMP/legacy/latest.json"
 
       - name: Preserve the update manifest of the GitHub release
-        if: env.OMNIGET_UPDATER_SIGNING == 'offline'
+        if: env.OMNIGET_UPDATER_SIGNING == 'offline' && !github.event.inputs.ref
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: github-latest-json-${{ env.TAG }}

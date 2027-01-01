@@ -5,14 +5,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "node_modules", "pdfjs-dist");
 const out = path.join(root, "static", "vendor", "pdfjs");
-const STAMP_REV = "2";
+const STAMP_REV = "3";
 const SKIP_WASM = new Set([
   "quickjs-eval.wasm",
   "quickjs-eval.js",
   "LICENSE_QUICKJS",
   "LICENSE_PDFJS_QUICKJS",
-  "openjpeg_nowasm_fallback.js",
-  "jbig2_nowasm_fallback.js",
 ]);
 
 export function setupPdfjs() {

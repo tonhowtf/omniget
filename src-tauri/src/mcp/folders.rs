@@ -5,6 +5,7 @@ use super::policy::Principal;
 use crate::commands::devtools::pack_guard::{inside, real_target, refused};
 use omniget_core::core::clitools::exec::strip_verbatim;
 use omniget_devtools::devtools::pack::keeps_secrets;
+use omniget_devtools::transfer::paths;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -44,11 +45,13 @@ fn private_name(path: &Path) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let extension = path
+    // WHY: Windows drops the dots and spaces at the end of a name when it opens the file.
+    let name = name.trim_end_matches(['.', ' ']);
+    let extension = Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    PRIVATE_NAMES.contains(&name.as_str())
+    PRIVATE_NAMES.contains(&name)
         || PRIVATE_EXTENSIONS.contains(&extension.as_str())
         || PRIVATE_PREFIXES.iter().any(|p| name.starts_with(p))
 }
@@ -134,9 +137,27 @@ impl Folders {
                 let temp: Vec<PathBuf> = self.temp.iter().cloned().collect();
                 self.set(a, key, &temp)
             }
-            Some((key, false)) => self.set(a, key, &[]),
+            Some((key, false)) => {
+                self.set(a, key, &[])?;
+                if name == "transfer_get" {
+                    self.name_in_folder(a, key)?;
+                }
+                Ok(())
+            }
             None => Ok(()),
         }
+    }
+
+    /// A download into a folder takes the remote name, so the finished path is checked too.
+    fn name_in_folder(&self, a: &mut Value, key: &str) -> Result<(), String> {
+        let (Some(folder), Some(remote)) = (a[key].as_str(), a["path"].as_str()) else {
+            return Ok(());
+        };
+        let target = paths::normalize(remote)
+            .and_then(|remote| paths::local_target(Path::new(folder), &remote))
+            .map_err(|e| e.wire())?;
+        a[key] = json!(target.to_string_lossy());
+        self.set(a, key, &[])
     }
 
     fn subtitle(&self, a: &mut Value) -> Result<(), String> {
@@ -242,6 +263,8 @@ mod tests {
             "downloads/server.pem",
             "downloads/.env.local",
             "downloads/cookies.txt",
+            "downloads/cookies.txt.",
+            "downloads/server.pem. .",
         ] {
             for (name, key) in [("transfer_put", "localPath"), ("transfer_get", "saveTo")] {
                 let error = outcome(&place, name, key, bad).unwrap_err();
@@ -249,6 +272,22 @@ mod tests {
             }
         }
         assert!(outcome(&place, "transfer_put", "localPath", "other/a.nro").is_ok());
+    }
+
+    #[test]
+    fn a_download_into_a_folder_checks_the_remote_name() {
+        let place = place();
+        let ask = |remote: &str| {
+            let mut a = json!({ "saveTo": place.root.join("downloads"), "path": remote });
+            let result = place.folders.guard("transfer_get", &mut a);
+            result.map(|()| PathBuf::from(a["saveTo"].as_str().unwrap()))
+        };
+        assert_eq!(ask("/a/b.nro"), Ok(place.root.join("downloads/b.nro")));
+        assert_eq!(ask("b.nro"), Ok(place.root.join("downloads/b.nro")));
+        for bad in ["/.env", "/a/id_rsa", "keys/server.pem/", "/a/./.npmrc/."] {
+            assert!(ask(bad).unwrap_err().starts_with("PRIVATE_FILE"), "{bad}");
+        }
+        assert!(ask("/a/..").is_err());
     }
 
     #[test]
