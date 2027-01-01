@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -178,6 +179,51 @@ pub fn local_path(text: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn share_of(path: &Path) -> Option<(OsString, OsString)> {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+            Some((server.to_ascii_lowercase(), share.to_ascii_lowercase()))
+        }
+        _ => None,
+    }
+}
+
+// WHY: Windows signs in to any network address it is asked to open, which would hand the owner's login to that server.
+fn leaves_this_computer(path: &Path, own_folders: &[PathBuf]) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    match prefix.kind() {
+        Prefix::Disk(_) | Prefix::VerbatimDisk(_) => false,
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => {
+            let share = share_of(path);
+            !own_folders.iter().any(|own| share_of(own) == share)
+        }
+        Prefix::Verbatim(_) | Prefix::DeviceNS(_) => true,
+    }
+}
+
+pub fn asked_path(text: &str) -> Result<PathBuf> {
+    let own_folders: Vec<PathBuf> = [
+        dirs::home_dir(),
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+        dirs::download_dir(),
+        dirs::picture_dir(),
+        dirs::video_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if leaves_this_computer(Path::new(text.trim()), &own_folders) {
+        return Err(LinkError::NotAllowed(says::NETWORK_PATH.into()));
+    }
+    local_path(text)
+}
+
 fn stay_out(of_our_folder: bool) -> Result<()> {
     if of_our_folder {
         return Err(LinkError::NotAllowed(says::OWN_FOLDER.into()));
@@ -213,7 +259,7 @@ pub fn places() -> Value {
 }
 
 pub fn list(path: &str) -> Result<Value> {
-    let folder = local_path(path)?;
+    let folder = asked_path(path)?;
     let mut entries = Vec::new();
     let mut truncated = false;
     for entry in std::fs::read_dir(&folder).map_err(|e| describe(&folder, &e))? {
@@ -267,13 +313,13 @@ fn describe(path: &Path, e: &std::io::Error) -> LinkError {
 }
 
 fn make_dir(path: &str) -> Result<Value> {
-    let path = local_path(path)?;
+    let path = asked_path(path)?;
     std::fs::create_dir_all(&path).map_err(|e| describe(&path, &e))?;
     Ok(json!({ "path": path.display().to_string() }))
 }
 
 fn rename(path: &str, to: &str) -> Result<Value> {
-    let from = local_path(path)?;
+    let from = asked_path(path)?;
     stay_out(own_folder::around(&from))?;
     let name = clean_name(to).ok_or_else(|| LinkError::Invalid(format!("{to:?} is not a name")))?;
     let to = from.with_file_name(name);
@@ -293,7 +339,7 @@ fn rename(path: &str, to: &str) -> Result<Value> {
 fn trash_all(paths: &[String]) -> Result<Value> {
     let paths = paths
         .iter()
-        .map(|p| local_path(p))
+        .map(|p| asked_path(p))
         .collect::<Result<Vec<_>>>()?;
     if let Some(top) = paths.iter().find(|p| p.parent().is_none()) {
         return Err(LinkError::Invalid(format!(
@@ -886,7 +932,7 @@ pub async fn serve(
             Ask::Get { paths } => {
                 let roots = paths
                     .iter()
-                    .map(|p| local_path(p))
+                    .map(|p| asked_path(p))
                     .collect::<Result<Vec<_>>>();
                 offer(reader, writer, roots).await?;
                 continue;
@@ -902,7 +948,7 @@ pub async fn serve(
             Ask::Put { into, clash } => {
                 let paste = into.is_none();
                 let folder = match into {
-                    Some(path) => local_path(&path),
+                    Some(path) => asked_path(&path),
                     None => Ok(clipboard_folder()),
                 };
                 let ready = Answer::from(
@@ -1316,5 +1362,42 @@ mod tests {
         assert!(rename(&a, "../c.txt").is_err());
         rename(&a, "c.txt").unwrap();
         assert!(dir.path().join("c.txt").exists());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_visitor_cannot_send_this_computer_to_a_network_address() {
+        for road in [
+            r"\\192.0.2.1\share\a.txt",
+            "//192.0.2.1/share/a.txt",
+            r"\\?\UNC\192.0.2.1\share",
+            r"\\?\GLOBALROOT\Device\Mup\192.0.2.1\share",
+            r"\\localhost\C$",
+        ] {
+            let started = std::time::Instant::now();
+            let refused = manage(Ask::List { path: road.into() }).await;
+            assert!(matches!(refused, Err(LinkError::NotAllowed(_))), "{road}");
+            assert!(started.elapsed() < Duration::from_millis(500), "{road}");
+        }
+        let redirected = [PathBuf::from(r"\\Office\People\ana\Documents")];
+        let leaves = |path: &str| leaves_this_computer(Path::new(path), &redirected);
+        assert!(!leaves(r"\\office\people\ana\Documents\plan.txt"));
+        assert!(leaves(r"\\office\other") && !leaves(r"C:\Docs") && !leaves(r"\\?\C:\Docs"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn our_folder_is_recognized_through_the_administrative_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("omniget");
+        std::fs::create_dir_all(own.join("remote")).unwrap();
+        let text = own.display().to_string();
+        let shared = PathBuf::from(format!(r"\\localhost\{}", text.replacen(':', "$", 1)));
+        if !shared.is_dir() {
+            return;
+        }
+        own_folder::keep(&own).unwrap();
+        assert!(own_folder::inside(&shared.join("remote")));
+        assert!(own_folder::inside(&shared.join("not/here/yet.txt")));
     }
 }

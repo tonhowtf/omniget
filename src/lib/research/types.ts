@@ -39,7 +39,7 @@ export interface PlatformRow {
 
 export type WorkflowId = "creators" | "brief" | "ads" | "reels";
 
-export type FieldKind = "text" | "area" | "lines" | "number" | "select" | "toggle";
+type FieldKind = "text" | "area" | "lines" | "number" | "select" | "toggle";
 
 export interface Field {
   key: string;
@@ -65,7 +65,7 @@ export interface LinkCell {
 
 export type Cell = string | number | null | LinkCell | string[];
 
-export type ColumnKind = "text" | "number" | "link" | "flags";
+type ColumnKind = "text" | "number" | "link" | "flags";
 
 export interface Column {
   key: string;

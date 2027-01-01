@@ -345,13 +345,18 @@ pub(super) fn parse_stream_info(line: &str) -> Option<StreamInfo> {
     })
 }
 
+// WHY: a fragmented download opens with a line for the playlist header that already reads 100%.
+pub(super) fn is_fragment_header(percent: f64, fragment: Option<(u32, u32)>) -> bool {
+    percent >= 99.0 && matches!(fragment, Some((0, count)) if count > 1)
+}
+
 pub(super) fn parse_fragment_progress(line: &str) -> Option<(u32, u32)> {
     let idx = template_field(line, "fi:")?.parse::<f64>().ok()? as u32;
     let count = template_field(line, "fc:")?.parse::<f64>().ok()? as u32;
     if count == 0 {
         return None;
     }
-    Some((idx, count))
+    Some((idx.min(count), count))
 }
 
 pub(super) fn parse_planned_formats(line: &str) -> Option<Vec<String>> {

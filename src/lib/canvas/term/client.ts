@@ -106,7 +106,8 @@ export const termUnsubscribe = () => invoke<void>('term_unsubscribe');
 export const termFrameDone = (seq: number) => invoke<void>('term_frame_done', { seq });
 export const termKey = (id: string, key: KeyInput) => invoke<void>('term_key', { id, key });
 export const termText = (id: string, text: string) => invoke<void>('term_text', { id, text });
-export const termPaste = (id: string, text: string) => invoke<void>('term_paste', { id, text });
+export const termPaste = (id: string, text: string, quoted = false) =>
+  invoke<void>('term_paste', { id, text, quoted });
 export const termResize = (id: string, cols: number, rows: number) => invoke<void>('term_resize', { id, cols, rows });
 export const termScroll = (id: string, scroll: ScrollInput) => invoke<void>('term_scroll', { id, scroll });
 export const termMouse = (id: string, mouse: MouseInput) => invoke<boolean>('term_mouse', { id, mouse });

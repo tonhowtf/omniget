@@ -88,7 +88,7 @@ const CODES = [
   "BOARD_CLIPBOARD",
 ] as const;
 
-export type ErrorCode = (typeof CODES)[number] | "unknown";
+type ErrorCode = (typeof CODES)[number] | "unknown";
 
 export function errorCode(error: unknown): { code: ErrorCode; detail: string } {
   const text = errorText(error);

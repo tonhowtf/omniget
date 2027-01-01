@@ -219,19 +219,6 @@ pub fn detect_course_url(url: &str) -> Option<CourseUrlMatch> {
     None
 }
 
-pub fn known_course_by_id(id: &str) -> Option<CourseUrlMatch> {
-    let id_lower = id.trim().to_ascii_lowercase();
-    KNOWN_COURSE_PLATFORMS
-        .iter()
-        .find(|p| p.id == id_lower)
-        .map(|p| CourseUrlMatch {
-            id: p.id.to_string(),
-            name: p.name.to_string(),
-            login_url: p.login_url.map(str::to_string),
-            is_course: true,
-        })
-}
-
 pub fn auth_domains_for_connector(connector_id: &str) -> Vec<String> {
     let id = connector_id.trim().to_ascii_lowercase();
     let mut domains = Vec::new();

@@ -5,7 +5,7 @@ export const CONTAINERS: Container[] = ["mp4", "mov", "mkv"];
 export const QUALITIES: Quality[] = ["high", "balanced", "small"];
 export const COUNTDOWN_SECONDS = 3;
 
-export const ERROR_CODES = [
+const ERROR_CODES = [
   "CAPTURE_NO_FFMPEG",
   "CAPTURE_NO_SCREENS",
   "CAPTURE_NO_DISPLAY",

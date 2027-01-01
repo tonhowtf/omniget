@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+use crate::devtools::http::NetworkAccess;
+
 pub const CONNECT_SECONDS: u64 = 15;
 pub const STEP_SECONDS: u64 = 30;
 pub const IDLE_SECONDS: u64 = 30;
@@ -131,7 +133,7 @@ impl TransferError {
                 "check that the server is on, on the same network, and that host and port are right (FTP 21, SFTP 22, homebrew console servers often 5000), then retry"
             }
             Self::LocalNetwork(_) => {
-                "nothing was sent. This client lacks the local_network scope; use a public server, or ask the person to grant the scope"
+                "nothing was sent. This address is not on the list of this client; use a public server, or ask the person to create a connection with the local network permission and this IP address and port"
             }
             Self::HostKeyChanged { .. } => {
                 "nothing was sent. If the person confirms the server was reinstalled, call transfer_servers with op=forget_host for this host and port, then retry; otherwise stop, someone may be intercepting the connection"
@@ -225,8 +227,8 @@ pub struct Connection {
     pub user: String,
     pub auth: Auth,
     pub saved: bool,
-    /// Refuse this computer and private networks, whatever the name resolves to.
-    pub public_only: bool,
+    /// Which addresses may be reached, whatever the name resolves to.
+    pub network: NetworkAccess,
     pub known_hosts: PathBuf,
 }
 
@@ -245,14 +247,11 @@ impl Connection {
         if found.is_empty() {
             return Err(self.unreachable("the name has no address"));
         }
-        if self.public_only
-            && !found
-                .iter()
-                .all(|address| omniget_core::core::egress::is_public(address.ip()))
-        {
+        let admitted = self.network.admit(&found, &[self.port]);
+        if admitted.is_empty() {
             return Err(TransferError::LocalNetwork(self.place()));
         }
-        Ok(found)
+        Ok(admitted)
     }
 
     pub(crate) fn unreachable(&self, message: impl ToString) -> TransferError {

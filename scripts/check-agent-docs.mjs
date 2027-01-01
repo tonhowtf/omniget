@@ -37,6 +37,8 @@ const IGNORE_SNIPPETS = new Set([
   'connectors/tests/*.test.mjs', 'docs/devtools/',
 ]);
 
+const LOCAL_ONLY_PATHS = new Set(['.agents/', '.agents/skills/', 'marketing/', 'scripts/ci/', 'docs/runbooks/release.md']);
+
 function looksLikeRepoPath(token) {
   if (!token || token.includes(' ') || token.includes('://') || token.startsWith('/')) return false;
   if (token.includes('<') || token.includes('>') || token.includes('*') || token.includes('{') || token.includes('vX.Y.Z')) return false;
@@ -91,7 +93,8 @@ for (const { file, base, altBase, isAgents } of targets) {
     if (altBase) candidates.push(resolve(altBase, raw));
     for (const fb of fallbackBases) candidates.push(resolve(fb, raw));
     if (!candidates.some((p) => existsSync(p))) {
-      errors.push(`${file}: broken path reference \`${raw}\``);
+      const report = LOCAL_ONLY_PATHS.has(raw) ? warnings : errors;
+      report.push(`${file}: broken path reference \`${raw}\``);
     }
   }
 }

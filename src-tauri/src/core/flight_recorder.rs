@@ -30,6 +30,7 @@ const SAFE_QUERY_KEYS: &[&str] = &[
     "cid",
     "ep_id",
     "season_id",
+    "type",
     "story_fbid",
     "fbid",
     "hl",

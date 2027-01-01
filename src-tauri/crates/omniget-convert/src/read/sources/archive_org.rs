@@ -14,7 +14,6 @@ struct SearchResp {
 #[derive(Debug, Deserialize)]
 struct SearchBody {
     #[serde(default)]
-    #[allow(dead_code)]
     #[serde(rename = "numFound")]
     num_found: u64,
     #[serde(default)]
@@ -272,15 +271,6 @@ fn collect_downloads(identifier: &str, files: &[MetaFile]) -> Vec<Download> {
         });
     }
     out
-}
-
-pub async fn fetch_item_downloads(
-    client: &reqwest::Client,
-    identifier: &str,
-) -> Result<Vec<Download>, String> {
-    let url = format!("{META_API}/{identifier}");
-    let meta: MetaResp = get_json(client, &url).await?;
-    Ok(collect_downloads(identifier, &meta.files))
 }
 
 pub async fn details(client: &reqwest::Client, identifier: &str) -> Result<Hit, String> {

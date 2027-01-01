@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRadioWatch, nextRadioRetry, RADIO_RETRY_LIMIT, radioUsesGraph, type RadioSample } from "./radio-watch";
+import { createRadioWatch, nextRadioRetry, RADIO_RETRY_LIMIT, radioRetryDelay, radioUsesGraph, type RadioSample } from "./radio-watch";
 
 function sample(over: Partial<RadioSample>): RadioSample {
   return { now: 0, time: 0, paused: false, level: 0.2, routed: true, contextRunning: true, ...over };
@@ -15,6 +15,7 @@ describe("radio watch", () => {
 
   it("reports a stream that stopped moving while it still says playing", () => {
     const w = createRadioWatch({ stallMs: 5000 });
+    w.step(sample({ now: -1000, time: 2 }));
     expect(w.step(sample({ now: 0, time: 3 }))).toBe("ok");
     expect(w.step(sample({ now: 4000, time: 3 }))).toBe("ok");
     expect(w.step(sample({ now: 5000, time: 3 }))).toBe("stalled");
@@ -37,6 +38,13 @@ describe("radio watch", () => {
     const w = createRadioWatch({ silenceMs: 1000 });
     w.step(sample({ now: 0, time: 0, level: 0, routed: false }));
     expect(w.step(sample({ now: 5000, time: 5, level: 0, routed: false }))).toBe("ok");
+  });
+
+  it("gives a slow station more time to start than to come back", () => {
+    const w = createRadioWatch({ startMs: 20_000, stallMs: 5000 });
+    w.step(sample({ now: 0, time: 0 }));
+    expect(w.step(sample({ now: 15_000, time: 0 }))).toBe("ok");
+    expect(w.step(sample({ now: 20_000, time: 0 }))).toBe("stalled");
   });
 
   it("forgets the clock while paused so resuming is not a stall", () => {
@@ -62,6 +70,12 @@ describe("radio retries", () => {
   it("gives up after the limit on a station that keeps dropping", () => {
     expect(nextRadioRetry(0, 1000)).toBe(1);
     expect(nextRadioRetry(RADIO_RETRY_LIMIT, 1000)).toBeNull();
+  });
+
+  it("keeps trying through ten seconds without a network", () => {
+    let total = 0;
+    for (let retry = 1; retry <= RADIO_RETRY_LIMIT; retry++) total += radioRetryDelay(retry);
+    expect(total).toBeGreaterThan(10_000);
   });
 
   it("starts over after a long healthy run", () => {

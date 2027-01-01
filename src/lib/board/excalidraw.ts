@@ -5,8 +5,8 @@ import type { AppState, BinaryFiles, ExcalidrawInitialDataState } from "@excalid
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExportOptions } from "./types";
 
-export const ASSET_PATH = "/board/excalidraw-assets/";
-export const THUMB_MAX_PX = 480;
+const ASSET_PATH = "/board/excalidraw-assets/";
+const THUMB_MAX_PX = 480;
 
 export type Kit = {
   React: typeof ReactModule;

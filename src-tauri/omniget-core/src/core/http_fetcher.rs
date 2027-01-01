@@ -675,16 +675,6 @@ impl HttpFetcher {
         self
     }
 
-    pub fn with_download_id(mut self, id: u64) -> Self {
-        self.download_id = Some(id);
-        self
-    }
-
-    pub fn with_host_limits(mut self, limits: Arc<HostConnectionLimits>) -> Self {
-        self.config.host_limits = Some(limits);
-        self
-    }
-
     pub fn with_config(mut self, config: HttpFetcherConfig) -> Self {
         self.config = config;
         self

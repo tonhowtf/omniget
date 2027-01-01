@@ -8,6 +8,7 @@ use unftp_sbe_fs::Filesystem;
 
 use super::listing::Kind;
 use super::{known_hosts, ops, Auth, Connection, Protocol, TransferError};
+use crate::devtools::http::NetworkAccess;
 
 #[derive(Debug)]
 struct OnePassword;
@@ -74,7 +75,7 @@ fn connection(protocol: Protocol, port: u16, state: &Path) -> Connection {
         user: String::new(),
         auth: Auth::Anonymous,
         saved: false,
-        public_only: false,
+        network: Default::default(),
         known_hosts: state.join("known_hosts"),
     }
 }
@@ -141,6 +142,7 @@ async fn exercise(c: &Connection, base: &str, local: &Path) {
     let downloads = local.join("downloads");
     std::fs::create_dir(&downloads).unwrap();
     let total = std::sync::Mutex::new(None);
+    std::fs::write(downloads.join("zelda.bin.part"), "mine").unwrap();
     let fetched = ops::get(
         c,
         &at("saves/zelda.bin"),
@@ -154,7 +156,16 @@ async fn exercise(c: &Connection, base: &str, local: &Path) {
     assert_eq!(fetched.local, downloads.join("zelda.bin"));
     assert_eq!(std::fs::read(&fetched.local).unwrap(), payload);
     assert_eq!(*total.lock().unwrap(), Some(payload.len() as u64));
-    assert!(!downloads.join("zelda.bin.part").exists());
+    let mut left: Vec<_> = std::fs::read_dir(&downloads)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["zelda.bin", "zelda.bin.part"]);
+    assert_eq!(
+        std::fs::read(downloads.join("zelda.bin.part")).unwrap(),
+        b"mine"
+    );
     assert_eq!(
         ops::get(
             c,
@@ -298,7 +309,7 @@ async fn a_public_only_connection_never_reaches_this_computer() {
                 host: host.into(),
                 user: "me".into(),
                 saved,
-                public_only: true,
+                network: NetworkAccess::PublicOnly,
                 ..connection(protocol, port, local.path())
             };
             assert_eq!(

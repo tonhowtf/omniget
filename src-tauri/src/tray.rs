@@ -833,10 +833,6 @@ fn render_overlay_badge(_base: &[u8], w: u32, h: u32, count: u32) -> Vec<u8> {
     buf
 }
 
-pub fn update_taskbar_badge(app: &AppHandle, active_count: u32, avg_percent: f64) {
-    update_taskbar_progress(app, active_count, 0, 0, avg_percent, avg_percent > 0.0);
-}
-
 pub fn update_taskbar_progress(
     app: &AppHandle,
     active_count: u32,

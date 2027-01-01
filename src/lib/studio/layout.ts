@@ -4,7 +4,7 @@ export type Cue = { start_ms: number; end_ms: number; lines: Word[][] };
 
 export type LayoutOptions = { maxChars: number; maxLines: 1 | 2; uppercase: boolean };
 
-export function lineLength(words: Word[]): number {
+function lineLength(words: Word[]): number {
   return words.reduce((n, w, i) => n + w.text.length + (i > 0 ? 1 : 0), 0);
 }
 

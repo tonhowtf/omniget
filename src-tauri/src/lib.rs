@@ -285,6 +285,25 @@ pub struct AppState {
     pub llm: Arc<llm_manager::LlmManager>,
 }
 
+// WHY: one MCP call polls very large futures; the default 2 MB worker stack overflows and takes the whole app down.
+const WORKER_STACK_BYTES: usize = 8 << 20;
+
+fn use_roomy_worker_threads() {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    let built = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("omniget-worker")
+        .thread_stack_size(WORKER_STACK_BYTES)
+        .build();
+    match built {
+        Ok(runtime) => {
+            let handle = RUNTIME.get_or_init(|| runtime).handle().clone();
+            tauri::async_runtime::set(handle);
+        }
+        Err(e) => tracing::warn!("[startup] keeping the default worker threads: {e}"),
+    }
+}
+
 fn launched_hidden(app: &tauri::AppHandle) -> bool {
     let s = storage::config::load_settings(app);
     let args: Vec<String> = std::env::args().collect();
@@ -295,6 +314,7 @@ fn launched_hidden(app: &tauri::AppHandle) -> bool {
 pub fn run() {
     canvas::diagnostics::init_tracing();
     startup_log::install();
+    use_roomy_worker_threads();
 
     tracing::info!(
         "{}",
@@ -366,8 +386,7 @@ pub fn run() {
         llm: Arc::new(llm_manager::LlmManager::new()),
     };
 
-    let second_profile = std::env::var_os("OMNIGET_DATA_DIR").is_some()
-        && std::env::var("OMNIGET_PORTABLE").ok().as_deref() != Some("1");
+    let second_profile = core::portable::runs_on_second_profile();
     let builder = tauri::Builder::default();
     let builder = if second_profile {
         builder
@@ -485,9 +504,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
 
         #[cfg(any(windows, target_os = "linux"))]
-        let webview_dir = core::portable::portable_webview_dir_from_env();
-        #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-        let webview_dir = webview_dir.or_else(core::portable::dev_webview_dir_from_env);
+        let webview_dir = core::portable::portable_webview_dir_from_env()
+            .or_else(core::portable::second_profile_webview_dir);
         #[cfg(any(windows, target_os = "linux"))]
         if let Some(webview_dir) = webview_dir {
             if let Err(e) = std::fs::create_dir_all(&webview_dir) {
@@ -840,7 +858,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
+    if !core::portable::runs_on_second_profile() {
         if let Err(error) = app.deep_link().register_all() {
             tracing::warn!("Failed to register omniget:// scheme: {}", error);
         }

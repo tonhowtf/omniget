@@ -191,7 +191,10 @@ fn output_of(program: &str, args: &[&str]) -> Result<String, DevError> {
 }
 
 fn processes(pids: &[u32]) -> System {
-    let pids: Vec<Pid> = pids.iter().map(|pid| Pid::from_u32(*pid)).collect();
+    let mut pids: Vec<Pid> = pids.iter().map(|pid| Pid::from_u32(*pid)).collect();
+    pids.sort_unstable();
+    // WHY: on Windows sysinfo loses a process that is asked for twice.
+    pids.dedup();
     let mut system = System::new();
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&pids),
@@ -429,5 +432,23 @@ Active Connections\r
             .iter()
             .all(|l| l.port > 0 && l.pid > 0 && !l.process.is_empty()));
         assert!(found.windows(2).all(|pair| pair[0].port <= pair[1].port));
+    }
+
+    #[test]
+    fn a_program_with_two_ports_keeps_its_name_and_command() {
+        let one = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let two = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let found = list().unwrap();
+        for socket in [one, two] {
+            let port = socket.local_addr().unwrap().port();
+            let listener = found.iter().find(|l| l.port == port).unwrap();
+            assert_eq!(listener.pid, std::process::id());
+            // Linux keeps only the first 15 bytes of a process name.
+            assert!(
+                listener.process.starts_with("omniget_devtool"),
+                "{listener:?}"
+            );
+            assert!(listener.command.is_some(), "{listener:?}");
+        }
     }
 }

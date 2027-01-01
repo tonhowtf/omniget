@@ -586,13 +586,19 @@ mod tests {
         assert!(bench["burst16Rps"].as_f64().unwrap_or(0.0) > 0.0);
 
         let inflight_store = PeerStore::open(client_dir.path().join("peers.json"));
+        // WHY: cmd has no sleep, and timeout refuses to run without a console.
+        let wait = if cfg!(windows) {
+            "ping -n 31 127.0.0.1 >nul"
+        } else {
+            "sleep 30"
+        };
         let inflight = tokio::spawn(async move {
             client::exec_peer(
                 &inflight_store,
                 "Notebook B",
                 &ExecRequest {
                     op: "shell".into(),
-                    command: Some("sleep 30".into()),
+                    command: Some(wait.into()),
                     timeout_secs: Some(30),
                     ..Default::default()
                 },

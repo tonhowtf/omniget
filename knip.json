@@ -3,11 +3,12 @@
   "entry": [
     "src/routes/**/+*.{svelte,ts}",
     "scripts/**/*.{js,mjs}",
-    "browser-extension/chrome/**/*.{js,mjs}",
+    "browser-extension/chrome/src/{background,article-extract,page-outline,page-snapshot,h264ify,h264ify-60,page-link-guard,deep-search,deep-search-bridge,page-media-overlay}.js",
+    "browser-extension/chrome/popup/popup.js",
+    "browser-extension/chrome/pages/{options,ext-backup,login-handoff}.js",
+    "browser-extension/chrome/tests/*.test.mjs",
     "static/remote/*.js"
   ],
   "project": ["src/**/*.{ts,js,svelte}", "scripts/**/*.{js,mjs}", "browser-extension/chrome/**/*.{js,mjs}"],
-  "ignore": ["src/lib/vendor/**"],
-  "ignoreBinaries": ["appstreamcli", "makensis", "rustc"],
-  "ignoreDependencies": ["clsx"]
+  "ignoreBinaries": ["appstreamcli", "makensis", "rustc"]
 }

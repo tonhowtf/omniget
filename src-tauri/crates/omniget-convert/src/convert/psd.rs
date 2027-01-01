@@ -1,16 +1,22 @@
 use std::path::Path;
 
-use ::image::{DynamicImage, RgbaImage};
+use ::image::DynamicImage;
+#[cfg(feature = "format-psd")]
+use ::image::RgbaImage;
+#[cfg(feature = "format-psd")]
 use photocraft_psd::{BlendMode, ColorMode, Layer, LayerNode, LayerRecord, PsdFile, SectionType};
 
+#[cfg(feature = "format-psd")]
 const UNSUPPORTED_BLOCKS: &[&[u8; 4]] = &[
     b"lfx2", b"lfxs", b"lmfx", b"levl", b"curv", b"brit", b"blnc", b"hue2", b"hue ", b"selc",
     b"mixr", b"grdm", b"phfl", b"expA", b"vibA", b"thrs", b"nvrt", b"post", b"blwh", b"clrL",
     b"SoCo", b"GdFl", b"PtFl", b"vmsk", b"vsms",
 ];
 
+#[cfg(feature = "format-psd")]
 const MAX_NAME_CHARS: usize = 120;
 
+#[cfg(feature = "format-psd")]
 #[derive(Debug, Clone)]
 pub struct PsdLayer {
     pub name: String,
@@ -20,6 +26,7 @@ pub struct PsdLayer {
     pub image: RgbaImage,
 }
 
+#[cfg(feature = "format-psd")]
 pub fn open(bytes: &[u8]) -> Result<PsdFile, String> {
     let file = PsdFile::from_bytes(bytes)
         .map_err(|e| format!("This Photoshop file could not be read: {e}."))?;
@@ -30,6 +37,7 @@ pub fn open(bytes: &[u8]) -> Result<PsdFile, String> {
     Ok(file)
 }
 
+#[cfg(feature = "format-psd")]
 pub fn composite(bytes: &[u8]) -> Result<DynamicImage, String> {
     let file = open(bytes)?;
     if file.has_real_merged_data() == Some(false) && !file.layers().is_empty() {
@@ -41,6 +49,7 @@ pub fn composite(bytes: &[u8]) -> Result<DynamicImage, String> {
     to_image(merged.width, merged.height, merged.data).map(DynamicImage::ImageRgba8)
 }
 
+#[cfg(feature = "format-psd")]
 pub fn layers(bytes: &[u8]) -> Result<Vec<PsdLayer>, String> {
     let file = open(bytes)?;
     let mut out = Vec::new();
@@ -51,6 +60,7 @@ pub fn layers(bytes: &[u8]) -> Result<Vec<PsdLayer>, String> {
     Ok(out)
 }
 
+#[cfg(feature = "format-psd")]
 fn each_layer(
     file: &PsdFile,
     mut visit: impl FnMut(PsdLayer) -> Result<(), String>,
@@ -71,6 +81,7 @@ fn each_layer(
     Ok(())
 }
 
+#[cfg(feature = "format-psd")]
 fn layer_file_name(index: usize, digits: usize, name: &str) -> String {
     let short: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
     let name = sanitize_filename::sanitize(short.trim());
@@ -78,6 +89,7 @@ fn layer_file_name(index: usize, digits: usize, name: &str) -> String {
     format!("{index:0digits$} {name}.png")
 }
 
+#[cfg(feature = "format-psd")]
 pub fn export_layers(bytes: &[u8], dir: &Path) -> Result<usize, String> {
     let file = open(bytes)?;
     let total = (0..file.layers().len())
@@ -102,11 +114,13 @@ pub fn export_layers(bytes: &[u8], dir: &Path) -> Result<usize, String> {
     Ok(total)
 }
 
+#[cfg(feature = "format-psd")]
 fn to_image(width: u32, height: u32, data: Vec<u8>) -> Result<RgbaImage, String> {
     RgbaImage::from_raw(width, height, data)
         .ok_or_else(|| "The pixels in this Photoshop file are damaged.".to_string())
 }
 
+#[cfg(feature = "format-psd")]
 fn pixels(layer: &Layer<'_>) -> Result<RgbaImage, String> {
     let name = layer.name();
     let rect = layer.record.rect;
@@ -138,12 +152,14 @@ fn pixels(layer: &Layer<'_>) -> Result<RgbaImage, String> {
     Ok(img)
 }
 
+#[cfg(feature = "format-psd")]
 fn flatten(file: &PsdFile) -> Result<RgbaImage, String> {
     let mut canvas = RgbaImage::new(file.header.width, file.header.height);
     draw(file, &file.layer_tree(), &mut canvas)?;
     Ok(canvas)
 }
 
+#[cfg(feature = "format-psd")]
 fn unsupported(rec: &LayerRecord) -> bool {
     rec.clipping != 0
         || UNSUPPORTED_BLOCKS
@@ -151,10 +167,12 @@ fn unsupported(rec: &LayerRecord) -> bool {
             .any(|key| rec.block(key).is_some())
 }
 
+#[cfg(feature = "format-psd")]
 fn needs_compatibility() -> String {
     "This Photoshop file was saved without “Maximize Compatibility” and uses blend modes, effects or adjustment layers that OmniGet can't combine. In Photoshop, turn on Maximize Compatibility (Settings > File Handling) and save again, or convert it to PNG layers.".into()
 }
 
+#[cfg(feature = "format-psd")]
 fn draw(file: &PsdFile, nodes: &[LayerNode], canvas: &mut RgbaImage) -> Result<(), String> {
     for node in nodes {
         let Some(layer) = file.layer(node.index()) else {
@@ -196,6 +214,7 @@ fn draw(file: &PsdFile, nodes: &[LayerNode], canvas: &mut RgbaImage) -> Result<(
     Ok(())
 }
 
+#[cfg(feature = "format-psd")]
 fn over(dst: &mut RgbaImage, src: &RgbaImage, left: i32, top: i32, opacity: u8) {
     for (x, y, s) in src.enumerate_pixels() {
         let (dx, dy) = (
@@ -220,7 +239,17 @@ fn over(dst: &mut RgbaImage, src: &RgbaImage, left: i32, top: i32, opacity: u8) 
     }
 }
 
-#[cfg(test)]
+#[cfg(not(feature = "format-psd"))]
+pub fn composite(_bytes: &[u8]) -> Result<DynamicImage, String> {
+    Err("This copy of OmniGet was built without Photoshop (PSD) support.".to_string())
+}
+
+#[cfg(not(feature = "format-psd"))]
+pub fn export_layers(_bytes: &[u8], _dir: &Path) -> Result<usize, String> {
+    Err("This copy of OmniGet was built without Photoshop (PSD) support.".to_string())
+}
+
+#[cfg(all(test, feature = "format-psd"))]
 mod tests {
     use super::*;
     use photocraft_psd::{GroupSpec, LayerSpec, PixelData, PsdBuilder};

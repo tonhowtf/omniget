@@ -189,12 +189,27 @@ pub(super) fn python_candidates() -> Vec<PathBuf> {
     v
 }
 
+// WHY: MSYS2 and similar builds may have no certificate at all, and then every https download fails.
+const PYTHON_PROBE: &str = r#"
+import os, ssl, sys
+print('%d.%d' % sys.version_info[:2])
+print(sys.executable)
+def trusts():
+    try:
+        import certifi
+        return os.path.isfile(certifi.where())
+    except Exception:
+        pass
+    folder = ssl.get_default_verify_paths().capath
+    if folder and os.path.isdir(folder) and os.listdir(folder):
+        return True
+    return ssl.create_default_context().cert_store_stats()['x509_ca'] > 0
+print('trusts' if trusts() else 'trusts nobody')
+"#;
+
 pub(super) fn probe_python(candidate: &Path) -> Option<PathBuf> {
     let out = crate::core::process::std_command(candidate)
-        .args([
-            "-c",
-            "import sys; print('%d.%d' % sys.version_info[:2]); print(sys.executable)",
-        ])
+        .args(["-c", PYTHON_PROBE])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -203,7 +218,12 @@ pub(super) fn probe_python(candidate: &Path) -> Option<PathBuf> {
         return None;
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut lines = text.lines();
+    let exe = usable_python(&text, candidate)?;
+    Some(exe.unwrap_or_else(|| candidate.to_path_buf()))
+}
+
+pub(super) fn usable_python(probe: &str, candidate: &Path) -> Option<Option<PathBuf>> {
+    let mut lines = probe.lines();
     let version = parse_python_version(lines.next()?)?;
     if version < MIN_PYTHON {
         tracing::debug!(
@@ -217,10 +237,14 @@ pub(super) fn probe_python(candidate: &Path) -> Option<PathBuf> {
         return None;
     }
     let exe = lines.next().map(str::trim).filter(|s| !s.is_empty());
-    Some(
-        exe.map(PathBuf::from)
-            .unwrap_or_else(|| candidate.to_path_buf()),
-    )
+    if lines.next().map(str::trim) != Some("trusts") {
+        tracing::info!(
+            "[yt-dlp] python {} has no certificates, skipping it",
+            candidate.display()
+        );
+        return None;
+    }
+    Some(exe.map(PathBuf::from))
 }
 
 pub async fn find_python() -> Option<PathBuf> {
@@ -466,8 +490,14 @@ pub async fn ensure_ytdlp() -> anyhow::Result<PathBuf> {
                 match download_ytdlp_zipapp().await {
                     Ok(path) => {
                         reset_ytdlp_cache();
-                        tracing::debug!("[perf] ensure_ytdlp took {:?}", _timer_start.elapsed());
-                        return Ok(path);
+                        // WHY: without curl_cffi the zipapp is only a spare, so go on and fetch the full build too.
+                        if usable_zipapp().await.is_some() {
+                            tracing::debug!(
+                                "[perf] ensure_ytdlp took {:?}",
+                                _timer_start.elapsed()
+                            );
+                            return Ok(path);
+                        }
                     }
                     Err(e) => tracing::warn!(
                         "[ytdlp] failed to download zipapp, falling back to onefile: {}",
@@ -1347,6 +1377,24 @@ mod cached_path_tests {
         let valid = b"#!/bin/sh\ntest \"$1\" = --version || exit 1\necho 2026.11.30\n";
         install_ytdlp_bytes(&target, valid).await.unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), valid);
+    }
+
+    #[test]
+    fn a_python_without_certificates_is_skipped() {
+        let candidate = Path::new("python3");
+        assert_eq!(
+            usable_python("3.13\r\nC:/Python/python.exe\r\ntrusts\r\n", candidate),
+            Some(Some(PathBuf::from("C:/Python/python.exe")))
+        );
+        assert_eq!(
+            usable_python("3.13\n/usr/bin/python3\ntrusts nobody\n", candidate),
+            None
+        );
+        assert_eq!(usable_python("3.13\n/usr/bin/python3\n", candidate), None);
+        assert_eq!(
+            usable_python("3.8\n/usr/bin/python3\ntrusts\n", candidate),
+            None
+        );
     }
 
     #[test]

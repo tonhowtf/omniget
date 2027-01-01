@@ -235,27 +235,6 @@ pub fn program_path(command: &str) -> String {
     c.split_whitespace().next().unwrap_or("").to_string()
 }
 
-pub fn parse_authenticode(text: &str) -> HashMap<String, (bool, Option<String>)> {
-    text.lines()
-        .filter_map(|l| {
-            let mut parts = l.splitn(3, '\t');
-            let status = parts.next()?.trim();
-            let subject = parts.next()?.trim();
-            let path = parts.next()?.trim();
-            if path.is_empty() {
-                return None;
-            }
-            let cn = subject
-                .split(", ")
-                .find_map(|p| p.strip_prefix("CN="))
-                .map(|s| s.trim_matches('"').to_string());
-            Some((path.to_ascii_lowercase(), (status == "Valid", cn)))
-        })
-        .collect()
-}
-
-pub const AUTHENTICODE_SCRIPT: &str = "$ErrorActionPreference='SilentlyContinue'; foreach ($p in ($env:OMNIGET_WMB_PATHS -split \"`n\")) { if ($p) { $s = Get-AuthenticodeSignature -LiteralPath $p; \"{0}`t{1}`t{2}\" -f $s.Status, $s.SignerCertificate.Subject, $p } }";
-
 #[cfg(windows)]
 pub use live::collect;
 
@@ -528,7 +507,7 @@ mod live {
             });
         }
 
-        sign(sys, &mut items);
+        sign(&mut items);
         Collected { items, notes }
     }
 
@@ -554,7 +533,7 @@ mod live {
         out
     }
 
-    fn sign(sys: &dyn Sys, items: &mut [StartupItem]) {
+    fn sign(items: &mut [StartupItem]) {
         let paths: Vec<String> = items
             .iter()
             .filter(|i| i.third_party)
@@ -566,19 +545,7 @@ mod live {
         if paths.is_empty() {
             return;
         }
-        let Ok(o) = sys.run_env(
-            &argv_array![
-                "powershell",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                AUTHENTICODE_SCRIPT
-            ],
-            &[("OMNIGET_WMB_PATHS".into(), paths.join("\n"))],
-        ) else {
-            return;
-        };
-        let sigs = parse_authenticode(&o.stdout);
+        let sigs = crate::windows_query::signatures(&paths);
         for it in items.iter_mut() {
             let key = expand(&program_path(&it.command)).to_ascii_lowercase();
             if let Some((valid, cn)) = sigs.get(&key) {

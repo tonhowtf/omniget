@@ -1,4 +1,4 @@
-export type { CameraInfo, ViewportInfo, NodeView, FrameInfo, GlPass } from '$lib/canvas/render/gl-layer';
+export type { NodeView, FrameInfo, GlPass } from '$lib/canvas/render/gl-layer';
 
 export function terminalIdOf(node: { id: string; data?: unknown }): string {
   const data = node.data as { terminalId?: unknown } | null | undefined;

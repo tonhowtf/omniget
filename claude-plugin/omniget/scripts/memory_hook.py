@@ -132,7 +132,7 @@ def main():
     if not TOKEN or len(sys.argv) < 2:
         return
     try:
-        event = json.load(sys.stdin)
+        event = json.load(sys.stdin.buffer)
         {"recall": recall, "retain": retain}[sys.argv[1]](event)
     except Exception:
         pass

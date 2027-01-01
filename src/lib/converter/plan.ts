@@ -1,6 +1,6 @@
 import type { Category, Engine, ExternalTool, FormatInfo, InspectResult, Route, TargetOption, VectorPreset } from "./types";
 
-export const CATEGORY_ORDER: Category[] = ["data", "document", "image", "cad", "audio", "video"];
+const CATEGORY_ORDER: Category[] = ["data", "document", "image", "cad", "audio", "video"];
 
 export const VECTOR_PRESETS: VectorPreset[] = ["colors", "bw", "lineart"];
 
@@ -23,7 +23,7 @@ export function engineName(engine: Engine, nativeLabel: string): string {
   return engine === "native" ? nativeLabel : ENGINE_NAMES[engine];
 }
 
-export function isReadable(file: InspectResult): file is InspectResult & { format: FormatInfo } {
+function isReadable(file: InspectResult): file is InspectResult & { format: FormatInfo } {
   return !file.error && !!file.format;
 }
 
@@ -108,7 +108,7 @@ export function labeler(formats: FormatInfo[]): (id: string) => string {
   return (id) => map.get(id) ?? id.toUpperCase();
 }
 
-export function routeEngines(route: Route): Engine[] {
+function routeEngines(route: Route): Engine[] {
   const list = route.engines?.length ? route.engines : route.steps.map((s) => s.engine);
   return [...new Set(list)];
 }
@@ -169,11 +169,6 @@ export function tally(statuses: RowStatus[]) {
 export function baseName(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;
-}
-
-export function parentDir(path: string): string {
-  const idx = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return idx > 0 ? path.slice(0, idx) : path;
 }
 
 export function mergePaths(current: string[], incoming: string[]): string[] {

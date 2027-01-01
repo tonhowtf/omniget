@@ -2234,7 +2234,7 @@ impl CanvasHost {
         let text = if adapters::reads_envelope(&agent) {
             text
         } else {
-            msg.text.clone()
+            omniget_core::core::llm::cli_runtime::claude::plain_paste(&msg.text)
         };
         let Some(tid) = terminal_of(&node) else {
             self.fail_msg(msg, "target_exited", "no terminal");

@@ -1,8 +1,8 @@
 export type Mode = "hold" | "toggle";
-export type Output = "paste" | "copy";
-export type Phase = "idle" | "listening" | "transcribing" | "done" | "error";
-export type Source = "page" | "shortcut";
-export type Outcome = "pasted" | "copied" | "inserted";
+type Output = "paste" | "copy";
+type Phase = "idle" | "listening" | "transcribing" | "done" | "error";
+type Source = "page" | "shortcut";
+type Outcome = "pasted" | "copied" | "inserted";
 export type Platform = "macos" | "windows" | "linux";
 
 export type Replacement = { find: string; replace: string };
@@ -34,7 +34,7 @@ export type Entry = {
   outcome: Outcome | string;
 };
 
-export type ErrorInfo = { code: string; detail: string | null };
+type ErrorInfo = { code: string; detail: string | null };
 
 export type StateEvent = {
   phase: Phase;
@@ -56,7 +56,7 @@ export type ShortcutStatus = {
   error: string | null;
 };
 
-export type ModelStatus = { id: string; label: string; bytes: number; downloaded: boolean; default: boolean };
+type ModelStatus = { id: string; label: string; bytes: number; downloaded: boolean; default: boolean };
 
 export type Status = {
   settings: Settings;

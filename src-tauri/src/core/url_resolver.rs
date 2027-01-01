@@ -42,6 +42,16 @@ pub fn classify_mime_platform(content_type: Option<&str>) -> Option<&'static str
     None
 }
 
+fn decide(
+    content_type: Option<&str>,
+    size: Option<u64>,
+    filename: Option<&str>,
+) -> Option<&'static str> {
+    classify_mime_platform(content_type).or_else(|| {
+        direct_file::probe_says_direct_file(content_type, size, filename).then_some("direct_file")
+    })
+}
+
 async fn cached_probe_file(url: &str) -> Option<RemoteProbe> {
     {
         let cache = PROBE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -91,51 +101,24 @@ pub async fn resolve_downloader_with_hint(
             .map(|u| matches!(u.scheme(), "http" | "https"))
             .unwrap_or(false);
         if is_http {
-            if expected_mime.is_some() || expected_size.is_some() || filename.is_some() {
-                if let Some(mime_platform) = classify_mime_platform(expected_mime) {
-                    if let Some(downloader) = registry.find_by_name(mime_platform) {
-                        return Some(Resolved {
-                            downloader,
-                            platform_name: mime_platform.to_string(),
-                        });
-                    }
-                }
-                if direct_file::probe_says_direct_file(expected_mime, expected_size, filename) {
-                    if let Some(downloader) = registry.find_by_name("direct_file") {
-                        return Some(Resolved {
-                            downloader,
-                            platform_name: "direct_file".to_string(),
-                        });
-                    }
-                }
-            } else if let Some(probe) = cached_probe_file(url).await {
-                if let Some(mime_platform) = classify_mime_platform(probe.content_type.as_deref()) {
-                    if let Some(downloader) = registry.find_by_name(mime_platform) {
-                        return Some(Resolved {
-                            downloader,
-                            platform_name: mime_platform.to_string(),
-                        });
-                    }
-                }
-                if direct_file::probe_says_direct_file(
-                    probe.content_type.as_deref(),
-                    probe.content_length,
-                    probe.filename.as_deref(),
-                ) {
-                    if let Some(downloader) = registry.find_by_name("direct_file") {
-                        return Some(Resolved {
-                            downloader,
-                            platform_name: "direct_file".to_string(),
-                        });
-                    }
-                }
-            } else if direct_file::looks_like_direct_file(url).await {
-                if let Some(downloader) = registry.find_by_name("direct_file") {
-                    return Some(Resolved {
-                        downloader,
-                        platform_name: "direct_file".to_string(),
-                    });
-                }
+            let mut name = decide(expected_mime, expected_size, filename);
+            if name.is_none() && !expected_mime.is_some_and(direct_file::is_page_content_type) {
+                name = match cached_probe_file(url).await {
+                    Some(probe) => decide(
+                        probe.content_type.as_deref(),
+                        probe.content_length,
+                        probe.filename.as_deref(),
+                    ),
+                    None => direct_file::looks_like_direct_file(url)
+                        .await
+                        .then_some("direct_file"),
+                };
+            }
+            if let Some(downloader) = name.and_then(|name| registry.find_by_name(name)) {
+                return Some(Resolved {
+                    downloader,
+                    platform_name: name.unwrap_or_default().to_string(),
+                });
             }
         }
     }

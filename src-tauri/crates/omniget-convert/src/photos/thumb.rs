@@ -3,15 +3,19 @@ use std::path::Path;
 
 use ::image::codecs::jpeg::JpegEncoder;
 use ::image::imageops::FilterType;
+#[cfg(feature = "format-raw")]
 use ::image::metadata::Orientation;
 use ::image::{DynamicImage, GrayImage, RgbImage};
+#[cfg(feature = "format-raw")]
 use rawler::decoders::RawDecodeParams;
+#[cfg(feature = "format-raw")]
 use rawler::rawsource::RawSource;
 
 use crate::convert::image as convert_image;
 
 pub const THUMB_SIZE: u32 = 360;
 const THUMB_QUALITY: u8 = 80;
+#[cfg(feature = "format-raw")]
 const RAW_PREVIEW_MIN: u32 = 640;
 
 pub fn read_bytes(path: &Path, format: &str) -> Result<Vec<u8>, String> {
@@ -36,8 +40,9 @@ pub fn decode_full(path: &Path, format: &str) -> Result<DynamicImage, String> {
 pub fn decode_quick(
     path: &Path,
     format: &str,
-    orientation: Option<u8>,
+    #[cfg_attr(not(feature = "format-raw"), allow(unused_variables))] orientation: Option<u8>,
 ) -> Result<DynamicImage, String> {
+    #[cfg(feature = "format-raw")]
     if format == "raw" {
         if let Some(img) = raw_preview(path, orientation) {
             return Ok(img);
@@ -46,6 +51,7 @@ pub fn decode_quick(
     decode_full(path, format)
 }
 
+#[cfg(feature = "format-raw")]
 fn raw_preview(path: &Path, orientation: Option<u8>) -> Option<DynamicImage> {
     let source = RawSource::new(path).ok()?;
     let decoder = rawler::get_decoder(&source).ok()?;

@@ -12,7 +12,7 @@ export type LottieFile = {
   embedded_images: number;
 };
 
-export type SavedFile = { path: string; size_bytes: number };
+type SavedFile = { path: string; size_bytes: number };
 
 export type StageImage = { name: string; mime: string; data_url: string; size_bytes: number };
 

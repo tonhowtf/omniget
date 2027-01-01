@@ -1,5 +1,5 @@
 export type TransferProtocol = "ftp" | "ftps" | "sftp";
-export type EntryKind = "file" | "dir" | "link" | "other";
+type EntryKind = "file" | "dir" | "link" | "other";
 
 export interface TransferServer {
   name: string;

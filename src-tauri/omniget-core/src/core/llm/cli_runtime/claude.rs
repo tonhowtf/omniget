@@ -36,13 +36,18 @@ pub struct ClaudeArgs {
 
 pub const SIDE_EFFORT: &str = "low";
 
-pub const SIDE_ENV: &[(&str, &str)] = &[("MAX_THINKING_TOKENS", "0")];
+// WHY: with no file tools, a path named in the prompt has to stay text.
+pub const NO_MENTIONS_ENV: (&str, &str) = ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+pub const NO_MENTIONS_RULE: &str = "Read(//**)";
+const LONGEST_PATH: usize = 512;
 
-pub const EXTERNAL_DENIED: &str = "Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,LS,KillShell,BashOutput,WebSearch,WebFetch,Task,Agent,TodoWrite,ExitPlanMode,SlashCommand,Skill";
+pub const SIDE_ENV: &[(&str, &str)] = &[("MAX_THINKING_TOKENS", "0"), NO_MENTIONS_ENV];
+
+pub const EXTERNAL_DENIED: &str = "Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,LS,KillShell,BashOutput,WebSearch,WebFetch,Task,Agent,TodoWrite,ExitPlanMode,SlashCommand,Skill,Read(//**)";
 
 pub const PROJECTLESS_TOOLS: &str = "WebSearch,WebFetch";
 pub const PROJECTLESS_DENIED: &str =
-    "Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,LS,KillShell,BashOutput";
+    "Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,LS,KillShell,BashOutput,Read(//**)";
 
 pub const PROJECT_TOOLS: &str = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,ToolSearch";
 
@@ -225,6 +230,69 @@ pub fn render_prompt(messages: &[Message]) -> String {
         }
     }
     out
+}
+
+// WHY: an agent with Read cannot take the rule above; only a mention that leaves its folder is escaped.
+pub fn plain_mentions(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        if c == '@' && !before.is_ascii_graphic() && leaves_folder(&text[at + 1..]) {
+            out.push('\\');
+        }
+        out.push(c);
+        before = c;
+    }
+    out
+}
+
+// WHY: a screen acts on a paste that is a command, or that starts with a path and names a picture.
+pub fn plain_paste(text: &str) -> String {
+    let plain = plain_mentions(text);
+    let drawn: String = text.chars().filter(|c| !vanishes(*c)).collect();
+    let drawn = drawn.trim_start_matches([' ', '\n', '"', '\'']);
+    let names = drawn.replace('\\', "").to_ascii_lowercase();
+    let picture = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+        .iter()
+        .any(|kind| names.contains(kind));
+    if drawn.starts_with('!') || (picture && leaves_folder(drawn)) {
+        format!("({plain})")
+    } else {
+        plain
+    }
+}
+
+fn leaves_folder(mention: &str) -> bool {
+    let mut drawn = mention.chars().filter(|c| !vanishes(*c)).peekable();
+    let quoted = drawn.next_if_eq(&'"').is_some();
+    let gap = |c: &char| matches!(c, ' ' | '\n');
+    let path: String = drawn
+        .skip_while(|c| quoted && gap(c))
+        .take_while(|c| if quoted { *c != '"' } else { !gap(c) })
+        .take(LONGEST_PATH + 1)
+        .collect();
+    let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    let server = path.split(':').next().unwrap_or_default();
+    drive
+        || path.len() > LONGEST_PATH
+        || path.starts_with(['/', '\\', '~'])
+        || (path.matches(':').count() > 1 && !server.contains(['(', '{', '<', '\'', '"']))
+        || path.split(['/', '\\']).any(|part| part.starts_with(".."))
+}
+
+// WHY: a screen drops what it cannot draw, newer letters included, and that brings a hidden mention back.
+fn vanishes(c: char) -> bool {
+    let letter = matches!(
+        c,
+        '\u{a0}'..='\u{6ff}'
+            | '\u{900}'..='\u{97f}'
+            | '\u{e00}'..='\u{eff}'
+            | '\u{1e00}'..='\u{1fff}'
+            | '\u{3040}'..='\u{30ff}'
+            | '\u{3400}'..='\u{9fff}'
+            | '\u{ac00}'..='\u{d7a3}'
+    ) && c.is_alphanumeric();
+    !(letter || c.is_ascii_graphic() || matches!(c, ' ' | '\n'))
 }
 
 pub struct ClaudeParser {

@@ -409,7 +409,7 @@ mod tests {
             user: String::new(),
             auth: Auth::Anonymous,
             saved,
-            public_only: false,
+            network: Default::default(),
             known_hosts: "/nonexistent/known_hosts".into(),
         }
     }

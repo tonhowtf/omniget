@@ -312,27 +312,8 @@ fn read() -> Value {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-pub const WINDOWS_SCRIPT: &str = "$ErrorActionPreference='SilentlyContinue'; \
-Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter; \
-[pscustomobject]@{ DeviceId=[string]$_.DeviceId; FriendlyName=$_.FriendlyName; MediaType=[string]$_.MediaType; \
-BusType=[string]$_.BusType; HealthStatus=[string]$_.HealthStatus; OperationalStatus=[string]($_.OperationalStatus -join ','); \
-Size=$_.Size; Temperature=$r.Temperature; TemperatureMax=$r.TemperatureMax; Wear=$r.Wear; PowerOnHours=$r.PowerOnHours; \
-ReadErrorsTotal=$r.ReadErrorsTotal; WriteErrorsTotal=$r.WriteErrorsTotal; StartStopCycleCount=$r.StartStopCycleCount } } \
-| ConvertTo-Json -Depth 3";
-
-pub fn windows_disks(text: &str) -> Result<Vec<Value>, String> {
-    let t = text.trim().trim_start_matches('\u{feff}');
-    if t.is_empty() {
-        return Ok(Vec::new());
-    }
-    let v: Value = serde_json::from_str(t).map_err(|e| format!("Get-PhysicalDisk: {e}"))?;
-    let arr = match v {
-        Value::Array(a) => a,
-        o @ Value::Object(_) => vec![o],
-        _ => return Err("Get-PhysicalDisk: unexpected output".into()),
-    };
-    Ok(arr
+pub fn windows_disks(found: &[Value]) -> Vec<Value> {
+    found
         .iter()
         .map(|d| {
             let health = d["HealthStatus"].as_str().unwrap_or("");
@@ -374,26 +355,17 @@ pub fn windows_disks(text: &str) -> Result<Vec<Value>, String> {
                 "source": "storage",
             })
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(windows)]
 fn read() -> Value {
-    let out = omniget_core::core::process::std_command("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT])
-        .output();
-    match out {
-        Ok(o) if o.status.success() => match windows_disks(&String::from_utf8_lossy(&o.stdout)) {
-            Ok(d) if d.is_empty() => {
-                json!({ "disks": [], "reason": "Get-PhysicalDisk listed no disk" })
-            }
-            Ok(d) => json!({ "disks": d }),
-            Err(e) => json!({ "disks": [], "reason": e }),
-        },
-        Ok(o) => {
-            json!({ "disks": [], "reason": format!("Get-PhysicalDisk failed: {}", String::from_utf8_lossy(&o.stderr).trim()) })
+    match crate::windows_query::physical_disks() {
+        Ok(found) if found.is_empty() => {
+            json!({ "disks": [], "reason": "Windows listed no disk" })
         }
-        Err(e) => json!({ "disks": [], "reason": format!("powershell: {e}") }),
+        Ok(found) => json!({ "disks": windows_disks(&found) }),
+        Err(e) => json!({ "disks": [], "reason": e }),
     }
 }
 

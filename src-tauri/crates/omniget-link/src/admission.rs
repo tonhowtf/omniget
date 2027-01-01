@@ -189,6 +189,11 @@ pub async fn password_as_host(
     }
 }
 
+pub fn used_before(saved: u64) -> u64 {
+    let now = now_ms().max(0) as u64 / 1000;
+    saved.min(now / TOTP_STEP + 1)
+}
+
 fn hotp(secret: &[u8], counter: u64) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
     let tag = hmac::sign(&key, &counter.to_be_bytes());
@@ -626,5 +631,28 @@ mod tests {
         assert!(stretch("x", b"salt", 0).is_err());
         assert!(stretch("x", b"salt", 100).is_err());
         assert!(stretch("x", b"salt", u32::MAX).is_err());
+    }
+
+    #[test]
+    fn a_code_is_not_accepted_again_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.json");
+        let secret = "JBSWY3DPEHPK3PXP";
+        let now = now_ms() as u64 / 1000;
+        let code = hotp(&base32_decode(secret).unwrap(), now / TOTP_STEP);
+        let mut used = 0;
+        assert!(accept_code(secret, &code, now, &mut used));
+        let book = crate::book::Book::open(path.clone());
+        book.write(|c| {
+            c.used_code = used;
+            Ok(())
+        })
+        .unwrap();
+        let mut again = used_before(crate::book::Book::open(path).read(|c| c.used_code));
+        assert!(!accept_code(secret, &code, now, &mut again));
+        assert!(
+            used_before(u64::MAX) <= now / TOTP_STEP + 2,
+            "a wrong clock heals itself"
+        );
     }
 }

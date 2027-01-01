@@ -1,5 +1,5 @@
-export type PackMode = "full" | "outline" | "path";
-export type PackReason = "gitignored" | "binary" | "lockfile" | "too_large" | "secret" | "excluded";
+type PackMode = "full" | "outline" | "path";
+type PackReason = "gitignored" | "binary" | "lockfile" | "too_large" | "secret" | "excluded";
 
 export interface PackRequest {
   path: string;
@@ -10,7 +10,7 @@ export interface PackRequest {
   limit?: number;
 }
 
-export interface PackFile {
+interface PackFile {
   path: string;
   tokens: number;
   mode: PackMode;
@@ -22,13 +22,13 @@ export interface PackExcluded {
   summary?: string;
 }
 
-export interface PackSecret {
+interface PackSecret {
   path: string;
   line: number | null;
   rule: string;
 }
 
-export interface PackReduced {
+interface PackReduced {
   path: string;
   to: PackMode;
   tokensBefore: number;
@@ -71,7 +71,7 @@ export interface ScrapeFetchRequest {
   raw?: boolean;
 }
 
-export interface ScrapeStructured {
+interface ScrapeStructured {
   kind: "json_ld" | "embedded_state";
   id: string | null;
   chars: number;

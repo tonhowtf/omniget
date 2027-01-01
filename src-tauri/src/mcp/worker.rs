@@ -630,6 +630,25 @@ tokio::task_local! {
     pub static INSPECT_CANCEL: CancellationToken;
 }
 
+// WHY: the worker read this address from an outside page, so it may only lead to a public https site.
+fn is_public_picture(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else {
+        return false;
+    };
+    let public_name = matches!(url.host(), Some(url::Host::Domain(name)) if {
+        let name = name.trim_end_matches('.').to_ascii_lowercase();
+        name.contains('.')
+            && ![".local", ".localhost", ".internal", ".lan", ".home", ".arpa", ".test"]
+                .iter()
+                .any(|end| name.ends_with(end))
+    });
+    public_name
+        && url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
 #[async_trait]
 impl PlatformDownloader for WorkerDownloader {
     fn name(&self) -> &str {
@@ -664,7 +683,7 @@ impl PlatformDownloader for WorkerDownloader {
             .lock()
             .map_err(|_| anyhow!("WORKER_STATE"))? = reported_audio_languages(&response);
         let mut display_info = info;
-        display_info.thumbnail_url = None;
+        display_info.thumbnail_url = display_info.thumbnail_url.filter(|u| is_public_picture(u));
         for quality in &mut display_info.available_qualities {
             quality.url.clear();
         }
@@ -749,5 +768,30 @@ mod audio_language_tests {
         assert!(reported_audio_languages(&json!({})).is_empty());
         assert!(reported_audio_languages(&json!({"audio_languages":"pt"})).is_empty());
         assert!(reported_audio_languages(&json!({"audio_languages":[{"code":1}]})).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::is_public_picture;
+
+    #[test]
+    fn a_cover_only_comes_from_a_public_https_site() {
+        assert!(is_public_picture("https://i.ytimg.com/vi/a/mqdefault.jpg"));
+        for refused in [
+            "http://i.ytimg.com/vi/a/mqdefault.jpg",
+            "https://192.168.0.1/a.jpg",
+            "https://2130706433/a.jpg",
+            "https://[::1]/a.jpg",
+            "https://localhost/a.jpg",
+            "https://router.lan/a.jpg",
+            "https://nas.local./a.jpg",
+            "https://example.com:8443/a.jpg",
+            "https://user:pass@example.com/a.jpg",
+            "file:///c:/a.jpg",
+            "",
+        ] {
+            assert!(!is_public_picture(refused), "{refused}");
+        }
     }
 }

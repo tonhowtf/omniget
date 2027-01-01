@@ -1,4 +1,6 @@
 use super::access;
+use super::policy::Principal;
+use omniget_devtools::devtools::{http::NetworkAccess, DevError};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
@@ -49,6 +51,8 @@ const DENIED_PREFIXES: &[&str] = &["pty_", "term_", "secret", "quicktools_clipbo
 /// Screen commands with a dedicated MCP permission or input policy.
 const HAS_TOOL: &[(&str, &str)] = &[
     ("devtools_http_send", "dev_http"),
+    ("devtools_scrape_select", "dev_scrape"),
+    ("subtitle_translate_file", "media_subtitle_translate"),
     ("devtools_pack_plan", "dev_pack"),
     ("devtools_pack_build", "dev_pack"),
     ("phonechat_send_text", "wa_send"),
@@ -182,7 +186,49 @@ pub fn commands(a: &Value) -> Result<Value, String> {
     }))
 }
 
-pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
+fn addresses(args: &Value, found: &mut Vec<url::Url>) {
+    match args {
+        Value::Object(map) => map.values().for_each(|v| addresses(v, found)),
+        Value::Array(items) => items.iter().for_each(|v| addresses(v, found)),
+        Value::String(text) => found.extend(url::Url::parse(text.trim()).ok().filter(|url| {
+            matches!(
+                url.scheme(),
+                "http" | "https" | "ws" | "wss" | "ftp" | "socks4" | "socks5" | "socks5h"
+            ) && url.host_str().is_some()
+        })),
+        _ => {}
+    }
+}
+
+/// The aria2 commands also take an address without a scheme.
+fn aria2_endpoint(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    let address = name
+        .starts_with("aria2_remote_")
+        .then(|| args["address"].as_str())??;
+    Some(crate::commands::aria2_remote::normalize_endpoint(address).map(Value::String))
+}
+
+/// A command that receives an address follows the same list as the tools that take a url.
+async fn check_addresses(access: &NetworkAccess, args: &Value) -> Result<(), String> {
+    let mut found = Vec::new();
+    addresses(args, &mut found);
+    let mut seen = HashSet::new();
+    for url in found {
+        let place = (
+            url.host_str().map(str::to_owned),
+            url.port_or_known_default(),
+        );
+        if !seen.insert(place) {
+            continue;
+        }
+        if let Err(DevError::Refused(reason)) = access.check(&url).await {
+            return Err(reason);
+        }
+    }
+    Ok(())
+}
+
+pub async fn invoke(app: &AppHandle, p: &Principal, a: &Value) -> Result<Value, String> {
     let name = a["command"].as_str().unwrap_or("").trim();
     if let Some(tool) = tool_for(name) {
         return Err(format!(
@@ -219,6 +265,11 @@ pub async fn invoke(app: &AppHandle, a: &Value) -> Result<Value, String> {
         return Err(format!(
             "DESTINATION_DENIED: leave `{key}` out; `{name}` saves to the folder chosen in OmniGet"
         ));
+    }
+    let network = super::downloads::devtools_network(p)?;
+    check_addresses(&network, &args).await?;
+    if let Some(endpoint) = aria2_endpoint(name, &args) {
+        check_addresses(&network, &endpoint?).await?;
     }
     let seconds = a["timeoutSeconds"]
         .as_u64()
@@ -501,6 +552,69 @@ mod tests {
         for name in ["motion_timeline_load", "studio_read_text", "photos_preview"] {
             assert!(!denied(name), "{name}");
         }
+    }
+
+    #[test]
+    fn commands_that_move_files_or_fetch_pages_freely_are_unavailable() {
+        for name in [
+            "read_organize",
+            "read_save_url",
+            "read_translate_page",
+            "devtools_scrape_select",
+            "subtitle_translate_file",
+        ] {
+            assert!(catalog().iter().any(|c| c["name"] == name), "{name}");
+            assert!(denied(name), "{name}");
+        }
+        for name in ["read_books", "read_scan", "devtools_util"] {
+            assert!(!denied(name), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_address_in_any_argument_follows_the_network_list() {
+        let access = NetworkAccess::PublicOnly;
+        for args in [
+            json!({"url": "http://127.0.0.1:8080/a"}),
+            json!({"urls": ["https://8.8.8.8/", " http://192.168.0.1/ "]}),
+            json!({"request": {"server": "http://[::1]:9/"}}),
+            json!({"proxy": "socks5://127.0.0.1:7890"}),
+        ] {
+            assert_eq!(
+                check_addresses(&access, &args).await,
+                Err("LOCAL_NETWORK_NOT_GRANTED".into()),
+                "{args}"
+            );
+        }
+        for args in [
+            json!({"url": "https://8.8.8.8/"}),
+            json!({"text": "see http://127.0.0.1/ for details"}),
+            json!({"path": "C:/a/b.txt", "id": 3}),
+        ] {
+            assert_eq!(check_addresses(&access, &args).await, Ok(()), "{args}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_aria2_address_without_a_scheme_follows_the_list() {
+        let listed = |list: &[&str]| {
+            NetworkAccess::Listed(std::sync::Arc::new(
+                list.iter().map(|a| a.parse().unwrap()).collect(),
+            ))
+        };
+        for address in ["192.168.1.10", "127.0.0.1:6800", "http://127.0.0.1:6800"] {
+            let args = json!({ "address": address, "secret": "" });
+            let endpoint = aria2_endpoint("aria2_remote_overview", &args)
+                .unwrap()
+                .unwrap();
+            assert!(
+                check_addresses(&listed(&[]), &endpoint).await.is_err(),
+                "{address}"
+            );
+            let open = listed(&["192.168.1.10:6800", "127.0.0.1:6800"]);
+            assert_eq!(check_addresses(&open, &endpoint).await, Ok(()), "{address}");
+        }
+        assert!(aria2_endpoint("queue_add", &json!({ "address": "127.0.0.1" })).is_none());
     }
 
     #[test]

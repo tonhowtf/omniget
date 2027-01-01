@@ -180,7 +180,7 @@ pub fn real_path(p: &Path) -> PathBuf {
     }
 }
 
-fn strip_verbatim(p: PathBuf) -> PathBuf {
+pub fn strip_verbatim(p: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
         let s = p.to_string_lossy();
@@ -233,4 +233,25 @@ pub fn display_command(program: &str, args: &[String]) -> String {
         s.push_str(&shell_quote(a));
     }
     s
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    async fn run(script: &Path) -> String {
+        let out = command_for(script).arg("um dois").output().await.unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_script_made_here_runs_and_a_downloaded_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("tool.ps1");
+        std::fs::write(&script, "Write-Output (\"ok \" + $args[0])").unwrap();
+        assert_eq!(run(&script).await, "ok um dois");
+        let mark = format!("{}:Zone.Identifier", script.display());
+        std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        assert_eq!(run(&script).await, "");
+    }
 }

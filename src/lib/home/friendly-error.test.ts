@@ -20,6 +20,18 @@ describe("classifyError for local problems", () => {
   });
 });
 
+describe("classifyError for FFmpeg and refused access", () => {
+  it("does not say the video was saved when FFmpeg is missing", () => {
+    expect(classifyError("FFmpeg is required for this download. Install it from Settings. (FFmpeg not found. Install FFmpeg to download this format.)")).toBe("ffmpeg_missing");
+    expect(classifyError("ERROR: Postprocessing: Conversion failed!")).toBe("ffmpeg");
+  });
+  it("does not call every refused access a request to slow down", () => {
+    const denied = "Access was denied. A 403 alone does not identify whether authentication, rate limits, an expired URL or another restriction caused it.";
+    expect(classifyError(denied)).not.toBe("rate");
+    expect(classifyError("HTTP Error 403: rate limit exceeded")).toBe("rate");
+  });
+});
+
 describe("browserMayHelp", () => {
   it("offers the embedded browser when the extractor fails on the site", () => {
     expect(browserMayHelp(classifyError("ERROR: Unable to extract video data; HTTP Error 403: Forbidden"))).toBe(true);

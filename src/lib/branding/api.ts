@@ -49,7 +49,7 @@ export type Brand = {
   [key: string]: unknown;
 };
 
-export type BrandFile = { version: number; brands: Brand[] };
+type BrandFile = { version: number; brands: Brand[] };
 export type LoadOutcome = { data: BrandFile; moved_aside: string | null };
 
 export const load = () => invoke<LoadOutcome>("branding_load");
@@ -63,7 +63,7 @@ export function errorText(error: unknown): string {
   return String(error);
 }
 
-export const MAX_IMAGE_BYTES = 600 * 1024;
+const MAX_IMAGE_BYTES = 600 * 1024;
 
 export function readImage(file: File): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) return Promise.reject(new Error("too_big"));

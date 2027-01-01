@@ -111,7 +111,9 @@ test("invalid packages and occupied output fail before the signer runs", (t) => 
     if (problem === "link" || problem === "hardlink") {
       const other = join(input, "..", "same-bytes");
       renameSync(file, other);
-      if (problem === "link") symlinkSync(other, file);
+      // WHY: file symlinks need a privilege on Windows; a junction is a link anyone can create.
+      if (problem === "link" && process.platform === "win32") symlinkSync(join(input, ".."), file, "junction");
+      else if (problem === "link") symlinkSync(other, file);
       else linkSync(other, file);
     }
     if (problem === "occupied") {

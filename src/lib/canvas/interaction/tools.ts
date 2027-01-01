@@ -851,5 +851,3 @@ function unionRects(rs: Rect[]): Rect | null {
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
-
-export { drawingBounds };

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::profiles::{self, Draft, Profile};
 use super::{known_hosts, Auth, Connection, TransferError};
+use crate::devtools::http::NetworkAccess;
 use omniget_core::core::secrets::SecretStore;
 
 pub const SECRET_NAMESPACE: &str = "transfer";
@@ -42,7 +43,7 @@ pub struct TargetInput {
     pub key_path: Option<String>,
     /// Set by the host from the caller's scopes, never read from the request.
     #[serde(skip)]
-    pub public_only: bool,
+    pub network: NetworkAccess,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -108,7 +109,7 @@ pub fn resolve(
                 user: profile.user,
                 auth,
                 saved: true,
-                public_only: input.public_only,
+                network: input.network.clone(),
                 known_hosts,
             },
             start_path: Some(profile.start_path).filter(|path| !path.is_empty()),
@@ -135,7 +136,7 @@ pub fn resolve(
                 None => Auth::Anonymous,
             },
             saved: false,
-            public_only: input.public_only,
+            network: input.network.clone(),
             known_hosts,
         },
         start_path: None,

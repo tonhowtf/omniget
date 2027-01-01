@@ -204,8 +204,7 @@ const getFontScale = doc => {
     return fontScale > 0 ? fontScale : 1
 }
 
-let textLayerBuilderCSS = null
-let annotationLayerBuilderCSS = null
+let pdfViewerCSS = null
 
 // Track active render tasks per iframe document to cancel superseded renders
 const activeRenderTasks = new WeakMap()
@@ -559,13 +558,8 @@ const renderPage = async (page, getImageBlob) => {
             resolve(blob)
         }))
     }
-    // https://github.com/mozilla/pdf.js/blob/642b9a5ae67ef642b9a8808fd9efd447e8c350e2/web/text_layer_builder.css
-    if (textLayerBuilderCSS == null) {
-        textLayerBuilderCSS = await fetchText(pdfjsPath('text_layer_builder.css'))
-    }
-    // https://github.com/mozilla/pdf.js/blob/642b9a5ae67ef642b9a8808fd9efd447e8c350e2/web/annotation_layer_builder.css
-    if (annotationLayerBuilderCSS == null) {
-        annotationLayerBuilderCSS = await fetchText(pdfjsPath('annotation_layer_builder.css'))
+    if (pdfViewerCSS == null) {
+        pdfViewerCSS = await fetchText(pdfjsPath('pdf_viewer.css'))
     }
     const data = `
         <!DOCTYPE html>
@@ -577,8 +571,7 @@ const renderPage = async (page, getImageBlob) => {
             margin: 0;
             padding: 0;
         }
-        ${textLayerBuilderCSS}
-        ${annotationLayerBuilderCSS}
+        ${pdfViewerCSS}
         </style>
         <div id="canvas"></div>
         <div class="textLayer"></div>
@@ -653,7 +646,7 @@ export const makePDF = async file => {
     }
     const loadingTask = pdfjsLib.getDocument({
         range: transport,
-        wasmUrl: pdfjsPath(''),
+        wasmUrl: pdfjsPath('wasm/'),
         cMapUrl: pdfjsPath('cmaps/'),
         standardFontDataUrl: pdfjsPath('standard_fonts/'),
         isEvalSupported: false,

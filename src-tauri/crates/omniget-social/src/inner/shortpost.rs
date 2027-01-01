@@ -82,7 +82,41 @@ for(const src of [fs.defaultConfig||{},(fs.user&&fs.user.config)||{}])for(const 
 return {ops,config};
 })"#;
 
-const FALLBACK_TWEET_DETAIL: &str = "4Siu98E55GquhG52zHdY5w";
+// WHY: the current web app no longer ships these operations, but the server still answers them.
+const KNOWN_OPS: &[(&str, &str)] = &[
+    ("Bookmarks", "pLtjrO4ubNh996M_Cubwsg"),
+    ("CreateBookmark", "aoDbu3RHznuiSkQ9aNM67Q"),
+    ("CreateRetweet", "mbRO74GrOvSfRcJnlMapnQ"),
+    ("CreateTweet", "XDnXQiTvqHPuGYj-cyt0dQ"),
+    ("DeleteBookmark", "Wlmlj2-xzyS1GN3a6cj-mQ"),
+    ("DeleteRetweet", "ZyZigVsNiFO6v1dEks1eWg"),
+    ("DeleteTweet", "nxpZCY2K-I6QoFHAHeojFQ"),
+    ("FavoriteTweet", "lI07N6Otwv1PhnEgXILM7A"),
+    ("Favoriters", "diuvnEjS_ktAbqk2OK9HtA"),
+    ("Followers", "i6PPdIMm1MO7CpAqjau7sw"),
+    ("Following", "SaWqzw0TFAWMx1nXWjXoaQ"),
+    ("HomeLatestTimeline", "SFxmNKWfN9ySJcXG_tjX8g"),
+    ("HomeTimeline", "DXmgQYmIft1oLP6vMkJixw"),
+    ("Retweeters", "7jk5HUlv3Xm8zqRCWo8S_Q"),
+    ("SearchTimeline", "4fpceYZ6-YQCx_JSl_Cn_A"),
+    ("TweetDetail", "4Siu98E55GquhG52zHdY5w"),
+    ("UnfavoriteTweet", "ZYKSe-w7KEslx3JhSIk5LA"),
+    ("UserByRestId", "8r5oa_2vD0WkhIAOkY4TTA"),
+    ("UserByScreenName", "ck5KkZ8t5cOmoLssopN99Q"),
+    ("UserTweets", "E8Wq-_jFSaU7hxVcuOPR9g"),
+    ("UserTweetsAndReplies", "-O3QOHrVn1aOm_cF5wyTCQ"),
+];
+
+fn known_op(name: &str) -> Option<Op> {
+    KNOWN_OPS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, id)| Op {
+            id: (*id).into(),
+            features: Vec::new(),
+            toggles: Vec::new(),
+        })
+}
 
 async fn op(name: &str) -> Result<(Op, Map<String, Value>), String> {
     {
@@ -135,14 +169,13 @@ async fn op(name: &str) -> Result<(Op, Map<String, Value>), String> {
         }
     }
     let config = found["config"].as_object().cloned().unwrap_or_default();
-    let result = ops.get(name).cloned().or_else(|| {
-        (name == "TweetDetail").then(|| Op {
-            id: FALLBACK_TWEET_DETAIL.into(),
-            features: Vec::new(),
-            toggles: Vec::new(),
-        })
-    });
-    if !ops.is_empty() {
+    for (known, _) in KNOWN_OPS {
+        if let Some(o) = known_op(known) {
+            ops.entry(known.to_string()).or_insert(o);
+        }
+    }
+    let result = ops.get(name).cloned();
+    if result.is_some() {
         *ops_cache().lock().unwrap_or_else(|e| e.into_inner()) = Some(Ops {
             at: Instant::now(),
             ops,
@@ -966,6 +999,19 @@ pub async fn call(tool: &str, a: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_operation_the_tools_use_is_known_without_the_web_app() {
+        for name in [
+            "SearchTimeline",
+            "UserByScreenName",
+            "UserTweets",
+            "UserTweetsAndReplies",
+        ] {
+            assert!(known_op(name).is_some_and(|o| o.id.len() == 22), "{name}");
+        }
+        assert!(known_op("SomethingElse").is_none());
+    }
 
     fn user_json(handle: &str) -> Value {
         json!({ "__typename": "User", "rest_id": "42", "is_blue_verified": true,

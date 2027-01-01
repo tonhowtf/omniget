@@ -83,7 +83,9 @@ pub(super) fn directory(p: &Principal) -> Result<PathBuf, String> {
     if total > 512 * 1024 * 1024 {
         return Err("CAPTURE_FAILED: managed storage exceeds 512 MiB".into());
     }
-    Ok(root)
+    // WHY: grants keep the canonical path, which on Windows has a prefix of its own.
+    root.canonicalize()
+        .map_err(|_| "CAPTURE_FAILED: data directory".into())
 }
 pub(super) async fn pixels(app: &AppHandle, window_id: &str) -> Result<(Vec<u8>, Value), String> {
     let _snapshot = tokio::time::timeout(std::time::Duration::from_secs(1), SNAPSHOT.lock())
@@ -188,7 +190,7 @@ pub async fn capture(app: &AppHandle, p: &Principal, args: Value) -> Result<Valu
     if preview.get_ref().len() > 384 * 1024 {
         return Err("CAPTURE_FAILED: preview limit".into());
     }
-    let metadata = json!({"schemaVersion":1,"windowId":window_id,"route":state["route"],"canvas":state["semantics"]["canvas-layer"],"stateRevision":state["stateRevision"],"source":"WKWebView.takeSnapshot","appVersion":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"width":img.width(),"height":img.height(),"originalDimensions":original,"scale":scale,"crop":crop,"observedAt":chrono::Utc::now().to_rfc3339(),"color":"native snapshot; no explicit profile conversion","profile":"current app profile","artifact":artifact});
+    let metadata = json!({"schemaVersion":1,"windowId":window_id,"route":state["route"],"canvas":state["semantics"]["canvas-layer"],"stateRevision":state["stateRevision"],"source":if cfg!(windows) {"WebView2.CapturePreview"} else {"WKWebView.takeSnapshot"},"appVersion":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"width":img.width(),"height":img.height(),"originalDimensions":original,"scale":scale,"crop":crop,"observedAt":chrono::Utc::now().to_rfc3339(),"color":"native snapshot; no explicit profile conversion","profile":"current app profile","artifact":artifact});
     std::fs::write(
         root.join(format!("{id}.json")),
         serde_json::to_vec_pretty(&metadata).map_err(|_| "CAPTURE_FAILED")?,

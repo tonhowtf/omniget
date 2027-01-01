@@ -47,6 +47,7 @@
         return 0;
       case "starting":
       case "connecting":
+      case "checking_files":
       case "waiting_rate_limit":
         return 1;
       case "downloading_video":
@@ -75,6 +76,7 @@
       case "fetching_info":
       case "starting":
       case "connecting":
+      case "checking_files":
       case "waiting_rate_limit":
       case "merging":
       case "extracting_audio":

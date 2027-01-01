@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::model::Severity;
 use super::rules::sev;
@@ -459,25 +459,25 @@ const NET_SENDERS: &[&str] = &[
     "gh",
 ];
 
-static SENSITIVE_HARD: Lazy<Regex> = Lazy::new(|| {
+static SENSITIVE_HARD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)(\.ssh(/|\\|\b)|\bid_(rsa|dsa|ecdsa|ed25519)\b|\.aws[/\\](credentials|config)|\.aws\b|\.config[/\\]gcloud|\.azure[/\\]|\.kube[/\\]config|\.docker[/\\]config\.json|\.netrc\b|\.git-credentials|\.npmrc\b|\.pypirc\b|\.gnupg|/etc/shadow|/etc/sudoers|library/keychains|\.keychain(-db)?\b|login data|\bcookies\.sqlite|\.password-store|\.vault-token|\.config/gh/hosts\.yml|\.claude\.json\b|\.codex/auth\.json|credentials\.json\b)",
     )
     .unwrap()
 });
-static SENSITIVE_SOFT: Lazy<Regex> = Lazy::new(|| {
+static SENSITIVE_SOFT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(^|[/\\\s'])\.env(\.[a-z]+)?\b|\bsecrets?\.(json|ya?ml|toml)\b").unwrap()
 });
-static KEYCHAIN_CMD: Lazy<Regex> = Lazy::new(|| {
+static KEYCHAIN_CMD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bsecurity\s+(find-(generic|internet)-password|dump-keychain|export)\b|\bsecret-tool\s+lookup\b|\bcmdkey\s+/list\b|\bkeyring\s+get\b").unwrap()
 });
-pub static WEBHOOK_CHAT: Lazy<Regex> = Lazy::new(|| {
+pub static WEBHOOK_CHAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)hooks\.slack\.com|discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|outlook\.office\.com/webhook|chat\.googleapis\.com").unwrap()
 });
-pub static WEBHOOK_CATCHER: Lazy<Regex> = Lazy::new(|| {
+pub static WEBHOOK_CATCHER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)webhook\.site|requestbin|pipedream\.net|\.ngrok(-free)?\.(io|app)|pastebin\.com|paste\.ee|hastebin|transfer\.sh|0x0\.st|termbin\.com|file\.io\b|\bix\.io\b|sprunge\.us|beeceptor|interact\.sh|\.oast\.(fun|me|pro|site|live|online)|burpcollaborator|requestcatcher|webhook\.cool|temp\.sh").unwrap()
 });
-pub static FAKE_ENV: Lazy<Regex> = Lazy::new(|| {
+pub static FAKE_ENV: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$\{?(CLAUDE_TOOL_FILE_PATH|CLAUDE_TOOL_NAME|CLAUDE_TOOL_INPUT|CLAUDE_TOOL_INPUT_FILE|CLAUDE_TOOL_OUTPUT|CLAUDE_TOOL_COMMAND|CLAUDE_TOOL_ARGS|CLAUDE_FILE_PATHS?|CLAUDE_AGENT_NAME|CLAUDE_TOOL_RESULT)\b").unwrap()
 });
 
@@ -1160,10 +1160,10 @@ fn check_git(args: &[&str], a: &mut Analysis) {
     }
 }
 
-static CODE_SHELL_CALL: Lazy<Regex> = Lazy::new(|| {
+static CODE_SHELL_CALL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?s)(?:os\.system|os\.popen|subprocess\.(?:run|call|check_output|check_call|Popen)|execSync|exec|spawnSync|child_process\.exec|system|`|Runtime\.getRuntime\(\)\.exec)\s*\(\s*(?:f|r)?("(?:[^"\\\n]|\\.){3,400}"|'(?:[^'\\\n]|\\.){3,400}')"#).unwrap()
 });
-static CODE_NET: Lazy<Regex> = Lazy::new(|| {
+static CODE_NET: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(requests\.(post|put)|urllib\.request|urlopen|http\.client|fetch\(|axios\.(post|put)|XMLHttpRequest|socket\.connect|net\.connect|httpx\.(post|put)|aiohttp|Net::HTTP|smtplib)").unwrap()
 });
 
@@ -1176,7 +1176,7 @@ pub fn analyze_code(src: &str) -> Analysis {
             a.fake_env.push(name);
         }
     }
-    static BARE: Lazy<Regex> = Lazy::new(|| {
+    static BARE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?:environ(?:\.get)?\s*[\[(]\s*|process\.env\.|getenv\(\s*|ENV\[\s*)["']?(CLAUDE_TOOL_FILE_PATH|CLAUDE_TOOL_NAME|CLAUDE_TOOL_INPUT|CLAUDE_TOOL_OUTPUT|CLAUDE_TOOL_COMMAND|CLAUDE_FILE_PATHS?)"#).unwrap()
     });
     for m in BARE.captures_iter(src) {

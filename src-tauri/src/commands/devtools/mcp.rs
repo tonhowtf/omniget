@@ -107,6 +107,9 @@ pub async fn call_scoped(
             Err("LOCAL_NETWORK_NOT_GRANTED: custom proxy targets require local_network".into())
         }
         ("dev_proxy", op) => proxy(op, a, can_write).await,
+        ("dev_http", _) if a["saveBodyTo"].is_string() && !can_write => Err(
+            "TOOL_NOT_AUTHORIZED: dev_http saveBodyTo needs the devtools_write scope; leave it out and a cut response is still saved to a temp file".into(),
+        ),
         ("dev_http", _) => shown(
             http::send_literal(parsed(a)?, network)
                 .await
@@ -287,7 +290,7 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
                 "parseAs": {"type": "string", "enum": ["auto", "json", "text", "base64"], "description": "How to show the response body: auto pretty-prints JSON when it parses (default), json reports parseError when it does not, text keeps it raw, base64 returns the bytes encoded"},
                 "timeoutMs": count("Default 20000", 100, http::MAX_TIMEOUT_MS),
                 "maxBodyChars": count("Body preview size (default 4000)", 0, 100_000),
-                "saveBodyTo": text("File to create with the full response body; it must not exist yet"),
+                "saveBodyTo": text("Needs devtools_write. File to create with the full response body, inside the OmniGet download folder, a folder granted to this connection or the temp folder; it must not exist yet"),
                 "proxy": text("auto (default: the proxy pool or the proxy in Settings), direct, or one id from dev_proxy op=status"),
             }),
             json!(["method", "url"]),
@@ -343,7 +346,7 @@ pub fn defs() -> Vec<(&'static str, &'static str, Value, Value)> {
             json!({
                 "op": {"type": "string", "enum": ["run", "status"]},
                 "url": {"type": "string", "maxLength": 4096, "description": "run: where the crawl starts; its host is the only one followed"},
-                "output": text("Folder for the pages and crawl.json; run makes a new temp folder when omitted, and continues the crawl a folder already holds"),
+                "output": text("Folder for the pages and crawl.json, inside the OmniGet download folder, a folder granted to this connection or the temp folder; run makes a new temp folder when omitted, and continues the crawl a folder already holds"),
                 "include": globs("run: follow only addresses matching one of these, * is a wildcard, such as /docs/*"),
                 "exclude": globs("run: never follow addresses matching one of these"),
                 "maxPages": count("run: pages saved in total (default 20)", 1, crawl::MAX_PAGES as u64),
@@ -393,6 +396,18 @@ mod tests {
             assert!(props[selector]["enum"].is_array(), "{name}");
             assert!(props[selector].get("default").is_none(), "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn choosing_where_the_body_goes_needs_the_write_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("body.bin");
+        let args = json!({"method": "GET", "url": "http://127.0.0.1:1/", "saveBodyTo": file});
+        let error = call("dev_http", &args, false).await.unwrap_err();
+        assert!(error.starts_with("TOOL_NOT_AUTHORIZED"), "{error}");
+        let error = call("dev_http", &args, true).await.unwrap_err();
+        assert!(error.contains("LOCAL_NETWORK_NOT_GRANTED"), "{error}");
+        assert!(!file.exists());
     }
 
     #[tokio::test]

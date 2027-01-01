@@ -9,11 +9,11 @@ pub mod structural;
 pub mod text;
 pub mod tools;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 pub use model::*;
 
@@ -149,8 +149,8 @@ fn pick_entry(kind: Kind, files: &BTreeMap<String, Vec<u8>>) -> Option<String> {
     .or_else(|| keys.first().map(|k| (*k).clone()))
 }
 
-static INLINE_BANG: Lazy<Regex> = Lazy::new(|| Regex::new(r"!`([^`\n]+)`").unwrap());
-static GEMINI_BANG: Lazy<Regex> = Lazy::new(|| Regex::new(r"!\{([^}\n]+)\}").unwrap());
+static INLINE_BANG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!`([^`\n]+)`").unwrap());
+static GEMINI_BANG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\{([^}\n]+)\}").unwrap());
 
 fn scan_inner(input: &ComponentInput, opts: &GuardOptions, root: Option<&Path>) -> GuardReport {
     let kind = Kind::parse(&input.kind);

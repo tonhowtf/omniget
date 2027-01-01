@@ -1,3 +1,5 @@
+mod leftovers;
+
 use omniget_core::models::progress::ProgressUpdate;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +32,43 @@ fn folder_for_torrent(session_dir: &Path, listed_dir: &Path, output_dir: &Path) 
         Ok(sub_folder) if !sub_folder.as_os_str().is_empty() => output_dir.join(sub_folder),
         _ => output_dir.to_path_buf(),
     }
+}
+
+async fn remove_files_left_out(
+    torrent: &librqbit::ManagedTorrent,
+    folder: Option<PathBuf>,
+    named_folder: &Path,
+    output_dir: &Path,
+    started: std::time::SystemTime,
+) {
+    let Some(chosen) = torrent.only_files() else {
+        return;
+    };
+    let folder = folder.unwrap_or_else(|| {
+        let folder = if named_folder.is_dir() {
+            named_folder
+        } else {
+            output_dir
+        };
+        folder.to_path_buf()
+    });
+    let Ok((entries, piece_len)) = torrent.with_metadata(|meta| {
+        let entries: Vec<_> = meta
+            .file_infos
+            .iter()
+            .map(|f| leftovers::TorrentEntry {
+                path: f.relative_filename.clone(),
+                len: f.len,
+            })
+            .collect();
+        (entries, u64::from(meta.info.piece_length))
+    }) else {
+        return;
+    };
+    let _ = tokio::task::spawn_blocking(move || {
+        leftovers::remove(&folder, &entries, &chosen, piece_len, started)
+    })
+    .await;
 }
 
 pub async fn open_session(
@@ -67,7 +106,9 @@ fn torrent_progress(stats: &librqbit::TorrentStats) -> Option<ProgressUpdate> {
     match stats.state {
         // WHY: During initialization librqbit reports disk bytes checked, not data received.
         TorrentStatsState::Initializing => {
-            return Some(ProgressUpdate::rich(0.0, None, None, Some(0.0), None).indeterminate());
+            let mut update = ProgressUpdate::rich(0.0, None, None, Some(0.0), None).indeterminate();
+            update.phase = Some("checking_files".to_string());
+            return Some(update);
         }
         TorrentStatsState::Paused | TorrentStatsState::Error => return None,
         TorrentStatsState::Live => {}
@@ -289,6 +330,8 @@ impl MagnetDownloader {
             AddTorrent::from_bytes(listed.torrent_bytes)
         };
 
+        let torrent_folder = torrent_opts.output_folder.clone().map(PathBuf::from);
+        let started = std::time::SystemTime::now();
         tracing::info!("[magnet] adding torrent, output: {}", output_dir.display());
         let (torrent_id, managed_torrent) =
             match session.add_torrent(add_torrent, Some(torrent_opts)).await {
@@ -365,6 +408,17 @@ impl MagnetDownloader {
         } else {
             output_dir.join(&torrent_name)
         };
+
+        if owned.is_some() {
+            remove_files_left_out(
+                &managed_torrent,
+                torrent_folder,
+                &file_path,
+                output_dir,
+                started,
+            )
+            .await;
+        }
 
         let seeding = if owned.is_none() {
             None
@@ -590,6 +644,7 @@ mod tests {
         use librqbit::TorrentStatsState::{Initializing, Live};
         for checked in [960, 1000] {
             let update = torrent_progress(&snapshot(Initializing, checked, 1000)).unwrap();
+            assert_eq!(update.phase.as_deref(), Some("checking_files"));
             assert_eq!(update.percent_value(), None);
             assert_eq!(update.downloaded_bytes, None);
             assert_eq!(update.total_bytes, None);

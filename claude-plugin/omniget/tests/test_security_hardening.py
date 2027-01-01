@@ -7,6 +7,21 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "scripts"
+TOOLS = (ROOT / "resolve-tools.sh").as_posix()
+
+
+def find_bash():
+    if os.name != "nt":
+        return "bash"
+    # WHY: a bare "bash" on Windows can be the WSL launcher, which expands arguments before the script sees them.
+    git = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout.strip()
+    for parent in pathlib.Path(git).parents:
+        if (parent / "bin" / "bash.exe").is_file():
+            return str(parent / "bin" / "bash.exe")
+    raise FileNotFoundError("Git Bash was not found")
+
+
+BASH = find_bash()
 
 
 def load_module(name, path):
@@ -54,7 +69,7 @@ class PluginSecurityHardeningTests(unittest.TestCase):
             env_file = pathlib.Path(tmp) / "ai-keys.env"
             env_file.write_bytes(
                 (
-                    f"OPENAI_API_KEY=$(touch {marker})\r\n"
+                    f"OPENAI_API_KEY=$(touch {marker.as_posix()})\r\n"
                     f"PATH=/tmp/evil\r\n"
                     f"LD_PRELOAD=/tmp/evil.so\r\n"
                     f"PYTHONSTARTUP=/tmp/evil.py\r\n"
@@ -63,9 +78,9 @@ class PluginSecurityHardeningTests(unittest.TestCase):
                 ).encode()
             )
             cmd = [
-                "bash",
+                BASH,
                 "-c",
-                f'. "{ROOT / "resolve-tools.sh"}" && og_load_keys && printf "%s|%s|%s" "$GEMINI_API_KEY" "${{LD_PRELOAD:-}}" "${{PYTHONSTARTUP:-}}"',
+                f'. "{TOOLS}" && og_load_keys && printf "%s|%s|%s" "$GEMINI_API_KEY" "${{LD_PRELOAD:-}}" "${{PYTHONSTARTUP:-}}"',
             ]
             env = {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "PYTHONSTARTUP", "OMNIGET_TOOL_FFMPEG")}
             env["OMNIGET_KEYS_FILE"] = str(env_file)
@@ -78,11 +93,11 @@ class PluginSecurityHardeningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             marker = pathlib.Path(tmp) / "subscript-pwned"
             cmd = [
-                "bash",
+                BASH,
                 "-c",
-                f'. "{ROOT / "resolve-tools.sh"}" && og_find_tool "$1" || true',
+                f'. "{TOOLS}" && og_find_tool "$1" || true',
                 "_",
-                f"a[$(touch {marker})]",
+                f"a[$(touch {marker.as_posix()})]",
             ]
             res = subprocess.run(cmd, capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, res.stderr)

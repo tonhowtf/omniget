@@ -24,6 +24,28 @@ pub mod store;
 pub mod tools;
 pub mod tweaks;
 pub mod ui;
+#[cfg(windows)]
+pub mod windows_query;
+#[cfg(not(windows))]
+pub mod windows_query {
+    const ELSEWHERE: &str = "only Windows can answer this";
+
+    pub fn scheduled_tasks() -> Result<Vec<(String, String, bool)>, String> {
+        Err(ELSEWHERE.into())
+    }
+
+    pub fn store_app_names() -> Result<Vec<String>, String> {
+        Err(ELSEWHERE.into())
+    }
+
+    pub fn optional_feature(_: &str) -> Result<Option<i64>, String> {
+        Err(ELSEWHERE.into())
+    }
+
+    pub fn graphics_and_model() -> Result<(Vec<(String, String)>, String), String> {
+        Err(ELSEWHERE.into())
+    }
+}
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};

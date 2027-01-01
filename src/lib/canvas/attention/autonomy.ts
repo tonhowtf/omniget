@@ -1,4 +1,4 @@
-export type AutonomyLevel = "plan" | "auto_edits" | "full";
+type AutonomyLevel = "plan" | "auto_edits" | "full";
 
 export interface Autonomy {
   level: AutonomyLevel;

@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::git::{self, Follow, GitInfo, Mark};
 use super::plan::{Copy, Removal};
-use super::scan::{really_gone, root_of, scan, stays_inside, Entry, Rules, Tree, MAX_FILES};
+use super::scan::{asked_root, really_gone, scan, stays_inside, Entry, Rules, Tree, MAX_FILES};
 use super::store::Store;
 use super::tree::{remove, stream_in, stream_out, Ground, Landed};
 use super::watch::Watch;
@@ -119,7 +119,7 @@ async fn list(
     repo: bool,
     create: bool,
 ) -> Result<(Listing, Vec<Entry>)> {
-    let root = root_of(root)?;
+    let root = asked_root(root)?;
     if create {
         tokio::fs::create_dir_all(&root).await?;
     }
@@ -249,7 +249,7 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
             }
             Ask::Gone { root, paths } => {
                 let done = blocking(move || {
-                    let root = root_of(&root)?;
+                    let root = asked_root(&root)?;
                     Ok(paths
                         .iter()
                         .map(|p| really_gone(&root, p))
@@ -259,7 +259,7 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
                 writer.json(&answer(done)).await?;
             }
             Ask::Get { root, files } => {
-                let root = root_of(&root);
+                let root = asked_root(&root);
                 writer
                     .json(&answer(root.as_ref().map(|_| ()).map_err(again)))
                     .await?;
@@ -272,7 +272,7 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
                 normalize,
                 run,
             } => {
-                let root = root_of(&root)?;
+                let root = asked_root(&root)?;
                 let ground = Ground {
                     root: &root,
                     versions: &versions(&store, &root, &run),
@@ -284,14 +284,14 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
             Ask::Remove { root, files, run } => {
                 let keeper = store.clone();
                 let done = blocking(move || {
-                    let root = root_of(&root)?;
+                    let root = asked_root(&root)?;
                     Ok(remove(&root, &versions(&keeper, &root, &run), &files))
                 })
                 .await;
                 writer.json(&answer(done)).await?;
             }
             Ask::Contains { root, head, older } => {
-                let done = match root_of(&root) {
+                let done = match asked_root(&root) {
                     Ok(root) => Ok(git::contains(&root, &head, &older).await),
                     Err(e) => Err(e),
                 };
@@ -303,7 +303,7 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
                 all,
                 have,
             } => {
-                let pack = match root_of(&root) {
+                let pack = match asked_root(&root) {
                     Ok(root) => git::bundle(&root, &to, all, &have).await,
                     Err(e) => Err(e),
                 };
@@ -316,21 +316,21 @@ pub async fn serve(service: &Arc<Service>, conn: &mut Conn) -> Result<()> {
             }
             Ask::GitPut { root, follow } => {
                 let pack = receive_file(reader).await?;
-                let done = match root_of(&root) {
+                let done = match asked_root(&root) {
                     Ok(root) => git::follow(&root, pack.as_deref(), &follow).await,
                     Err(e) => Err(e),
                 };
                 writer.json(&answer(done)).await?;
             }
             Ask::Ignore { root, ignores } => {
-                let done = match root_of(&root) {
+                let done = match asked_root(&root) {
                     Ok(root) => git::ignore_too(&root, &ignores).await,
                     Err(e) => Err(e),
                 };
                 writer.json(&answer(done)).await?;
             }
             Ask::Watch { root, rules } => {
-                let watch = blocking(move || Watch::start(&root_of(&root)?, &rules)).await;
+                let watch = blocking(move || Watch::start(&asked_root(&root)?, &rules)).await;
                 writer
                     .json(&answer(watch.as_ref().map(|_| ()).map_err(again)))
                     .await?;

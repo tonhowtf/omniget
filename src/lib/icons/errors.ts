@@ -2,7 +2,7 @@ import type { IconsError, IconsErrorKind } from "./types";
 
 const KINDS: IconsErrorKind[] = ["offline", "invalid", "http", "io"];
 
-export const ERROR_CODES = [
+const ERROR_CODES = [
   "timeout",
   "unreachable",
   "interrupted",

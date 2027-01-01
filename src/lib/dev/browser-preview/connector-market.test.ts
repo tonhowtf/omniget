@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectDownloadable, countDrm, protectedAlongside, type GdTreeNode } from "$lib/global/platform-visuals";
+import { collectDownloadable, countDrm, protectedAlongside, protectedLeaves, type GdTreeNode } from "$lib/global/platform-visuals";
 import { marketFixtures, previewJobs } from "./connector-market";
 
 vi.stubGlobal("location", { search: "" });
@@ -27,5 +27,6 @@ describe("protected lessons of the preview course", () => {
     expect(collectDownloadable(course("course-4"))).toEqual([]);
     expect(countDrm(course("course-4"))).toBe(2);
     expect(protectedAlongside(course("course-4"), new Set())).toEqual([]);
+    expect(protectedLeaves(course("course-4"))).toHaveLength(2);
   });
 });

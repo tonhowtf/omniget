@@ -1,5 +1,5 @@
-export const ASK_KINDS = ['read', 'command', 'file_change', 'mcp', 'web', 'other'] as const;
-export type AskKind = (typeof ASK_KINDS)[number];
+const ASK_KINDS = ['read', 'command', 'file_change', 'mcp', 'web', 'other'] as const;
+type AskKind = (typeof ASK_KINDS)[number];
 
 export interface PendingAsk {
   agent: string;
@@ -13,7 +13,7 @@ export interface PendingAsk {
   impact: AskImpact | null;
 }
 
-export interface AskImpact {
+interface AskImpact {
   files: number;
   added: number;
   removed: number;

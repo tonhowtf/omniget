@@ -215,8 +215,23 @@ pub(crate) fn file_name_budget(output_dir: &Path, windows: bool) -> usize {
         .clamp(WINDOWS_MIN_NAME, MAX_FILE_NAME)
 }
 
+// WHY: --trim-filenames counts the whole output path, so a deep folder would eat the name, or part of the folder.
+pub(crate) fn trimmed_path_length(output_dir: &Path, max_name: usize) -> usize {
+    output_dir.to_string_lossy().chars().count() + 1 + max_name
+}
+
 pub(crate) fn default_output_template(max_name: usize) -> String {
     format!("%(title).{max_name}s [%(id)s].%(ext)s")
+}
+
+// WHY: chapter files ignore the folder of the main template and would land in the working directory.
+pub(crate) fn chapter_output_template(output_dir: &std::path::Path, max_name: usize) -> String {
+    let half = (max_name / 2).max(8);
+    let name = format!(
+        "%(title).{half}s - %(section_number)03d %(section_title).{}s [%(id)s].%(ext)s",
+        half.saturating_sub(6).max(8)
+    );
+    format!("chapter:{}", output_dir.join(name).to_string_lossy())
 }
 
 pub fn playlist_position(entry: &crate::models::media::VideoQuality, index: usize) -> usize {

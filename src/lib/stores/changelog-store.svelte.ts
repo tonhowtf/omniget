@@ -1,4 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 
 const STORAGE_KEY = "omniget_last_seen_version";
 const CHANGELOG_BODY_KEY = "omniget_pending_changelog";
@@ -43,7 +44,7 @@ export async function initChangelog(): Promise<void> {
   try {
     currentVersion = await getVersion();
   } catch {
-    currentVersion = "1.0.5";
+    currentVersion = "1.0.6";
   }
 
   const lastSeen = localStorage.getItem(STORAGE_KEY);
@@ -73,19 +74,13 @@ export async function initChangelog(): Promise<void> {
 export async function fetchChangelog(): Promise<string> {
   if (changelogBody) return changelogBody;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5_000);
   try {
-    const res = await fetch("https://getomniget.com/update/latest.json", { signal: controller.signal });
-    if (!res.ok) return "";
-    const data = await res.json();
-    if (data?.version === currentVersion && typeof data.notes === "string" && data.notes) {
-      changelogBody = data.notes;
-      return data.notes;
+    const notes = await invoke<string | null>("published_release_notes", { version: currentVersion });
+    if (notes) {
+      changelogBody = notes;
+      return notes;
     }
   } catch {
-  } finally {
-    clearTimeout(timeout);
   }
   return "";
 }

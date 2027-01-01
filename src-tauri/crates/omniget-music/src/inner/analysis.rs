@@ -2,9 +2,9 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use once_cell::sync::Lazy;
 use rusqlite::params;
 use serde::Serialize;
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncReadExt;
 
@@ -17,10 +17,10 @@ const LOW_RATE: u32 = 11_025;
 const MAX_LOW_SECONDS: usize = 30 * 60;
 pub const PEAK_BUCKETS: usize = 1800;
 
-static QUEUE: Lazy<Mutex<VecDeque<i64>>> = Lazy::new(|| Mutex::new(VecDeque::new()));
+static QUEUE: LazyLock<Mutex<VecDeque<i64>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-static TOTAL: Lazy<Mutex<(usize, usize)>> = Lazy::new(|| Mutex::new((0, 0)));
+static TOTAL: LazyLock<Mutex<(usize, usize)>> = LazyLock::new(|| Mutex::new((0, 0)));
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AnalysisResult {

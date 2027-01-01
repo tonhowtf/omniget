@@ -1,10 +1,10 @@
 import { clamp, fitToGamut, normalizeHue, type Gamut, type Oklch } from "./color";
 
 export const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
-export type StepName = (typeof STEPS)[number];
+type StepName = (typeof STEPS)[number];
 
-export const L_TOP = 0.97;
-export const L_BOTTOM = 0.26;
+const L_TOP = 0.97;
+const L_BOTTOM = 0.26;
 
 export type ScaleOptions = {
   hueShift?: number;

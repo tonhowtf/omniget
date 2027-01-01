@@ -516,7 +516,6 @@ pub async fn settings_import_appearance_v3(
     .await
 }
 
-#[tauri::command(root = "omniget_ipc")]
 pub fn update_settings(
     app: tauri::AppHandle,
     partial: String,
@@ -558,6 +557,27 @@ pub async fn log_update_check_failure(message: String) -> Result<(), String> {
         cause.unwrap_or_else(|| "the update server answers now".into())
     );
     Ok(())
+}
+
+// WHY: the page cannot read this file by itself, since the site does not answer requests from other origins.
+#[tauri::command(root = "omniget_ipc")]
+pub async fn published_release_notes(version: String) -> Result<Option<String>, String> {
+    let manifest = omniget_core::core::global_dl::market::get_capped(
+        "https://getomniget.com/update/latest.json",
+        1 << 20,
+        |_, _| {},
+    )
+    .await?;
+    Ok(notes_of(&manifest, &version))
+}
+
+fn notes_of(manifest: &[u8], version: &str) -> Option<String> {
+    let manifest: serde_json::Value = serde_json::from_slice(manifest).ok()?;
+    if manifest["version"].as_str()? != version {
+        return None;
+    }
+    let notes = manifest["notes"].as_str()?.trim();
+    (!notes.is_empty()).then(|| notes.to_string())
 }
 
 async fn update_server_error(url: &str) -> Option<String> {
@@ -706,6 +726,18 @@ pub fn rotate_aria2_rpc_secret(app: tauri::AppHandle) -> Result<Aria2RpcInfo, St
 #[cfg(test)]
 mod aria2_secret_tests {
     use super::*;
+
+    #[test]
+    fn only_the_notes_of_the_running_version_are_shown() {
+        let manifest = br#"{"version":"1.0.6","notes":" Fixes ","platforms":{}}"#;
+        assert_eq!(notes_of(manifest, "1.0.6").as_deref(), Some("Fixes"));
+        assert_eq!(notes_of(manifest, "1.0.5"), None);
+        assert_eq!(
+            notes_of(br#"{"version":"1.0.6","notes":" "}"#, "1.0.6"),
+            None
+        );
+        assert_eq!(notes_of(b"<html>", "1.0.6"), None);
+    }
 
     #[tokio::test]
     async fn a_failed_update_check_says_the_cause() {

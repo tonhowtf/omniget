@@ -82,9 +82,22 @@ fn store_cache(apps: &[App]) {
     }
 }
 
-fn forget_cache() {
+pub fn forget_cache() {
     if let Ok(mut g) = CACHE.lock() {
         *g = None;
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn asking_again_does_not_answer_from_memory() {
+        store_cache(&[App::default()]);
+        assert_eq!(cached().map(|apps| apps.len()), Some(1));
+        forget_cache();
+        assert!(cached().is_none());
     }
 }
 

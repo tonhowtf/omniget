@@ -19,20 +19,21 @@ dirs = "6"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga"] }
 omniget-audio = { path = "../omniget-audio" }
-omniget-core = { path = "../../omniget-core", default-features = false }
+omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "stream", "http2", "gzip", "brotli", "deflate", "rustls-tls", "multipart", "socks"] }
 rusqlite = { version = "0.42", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-shell-words = "1"
-tempfile = "=3.27.0"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

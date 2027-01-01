@@ -1,11 +1,11 @@
 import type { RawSegment, Segment, Word } from "./types";
 import { markupText } from "$lib/text-markup";
 
-export const MIN_CUE_MS = 200;
+const MIN_CUE_MS = 200;
 
 let counter = 0;
 
-export function newId(): string {
+function newId(): string {
   counter += 1;
   return `seg-${Date.now().toString(36)}-${counter}`;
 }
@@ -38,7 +38,7 @@ export function parseTimestamp(raw: string): number | null {
   return (Number(h ?? 0) * 3600 + Number(mm) * 60 + Number(ss)) * 1000 + ms;
 }
 
-export function tokenize(text: string): string[] {
+function tokenize(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
 }
 

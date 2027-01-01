@@ -40,3 +40,10 @@ test('every program that ships on Windows says its name and has the icon', () =>
     }
   }
 });
+
+test('a Windows release never goes out with a test certificate', () => {
+  const repo = resolve(tauri, '..');
+  const workflow = readFileSync(join(repo, '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.match(workflow, /SIGNPATH: .*!contains\(vars\.SIGNPATH_POLICY, 'test'\)/);
+  assert.match(readFileSync(join(repo, 'scripts', 'release-local.mjs'), 'utf8'), /status !== "Valid"/);
+});

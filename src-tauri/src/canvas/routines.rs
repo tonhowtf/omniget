@@ -398,7 +398,7 @@ pub async fn run(r: Routine, manual: bool) -> Result<Routine, String> {
     let steps = routines::split_steps(&r.prompt);
     let n = steps.len();
     for (i, step) in steps.iter().enumerate() {
-        let text = routines::fill_output(step, output.as_deref());
+        let text = routines::step_text(step, output.as_deref(), r.created_by.is_some());
         if let Err(e) = term.send_prompt(&tid, &text) {
             return record(&r, "failed", Some(e), i as u32, manual);
         }
@@ -684,7 +684,7 @@ async fn routine_edit(ctx: &NodeCtx, args: Value) -> Result<Value, String> {
             skip_if_busy: Some(a.skip_if_busy.unwrap_or(cur.skip_if_busy)),
             notify: a.notify.unwrap_or(cur.notify),
             enabled: Some(a.enabled.unwrap_or(cur.enabled)),
-            created_by: cur.created_by.clone(),
+            created_by: Some(me.id.clone()),
         },
     )?;
     emit_routine(&r);

@@ -107,6 +107,11 @@ impl YouTubeDownloader {
         }
     }
 
+    fn cover_of(video_url: &str) -> Option<String> {
+        let id = Self::extract_video_id(video_url)?;
+        Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
+    }
+
     pub async fn fetch_playlist(
         url: &str,
         ytdlp_path: &std::path::Path,
@@ -117,6 +122,8 @@ impl YouTubeDownloader {
         if entries.is_empty() {
             return Err(anyhow!("Playlist empty or unavailable"));
         }
+
+        let cover = entries.iter().find_map(|entry| Self::cover_of(&entry.url));
 
         let qualities: Vec<MediaVideoQuality> = entries
             .into_iter()
@@ -135,7 +142,7 @@ impl YouTubeDownloader {
             author: playlist_title,
             platform: "youtube".to_string(),
             duration_seconds: None,
-            thumbnail_url: None,
+            thumbnail_url: cover,
             available_qualities: qualities,
             media_type: MediaType::Playlist,
             file_size_bytes: None,
@@ -476,6 +483,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_playlist_borrows_the_cover_of_a_video() {
+        assert_eq!(
+            YouTubeDownloader::cover_of("https://www.youtube.com/watch?v=j2OwxOGwadU").as_deref(),
+            Some("https://i.ytimg.com/vi/j2OwxOGwadU/mqdefault.jpg")
+        );
+        assert_eq!(YouTubeDownloader::cover_of("https://example.com/a"), None);
+    }
+
+    #[test]
     fn a_playlist_with_failures_is_not_reported_as_complete() {
         let dir = std::path::Path::new("/tmp/list");
         assert!(playlist_failure(3, 3, None, dir).is_none());
@@ -565,7 +581,7 @@ mod tests {
     }
 
     fn streams(path: &std::path::Path) -> String {
-        let out = std::process::Command::new("ffprobe")
+        let out = crate::core::process::std_command("ffprobe")
             .args([
                 "-v",
                 "error",

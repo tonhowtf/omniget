@@ -11,9 +11,7 @@ pub async fn find_yt_dlp() -> Result<PathBuf> {
 }
 
 pub fn default_output_dir() -> PathBuf {
-    directories::UserDirs::new()
-        .and_then(|d| d.download_dir().map(PathBuf::from))
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+    dirs::download_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
 pub fn default_cookie_path() -> Option<PathBuf> {

@@ -367,6 +367,15 @@ pub async fn torrent_update_files(
         if let Some(session) = session {
             if let Some(handle) = session.get(librqbit::api::TorrentIdOrHash::Id(tid)) {
                 let set: std::collections::HashSet<usize> = file_indices.into_iter().collect();
+                let kept = handle.only_files();
+                if handle.stats().finished
+                    && kept.is_some_and(|kept| set.iter().any(|index| !kept.contains(index)))
+                {
+                    return Err(
+                        "This torrent has already finished. Add it again to get other files."
+                            .into(),
+                    );
+                }
                 session
                     .update_only_files(&handle, &set)
                     .await

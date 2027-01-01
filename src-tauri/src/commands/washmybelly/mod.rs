@@ -2,18 +2,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use omniget_washmybelly::{self as wmb, plan::Source};
-use once_cell::sync::Lazy;
 use serde_json::Value;
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter};
 
-static SETTINGS_CACHE: Lazy<
+static SETTINGS_CACHE: LazyLock<
     std::sync::Mutex<
         Option<(
             omniget_core::models::settings::WashMyBellySettings,
             std::time::Instant,
         )>,
     >,
-> = Lazy::new(|| std::sync::Mutex::new(None));
+> = LazyLock::new(|| std::sync::Mutex::new(None));
 
 const SETTINGS_TTL: std::time::Duration = std::time::Duration::from_millis(2000);
 

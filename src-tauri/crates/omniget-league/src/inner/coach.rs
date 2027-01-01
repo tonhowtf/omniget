@@ -1,12 +1,12 @@
 use super::{ensure_enabled, get_client, lcu_get_raw, LcuClient};
-use once_cell::sync::Lazy;
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 use tokio::sync::Mutex;
 
 const OPGG_MCP: &str = "https://mcp-api.op.gg/mcp";
-static OPGG_SESSION: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
+static OPGG_SESSION: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
-static HTTP: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(25))
         .build()

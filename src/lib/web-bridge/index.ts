@@ -22,16 +22,7 @@ export interface WebCapabilities {
 const DESKTOP_PLUGIN_RE =
   /^plugin:(window|webview|event|app|os|process|updater|clipboard-manager|notification|autostart|global-shortcut|deep-link)\|/;
 
-let activeCapabilities: WebCapabilities | null = null;
 let activeBaseUrl = "";
-
-export function getWebCapabilities(): WebCapabilities | null {
-  return activeCapabilities;
-}
-
-export function isWebServerMode(): boolean {
-  return activeCapabilities !== null;
-}
 
 export function normalizeBaseUrl(raw?: string): string {
   if (!raw) return "";
@@ -116,7 +107,7 @@ export function installWebBridge(options: {
   capabilities: WebCapabilities;
 }): void {
   activeBaseUrl = normalizeBaseUrl(options.baseUrl);
-  activeCapabilities = options.capabilities;
+  void options.capabilities;
 
   mockWindows("main");
   mockConvertFileSrc("macos");

@@ -2,7 +2,7 @@ import type { IconSet } from "./types";
 
 export const RECOMMENDED = ["lucide", "ph", "tabler", "hugeicons", "heroicons", "material-symbols", "simple-icons", "iconoir", "ri"] as const;
 
-export const STROKE_SETS = new Set(["lucide", "tabler", "iconoir", "hugeicons", "humbleicons", "majesticons", "mingcute", "basil"]);
+const STROKE_SETS = new Set(["lucide", "tabler", "iconoir", "hugeicons", "humbleicons", "majesticons", "mingcute", "basil"]);
 
 export type LicenseKind = "open" | "attribution" | "copyleft" | "restricted" | "unknown";
 
@@ -26,7 +26,7 @@ export function licenseLabel(set: Pick<IconSet, "license" | "license_spdx"> | nu
   return set?.license_spdx ?? set?.license ?? "?";
 }
 
-export const CATEGORY_ORDER = [
+const CATEGORY_ORDER = [
   "interface",
   "interface_mixed",
   "interface_sized",

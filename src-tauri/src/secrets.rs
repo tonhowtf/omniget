@@ -10,6 +10,7 @@ pub use omniget_core::core::secrets::IV_LEN;
 pub const SECRETS_DIR_ENV: &str = "OMNIGET_SECRETS_DIR";
 pub const KEYRING_ENV: &str = "OMNIGET_KEYRING";
 pub const KEYRING_ENV_LEGACY: &str = "OMNIGET_OMNIDISC_KEYRING";
+pub const KEYRING_NEVER: &str = "never";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Namespace {
@@ -162,7 +163,7 @@ pub fn keyring_policy(
 pub fn parse_bool_env(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
+        "0" | "false" | "no" | "off" | KEYRING_NEVER => Some(false),
         _ => None,
     }
 }
@@ -524,8 +525,13 @@ fn keyring_delete_raw(_service: &str, _account: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn keyring_is_off_limits() -> bool {
+    std::env::var(KEYRING_ENV).is_ok_and(|raw| raw.trim() == KEYRING_NEVER)
+}
+
 pub fn keyring_is_last_resort() -> bool {
-    keyring_last_resort_policy(KEYRING_COMPILED, use_keyring(), is_release_build())
+    !keyring_is_off_limits()
+        && keyring_last_resort_policy(KEYRING_COMPILED, use_keyring(), is_release_build())
 }
 
 pub fn keyring_last_resort_policy(
@@ -953,6 +959,12 @@ mod tests {
         ));
 
         assert!(!use_keyring(), "the policy has to be off for this test");
+        guard.set(KEYRING_ENV, Some(KEYRING_NEVER));
+        assert!(!use_keyring());
+        assert!(!keyring_is_last_resort());
+        assert_eq!(load_secret(OMNIDISC, account).unwrap(), None);
+        clear_cache();
+        guard.set(KEYRING_ENV, Some("0"));
         assert!(keyring_is_last_resort());
 
         assert!(file_store_accounts(OMNIDISC).is_empty());

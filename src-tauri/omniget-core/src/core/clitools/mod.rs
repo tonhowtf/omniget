@@ -1,12 +1,10 @@
 pub mod acp_registry;
 pub mod detect;
 pub mod exec;
-pub mod latest;
 pub mod owner;
 pub mod plan;
 pub mod run;
 pub mod table;
-pub mod terminal;
 
 use serde::Serialize;
 

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use aes::cipher::{KeyIvInit, StreamCipher};
 use aes::Aes256;
-use cipher::{KeyIvInit, StreamCipher};
 use grammers_client::grammers_tl_types as tl;
 use grammers_client::Client;
 

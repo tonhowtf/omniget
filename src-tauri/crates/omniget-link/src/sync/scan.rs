@@ -114,6 +114,11 @@ pub fn exec_of(_: &std::fs::Metadata) -> Option<bool> {
     None
 }
 
+pub fn asked_root(text: &str) -> Result<PathBuf> {
+    crate::files::asked_path(text)?;
+    root_of(text)
+}
+
 pub fn root_of(text: &str) -> Result<PathBuf> {
     let root = crate::files::local_path(text)?;
     if root.parent().is_none() || dirs::home_dir().is_some_and(|h| h == root) {
@@ -125,10 +130,22 @@ pub fn root_of(text: &str) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn names_the_repository(part: &str) -> bool {
+fn seen_name(part: &str) -> String {
     let unseen = |c: &char| matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
     let plain: String = part.chars().filter(|c| !unseen(c)).collect();
-    let plain = plain.to_lowercase();
+    plain.to_lowercase()
+}
+
+// WHY: Git treats any folder with HEAD, objects and refs as a repository and runs the commands its config names.
+pub fn starts_a_repository(path: &str, start: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let points = start.starts_with(b"ref:")
+        || (start.len() >= 40 && start[..40].iter().all(u8::is_ascii_hexdigit));
+    points && seen_name(name).trim_end_matches(['.', ' ']) == "head"
+}
+
+fn names_the_repository(part: &str) -> bool {
+    let plain = seen_name(part);
     let short = plain
         .strip_prefix("git~")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));

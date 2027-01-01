@@ -34,7 +34,7 @@ export function simplify(points: Point[], tolerance: number): Point[] {
   return points.filter((_, i) => keep[i] === 1);
 }
 
-export function normalize(points: Point[]): Point[] {
+function normalize(points: Point[]): Point[] {
   if (points.length === 0) return [{ t: 0, x: 0 }, { t: 1, x: 1 }];
   const t0 = points[0].t;
   const span = points[points.length - 1].t - t0 || 1;

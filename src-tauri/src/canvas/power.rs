@@ -140,22 +140,32 @@ fn set_hold(on: bool) {
 }
 
 #[cfg(windows)]
-fn spawn_assertion() -> Option<Assertion> {
-    const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
-    const ES_CONTINUOUS: u32 = 0x8000_0000;
+const STAY_AWAKE: u32 = 0x8000_0001;
+#[cfg(windows)]
+const LET_IT_SLEEP: u32 = 0x8000_0000;
+
+#[cfg(windows)]
+fn thread_asks(flags: u32) -> Option<u32> {
     #[link(name = "kernel32")]
     extern "system" {
         fn SetThreadExecutionState(flags: u32) -> u32;
     }
+    // SAFETY: the call takes plain flags and only changes this thread's execution state.
+    let before = unsafe { SetThreadExecutionState(flags) };
+    (before != 0).then_some(before)
+}
+
+#[cfg(windows)]
+fn spawn_assertion() -> Option<Assertion> {
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let spawned = std::thread::Builder::new()
         .name("canvas-keep-awake".into())
         .spawn(move || {
-            // SAFETY: the call takes plain flags and only changes this thread's execution state.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+            if thread_asks(STAY_AWAKE).is_none() {
+                tracing::warn!("[canvas] Windows refused to stay awake");
+            }
             let _ = stopped.recv();
-            // SAFETY: same as above; it clears what this thread asked for.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+            thread_asks(LET_IT_SLEEP);
         });
     match spawned {
         Ok(_) => Some(Assertion { stop }),
@@ -208,9 +218,52 @@ fn processes() -> Vec<(u32, u32, u64)> {
     parse_ps(&String::from_utf8_lossy(&out.stdout))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn is_console_host(name: &std::ffi::OsStr) -> bool {
+    ["conhost.exe", "OpenConsole.exe"]
+        .iter()
+        .any(|host| name.eq_ignore_ascii_case(host))
+}
+
+#[cfg(windows)]
 fn processes() -> Vec<(u32, u32, u64)> {
-    Vec::new()
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    system
+        .processes()
+        .iter()
+        // WHY: the console host is a child of the shell too, and ending it takes the whole terminal down.
+        .filter(|(_, p)| !is_console_host(p.name()))
+        .map(|(pid, p)| {
+            let parent = p.parent().map_or(0, |parent| parent.as_u32());
+            (pid.as_u32(), parent, p.memory() / 1024)
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn kill(pid: u32) {
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+}
+
+#[cfg(windows)]
+fn kill(pid: u32) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    if let Some(process) = system.process(pid) {
+        process.kill();
+    }
 }
 
 pub fn parse_ps(text: &str) -> Vec<(u32, u32, u64)> {
@@ -252,7 +305,65 @@ fn enforce_memory(roots: &[u32], limit_kb: u64) {
     }
     for pid in over_limit(&processes(), roots, limit_kb) {
         tracing::warn!("[canvas] terminal child {pid} above the memory limit, killing it");
-        #[cfg(unix)]
-        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        kill(pid);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_keeps_the_request_until_it_is_taken_back() {
+        std::thread::spawn(|| {
+            assert!(thread_asks(STAY_AWAKE).is_some());
+            assert_eq!(thread_asks(STAY_AWAKE), Some(STAY_AWAKE));
+            assert_eq!(thread_asks(LET_IT_SLEEP), Some(STAY_AWAKE));
+            assert_eq!(thread_asks(LET_IT_SLEEP), Some(LET_IT_SLEEP));
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn a_child_over_the_memory_limit_is_ended_and_its_terminal_stays() {
+        let mut terminal = omniget_core::core::process::std_command("cmd")
+            .args([
+                "/D",
+                "/C",
+                "ping -n 60 127.0.0.1 >nul & ping -n 60 127.0.0.1 >nul",
+            ])
+            .spawn()
+            .unwrap();
+        let root = terminal.id();
+        let child = |name: &str| {
+            for _ in 0..100 {
+                let found = processes()
+                    .into_iter()
+                    .find(|(_, parent, rss)| *parent == root && *rss > 0);
+                if let Some((pid, ..)) = found {
+                    return pid;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            panic!("no {name} child");
+        };
+        let first = child("first");
+        enforce_memory(&[root], u64::MAX);
+        assert_eq!(child("same"), first);
+        enforce_memory(&[root], 1);
+        let mut second = first;
+        for _ in 0..100 {
+            second = child("second");
+            if second != first {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let alive = terminal.try_wait().unwrap().is_none();
+        let _ = terminal.kill();
+        kill(second);
+        assert_ne!(second, first);
+        assert!(alive);
     }
 }

@@ -49,15 +49,17 @@ pub const DEV_REAL_PROFILE_ENV: &str = "OMNIGET_DEV_REAL_PROFILE";
 pub const DEV_PROFILE_DIR_NAME: &str = "omniget-dev";
 
 pub fn dev_profile_dir(
-    data_dir_set: bool,
+    chosen_dir: Option<&std::path::Path>,
     portable: bool,
     real_profile: Option<&str>,
     platform_data_dir: Option<&std::path::Path>,
 ) -> Option<std::path::PathBuf> {
-    if data_dir_set || portable || real_profile.map(str::trim) == Some("1") {
+    if portable || real_profile.map(str::trim) == Some("1") {
         return None;
     }
-    platform_data_dir.map(|d| d.join(DEV_PROFILE_DIR_NAME))
+    chosen_dir
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| platform_data_dir.map(|d| d.join(DEV_PROFILE_DIR_NAME)))
 }
 
 fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
@@ -165,4 +167,26 @@ pub fn redact_private_paths(text: &str, keep: Option<&std::path::Path>) -> Strin
         i += ch.len_utf8();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn a_debug_build_with_a_chosen_folder_is_still_a_dev_profile() {
+        let platform = Some(Path::new("platform"));
+        let chosen = Some(Path::new("chosen"));
+        assert_eq!(
+            dev_profile_dir(chosen, false, None, platform).as_deref(),
+            chosen
+        );
+        assert_eq!(
+            dev_profile_dir(None, false, None, platform),
+            Some(Path::new("platform").join(DEV_PROFILE_DIR_NAME))
+        );
+        assert_eq!(dev_profile_dir(chosen, true, None, platform), None);
+        assert_eq!(dev_profile_dir(None, false, Some("1"), platform), None);
+    }
 }

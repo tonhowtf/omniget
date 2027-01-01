@@ -1,4 +1,4 @@
-export const ERROR_CODES = [
+const ERROR_CODES = [
   "url_empty",
   "url_too_long",
   "url_invalid",

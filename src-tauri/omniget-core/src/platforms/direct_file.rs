@@ -47,9 +47,57 @@ fn filename_from_url(url: &str) -> String {
                     .unwrap_or(last),
             )
         })
-        .map(|name| sanitize_filename::sanitize(&name))
-        .filter(|name| !name.is_empty())
+        .and_then(|name| safe_name(&name))
         .unwrap_or_else(|| "download".to_string())
+}
+
+fn safe_name(raw: &str) -> Option<String> {
+    let visible: String = raw
+        .rsplit(['/', '\\'])
+        .next()?
+        .chars()
+        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .collect();
+    // Windows drops trailing dots and spaces, so every system uses the same name.
+    let trimmed = visible.trim().trim_end_matches(['.', ' ']);
+    let name = crate::core::conflict::sanitize_windows_reserved(trimmed);
+    (!name.is_empty()).then_some(name)
+}
+
+fn name_needs_server(url: &str) -> bool {
+    !crate::platforms::is_direct_file_url(url)
+        && crate::platforms::generic_ytdlp::is_direct_media_url(url).is_none()
+}
+
+pub fn info_named_by_browser(
+    url: &str,
+    filename: Option<&str>,
+    size: Option<u64>,
+) -> Option<MediaInfo> {
+    let title = safe_name(filename?)?;
+    if name_needs_server(url) && title == filename_from_url(url) {
+        return None;
+    }
+    Some(file_info(url, title, size))
+}
+
+fn file_info(url: &str, title: String, file_size_bytes: Option<u64>) -> MediaInfo {
+    MediaInfo {
+        title,
+        author: String::new(),
+        platform: "direct_file".to_string(),
+        duration_seconds: None,
+        thumbnail_url: None,
+        available_qualities: vec![VideoQuality {
+            label: "original".to_string(),
+            width: 0,
+            height: 0,
+            url: url.to_string(),
+            format: "direct_file".to_string(),
+        }],
+        media_type: MediaType::File,
+        file_size_bytes,
+    }
 }
 
 fn can_probe(url: &url::Url) -> bool {
@@ -155,6 +203,8 @@ const PAGE_EXTENSIONS: &[&str] = &[
     "xml", "json", "js", "css", "rss", "atom",
 ];
 
+const ENDPOINT_EXTENSIONS: &[&str] = &["php", "asp", "aspx", "jsp", "jspx", "cgi", "do", "action"];
+
 const DIRECT_FILE_MIN_BYTES: u64 = 1024 * 1024;
 
 pub fn has_unknown_extension(url_str: &str) -> bool {
@@ -177,7 +227,7 @@ pub fn has_unknown_extension(url_str: &str) -> bool {
     if !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
         return false;
     }
-    if PAGE_EXTENSIONS.contains(&ext) {
+    if PAGE_EXTENSIONS.contains(&ext) && !ENDPOINT_EXTENSIONS.contains(&ext) {
         return false;
     }
     if crate::platforms::is_direct_file_url(url_str) {
@@ -186,7 +236,7 @@ pub fn has_unknown_extension(url_str: &str) -> bool {
     crate::platforms::generic_ytdlp::is_direct_media_url(url_str).is_none()
 }
 
-fn is_page_content_type(ct: &str) -> bool {
+pub fn is_page_content_type(ct: &str) -> bool {
     let ct = ct.to_ascii_lowercase();
     ct.starts_with("text/html")
         || ct.starts_with("application/xhtml")
@@ -256,36 +306,15 @@ impl PlatformDownloader for DirectFileDownloader {
 
     async fn get_media_info(&self, url: &str) -> anyhow::Result<MediaInfo> {
         let inferred = filename_from_url(url);
-        let (title, file_size_bytes) = if inferred != "download" {
-            // Skip redundant HEAD RTT when the URL already yields a concrete filename; Connection 0 probes live.
-            (inferred, None)
-        } else {
-            let probe = probe_file(url).await;
-            let title = probe
-                .as_ref()
-                .and_then(|p| p.filename.clone())
-                .map(|n| sanitize_filename::sanitize(&n))
-                .filter(|n| !n.is_empty())
-                .unwrap_or(inferred);
-            (title, probe.as_ref().and_then(|p| p.content_length))
-        };
-
-        Ok(MediaInfo {
-            title,
-            author: String::new(),
-            platform: "direct_file".to_string(),
-            duration_seconds: None,
-            thumbnail_url: None,
-            available_qualities: vec![VideoQuality {
-                label: "original".to_string(),
-                width: 0,
-                height: 0,
-                url: url.to_string(),
-                format: "direct_file".to_string(),
-            }],
-            media_type: MediaType::File,
-            file_size_bytes,
-        })
+        if !name_needs_server(url) {
+            return Ok(file_info(url, inferred, None));
+        }
+        let probe = probe_file(url).await;
+        let title = probe
+            .as_ref()
+            .and_then(|p| safe_name(p.filename.as_deref()?))
+            .unwrap_or(inferred);
+        Ok(file_info(url, title, probe.and_then(|p| p.content_length)))
     }
 
     async fn download(
@@ -446,6 +475,48 @@ mod tests {
         assert!(!has_unknown_extension("https://example.com/watch?v=abc"));
         assert!(!has_unknown_extension("https://example.com/"));
         assert!(!has_unknown_extension("ftp://example.com/a.xyz"));
+    }
+
+    #[test]
+    fn an_endpoint_that_can_serve_a_file_is_probed() {
+        for ext in ["aspx", "php", "jsp", "do", "action"] {
+            let url = format!("https://example.com/get/download.{ext}?id=1");
+            assert!(has_unknown_extension(&url), "{url}");
+            assert!(name_needs_server(&url), "{url}");
+        }
+        assert!(!name_needs_server("https://example.com/setup.exe"));
+        assert!(!has_unknown_extension("https://example.com/feed.json"));
+    }
+
+    #[test]
+    fn a_name_from_outside_is_only_a_name() {
+        for (raw, safe) in [
+            ("OfficeSetup.exe", "OfficeSetup.exe"),
+            ("..\\..\\Startup\\run.exe", "run.exe"),
+            ("../../etc/passwd", "passwd"),
+            ("C:\\Users\\me\\report.pdf", "report.pdf"),
+            ("CON", "_CON"),
+            ("nul.txt", "_nul.txt"),
+            ("a<b>:\"c|?*.zip", "abc.zip"),
+            ("photo\u{202e}gpj.exe", "photogpj.exe"),
+            ("ends with a dot.", "ends with a dot"),
+        ] {
+            assert_eq!(safe_name(raw).as_deref(), Some(safe), "{raw}");
+        }
+        for raw in ["", "..", "/", "  "] {
+            assert_eq!(safe_name(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn the_name_the_browser_gives_wins_over_the_address() {
+        let url = "https://example.com/c2r/download.aspx?platform=x64";
+        let info = info_named_by_browser(url, Some("OfficeSetup.exe"), Some(7)).unwrap();
+        assert_eq!(info.title, "OfficeSetup.exe");
+        assert_eq!(info.file_size_bytes, Some(7));
+        assert_eq!(info.available_qualities[0].url, url);
+        assert!(info_named_by_browser(url, Some("download.aspx"), None).is_none());
+        assert!(info_named_by_browser(url, None, None).is_none());
     }
 
     #[test]

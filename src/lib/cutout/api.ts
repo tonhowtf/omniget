@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Background, Click, CutItem, CutOptions, CutOutcome, Edge, Inspected, InstallProgress, Preview, ProgressEvent, Status } from "./types";
 
-export const PROGRESS_EVENT = "cutout-progress";
-export const INSTALL_EVENT = "cutout-install-progress";
+const PROGRESS_EVENT = "cutout-progress";
+const INSTALL_EVENT = "cutout-install-progress";
 
 export function status(): Promise<Status> {
   return invoke<Status>("cutout_status");

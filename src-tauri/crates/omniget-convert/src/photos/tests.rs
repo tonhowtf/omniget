@@ -560,6 +560,7 @@ fn real_files_index_and_export() {
     );
     eprintln!("indexed {} in {:?}", p.done, started.elapsed());
     for photo in lib.list().unwrap() {
+        #[cfg(feature = "format-raw")]
         if photo.format == "raw" {
             let full = thumb::decode_full(Path::new(&photo.path), "raw").unwrap();
             assert_eq!(

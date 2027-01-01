@@ -12,6 +12,7 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::agent::{AgentDef, RuntimeKind};
 use super::broker::{Answer, ToolBroker};
+use super::cli_runtime::claude::plain_mentions;
 use super::error::LlmError;
 use super::runtime::AgentRuntime;
 use super::types::{ContentPart, FinishReason, Message, Role, TurnEvent, TurnRequest};
@@ -271,7 +272,7 @@ fn prompt_for(req: &TurnRequest, fresh: bool) -> String {
         .map(|i| text_of(&req.messages[i]))
         .unwrap_or_default();
     if !fresh {
-        return last;
+        return plain_mentions(&last);
     }
     let mut out = String::new();
     for (i, m) in req.messages.iter().enumerate() {
@@ -291,9 +292,9 @@ fn prompt_for(req: &TurnRequest, fresh: bool) -> String {
         out.push_str(&format!("[{who}]\n{text}\n\n"));
     }
     if out.is_empty() {
-        last
+        plain_mentions(&last)
     } else {
-        format!("{out}[User]\n{last}")
+        plain_mentions(&format!("{out}[User]\n{last}"))
     }
 }
 
@@ -739,6 +740,28 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_prompt_keeps_a_path_outside_the_folder_as_text() {
+        let mut req = TurnRequest {
+            model: serde_json::from_value(json!({ "provider": "acp", "model": "x" })).unwrap(),
+            messages: vec![
+                Message::text(Role::Assistant, "@~/notes.txt"),
+                Message::text(Role::User, "@a.txt or @/b.txt"),
+            ],
+            tools: Vec::new(),
+            params: Default::default(),
+            cancel: Default::default(),
+            agent_id: None,
+        };
+        assert_eq!(prompt_for(&req, false), "@a.txt or \\@/b.txt");
+        assert_eq!(
+            prompt_for(&req, true),
+            "[Assistant]\n\\@~/notes.txt\n\n[User]\n@a.txt or \\@/b.txt"
+        );
+        req.messages.remove(0);
+        assert_eq!(prompt_for(&req, true), "@a.txt or \\@/b.txt");
     }
 
     #[test]

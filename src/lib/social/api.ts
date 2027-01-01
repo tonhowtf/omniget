@@ -11,11 +11,11 @@ export const TITLE_KEY: Record<Platform, string> = {
   [NET.pinboard]: "social.pinboard.title",
   [NET.codehub]: "social.codehub.title",
 };
-export type Extra = Record<string, unknown>;
+type Extra = Record<string, unknown>;
 
-export type Author = { id: string; handle: string; name: string; avatar?: string; verified: boolean };
-export type Media = { kind: "image" | "video"; url: string; thumb?: string; width?: number; height?: number };
-export type Stats = { likes?: number; replies?: number; reposts?: number; views?: number; saves?: number };
+type Author = { id: string; handle: string; name: string; avatar?: string; verified: boolean };
+type Media = { kind: "image" | "video"; url: string; thumb?: string; width?: number; height?: number };
+type Stats = { likes?: number; replies?: number; reposts?: number; views?: number; saves?: number };
 
 export type Post = {
   id: string;
@@ -69,7 +69,7 @@ export type ApprovalRequest = {
   expires_at: number;
 };
 
-export const PREFIX: Record<Platform, string> = { [NET.shortpost]: "x_", [NET.photofeed]: "ig_", [NET.clipfeed]: "tt_", [NET.forums]: "rd_", [NET.pinboard]: "pin_", [NET.codehub]: "gh_" };
+const PREFIX: Record<Platform, string> = { [NET.shortpost]: "x_", [NET.photofeed]: "ig_", [NET.clipfeed]: "tt_", [NET.forums]: "rd_", [NET.pinboard]: "pin_", [NET.codehub]: "gh_" };
 
 export function tool(p: Platform, name: string): string {
   return `${PREFIX[p]}${name}`;

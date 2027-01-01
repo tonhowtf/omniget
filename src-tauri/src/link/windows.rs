@@ -33,7 +33,7 @@ fn page<'a>(
         Some(dir) => builder.data_directory(dir),
         None => builder,
     };
-    crate::core::portable::with_dev_webview_dir(builder)
+    crate::core::portable::with_profile_webview_dir(builder)
 }
 
 fn number() -> u32 {

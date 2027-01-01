@@ -501,7 +501,7 @@ const SERVICE_DENY: &[&str] = &[
 ];
 
 pub fn valid_service_name(name: &str) -> bool {
-    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9_.@:\-]{0,254}$").unwrap()
     });
     RE.is_match(name) && !name.contains("..")
@@ -548,9 +548,8 @@ pub fn elevated_service_startup(name: &str, mode: &str) -> Result<String, String
 }
 
 pub fn valid_task_path(path: &str) -> bool {
-    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r#"^\\[^"<>|*?\x00-\x1f]{1,259}$"#).unwrap()
-    });
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r#"^\\[^"<>|*?\x00-\x1f]{1,259}$"#).unwrap());
     RE.is_match(path) && !path.split('\\').any(|p| p == "..")
 }
 
@@ -579,8 +578,8 @@ pub fn elevated_task_state(path: &str, enabled: bool) -> Result<String, String> 
 }
 
 pub fn valid_label(label: &str) -> bool {
-    static RE: once_cell::sync::Lazy<regex::Regex> =
-        once_cell::sync::Lazy::new(|| regex::Regex::new(r"^[A-Za-z0-9._\-]{1,255}$").unwrap());
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Za-z0-9._\-]{1,255}$").unwrap());
     RE.is_match(label)
 }
 

@@ -59,10 +59,6 @@ export function readLottie(text: string): LottieCheck {
   };
 }
 
-export function frameLabel(frame: number, total: number): string {
-  return `${Math.round(frame)} / ${Math.round(total)}`;
-}
-
 export function timeLabel(ms: number): string {
   const s = Math.max(0, ms) / 1000;
   return s.toFixed(2);

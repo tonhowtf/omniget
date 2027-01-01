@@ -21,8 +21,8 @@ export type CurriculumSummary = {
   total: number;
 };
 
-export type LogoFit = "contain" | "cover";
-export type LogoSurface = "auto" | "dark" | "light" | "brand";
+type LogoFit = "contain" | "cover";
+type LogoSurface = "auto" | "dark" | "light" | "brand";
 
 export interface PlatformVisual {
   color: string;
@@ -301,12 +301,12 @@ export function collectDownloadable(node: GdTreeNode): GdTreeNode[] {
 
 export function protectedAlongside(node: GdTreeNode, chosen: Set<string>): string[] {
   const leaves = collectDownloadable(node);
-  if (leaves.length && leaves.every((l) => chosen.has(l.id))) return protectedLeaves(node);
+  if (leaves.length && leaves.every((l) => chosen.has(l.id))) return protectedLeaves(node).map((l) => l.id);
   return (node.children ?? []).flatMap((child) => protectedAlongside(child, chosen));
 }
 
-function protectedLeaves(node: GdTreeNode): string[] {
-  if (!node.children?.length) return node.drm ? [node.id] : [];
+export function protectedLeaves(node: GdTreeNode): GdTreeNode[] {
+  if (!node.children?.length) return node.drm ? [node] : [];
   return node.children.flatMap(protectedLeaves);
 }
 

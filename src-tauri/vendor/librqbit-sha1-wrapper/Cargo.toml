@@ -1,0 +1,17 @@
+[package]
+name = "librqbit-sha1-wrapper"
+version = "4.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Ring-backed SHA-1 adapter for librqbit to avoid OpenSSL and aws-lc-rs"
+
+[workspace]
+
+[features]
+default = ["sha1-ring"]
+sha1-crypto-hash = []
+sha1-ring = []
+
+[dependencies]
+ring = "0.17"

@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Deserialize;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Collection {
@@ -131,9 +131,10 @@ pub fn parse_calls(data: &CallsData) -> Result<Vec<Call>, String> {
             let mut args = Args::new();
             for (k, v) in &c.parameters {
                 let s = scalar(v)
-                    .filter(|s| !s.is_empty())
                     .ok_or_else(|| format!("{}: parameter '{k}' is missing a value", c.function))?;
-                args.insert(k.clone(), s);
+                if !s.is_empty() {
+                    args.insert(k.clone(), s);
+                }
             }
             Ok(Call {
                 function: c.function.clone(),
@@ -326,13 +327,13 @@ impl<'a> Compiler<'a> {
 
 const PIPELINE: &str = r"((?:\|\s*\b[a-zA-Z]+\b\s*)*)";
 
-static SUBST: Lazy<Regex> =
-    Lazy::new(|| Regex::new(&format!(r"\{{\{{\s*\$([^|\s]+)\s*{PIPELINE}\s*\}}\}}")).unwrap());
-static WITH_START: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\{\{\s*with\s+\$([^|\s]+)\s*\}\}\s*").unwrap());
-static WITH_END: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\{\{\s*end\s*\}\}").unwrap());
-static CONTEXT_VAR: Lazy<Regex> =
-    Lazy::new(|| Regex::new(&format!(r"\{{\{{\s*\.\s*{PIPELINE}\s*\}}\}}")).unwrap());
+static SUBST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\{{\{{\s*\$([^|\s]+)\s*{PIPELINE}\s*\}}\}}")).unwrap());
+static WITH_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{\{\s*with\s+\$([^|\s]+)\s*\}\}\s*").unwrap());
+static WITH_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\{\{\s*end\s*\}\}").unwrap());
+static CONTEXT_VAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\{{\{{\s*\.\s*{PIPELINE}\s*\}}\}}")).unwrap());
 
 #[derive(Debug, Clone)]
 enum Kind {
@@ -554,7 +555,7 @@ pub fn escape_double_quotes(raw: &str) -> String {
 }
 
 fn split_lines(text: &str) -> Vec<&str> {
-    static NL: Lazy<Regex> = Lazy::new(|| Regex::new(r"\r\n|\r|\n").unwrap());
+    static NL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\r\n|\r|\n").unwrap());
     NL.split(text).collect()
 }
 
@@ -572,7 +573,8 @@ pub fn inline_powershell(code: &str) -> String {
 const DOT: &str = r"[^\n\r\u{2028}\u{2029}]";
 
 fn inline_comments(code: &str) -> String {
-    static RE: Lazy<Regex> = Lazy::new(|| Regex::new(&format!(r"<#{DOT}*?#>|#({DOT}*)")).unwrap());
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"<#{DOT}*?#>|#({DOT}*)")).unwrap());
     RE.replace_all(code, |c: &regex::Captures| match c.get(1) {
         None => c[0].to_string(),
         Some(comment) => {
@@ -588,7 +590,7 @@ fn inline_comments(code: &str) -> String {
 }
 
 fn merge_here_strings(code: &str) -> String {
-    static RE: Lazy<Regex> = Lazy::new(|| {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"@'\s*(?:\r\n|\r|\n)((?:[^\u{2028}\u{2029}])+?)(?:\r\n|\r|\n)'@|@"\s*(?:\r\n|\r|\n)((?:[^\u{2028}\u{2029}])+?)(?:\r\n|\r|\n)"@"#).unwrap()
     });
     RE.replace_all(code, |c: &regex::Captures| {
@@ -609,7 +611,7 @@ fn merge_here_strings(code: &str) -> String {
 }
 
 fn merge_backticks(code: &str) -> String {
-    static RE: Lazy<Regex> = Lazy::new(|| Regex::new(r" +`\s*(?:\r\n|\r|\n)\s*").unwrap());
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" +`\s*(?:\r\n|\r|\n)\s*").unwrap());
     RE.replace_all(code, " ").into_owned()
 }
 
@@ -618,16 +620,17 @@ fn is_js_space(c: char) -> bool {
 }
 
 fn merge_brackets(code: &str) -> String {
-    static OPEN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\{[\r\n][\s\r\n]*").unwrap());
+    static OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\{[\r\n][\s\r\n]*").unwrap());
     let s = OPEN.replace_all(code, " { ").into_owned();
-    static CLOSE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\}[\r\n][\s\r\n]*").unwrap());
+    static CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\}[\r\n][\s\r\n]*").unwrap());
     let s = replace_with_lookahead(
         &s,
         &CLOSE,
         &["elseif", "else", "catch", "finally", "until"],
         None,
     );
-    static DO_CLOSE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[\r\n\s]*\}[\r\n][\r\n\s]*").unwrap());
+    static DO_CLOSE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\r\n\s]*\}[\r\n][\r\n\s]*").unwrap());
     replace_with_lookahead(&s, &DO_CLOSE, &["while"], Some(do_block_before))
 }
 

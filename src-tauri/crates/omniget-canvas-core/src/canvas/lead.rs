@@ -244,7 +244,7 @@ pub fn swap_agent_patch(agent: &str, command: Option<&str>) -> Result<Value, Str
 }
 
 pub fn split_command(command: &str) -> Vec<String> {
-    shell_words::split(command.trim())
+    omniget_core::core::shell_words::split(command.trim())
         .unwrap_or_else(|_| command.split_whitespace().map(str::to_string).collect())
 }
 

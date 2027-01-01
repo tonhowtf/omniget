@@ -41,8 +41,3 @@ export type ProgressEvent = {
   done: number;
   total: number;
 };
-
-export type PdfFailure = {
-  code: string;
-  message: string;
-};

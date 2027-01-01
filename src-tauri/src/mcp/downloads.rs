@@ -63,11 +63,11 @@ fn devtools_write(p: &Principal) -> bool {
     p.scopes.iter().any(|s| s == "devtools_write")
 }
 
-fn devtools_network(p: &Principal) -> NetworkAccess {
+pub(super) fn devtools_network(p: &Principal) -> Result<NetworkAccess, String> {
     if p.scopes.iter().any(|s| s == "local_network") {
-        NetworkAccess::LocalAllowed
+        super::network_grants::allowed(p).map(|list| NetworkAccess::Listed(list.into()))
     } else {
-        NetworkAccess::PublicOnly
+        Ok(NetworkAccess::PublicOnly)
     }
 }
 
@@ -147,7 +147,7 @@ fn base_catalog() -> &'static BaseCatalog {
             ("media_library_query","Search the unified local media library (videos, audio, images, saved pages, cloned sites) by title, tags, spoken transcript, category or URL.",json!({"op":{"type":"string","enum":["query","get","categories","check_url"]},"q":{"type":"string","maxLength":500},"kind":{"type":"string","enum":["all","video","audio","image","page","site","web"]},"site":{"type":"string","maxLength":200},"category_id":{"type":"integer","minimum":1},"uncategorized":{"type":"boolean"},"tag":{"type":"string","maxLength":100},"days":{"type":"integer","minimum":1,"maximum":3650},"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0},"id":{"type":"integer","minimum":1},"url":{"type":"string","maxLength":4096}}),json!(["op"])),
             ("media_library_organize","Organize items in the local media library with categories, tags, or BYOK AI categorization (propose then apply).",json!({"op":{"type":"string","enum":["set_category","add_tag","remove_tag","ai_propose","ai_apply"]},"item_id":{"type":"integer","minimum":1},"category_id":{"type":"integer","minimum":1},"category_name":{"type":"string","maxLength":100},"tag":{"type":"string","maxLength":100},"plan":{"type":"object"}}),json!(["op"])),
             ("media_share_ai","Turn a local or library video into a timestamped Markdown transcript plus scene-change keyframe images so an AI assistant can understand it.",json!({"item_id":{"type":"integer","minimum":1},"file_path":{"type":"string","maxLength":4096},"max_frames":{"type":"integer","minimum":1,"maximum":20},"copy_to_clipboard":{"type":"boolean"}}),json!([])),
-            ("media_subtitle_translate","Translate a local .srt or .vtt subtitle file into target_lang using the configured BYOK AI provider.",json!({"input_path":{"type":"string","maxLength":4096},"target_lang":{"type":"string","minLength":2,"maxLength":64},"output_path":{"type":"string","maxLength":4096}}),json!(["input_path","target_lang"])),
+            ("media_subtitle_translate","Translate a local .srt or .vtt subtitle file into target_lang using the configured BYOK AI provider. The new file goes next to the source, or to output_path in the same folder, the OmniGet download folder or a folder granted to this connection, and never replaces a file.",json!({"input_path":{"type":"string","maxLength":4096},"target_lang":{"type":"string","minLength":2,"maxLength":64},"output_path":{"type":"string","maxLength":4096}}),json!(["input_path","target_lang"])),
         ] {
             list.push(ToolDef {
                 name,
@@ -236,6 +236,13 @@ fn specialize_tool(p: &Principal, base: &ToolDef) -> Option<ToolDef> {
         "dev_ports" if !devtools_write(p) => {
             let mut t = base.clone();
             t.input_schema["properties"]["op"]["enum"] = json!(["list"]);
+            Some(t)
+        }
+        "dev_http" if !devtools_write(p) => {
+            let mut t = base.clone();
+            if let Some(props) = t.input_schema["properties"].as_object_mut() {
+                props.remove("saveBodyTo");
+            }
             Some(t)
         }
         "dev_proxy" if !devtools_write(p) => {
@@ -415,8 +422,16 @@ async fn logs(
     .await
     .map_err(|e| e.to_string())?
 }
-pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Result<Value, String> {
+pub async fn call(
+    app: &AppHandle,
+    p: &Principal,
+    name: &str,
+    mut a: Value,
+) -> Result<Value, String> {
     policy::active(p)?;
+    if policy::allowed(p, name) && super::folders::chosen(name).is_some() {
+        super::folders::Folders::of(app, p)?.guard(name, &mut a)?;
+    }
     if name.starts_with("omniget_app_") {
         validate(p, name, &a)?;
         return crate::native_agent::call(app, p, name, a).await;
@@ -428,7 +443,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
         return if name == "omniget_commands" {
             super::invoke::commands(&a)
         } else {
-            super::invoke::invoke(app, &a).await
+            super::invoke::invoke(app, p, &a).await
         };
     }
     if name == "company_query" || name == "company_command" {
@@ -444,7 +459,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
         return super::orchestration::call(app, p, name, a).await;
     }
     if super::canvas::owns(name) {
-        return super::canvas::call(app, p, name, a).await;
+        return Box::pin(super::canvas::call(app, p, name, a)).await;
     }
     if matches!(policy::scope(name), Some("memory_read" | "memory_write")) {
         return super::memory::call(app, p, name, a).await;
@@ -612,7 +627,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
         }
         "download_wait" => {
             let (before, queued) = current_item(app, id).await?;
-            if !queued {
+            if !queued || is_terminal(&before) {
                 return Ok(sanitize(
                     json!({"item":before,"timedOut":false,"nextPollAfterMs":null,"nextActions":actions_for(id, None)}),
                 ));
@@ -626,7 +641,8 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 let (item, _) = current_item(app, id).await?;
                 let timeout = tokio::time::Instant::now() >= end;
                 if item != before || timeout {
-                    break json!({"item":item,"timedOut":timeout,"nextPollAfterMs":1000});
+                    let next = (!is_terminal(&item)).then_some(1000);
+                    break json!({"item":item,"timedOut":timeout,"nextPollAfterMs":next});
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
@@ -642,12 +658,6 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 + std::time::Duration::from_millis(
                     a["timeoutMs"].as_u64().unwrap_or(10000).min(25000),
                 );
-            let is_terminal = |v: &Value| {
-                matches!(
-                    v["status"]["type"].as_str(),
-                    Some("Complete" | "Error" | "Unknown")
-                )
-            };
             loop {
                 policy::active(p)?;
                 let mut items = Vec::with_capacity(ids.len());
@@ -959,7 +969,7 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
                 n,
                 &a,
                 devtools_write(p),
-                devtools_network(p),
+                devtools_network(p)?,
             )
             .await?
         }
@@ -967,13 +977,8 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             if let Some(url) = crate::commands::transfer::mcp::url_of(&a) {
                 check_network(p, &url).await?;
             }
-            crate::commands::transfer::mcp::call(
-                n,
-                &a,
-                transfer_write(p),
-                devtools_network(p) == NetworkAccess::PublicOnly,
-            )
-            .await?
+            crate::commands::transfer::mcp::call(n, &a, transfer_write(p), devtools_network(p)?)
+                .await?
         }
         n if crate::commands::research::mcp::TOOLS.contains(&n) => {
             if let Some(url) = crate::commands::research::mcp::url_of(n, &a) {
@@ -1102,10 +1107,11 @@ pub async fn call(app: &AppHandle, p: &Principal, name: &str, a: Value) -> Resul
             let input_path = a["input_path"].as_str().ok_or("input_path is required")?;
             let target_lang = a["target_lang"].as_str().ok_or("target_lang is required")?;
             let output_path = a["output_path"].as_str().map(String::from);
-            let res = crate::commands::media_library::subtitle_translate_file(
+            let res = crate::commands::media_library::translate_subtitles(
                 input_path.to_string(),
                 target_lang.to_string(),
                 output_path,
+                false,
             )
             .await?;
             serde_json::to_value(res).map_err(|e| e.to_string())?
@@ -1632,6 +1638,12 @@ async fn reconcile_job(
         Ok(json!({"download_id":id,"attempt":intent.attempt,"outcome":outcome,"removedLeftovers":removed.len(),"item":journal_item(&intent),"receipt":receipt,"nextActions":actions_for(id,None)}))
     }).await
 }
+fn is_terminal(item: &Value) -> bool {
+    matches!(
+        item["status"]["type"].as_str(),
+        Some("Complete" | "Error" | "Unknown")
+    )
+}
 pub fn reconciled_history_entry(
     i: &super::download_intents::Intent,
     r: &super::download_intents::TerminalReceipt,
@@ -1702,51 +1714,14 @@ fn checked_url(a: &Value) -> Result<String, String> {
     Ok(url.to_string())
 }
 
-fn public_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v) => {
-            let o = v.octets();
-            !v.is_private()
-                && !v.is_loopback()
-                && !v.is_link_local()
-                && !v.is_multicast()
-                && !v.is_unspecified()
-                && !v.is_broadcast()
-                && o[0] != 0
-                && o[0] < 224
-                && !(o[0] == 100 && (64..128).contains(&o[1]))
-                && !(o[0] == 198 && (o[1] == 18 || o[1] == 19))
-        }
-        std::net::IpAddr::V6(v) => v.to_ipv4_mapped().map(|v| public_ip(v.into())).unwrap_or(
-            !v.is_loopback()
-                && !v.is_unspecified()
-                && !v.is_unique_local()
-                && !v.is_unicast_link_local()
-                && !v.is_multicast(),
-        ),
-    }
-}
-async fn check_network(p: &Principal, raw: &str) -> Result<(), String> {
-    if p.scopes.iter().any(|s| s == "local_network") {
-        return Ok(());
-    }
+pub(super) async fn check_network(p: &Principal, raw: &str) -> Result<(), String> {
+    use omniget_devtools::devtools::DevError;
     let url = url::Url::parse(raw).map_err(|_| "INVALID_URL")?;
-    let host = url
-        .host_str()
-        .ok_or("INVALID_URL")?
-        .trim_matches(['[', ']']);
-    let addresses = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        tokio::net::lookup_host((host, url.port_or_known_default().ok_or("INVALID_URL")?)),
-    )
-    .await
-    .map_err(|_| "DNS_FAILURE")?
-    .map_err(|_| "DNS_FAILURE")?
-    .collect::<Vec<_>>();
-    if addresses.is_empty() || addresses.iter().any(|a| !public_ip(a.ip())) {
-        return Err("LOCAL_NETWORK_NOT_GRANTED".into());
-    }
-    Ok(())
+    devtools_network(p)?.check(&url).await.map_err(|e| match e {
+        DevError::Refused(reason) => reason,
+        DevError::Network { .. } => "DNS_FAILURE".into(),
+        _ => "INVALID_URL".into(),
+    })
 }
 
 fn resolve_batch_urls(a: &Value) -> Result<Vec<Value>, String> {
@@ -1777,6 +1752,19 @@ pub(crate) fn bench_check_and_validate(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_finished_download_is_not_waited_for() {
+        for done in ["Complete", "Error", "Unknown"] {
+            assert!(is_terminal(&json!({"status":{"type":done}})), "{done}");
+        }
+        for running in ["Queued", "Active", "Paused"] {
+            assert!(
+                !is_terminal(&json!({"status":{"type":running}})),
+                "{running}"
+            );
+        }
+    }
+
     fn principal(scopes: &[&str]) -> Principal {
         Principal {
             id: "t".into(),
@@ -1789,12 +1777,39 @@ mod tests {
     fn devtools_network_access_requires_an_explicit_scope() {
         assert_eq!(
             devtools_network(&principal(&["devtools_read", "devtools_write"])),
-            NetworkAccess::PublicOnly
+            Ok(NetworkAccess::PublicOnly)
         );
+    }
+
+    #[tokio::test]
+    async fn the_local_network_scope_opens_only_the_listed_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        policy::set_test_dir(dir.path().to_path_buf());
+        let scopes = ["devtools_read", "local_network"]
+            .map(String::from)
+            .to_vec();
+        let p = policy::create("A".into(), scopes).unwrap().principal;
+        let at = |port: u16| format!("http://127.0.0.1:{port}/");
+        let refused = Err("LOCAL_NETWORK_NOT_GRANTED".to_string());
         assert_eq!(
-            devtools_network(&principal(&["devtools_read", "local_network"])),
-            NetworkAccess::LocalAllowed
+            devtools_network(&p),
+            Ok(NetworkAccess::Listed(Default::default()))
         );
+        assert_eq!(check_network(&p, &at(8123)).await, refused);
+        super::super::network_grants::set(&p.id, &["127.0.0.1:8123".into()]).unwrap();
+        assert_eq!(check_network(&p, &at(8123)).await, Ok(()));
+        assert_eq!(check_network(&p, &at(8124)).await, refused);
+        assert_eq!(check_network(&p, "http://192.168.0.1:8123/").await, refused);
+        policy::close_test_db();
+    }
+
+    #[test]
+    fn a_reader_is_not_offered_a_place_to_save_the_body() {
+        let reader = principal(&["devtools_read"]);
+        let args = json!({"method": "GET", "url": "https://a.test/", "saveBodyTo": "/a"});
+        assert!(validate(&reader, "dev_http", &args).is_err());
+        let writer = principal(&["devtools_read", "devtools_write"]);
+        assert_eq!(validate(&writer, "dev_http", &args), Ok(()));
     }
 
     #[test]
@@ -1992,10 +2007,7 @@ mod tests {
         let reader = principal(&["transfer_read"]);
         let listed = catalog(&reader);
         let names: Vec<&str> = listed.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(
-            names,
-            vec!["transfer_servers", "transfer_list", "transfer_get"]
-        );
+        assert_eq!(names, vec!["transfer_servers", "transfer_list"]);
         assert_eq!(
             entry(&listed, "transfer_servers")["inputSchema"]["properties"]["op"]["enum"],
             json!(["list"])
@@ -2013,7 +2025,6 @@ mod tests {
         assert_eq!(hint(&listed, "transfer_servers", "readOnlyHint"), true);
         assert_eq!(hint(&listed, "transfer_list", "readOnlyHint"), true);
         assert_eq!(hint(&listed, "transfer_list", "openWorldHint"), true);
-        assert_eq!(hint(&listed, "transfer_get", "readOnlyHint"), false);
 
         let writer = principal(&["transfer_read", "transfer_write"]);
         let listed = catalog(&writer);
@@ -2028,6 +2039,7 @@ mod tests {
         }
         assert_eq!(hint(&listed, "transfer_servers", "readOnlyHint"), false);
         assert_eq!(hint(&listed, "transfer_manage", "destructiveHint"), true);
+        assert_eq!(hint(&listed, "transfer_get", "readOnlyHint"), false);
         assert_eq!(hint(&listed, "transfer_put", "destructiveHint"), false);
         assert_eq!(hint(&listed, "transfer_put", "idempotentHint"), false);
         assert_eq!(
@@ -2046,7 +2058,7 @@ mod tests {
             ),
             Err("MISSING_ARGUMENT: \"op\"".to_string())
         );
-        assert_eq!(catalog(&principal(&["transfer_write"])).len(), 2);
+        assert_eq!(catalog(&principal(&["transfer_write"])).len(), 3);
     }
 
     #[test]

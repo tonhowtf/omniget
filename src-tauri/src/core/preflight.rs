@@ -1,12 +1,8 @@
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::path::Path;
 
 use serde::Serialize;
 
 pub const DISK_MARGIN: u64 = 128 << 20;
-pub const FAT32_MAX: u64 = (4 << 30) - 1;
-pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const HEADROOM: f64 = 1.10;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -52,12 +48,6 @@ pub struct VolumeInfo {
     pub file_system: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VolumeProblem {
-    InsufficientSpace { needed: u64, free: u64 },
-    Fat32Limit { size: u64, file_system: String },
-}
-
 pub fn build_report(checks: Vec<ItemCheck>, available_bytes: Option<u64>) -> PreflightReport {
     let total = checks.len();
     let ready = checks.iter().filter(|c| c.problem.is_none()).count();
@@ -98,28 +88,6 @@ pub fn build_report(checks: Vec<ItemCheck>, available_bytes: Option<u64>) -> Pre
         problems: checks.into_iter().filter(|c| c.problem.is_some()).collect(),
         verdict,
     }
-}
-
-pub fn is_fat32_fs(fs_name: &str) -> bool {
-    let lower = fs_name.trim().to_ascii_lowercase();
-    matches!(lower.as_str(), "fat32" | "msdos" | "vfat" | "fat")
-}
-
-pub fn check_volume_fit(vol: &VolumeInfo, file_bytes: u64) -> Result<(), VolumeProblem> {
-    if file_bytes > FAT32_MAX && is_fat32_fs(&vol.file_system) {
-        return Err(VolumeProblem::Fat32Limit {
-            size: file_bytes,
-            file_system: vol.file_system.clone(),
-        });
-    }
-    let needed = file_bytes.saturating_add(DISK_MARGIN);
-    if needed > vol.free_bytes {
-        return Err(VolumeProblem::InsufficientSpace {
-            needed,
-            free: vol.free_bytes,
-        });
-    }
-    Ok(())
 }
 
 pub fn free_on_apple(statvfs_free: u64, important: Option<u64>, is_local: bool) -> u64 {
@@ -165,36 +133,6 @@ pub fn available_space(path: &Path) -> Option<u64> {
     volume_of(path)
         .map(|v| v.free_bytes)
         .or_else(|| fs4::available_space(path).ok())
-}
-
-pub async fn probe_volume(path: PathBuf) -> Option<VolumeInfo> {
-    bounded_blocking(move || volume_of(&path), PROBE_TIMEOUT)
-        .await
-        .flatten()
-}
-
-async fn bounded_blocking<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-    limit: Duration,
-) -> Option<T> {
-    let started = Arc::new(OnceLock::new());
-    let mut task = tokio::task::spawn_blocking({
-        let started = Arc::clone(&started);
-        move || {
-            let _ = started.set(Instant::now());
-            f()
-        }
-    });
-    loop {
-        let left = started
-            .get()
-            .map_or(limit, |t: &Instant| limit.saturating_sub(t.elapsed()));
-        match tokio::time::timeout(left, &mut task).await {
-            Ok(done) => return done.ok(),
-            Err(_) if started.get().is_some_and(|t| t.elapsed() >= limit) => return None,
-            Err(_) => {}
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -366,39 +304,5 @@ mod tests {
         assert_eq!(free_on_apple(100, Some(500), true), 500);
         assert_eq!(free_on_apple(100, Some(0), true), 100);
         assert_eq!(free_on_apple(100, Some(500), false), 100);
-    }
-
-    #[test]
-    fn volume_fit_checks_fat32_and_margin() {
-        let fat = VolumeInfo {
-            free_bytes: 10 << 30,
-            file_system: "FAT32".into(),
-        };
-        assert_eq!(
-            check_volume_fit(&fat, FAT32_MAX + 1),
-            Err(VolumeProblem::Fat32Limit {
-                size: FAT32_MAX + 1,
-                file_system: "FAT32".into(),
-            })
-        );
-        assert!(check_volume_fit(&fat, FAT32_MAX).is_ok());
-
-        let tight = VolumeInfo {
-            free_bytes: DISK_MARGIN + 100,
-            file_system: "apfs".into(),
-        };
-        assert!(check_volume_fit(&tight, 100).is_ok());
-        assert!(matches!(
-            check_volume_fit(&tight, 101),
-            Err(VolumeProblem::InsufficientSpace { .. })
-        ));
-    }
-
-    #[tokio::test]
-    async fn probe_volume_succeeds_on_temp_dir() {
-        let dir = std::env::temp_dir();
-        let vol = probe_volume(dir).await;
-        assert!(vol.is_some());
-        assert!(vol.unwrap().free_bytes > 0);
     }
 }

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { FetchResult, OutputLine, ProjectInfo, RegistrySource, RunOutcome } from "./types";
 
-export const OUTPUT_EVENT = "components-output";
+const OUTPUT_EVENT = "components-output";
 
 export function registries(): Promise<RegistrySource[]> {
   return invoke<RegistrySource[]>("components_registries");
@@ -10,10 +10,6 @@ export function registries(): Promise<RegistrySource[]> {
 
 export function fetchJson(url: string, force = false): Promise<FetchResult> {
   return invoke<FetchResult>("components_fetch", { url, force });
-}
-
-export function clearCache(): Promise<number> {
-  return invoke<number>("components_cache_clear");
 }
 
 export function inspectProject(path: string): Promise<ProjectInfo> {

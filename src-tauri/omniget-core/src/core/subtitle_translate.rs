@@ -123,10 +123,37 @@ fn default_output_path(input: &Path, target_lang: &str) -> PathBuf {
     dir.join(format!("{stem}.{lang}.srt"))
 }
 
+fn exists(path: &Path) -> SubtitleTranslateError {
+    std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!(
+            "{} already exists; choose another output_path",
+            path.display()
+        ),
+    )
+    .into()
+}
+
+fn save(path: &Path, text: &str, replace: bool) -> Result<(), SubtitleTranslateError> {
+    if replace {
+        return Ok(std::fs::write(path, text)?);
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => exists(path),
+            _ => e.into(),
+        })?;
+    Ok(std::io::Write::write_all(&mut file, text.as_bytes())?)
+}
+
 pub async fn translate_subtitle_file(
     input_path: &Path,
     target_lang: &str,
     output_path: Option<&Path>,
+    replace: bool,
 ) -> Result<TranslateResult, SubtitleTranslateError> {
     if !input_path.is_file() {
         return Err(SubtitleTranslateError::FileNotFound(
@@ -136,6 +163,12 @@ pub async fn translate_subtitle_file(
     let lang = target_lang.trim();
     if lang.is_empty() {
         return Err(SubtitleTranslateError::InvalidLanguage);
+    }
+    let dst = output_path
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_output_path(input_path, lang));
+    if !replace && dst.exists() {
+        return Err(exists(&dst));
     }
 
     let raw = std::fs::read_to_string(input_path)?;
@@ -162,10 +195,7 @@ pub async fn translate_subtitle_file(
         }
     }
 
-    let dst = output_path
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_output_path(input_path, lang));
-    std::fs::write(&dst, serialize_srt(&cues))?;
+    save(&dst, &serialize_srt(&cues), replace)?;
 
     Ok(TranslateResult {
         output_path: dst.to_string_lossy().to_string(),
@@ -189,6 +219,25 @@ mod tests {
         let srt = serialize_srt(&cues);
         assert!(srt.contains("1\n00:00:01,000 --> 00:00:03,500\nHello world"));
         assert!(srt.contains("2\n00:00:04,000 --> 00:00:06,000\nSecond line"));
+    }
+
+    #[tokio::test]
+    async fn a_file_is_replaced_only_when_the_caller_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("film.srt");
+        std::fs::write(&source, "1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+        let taken = dir.path().join("film.pt.srt");
+        std::fs::write(&taken, "mine").unwrap();
+        for chosen in [None, Some(taken.as_path())] {
+            let error = translate_subtitle_file(&source, "pt", chosen, false)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("already exists"), "{error}");
+        }
+        assert!(save(&taken, "new", false).is_err());
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "mine");
+        save(&taken, "new", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "new");
     }
 
     #[test]

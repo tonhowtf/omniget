@@ -2,7 +2,7 @@ export type SuperpowerCategory = "media" | "download" | "create" | "design" | "s
 
 export type SuperpowerTag = "mcp" | "browser" | "local" | "account";
 
-export type SuperpowerSettingsKey = "music" | "video" | "tube" | "read" | "telegram" | "washmybelly" | "league";
+type SuperpowerSettingsKey = "music" | "video" | "tube" | "read" | "telegram" | "washmybelly" | "league";
 
 export interface Superpower {
   id: string;

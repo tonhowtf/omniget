@@ -1141,7 +1141,6 @@
   },
   "command_palette": {
     "open": "Go to…",
-    "placeholder": "Go to page or run an action…",
     "empty": "No results",
     "navigate": "navigate",
     "select": "select",
@@ -1151,8 +1150,6 @@
     "search_trigger": "Search…",
     "search_shortcut_hint": "Search pages, courses, tools, settings, or actions…",
     "suggested": "Suggested",
-    "group_courses": "Courses & sites",
-    "group_tools": "Tools & integrations",
     "group_settings": "Settings",
     "group_downloads": "Downloads",
     "try_download_url": "Download URL on Home",
@@ -1199,7 +1196,6 @@
     "loop_tip_drop": "Tip: Drop a .torrent file or .txt link list anywhere here.",
     "starter_label": "Quick actions",
     "chip_clipboard": "Link on clipboard — Paste & open",
-    "chip_courses": "Courses — Udemy, Hotmart & more",
     "chip_try_speed": "Try a 5 MB speed test file",
     "course_badge": "Online course",
     "course_status_signed_in": "Signed in to {{name}} — ready to load course lessons.",
@@ -1300,6 +1296,7 @@
     "phase_fetching_info": "Fetching video info...",
     "phase_starting": "Starting download engine...",
     "phase_connecting": "Connecting to server...",
+    "phase_checking_files": "Checking the files you already have…",
     "phase_preparing": "Preparing download...",
     "phase_merging": "Merging audio & video...",
     "cancel": "Cancel",
@@ -2016,7 +2013,6 @@
     "external_url_ready": "URL received and ready to download",
     "external_url_queued": "Download added from the Chrome extension",
     "file_copied_to_clipboard": "File copied to clipboard",
-    "generic_download_complete": "{{name}} — download complete!",
     "hotkey_queued": "Link from the clipboard added to downloads",
     "hotkey_already_queued": "That link is already in your downloads",
     "hotkey_not_a_url": "The clipboard has no link to download",
@@ -2045,7 +2041,6 @@
     "toast_replaced": "Replaced original. Saved {{saved}} ({{pct}}%) using {{encoder}}"
   },
   "settings": {
-    "title": "Settings",
     "general": {
       "on_start_title": "When your computer starts",
       "on_start_open": "Open the window",
@@ -2103,16 +2098,11 @@
         "light": "Light",
         "light_desc": "Light backgrounds with dark text.",
         "dark": "Dark",
-        "dark_desc": "Dark backgrounds, easier on the eyes at night.",
-        "fixed_by_theme": "{{name}} has its own light or dark look. This choice applies when you use OmniGet or another color style."
+        "dark_desc": "Dark backgrounds, easier on the eyes at night."
       },
       "colors": {
-        "title": "Colors",
-        "desc": "The palette for the whole app. It changes as soon as you click.",
-        "label": "Color style",
-        "imported": "Imported theme"
+        "title": "Colors"
       },
-      "more_themes_desc": "Community palettes. Each one has its own light or dark look.",
       "comfort": {
         "title": "Reading and comfort",
         "desc": "How much fits on the screen and how much the app moves."
@@ -3029,10 +3019,7 @@
     "playlist_none": "None",
     "playlist_loading": "Loading playlist…",
     "playlist_empty": "Could not load playlist items",
-    "playlist_none_selected": "Select at least one item to download",
-    "torrent_selected": "{{selected}} of {{total}} files",
     "torrent_loading": "Reading torrent contents…",
-    "torrent_none_selected": "Select at least one file to download",
     "cookie_hint_stale": "This site's saved cookie is getting old.",
     "cookie_hint_expired": "This site's saved cookie has expired — downloads may fail.",
     "cookie_hint_action": "Update it",
@@ -3137,6 +3124,11 @@
       },
       "ffmpeg": {
         "title": "The video saved, but couldn't be merged.",
+        "body": "OmniGet needs FFmpeg to join video and audio.",
+        "action": "Install FFmpeg"
+      },
+      "ffmpeg_missing": {
+        "title": "This download needs FFmpeg.",
         "body": "OmniGet needs FFmpeg to join video and audio.",
         "action": "Install FFmpeg"
       },
@@ -3250,38 +3242,17 @@
     "empty": "No release notes available."
   },
   "onboarding": {
-    "welcome_title": "Paste a link. Get the file.",
-    "welcome_desc": "OmniGet downloads video, audio, images and torrents from YouTube, Instagram, TikTok and many other sites. A few quick steps, then your first link.",
     "next": "Continue",
     "skip": "Skip setup",
     "back": "Back",
-    "finish": "Paste my first link",
     "step_of": "Step {{current}} of {{total}}",
     "language_label": "Language",
     "theme_label": "Appearance",
-    "theme_system": "Match system",
     "theme_light": "Light",
     "theme_dark": "Dark",
-    "deps_title": "Install the download engine",
-    "deps_desc": "yt-dlp fetches the media and FFmpeg stitches it together. One click installs both. Below, choose where your downloads are saved.",
-    "deps_install_all": "Install everything",
-    "deps_ready": "Everything is installed. You're ready to download.",
-    "done_title": "You're ready",
-    "done_desc": "Copy any video link, paste it on the home screen and Loop takes it from there.",
     "folder_current": "Downloads go to",
     "folder_change": "Change folder",
     "folder_title": "Where to save your downloads?",
-    "more_later": "The global hotkey, the browser extension and Discord presence live in Settings whenever you want them.",
-    "ai_skip_note": "Optional. You can skip this and do it later in Settings › AI & agents.",
-    "intent_title": "What are you here for today?",
-    "intent_desc": "Pick one. OmniGet shows what fits and keeps the rest out of the way.",
-    "intent_agent": "Connect my coding agent",
-    "intent_agent_desc": "Claude Code, Codex, Cursor, VS Code or Gemini CLI gets tools to download, transcribe, read pages and use your own accounts on this computer.",
-    "intent_downloads": "Just download videos and courses",
-    "intent_downloads_desc": "Paste a link and get the file. Tools and Canvas stay hidden from the sidebar.",
-    "intent_note": "You can change this anytime in Settings › Appearance › Downloads only.",
-    "done_desc_agent": "Next, create a connection and paste the snippet into your coding agent. It takes about a minute.",
-    "finish_agent": "Connect my agent",
     "v2": {
       "step1_title": "What are you downloading or connecting today?",
       "step1_desc": "Pick your main flow. Everything stays one search away with {{key}}.",
@@ -3545,8 +3516,7 @@
       "pink": "Pink"
     },
     "identity_disclosure": "Room identity key",
-    "used_in_hint": "Shown in the sidebar and when you share a Canvas room.",
-    "sidebar_sub": "Local profile"
+    "used_in_hint": "Shown in the sidebar and when you share a Canvas room."
   },
   "world": {
     "title": "Canvas",
@@ -3556,9 +3526,6 @@
       "enabled_desc": "Shows Canvas in the sidebar. With it off nothing of the canvas is loaded or run."
     },
     "disabled": "The canvas is switched off. Turn it on in Settings › Canvas."
-  },
-  "omni": {
-    "sidebar_profile": "Your profile"
   },
   "pet": {
     "loading": "Loading Loop…",
@@ -3602,32 +3569,9 @@
     "awake_until": "Awake until {{time}}"
   },
   "mission": {
-    "task_state": {
-      "pending": "Waiting"
-    },
-    "verdict": {
-      "none": "Not checked yet.",
-      "pending": "Checking in progress"
-    },
-    "presets": {
-      "item": {
-        "dev_review": {
-          "title": "Development with review"
-        },
-        "research_sources": {
-          "title": "Research with sources"
-        },
-        "reading_curation": {
-          "title": "Reading curation"
-        }
-      }
-    },
     "path": {
       "err_absolute": "Type a full path, starting with / (or a drive like C:\\\\ on Windows).",
       "folder_placeholder": "/path/to/folder"
-    },
-    "effect_state": {
-      "pending": "pending"
     }
   },
   "mcp_connections": {
@@ -3737,8 +3681,8 @@
     "phonechat_write": "Send and schedule phone chat messages under your name, mark chats as read and show typing (/phonechat)",
     "devtools_read": "Pack folders into prompts, read and crawl web pages, send HTTP requests, see and test the proxy pool, list open ports and use the offline utilities (/devtools, /pack, /scrape, /api)",
     "devtools_write": "Stop the process listening on a port, after a dry run, and change the proxy pool (/devtools)",
-    "transfer_read": "List and download files from your saved FTP, FTPS and SFTP servers, and from servers that need no password (/transfer)",
-    "transfer_write": "Upload files, create folders, rename and delete on those servers, and save or remove servers; deleting needs a dry run first (/transfer)",
+    "transfer_read": "List files on your saved FTP, FTPS and SFTP servers, and on servers that need no password (/transfer)",
+    "transfer_write": "Download and upload files, create folders, rename and delete on those servers, and save or remove servers; deleting needs a dry run first (/transfer)",
     "research_read": "Read public social data through ScrapeCreators with your saved API key: every platform endpoint and the creator, content brief, ad monitoring and Reels workflows. Each call spends your ScrapeCreators credits (/research)"
   },
   "mcp_auth": {
@@ -4678,8 +4622,6 @@
       "to_default": "Default recipient"
     },
     "sources": {
-      "builtin": "Built-in catalogs",
-      "builtin_hint": "Project Gutenberg, Standard Ebooks and Open Library for public-domain books; MangaDex and MANGA Plus for manga published with the rights holders.",
       "catalogs": "Catalogs",
       "catalogs_hint": "Any OPDS catalog (Calibre-Web, Komga, Kavita, Stump, another OmniGet) or a Suwayomi server you run.",
       "kind": "Kind",
@@ -9901,7 +9843,6 @@
     "find_again": "Find downloads again",
     "finding": "Looking at the page… this can take a few seconds.",
     "steps_title": "How it works",
-    "step_pick": "Pick what you want and press Download.",
     "login_site": "Log in to this site",
     "login_title": "Log in in the browser window",
     "login_hint": "A browser window opened with this site. Log in there as you normally would, then come back here.",
@@ -9909,7 +9850,6 @@
     "show_window": "Open the browser window",
     "hide_window": "Hide the browser window",
     "browser_window_on": "Browser window open",
-    "import_logins": "Use my logins from Chrome, Edge…",
     "import_title": "Use logins from a browser on this computer",
     "import_hint": "OmniGet copies your logins into its own browser, so you don't have to log in again. Your browser is only read, never changed.",
     "import_none": "No supported browser was found on this computer.",
@@ -9928,8 +9868,8 @@
     "via_page": "Found by looking at the page",
     "items_count": "Items: {{count}}",
     "drm": "Protected",
-    "drm_count": "Protected, can't be downloaded: {{count}}",
     "drm_tooltip": "This item has copy protection (DRM), so it can't be downloaded.",
+    "drm_all": "Every item here has copy protection (DRM), so there is nothing OmniGet can download.",
     "select_all": "Select all",
     "select_none": "Select none",
     "empty_title": "No downloads found on this page yet.",
@@ -10560,34 +10500,6 @@
         "connecting": "Connecting…",
         "previous_session": "— previous session (app restarted); a new shell starts below —",
         "exited": "[process exited: {{code}}]"
-      },
-      "onboarding": {
-        "title": "Connect your AI tools",
-        "desc": "OmniGet found these coding CLIs on this machine. Bring their sessions in as threads and start with a small useful setup.",
-        "detecting": "Looking for AI tools…",
-        "none": "No coding CLI found. You can install one later.",
-        "sessions": "{{count}} sessions",
-        "imported": "{{count}} imported",
-        "importing": "Importing…",
-        "import": "Import {{count}} recent",
-        "import_unavailable": "Importing sessions is not available in this build yet.",
-        "no_sessions": "No saved sessions found for these tools.",
-        "stack_title": "Starter setup",
-        "stack_desc": "A web fetch MCP server, a systematic-debugging skill and a \"dev\" permissions profile, converted for each detected tool. You see the plan before anything is written.",
-        "stack_plan": "Plan for {{count}} tools",
-        "planning": "Planning…",
-        "stack_commands": "Commands these will run:",
-        "apply": "Apply ({{count}} files)",
-        "applying": "Applying…",
-        "stack_done": "Installed {{count}} items, {{files}} files written. Undo anytime in Catalog › Installed.",
-        "unit": {
-          "new": "new",
-          "update": "update",
-          "installed": "already installed",
-          "unsupported": "not supported",
-          "conflict": "conflict",
-          "error": "error"
-        }
       }
     }
   },
@@ -14575,14 +14487,7 @@
     "revokedToast": "Phone removed."
   },
   "shell": {
-    "notifications": "Notifications",
-    "extension_on": "Extension on",
-    "extension_off": "Extension off",
-    "mcp_on": "MCP ready",
-    "mcp_off": "MCP off",
-    "active_downloads_one": "1 active",
-    "active_downloads_many": "{{count}} active",
-    "ready": "Ready"
+    "notifications": "Notifications"
   },
   "computers": {
     "title": "Control another PC",
@@ -15110,6 +15015,8 @@
       "windows_guarded": "Windows did not accept the click or key. A protected window, such as an administrator prompt, is probably in front.",
       "changed": "It changed while syncing. It goes in the next sync.",
       "bad_name": "This name cannot be used on that computer.",
+      "network_path": "Network addresses on that computer only open from that computer.",
+      "hidden_repository": "This file would turn the folder into a hidden Git repository, so it stayed behind.",
       "one_way": "This project goes one way only, so the Git history stays as it is.",
       "git_missing": "Git is not installed, so only the files are copied.",
       "git_unreadable": "The Git repository could not be read.",

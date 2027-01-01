@@ -180,10 +180,6 @@ pub fn silence_probe_args() -> Vec<String> {
     ]
 }
 
-pub fn parse_silence_total_secs(stderr: &str) -> f64 {
-    parse_silence_intervals(stderr).iter().sum()
-}
-
 pub fn parse_silence_intervals(stderr: &str) -> Vec<f64> {
     let mut out = Vec::new();
     for line in stderr.lines() {
@@ -445,36 +441,6 @@ pub fn parse_scene_times(stderr: &str) -> Vec<f64> {
     out
 }
 
-pub fn pcm_s16le_peaks(bytes: &[u8], buckets: usize) -> Vec<f32> {
-    if buckets == 0 || bytes.len() < 2 {
-        return Vec::new();
-    }
-    let sample_count = bytes.len() / 2;
-    let per_bucket = sample_count.div_ceil(buckets).max(1);
-    let mut peaks = Vec::with_capacity(buckets);
-    let mut cur_max: i32 = 0;
-    let mut in_bucket = 0usize;
-    for i in 0..sample_count {
-        let lo = bytes[i * 2] as i16;
-        let hi = bytes[i * 2 + 1] as i16;
-        let sample = ((hi << 8) | (lo & 0xff)) as i32;
-        let amp = sample.unsigned_abs() as i32;
-        if amp > cur_max {
-            cur_max = amp;
-        }
-        in_bucket += 1;
-        if in_bucket >= per_bucket {
-            peaks.push((cur_max as f32 / 32768.0).min(1.0));
-            cur_max = 0;
-            in_bucket = 0;
-        }
-    }
-    if in_bucket > 0 {
-        peaks.push((cur_max as f32 / 32768.0).min(1.0));
-    }
-    peaks
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -485,21 +451,6 @@ mod tests {
                       garbage line\n\
                       [Parsed_showinfo_1 @ 0x] n:1 pts_time:42.0 type:P";
         assert_eq!(parse_scene_times(stderr), vec![1.5, 42.0]);
-    }
-
-    #[test]
-    fn peaks_bucketize_and_normalize() {
-        let bytes: Vec<u8> = vec![0x00, 0x00, 0x00, 0x40, 0x00, 0x80, 0x00, 0x20];
-        let peaks = pcm_s16le_peaks(&bytes, 2);
-        assert_eq!(peaks.len(), 2);
-        assert!((peaks[1] - 1.0).abs() < 0.01);
-        assert!(peaks[0] <= 1.0 && peaks[0] >= 0.0);
-    }
-
-    #[test]
-    fn peaks_empty_safe() {
-        assert!(pcm_s16le_peaks(&[], 4).is_empty());
-        assert!(pcm_s16le_peaks(&[1, 2, 3, 4], 0).is_empty());
     }
 
     #[test]
@@ -577,30 +528,6 @@ mod tests {
         assert!(sanitize_ai_command("ffmpeg -i in -c copy out && rm -rf /").is_err());
     }
 
-    const SILENCEDETECT_STDERR: &str = "\
-[silencedetect @ 0x7f8] silence_start: 12.4213\n\
-[silencedetect @ 0x7f8] silence_end: 15.0021 | silence_duration: 2.58076\n\
-[silencedetect @ 0x7f8] silence_start: 48.9\n\
-[silencedetect @ 0x7f8] silence_end: 52.4 | silence_duration: 3.5\n\
-[silencedetect @ 0x7f8] silence_start: 300.1\n\
-size=N/A time=00:10:00.00 bitrate=N/A speed= 412x\n";
-
-    #[test]
-    fn estimativa_de_silencio_soma_so_os_intervalos_fechados() {
-        let total = parse_silence_total_secs(SILENCEDETECT_STDERR);
-        assert!((total - 6.08076).abs() < 1e-6, "somou {total}");
-    }
-
-    #[test]
-    fn estimativa_ignora_log_sem_silencio() {
-        assert_eq!(parse_silence_total_secs(""), 0.0);
-        assert_eq!(parse_silence_total_secs("size=N/A time=00:10:00.00"), 0.0);
-        assert_eq!(
-            parse_silence_total_secs("silence_duration: nao-e-numero"),
-            0.0
-        );
-    }
-
     #[test]
     fn smart_speed_sai_como_audio_e_nao_como_video() {
         let p = preset("smart_speed", None, None).expect("preset existe");
@@ -655,14 +582,15 @@ size=N/A time=00:10:00.00 bitrate=N/A speed= 412x\n";
             .map(|_| "[silencedetect] silence_end: 25 | silence_duration: 5.0\n")
             .collect();
 
-        assert!((parse_silence_total_secs(&stderr) - 60.0).abs() < 1e-9);
+        let total: f64 = parse_silence_intervals(&stderr).iter().sum();
+        assert!((total - 60.0).abs() < 1e-9);
 
         let removivel = estimate_removable_secs(&stderr);
         assert!(
             (removivel - 55.8).abs() < 0.5,
             "esperava ~55.8 s removiveis, obtive {removivel}"
         );
-        assert!(removivel < parse_silence_total_secs(&stderr));
+        assert!(removivel < total);
     }
 
     #[test]

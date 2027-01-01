@@ -9,8 +9,8 @@ pub struct AutostartStatus {
     pub blocked_by_system: bool,
 }
 
-fn is_portable() -> bool {
-    std::env::var("OMNIGET_PORTABLE").is_ok()
+fn leaves_login_entry_alone() -> bool {
+    std::env::var("OMNIGET_PORTABLE").is_ok() || crate::core::portable::runs_on_second_profile()
 }
 
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
@@ -93,7 +93,7 @@ fn entry(app: &tauri::AppHandle) -> Result<(String, String), String> {
 }
 
 pub fn apply_autostart(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    if is_portable() {
+    if leaves_login_entry_alone() {
         return Ok(());
     }
     #[cfg(windows)]
@@ -124,7 +124,7 @@ pub fn apply_autostart(app: &tauri::AppHandle, enabled: bool) -> Result<(), Stri
 }
 
 pub fn sync_at_startup(app: &tauri::AppHandle, wanted: bool) {
-    if is_portable() || cfg!(debug_assertions) {
+    if leaves_login_entry_alone() || cfg!(debug_assertions) {
         return;
     }
     #[cfg(windows)]
@@ -145,7 +145,7 @@ pub fn sync_at_startup(app: &tauri::AppHandle, wanted: bool) {
 
 #[tauri::command(root = "omniget_ipc")]
 pub fn autostart_status(app: tauri::AppHandle) -> AutostartStatus {
-    if is_portable() {
+    if leaves_login_entry_alone() {
         return AutostartStatus {
             supported: false,
             registered: false,

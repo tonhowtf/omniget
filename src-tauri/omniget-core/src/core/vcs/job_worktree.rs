@@ -310,7 +310,7 @@ fn junction_line(src: &str, dst: &str) -> std::io::Result<String> {
 }
 
 #[cfg(windows)]
-fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn link_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     use crate::core::process::HideWindow;
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("cmd")

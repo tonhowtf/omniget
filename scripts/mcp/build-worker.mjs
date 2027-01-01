@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { cargoEnv } from '../cargo-env.mjs';
 import { copyChanged } from '../dev/artifacts.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -11,7 +12,8 @@ const hostTriple = rust.stdout.match(/^host: (.+)$/m)?.[1];
 const triple = process.env.TAURI_ENV_TARGET_TRIPLE || hostTriple;
 if (!triple || !/^[a-zA-Z0-9_-]+$/.test(triple)) throw new Error('Invalid Rust target');
 if (triple === 'universal-apple-darwin') throw new Error('Build the worker separately for each macOS architecture');
-const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: cargoRoot, encoding: 'utf8' });
+const env = cargoEnv();
+const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: cargoRoot, env, encoding: 'utf8' });
 if (metadata.status !== 0) throw new Error('Cannot resolve Cargo target directory');
 const target = JSON.parse(metadata.stdout).target_directory;
 const ext = triple.includes('windows') ? '.exe' : '';
@@ -26,7 +28,7 @@ const args = ['build', '--manifest-path', path.join(root, 'src-tauri/Cargo.toml'
 for (const [bin] of sidecars) args.push('--bin', bin);
 if (explicitTarget) args.push('--target', triple);
 if (release) args.push('--release');
-const result = spawnSync('cargo', args, { cwd: cargoRoot, stdio: 'inherit' });
+const result = spawnSync('cargo', args, { cwd: cargoRoot, env, stdio: 'inherit' });
 if (result.status !== 0) process.exit(result.status || 1);
 const outDir = explicitTarget
   ? path.join(target, triple, release ? 'release' : 'debug')

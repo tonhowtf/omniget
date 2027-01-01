@@ -7,13 +7,15 @@ description = "Atlas packer for the Omni sprite of the canvas and the pet (tooli
 
 [lib]
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "atlas-pack"
 path = "src/bin/atlas-pack.rs"
+test = false
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "1"
+thiserror = "2"

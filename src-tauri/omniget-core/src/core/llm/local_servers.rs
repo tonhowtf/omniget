@@ -57,8 +57,8 @@ pub fn normalize_base(host: &str, default: &str) -> String {
     }
 }
 
-static SERVER: once_cell::sync::Lazy<Arc<Mutex<Option<tokio::process::Child>>>> =
-    once_cell::sync::Lazy::new(|| Arc::new(Mutex::new(None)));
+static SERVER: std::sync::LazyLock<Arc<Mutex<Option<tokio::process::Child>>>> =
+    std::sync::LazyLock::new(|| Arc::new(Mutex::new(None)));
 
 pub async fn stop() -> bool {
     let mut guard = SERVER.lock().await;

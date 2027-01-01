@@ -19,12 +19,12 @@ function blendOver(fg: Oklch, bg: Oklch): [number, number, number] {
   return [0, 1, 2].map((i) => top[i] * a + bottom[i] * (1 - a)) as [number, number, number];
 }
 
-export function relativeLuminance(rgb: [number, number, number]): number {
+function relativeLuminance(rgb: [number, number, number]): number {
   const [r, g, b] = rgb.map((v) => srgbToLinear(v / 255));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function wcagRatioRgb(a: [number, number, number], b: [number, number, number]): number {
+function wcagRatioRgb(a: [number, number, number], b: [number, number, number]): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
   const hi = Math.max(la, lb);

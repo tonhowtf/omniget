@@ -14,16 +14,16 @@ ignored = ["omniget-workspace-hack"]
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "tokio", "query"] }
 base64 = "0.23.1"
 chrono = { version = "0.4", features = ["serde"] }
-constant_time_eq = "0.4"
+constant_time_eq = "0.6"
 dirs = "6"
 fs4 = "1"
 futures = "0.3"
 hex = "0.4"
 http = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-native-tls", "builder", "hostname"] }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-rustls-tls", "builder", "hostname"] }
 omniget-app-hooks = { path = "../omniget-app-hooks" }
-omniget-convert = { path = "../omniget-convert" }
+omniget-convert = { path = "../omniget-convert", default-features = false }
 omniget-core = { path = "../../omniget-core" }
 omniget-workspace-hack = { path = "../omniget-workspace-hack" }
 rand = "0.10.0"

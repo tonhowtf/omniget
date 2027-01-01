@@ -6,7 +6,6 @@ use std::sync::{Arc, OnceLock};
 static EMIT_COUNT: AtomicU64 = AtomicU64::new(0);
 static QUEUE_BROADCAST: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
 static SCHEDULER_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-static SCHEDULER_WAKEUPS: AtomicU64 = AtomicU64::new(0);
 
 fn scheduler_notify() -> &'static tokio::sync::Notify {
     SCHEDULER_NOTIFY.get_or_init(tokio::sync::Notify::new)
@@ -14,10 +13,6 @@ fn scheduler_notify() -> &'static tokio::sync::Notify {
 
 pub fn notify_scheduler() {
     scheduler_notify().notify_one();
-}
-
-pub fn scheduler_wakeups() -> u64 {
-    SCHEDULER_WAKEUPS.load(Ordering::Relaxed)
 }
 
 pub fn compute_next_scheduler_deadline(items: &[QueueItem], now: u64) -> Option<u64> {
@@ -3866,7 +3861,6 @@ pub fn start_scheduler(app: tauri::AppHandle) {
                 emit_queue_state_from_state(&app, snapshot);
             }
             if let Some((ids, stagger)) = batch {
-                SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
                 // WHY: Staggering a batch must not delay stop deadlines.
                 tokio::spawn(launch_downloads(app.clone(), queue, ids, stagger));
                 continue;
@@ -3879,9 +3873,7 @@ pub fn start_scheduler(app: tauri::AppHandle) {
                 Some(wait_ms) => {
                     tokio::select! {
                         () = notify.notified() => {}
-                        () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {
-                            SCHEDULER_WAKEUPS.fetch_add(1, Ordering::Relaxed);
-                        }
+                        () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {}
                     }
                 }
             }

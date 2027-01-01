@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use omniget_core::core::{log_hook, ytdlp};
 use omniget_core::platforms::{InstagramDownloader, PlatformDownloader};
 use std::fs;

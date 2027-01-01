@@ -101,6 +101,9 @@ fn git(root: &Path, args: &[&str]) -> String {
         .arg("-C")
         .arg(root)
         .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .args(args)
         .output()
         .unwrap();

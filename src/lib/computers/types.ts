@@ -15,7 +15,7 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 export type Permissions = Record<Permission, boolean>;
 
-export function grant(allowed: readonly Permission[]): Permissions {
+function grant(allowed: readonly Permission[]): Permissions {
   return Object.fromEntries(PERMISSIONS.map((p) => [p, allowed.includes(p)])) as Permissions;
 }
 
@@ -24,7 +24,7 @@ export const VIEW: Permissions = grant(["screen", "audio"]);
 
 export type Access = "ask" | "always" | "never";
 
-export interface Card {
+interface Card {
   pin: string;
   name: string;
   os: string;
@@ -73,7 +73,7 @@ export interface Hosted {
   grant: Permissions;
 }
 
-export interface Settings {
+interface Settings {
   available: boolean;
   name: string | null;
   permissions: Permissions;
@@ -83,14 +83,14 @@ export interface Settings {
   hasCode: boolean;
 }
 
-export interface DesktopPermissions {
+interface DesktopPermissions {
   os: string;
   accessibility: boolean;
   screenRecording: boolean;
   guide: string[];
 }
 
-export interface FullControl {
+interface FullControl {
   supported: boolean;
   on: boolean;
   outdated: boolean;
@@ -127,7 +127,7 @@ export interface Line {
   atMs: number;
 }
 
-export interface Deed {
+interface Deed {
   pin: string;
   name: string;
   area: string;
@@ -228,7 +228,7 @@ export interface Stroke {
   points: [number, number][];
 }
 
-export type Clip =
+type Clip =
   | { kind: "text"; text: string }
   | { kind: "image"; width: number; height: number }
   | { kind: "files"; names: string[]; bytes: number };
@@ -293,7 +293,7 @@ export type Told =
   | { t: "recordingFailed"; reason: string }
   | { t: "ended"; reason: string; key: string | null; again: boolean };
 
-export type PlaceId = "home" | "desktop" | "documents" | "downloads" | "pictures" | "videos" | "drive";
+type PlaceId = "home" | "desktop" | "documents" | "downloads" | "pictures" | "videos" | "drive";
 
 export interface Place {
   id: PlaceId;
@@ -378,7 +378,7 @@ export interface ProjectDraft {
   extra: string[];
 }
 
-export type Waiting =
+type Waiting =
   | { for: "conflicts"; count: number }
   | { for: "deletes"; count: number }
   | { for: "history"; here: Mark; there: Mark; branches: boolean };
@@ -418,7 +418,7 @@ export interface SyncRequest {
   history?: "here" | "there" | "skip";
 }
 
-export interface FileLine {
+interface FileLine {
   path: string;
   size: number;
   new: boolean;
@@ -431,7 +431,7 @@ export interface ConflictLine {
   there: [number, number] | null;
 }
 
-export type GitPlan =
+type GitPlan =
   | { state: "none" }
   | { state: "same"; mark: Mark }
   | { state: "there" | "here"; from: Mark; to: Mark; create: boolean }

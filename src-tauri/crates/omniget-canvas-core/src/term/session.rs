@@ -359,7 +359,6 @@ pub struct TermManager {
     backend: Arc<dyn PtyBackend>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     shared: Arc<Shared>,
-    default_cap: Mutex<Option<usize>>,
     subs: Mutex<HashMap<String, Arc<FrameSub>>>,
     me: OnceLock<Weak<TermManager>>,
 }
@@ -410,7 +409,6 @@ impl TermManager {
                 bus: Mutex::new(0),
                 bus_cv: Condvar::new(),
             }),
-            default_cap: Mutex::new(None),
             subs: Mutex::new(HashMap::new()),
             me: OnceLock::new(),
         });
@@ -424,10 +422,6 @@ impl TermManager {
             .events
             .write()
             .unwrap_or_else(|e| e.into_inner()) = Some(events);
-    }
-
-    pub fn set_history_cap(&self, bytes: usize) {
-        *lock(&self.default_cap) = Some(bytes.max(history::MIN_CAP));
     }
 
     fn get(&self, id: &str) -> Result<Arc<Session>, String> {
@@ -527,10 +521,7 @@ impl TermManager {
         let waiter = process.take_waiter();
         let pid = process.pid();
 
-        let cap = req
-            .history_cap
-            .or(*lock(&self.default_cap))
-            .unwrap_or(history::DEFAULT_CAP);
+        let cap = req.history_cap.unwrap_or(history::DEFAULT_CAP);
         let log_path = history::path_for(&id);
         if let Some(p) = &log_path {
             if let Some(dir) = p.parent() {
@@ -938,7 +929,7 @@ impl TermManager {
         cols: u16,
         rows: u16,
     ) -> Option<ScreenSnapshot> {
-        let cap = lock(&self.default_cap).unwrap_or(history::DEFAULT_CAP);
+        let cap = history::DEFAULT_CAP;
         let raw = history::read_tail(id, cap)?;
         let changed = history::path_for(id)
             .and_then(|p| std::fs::metadata(p).ok())
@@ -1085,7 +1076,7 @@ impl TermManager {
         let s = match self.get(id) {
             Ok(s) => s,
             Err(e) => {
-                let cap = lock(&self.default_cap).unwrap_or(history::DEFAULT_CAP);
+                let cap = history::DEFAULT_CAP;
                 return match history::read_tail(id, cap) {
                     Some(raw) => Ok(Attached {
                         info: None,

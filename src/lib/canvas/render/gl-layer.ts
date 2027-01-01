@@ -3,13 +3,13 @@ import { getGlContext } from '$lib/gfx/gl';
 import { glBudget, type GlLease } from '$lib/gfx/gl-budget';
 import type { Lod } from '../lod';
 
-export interface CameraInfo {
+interface CameraInfo {
   x: number;
   y: number;
   zoom: number;
 }
 
-export interface ViewportInfo {
+interface ViewportInfo {
   w: number;
   h: number;
   dpr: number;
@@ -70,10 +70,6 @@ function registeredPasses(): GlPass[] {
 export function onPassesChange(fn: () => void): () => void {
   passListeners.add(fn);
   return () => passListeners.delete(fn);
-}
-
-export function worldToScreen(cam: CameraInfo, x: number, y: number): { x: number; y: number } {
-  return { x: (x - cam.x) * cam.zoom, y: (y - cam.y) * cam.zoom };
 }
 
 const CONTEXT_RETRY_DELAY_MS = 1500;

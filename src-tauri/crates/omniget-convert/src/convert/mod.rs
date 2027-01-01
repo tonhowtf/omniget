@@ -824,6 +824,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "format-psd")]
     fn layered_psd() -> Vec<u8> {
         use photocraft_psd::{LayerSpec, PixelData, PsdBuilder};
         let mut b = PsdBuilder::new(4, 4);
@@ -847,6 +848,7 @@ mod tests {
         b.to_bytes().unwrap()
     }
 
+    #[cfg(feature = "format-psd")]
     #[tokio::test]
     async fn psd_becomes_png_and_a_layers_folder() {
         let dir = tempfile::tempdir().unwrap();

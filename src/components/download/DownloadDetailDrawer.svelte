@@ -227,7 +227,7 @@
       <header class="drawer-head">
         <div class="drawer-head-text">
           <h3 id="download-detail-name">{item.name}</h3>
-          <span id="download-detail-status" class="drawer-sub">{platformDisplayName(item.platform)} · {$t(`downloads.status.${item.status}`)}</span>
+          <span id="download-detail-status" class="drawer-sub">{platformDisplayName(item.platform, item.url)} · {$t(`downloads.status.${item.status}`)}</span>
         </div>
         <button type="button" class="icon-close" aria-label={$t("common.close") as string} onclick={onClose}>×</button>
       </header>

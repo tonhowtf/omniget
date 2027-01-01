@@ -70,6 +70,7 @@ pub struct RawInfo {
     pub size: Option<(u32, u32)>,
 }
 
+#[cfg(feature = "format-raw")]
 pub fn raw_info(path: &Path, orientation: Option<u8>) -> RawInfo {
     let Ok(source) = rawler::rawsource::RawSource::new(path) else {
         return RawInfo::default();
@@ -97,4 +98,9 @@ pub fn raw_info(path: &Path, orientation: Option<u8>) -> RawInfo {
         }
     });
     RawInfo { taken_at, size }
+}
+
+#[cfg(not(feature = "format-raw"))]
+pub fn raw_info(_path: &Path, _orientation: Option<u8>) -> RawInfo {
+    RawInfo::default()
 }

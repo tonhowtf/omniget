@@ -15,7 +15,7 @@ type Removed =
   | { kind: "palette"; item: PaletteDef; index: number; projectId: string }
   | { kind: "stop"; item: Stop; index: number; projectId: string };
 
-export type Toast = { id: number; text: string; undo: boolean; tone: "info" | "success" | "error" };
+type Toast = { id: number; text: string; undo: boolean; tone: "info" | "success" | "error" };
 
 const SAVE_DELAY = 450;
 const UNDO_MS = 8000;

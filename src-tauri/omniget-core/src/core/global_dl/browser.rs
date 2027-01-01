@@ -1398,6 +1398,29 @@ impl Browser {
         Ok(id)
     }
 
+    pub async fn keep_awake(&self) -> bool {
+        if !self.tabs().is_empty() {
+            return true;
+        }
+        // WHY: with its last window closed the browser unloads the profile and reports no cookies at all.
+        let blank = json!({ "url": "about:blank", "background": true });
+        if self
+            .cdp
+            .call("Target.createTarget", blank, None)
+            .await
+            .is_err()
+        {
+            return false;
+        }
+        for _ in 0..40 {
+            if !self.tabs().is_empty() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
     pub async fn close_tab(&self, id: &str) -> Result<(), String> {
         let ctx = self.tab(id).filter(|t| t.private).and_then(|t| t.context);
         let r = self

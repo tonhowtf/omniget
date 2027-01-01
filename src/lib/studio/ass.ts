@@ -51,7 +51,7 @@ export function karaokeText(cue: Cue): string {
   return out;
 }
 
-export function plainCueText(cue: Cue): string {
+function plainCueText(cue: Cue): string {
   return cue.lines.map((line) => line.map((w) => escapeAssText(w.text)).join(" ")).join("\\N");
 }
 

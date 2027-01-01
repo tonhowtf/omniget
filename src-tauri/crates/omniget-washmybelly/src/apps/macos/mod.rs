@@ -26,6 +26,11 @@ pub fn list() -> Result<Vec<App>, String> {
     Ok(Vec::new())
 }
 
+#[cfg(target_os = "macos")]
+pub fn forget_last_list() {
+    inventory::forget();
+}
+
 pub fn uninstall_items(ctx: &Ctx, app: &App) -> Result<(Vec<PlanItem>, Value), String> {
     let _ = ctx;
     #[cfg(target_os = "macos")]

@@ -1,6 +1,6 @@
 import type { RemoteEntry, ServerDraft, TransferProtocol, TransferServer, TransferSnapshot } from "./types";
 
-export const DEFAULT_PORTS: Record<TransferProtocol, number> = { ftp: 21, ftps: 21, sftp: 22 };
+const DEFAULT_PORTS: Record<TransferProtocol, number> = { ftp: 21, ftps: 21, sftp: 22 };
 
 export interface Crumb {
   label: string;

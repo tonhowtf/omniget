@@ -94,7 +94,7 @@ impl Nearby {
         let pin = &beacon.card.pin;
         if self.0.len() >= MAX_SEEN && !self.0.contains_key(pin) {
             self.0.retain(|_, s| s.online(now));
-            if self.0.len() >= MAX_SEEN {
+            if self.0.len() >= MAX_SEEN && !self.make_room(from.ip()) {
                 return None;
             }
         }
@@ -146,6 +146,28 @@ impl Nearby {
         }
         let news = before != Some((seen.card.clone(), seen.address(now)));
         Some(Heard { news, answer, call })
+    }
+
+    // WHY: one device can announce any number of made-up computers, so the address with the most of them gives up a place.
+    fn make_room(&mut self, newcomer: IpAddr) -> bool {
+        let mut crowd: HashMap<IpAddr, usize> = HashMap::new();
+        for road in self.0.values().filter_map(|s| s.roads.first()) {
+            *crowd.entry(road.addr.ip()).or_default() += 1;
+        }
+        let here = crowd.get(&newcomer).copied().unwrap_or(0);
+        let Some((loudest, count)) = crowd.into_iter().max_by_key(|(_, count)| *count) else {
+            return false;
+        };
+        if count <= here + 1 {
+            return false;
+        }
+        let oldest = self
+            .0
+            .iter()
+            .filter(|(_, s)| s.roads.first().is_some_and(|r| r.addr.ip() == loudest))
+            .min_by_key(|(_, s)| s.at)
+            .map(|(pin, _)| pin.clone());
+        oldest.is_some_and(|pin| self.0.remove(&pin).is_some())
     }
 
     pub fn get(&self, pin: &str) -> Option<&Seen> {
@@ -383,6 +405,33 @@ mod tests {
             nearby.hear(&beacon, from([10, 1, 1, last]), later + ECHO * 2);
         }
         assert_eq!(nearby.addresses(&card.pin).len(), MAX_ROADS);
+    }
+
+    #[test]
+    fn made_up_computers_do_not_hide_a_real_one() {
+        let (mut nearby, now) = (Nearby::default(), Instant::now());
+        let named = |n: usize| Card {
+            pin: format!("{n:044}"),
+            ..card()
+        };
+        for n in 0..MAX_SEEN * 2 {
+            nearby.hear(
+                &Beacon::new(&named(n), false, None),
+                from([10, 0, 0, 66]),
+                now,
+            );
+        }
+        assert_eq!(nearby.iter().count(), MAX_SEEN);
+        let real = named(9_999);
+        let heard = nearby.hear(&Beacon::new(&real, false, None), from([10, 0, 0, 7]), now);
+        assert!(heard.is_some() && nearby.get(&real.pin).is_some());
+        nearby.hear(
+            &Beacon::new(&named(5_000), false, None),
+            from([10, 0, 0, 66]),
+            now,
+        );
+        assert!(nearby.get(&real.pin).is_some());
+        assert_eq!(nearby.iter().count(), MAX_SEEN);
     }
 
     #[test]

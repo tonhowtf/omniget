@@ -511,6 +511,15 @@ pub fn search_html(html: &str, kind: &str) -> Result<Value, String> {
     Ok(out)
 }
 
+// WHY: the site may answer the first page with only a placeholder that loads the results from this address.
+fn deferred_results(html: &str) -> Option<String> {
+    let path = grab(
+        html,
+        r#"<faceplate-partial[^>]*\ssrc="(/svc/shreddit/[^"]*search/\?[^"]*)""#,
+    )?;
+    Some(format!("{ORIGIN}{path}"))
+}
+
 async fn search_page(a: &Value, cursor: Option<&str>) -> Result<Value, String> {
     let kind = opt_str(a, "kind").unwrap_or_else(|| "posts".into());
     let url = search_page_url(
@@ -522,16 +531,28 @@ async fn search_page(a: &Value, cursor: Option<&str>) -> Result<Value, String> {
         cursor,
     )?;
     web::ready(P).await?;
-    let reply = web::fetch(
+    let html = search_markup(&url).await?;
+    let found = search_html(&html, &kind)?;
+    if cursor.is_some() || found["count"] != 0 {
+        return Ok(found);
+    }
+    match deferred_results(&html) {
+        Some(url) => search_html(&search_markup(&url).await?, &kind),
+        None => Ok(found),
+    }
+}
+
+async fn search_markup(url: &str) -> Result<String, String> {
+    web::fetch(
         P,
         "GET",
-        &url,
+        url,
         web::headers(&[("accept", "text/html")]),
         None,
     )
     .await
-    .map_err(friendly)?;
-    search_html(&reply.body, &kind)
+    .map(|reply| reply.body)
+    .map_err(friendly)
 }
 
 async fn search(a: &Value) -> Result<Value, String> {
@@ -1190,6 +1211,19 @@ mod tests {
 <faceplate-partial src="/svc/shreddit/search/?q=kit&amp;type=communities&amp;cursor=Y29tbQ%3D%3D" loading="lazy"></faceplate-partial>"##;
 
     const SEARCH_PEOPLE: &str = r##"<div class="flex" data-testid="search-author"> <search-telemetry-tracker data-faceplate-tracking-context="{&quot;action_info&quot;:{&quot;position&quot;:1},&quot;profile&quot;:{&quot;id&quot;:&quot;t2_5abcdef&quot;,&quot;name&quot;:&quot;sample-person&quot;},&quot;search&quot;:{&quot;safe_search&quot;:&quot;OFF&quot;}}" click-events="search/click/people"><a href="/user/sample-person/" class="absolute"> </a></search-telemetry-tracker> <span class="snoovatar"><img src="https://www.redditstatic.com/avatars/defaults/v2/avatar_default_2.png" alt="sample-person u/sample-person avatar"> </span> <h2><span data-testid="search-community-title" id="search-results-people-t2_5abcdef"><span data-testid="nameplate"> <span class="truncate">u/sample-person</span> </span></span></h2> <div> <p class="m-0"><span> <faceplate-number number="26830" pretty=""></faceplate-number> karma </span></p><p class="m-0" data-testid="search-subreddit-desc-text" dir="auto"> just a sample bio </p> </div> </div>"##;
+
+    #[test]
+    fn follows_the_address_that_loads_the_results_later() {
+        let html = r#"<main><faceplate-partial loading="action" src="/svc/shreddit/search/?q=a%20b&amp;type=posts&amp;cursor=x"></faceplate-partial></main>"#;
+        assert_eq!(
+            deferred_results(html).as_deref(),
+            Some("https://www.reddit.com/svc/shreddit/search/?q=a%20b&type=posts&cursor=x")
+        );
+        assert_eq!(
+            deferred_results(r#"<faceplate-partial src="https://example.com/search/?q=a">"#),
+            None
+        );
+    }
 
     #[test]
     fn reads_posts_from_the_search_page_markup() {

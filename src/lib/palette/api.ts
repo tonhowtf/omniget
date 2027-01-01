@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type LoadOutcome = { data: unknown | null; moved_aside: string | null };
-export type Swatch = { hex: string; l: number; c: number; h: number; share: number };
+type Swatch = { hex: string; l: number; c: number; h: number; share: number };
 export type Extraction = { colors: Swatch[]; width: number; height: number; preview: string };
 
 export function loadProjects(): Promise<LoadOutcome> {

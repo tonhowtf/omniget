@@ -22,10 +22,13 @@ if (!mode) {
 
 function runClippy() {
   return new Promise((resolve, reject) => {
+    const env = cargoEnv();
+    // WHY: clippy-driver writes a separate ~3.5 GB incremental tree that cannot be shared with rustc; disabling it avoids the bloat and lets sccache cache check runs.
+    if (!env.CARGO_INCREMENTAL) env.CARGO_INCREMENTAL = "0";
     const child = spawn(
       "cargo",
       ["clippy", "--workspace", "--all-targets", "--message-format=json"],
-      { cwd: path.join(root, "src-tauri"), env: cargoEnv(), shell: process.platform === "win32" },
+      { cwd: path.join(root, "src-tauri"), env, shell: process.platform === "win32" },
     );
 
     let stdout = "";

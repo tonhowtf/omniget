@@ -1141,7 +1141,6 @@
   },
   "command_palette": {
     "open": "前往…",
-    "placeholder": "前往頁面或執行動作…",
     "empty": "沒有結果",
     "navigate": "瀏覽",
     "select": "選取",
@@ -1151,8 +1150,6 @@
     "search_trigger": "搜尋…",
     "search_shortcut_hint": "搜尋頁面、課程、工具、設定或快速動作…",
     "suggested": "建議",
-    "group_courses": "課程與網站",
-    "group_tools": "工具與整合",
     "group_settings": "設定",
     "group_downloads": "下載",
     "try_download_url": "在首頁下載此連結",
@@ -1199,7 +1196,6 @@
     "loop_tip_drop": "提示：將 .torrent 檔案或 .txt 連結清單拖放到此處。",
     "starter_label": "快速動作",
     "chip_clipboard": "偵測到剪貼簿連結 — 貼上並開啟",
-    "chip_courses": "課程 — Udemy、Hotmart 等",
     "chip_try_speed": "試用 5 MB 測速檔案",
     "course_badge": "線上課程",
     "course_status_signed_in": "已登入 {{name}} — 準備載入課程內容。",
@@ -1300,6 +1296,7 @@
     "phase_fetching_info": "正在取得影片資訊...",
     "phase_starting": "正在啟動下載引擎...",
     "phase_connecting": "正在連線到伺服器...",
+    "phase_checking_files": "正在檢查已有的檔案…",
     "phase_preparing": "正在準備下載...",
     "phase_merging": "正在合併音訊與影片...",
     "cancel": "取消",
@@ -2016,7 +2013,6 @@
     "external_url_ready": "已收到 URL，可以开始下载",
     "external_url_queued": "已从 Chrome 扩展添加下载",
     "file_copied_to_clipboard": "檔案已複製到剪貼簿",
-    "generic_download_complete": "{{name}} — 下載完成！",
     "hotkey_queued": "已將剪貼簿中的連結加入下載",
     "hotkey_already_queued": "該連結已在下載清單中",
     "hotkey_not_a_url": "剪貼簿中沒有可下載的連結",
@@ -2045,7 +2041,6 @@
     "toast_replaced": "已取代原始檔案。使用 {{encoder}} 節省 {{saved}}（{{pct}}%）"
   },
   "settings": {
-    "title": "設定",
     "general": {
       "on_start_title": "電腦啟動時",
       "on_start_open": "開啟視窗",
@@ -2103,16 +2098,11 @@
         "light": "淺色",
         "light_desc": "淺色背景,深色文字。",
         "dark": "深色",
-        "dark_desc": "深色背景,夜間較不刺眼。",
-        "fixed_by_theme": "{{name}} 有自己的淺色或深色外觀。此選項在使用 OmniGet 或其他配色風格時生效。"
+        "dark_desc": "深色背景,夜間較不刺眼。"
       },
       "colors": {
-        "title": "配色",
-        "desc": "整個應用程式的調色盤。點一下就會立即套用。",
-        "label": "配色風格",
-        "imported": "匯入的主題"
+        "title": "配色"
       },
-      "more_themes_desc": "社群調色盤。每個都有自己的淺色或深色外觀。",
       "comfort": {
         "title": "閱讀與舒適",
         "desc": "畫面上能顯示多少內容,以及應用程式的動態多寡。"
@@ -3029,10 +3019,7 @@
     "playlist_none": "全不選",
     "playlist_loading": "正在載入播放清單…",
     "playlist_empty": "無法載入播放清單項目",
-    "playlist_none_selected": "請至少選擇一個項目進行下載",
-    "torrent_selected": "{{selected}} / {{total}} 個檔案",
     "torrent_loading": "正在讀取種子內容…",
-    "torrent_none_selected": "請至少選擇一個檔案進行下載",
     "cookie_hint_stale": "該網站儲存的 Cookie 正在變舊。",
     "cookie_hint_expired": "該網站儲存的 Cookie 已過期——下載可能失敗。",
     "cookie_hint_action": "更新",
@@ -3137,6 +3124,11 @@
       },
       "ffmpeg": {
         "title": "影片已儲存，但無法合併。",
+        "body": "OmniGet 需要 FFmpeg 來合併影片和音訊。",
+        "action": "安裝 FFmpeg"
+      },
+      "ffmpeg_missing": {
+        "title": "此下載需要 FFmpeg。",
         "body": "OmniGet 需要 FFmpeg 來合併影片和音訊。",
         "action": "安裝 FFmpeg"
       },
@@ -3250,38 +3242,17 @@
     "empty": "沒有可用的版本說明。"
   },
   "onboarding": {
-    "welcome_title": "歡迎使用 OmniGet",
-    "welcome_desc": "您的媒體下載好幫手。開源且免費。",
     "next": "下一步",
     "skip": "略過",
     "back": "返回",
-    "finish": "開始使用",
     "step_of": "第 {{current}} / {{total}} 步",
     "language_label": "語言",
     "theme_label": "主题",
-    "theme_system": "跟随系统",
     "theme_light": "浅色",
     "theme_dark": "深色",
-    "deps_title": "相依元件",
-    "deps_desc": "OmniGet 使用 yt-dlp 與 FFmpeg 下載並處理媒體。",
-    "deps_install_all": "全部安裝",
-    "deps_ready": "所有元件都已安裝。可以開始下載了。",
-    "done_title": "設定完成！",
-    "done_desc": "您已準備好開始下載。這些設定隨時都可以變更。",
     "folder_current": "目前資料夾:",
     "folder_change": "變更資料夾",
     "folder_title": "下載資料夾",
-    "more_later": "全域快速鍵、瀏覽器擴充功能與 Discord 狀態顯示都在設定中，隨時可以啟用。",
-    "ai_skip_note": "選用。你可以略過，稍後在 設定 › AI 與代理 中完成。",
-    "intent_title": "你今天想用 OmniGet 做什麼？",
-    "intent_desc": "選一個。OmniGet 只顯示合適的功能，其餘的不打擾你。",
-    "intent_agent": "連接我的程式設計代理",
-    "intent_agent_desc": "讓 Claude Code、Codex、Cursor、VS Code 或 Gemini CLI 取得在這台電腦上下載、轉錄、讀取網頁並使用你自己帳號的工具。",
-    "intent_downloads": "只下載影片和課程",
-    "intent_downloads_desc": "貼上連結，取得檔案。工具和 Canvas 會從側邊欄隱藏。",
-    "intent_note": "隨時可以在 設定 › 外觀 › 僅下載 中變更。",
-    "done_desc_agent": "接下來建立一個連線，把程式碼片段貼到你的程式設計代理中，大約一分鐘。",
-    "finish_agent": "連接我的代理",
     "v2": {
       "step1_title": "今天想下載或連接什麼？",
       "step1_desc": "選擇主要流程，按 {{key}} 隨時搜尋全部功能。",
@@ -3545,8 +3516,7 @@
       "pink": "Pink"
     },
     "identity_disclosure": "房間身分金鑰",
-    "used_in_hint": "顯示在側邊欄以及你分享 Canvas 房間時。",
-    "sidebar_sub": "本機個人檔案"
+    "used_in_hint": "顯示在側邊欄以及你分享 Canvas 房間時。"
   },
   "world": {
     "title": "Canvas",
@@ -3556,9 +3526,6 @@
       "enabled_desc": "把 Canvas 加到側邊欄。關閉時，畫布的任何內容都不會載入或執行。"
     },
     "disabled": "畫布已關閉。在 設定 › Canvas 中開啟。"
-  },
-  "omni": {
-    "sidebar_profile": "你的個人檔案"
   },
   "pet": {
     "loading": "正在載入 Loop…",
@@ -3602,32 +3569,9 @@
     "awake_until": "保持喚醒至 {{time}}"
   },
   "mission": {
-    "task_state": {
-      "pending": "等待中"
-    },
-    "verdict": {
-      "none": "尚未檢查。",
-      "pending": "檢查進行中"
-    },
-    "presets": {
-      "item": {
-        "dev_review": {
-          "title": "含審閱的開發"
-        },
-        "research_sources": {
-          "title": "附來源的研究"
-        },
-        "reading_curation": {
-          "title": "閱讀策展"
-        }
-      }
-    },
     "path": {
       "err_absolute": "請輸入完整路徑，以 / 開頭（Windows 上為 C:\\\\ 這樣的磁碟機）。",
       "folder_placeholder": "/資料夾/路徑"
-    },
-    "effect_state": {
-      "pending": "待處理"
     }
   },
   "mcp_connections": {
@@ -3737,8 +3681,8 @@
     "phonechat_write": "以你的名義傳送和排程 WhatsApp 訊息，標示已讀並顯示正在輸入 (/phonechat)",
     "devtools_read": "把資料夾打包成提示詞、讀取並爬取網頁、傳送 HTTP 請求、檢視並測試代理池、列出開放的連接埠並使用離線工具（/devtools、/pack、/scrape、/api）",
     "devtools_write": "在試執行之後停止監聽某個連接埠的處理程序，並修改代理池（/devtools）",
-    "transfer_read": "列出並下載已儲存的 FTP、FTPS 和 SFTP 伺服器，以及不需密碼的伺服器上的檔案（/transfer）",
-    "transfer_write": "在這些伺服器上上傳檔案、建立資料夾、重新命名和刪除，並儲存或移除伺服器；刪除前必須先試執行（/transfer）",
+    "transfer_read": "列出已儲存的 FTP、FTPS 和 SFTP 伺服器，以及不需密碼的伺服器上的檔案（/transfer）",
+    "transfer_write": "在這些伺服器上下載和上傳檔案、建立資料夾、重新命名和刪除，並儲存或移除伺服器；刪除前必須先試執行（/transfer）",
     "research_read": "用你儲存的 API 金鑰透過 ScrapeCreators 讀取公開社群資料：所有平台端點以及創作者、內容簡報、廣告監測和 Reels 流程。每次呼叫都會消耗你的 ScrapeCreators 點數（/research）"
   },
   "mcp_auth": {
@@ -4678,8 +4622,6 @@
       "to_default": "預設收件人"
     },
     "sources": {
-      "builtin": "內建目錄",
-      "builtin_hint": "Project Gutenberg、Standard Ebooks 與 Open Library 提供公有領域書籍；MangaDex 與 MANGA Plus 提供經版權方授權發行的漫畫。",
       "catalogs": "Catalogs",
       "catalogs_hint": "任何 OPDS 目錄（Calibre-Web、Komga、Kavita、Stump、另一台 OmniGet），或你自行架設的 Suwayomi 伺服器。",
       "kind": "Kind",
@@ -9901,7 +9843,6 @@
     "find_again": "重新尋找下載內容",
     "finding": "正在查看頁面…可能需要幾秒鐘。",
     "steps_title": "運作方式",
-    "step_pick": "挑選你要的內容，然後按「下載」。",
     "login_site": "登入此網站",
     "login_title": "在瀏覽器視窗中登入",
     "login_hint": "已開啟此網站的瀏覽器視窗。請像平常一樣在那裡登入，然後回到這裡。",
@@ -9909,7 +9850,6 @@
     "show_window": "開啟瀏覽器視窗",
     "hide_window": "隱藏瀏覽器視窗",
     "browser_window_on": "瀏覽器視窗已開啟",
-    "import_logins": "使用我在 Chrome、Edge… 的登入資料",
     "import_title": "使用這台電腦上瀏覽器的登入資料",
     "import_hint": "OmniGet 會把你的登入資料複製到它自己的瀏覽器中，你就不必重新登入。你的瀏覽器只會被讀取，絕不會被更動。",
     "import_none": "在這台電腦上找不到支援的瀏覽器。",
@@ -9928,8 +9868,8 @@
     "via_page": "透過檢查頁面找到",
     "items_count": "Items: {{count}}",
     "drm": "Protected",
-    "drm_count": "受保護、無法下載：{{count}}",
     "drm_tooltip": "此項目有防拷保護（DRM），因此無法下載。",
+    "drm_all": "這裡的內容全部有版權保護（DRM），OmniGet 沒有可下載的內容。",
     "select_all": "全選",
     "select_none": "全不選",
     "empty_title": "這個頁面上還找不到可下載的內容。",
@@ -10560,34 +10500,6 @@
         "connecting": "Connecting…",
         "previous_session": "— 上一個工作階段（App 已重新啟動）；新的 shell 從下方開始 —",
         "exited": "[程序已結束：{{code}}]"
-      },
-      "onboarding": {
-        "title": "連接你的 AI 工具",
-        "desc": "OmniGet 在這台電腦上找到這些程式開發 CLI。把它們的工作階段匯入為對話串，並從一套實用的小型設定開始。",
-        "detecting": "正在尋找 AI 工具…",
-        "none": "找不到程式設計 CLI。你可以稍後安裝。",
-        "sessions": "{{count}} sessions",
-        "imported": "{{count}} imported",
-        "importing": "Importing…",
-        "import": "匯入最近 {{count}} 個",
-        "import_unavailable": "此版本尚無法匯入工作階段。",
-        "no_sessions": "找不到這些工具已儲存的工作階段。",
-        "stack_title": "入門設定",
-        "stack_desc": "一個網頁擷取 MCP 伺服器、一個系統化除錯技能，以及一個「dev」權限設定檔，並為每個偵測到的工具轉換格式。寫入任何內容前，你都會先看到計畫。",
-        "stack_plan": "{{count}} 個工具的計畫",
-        "planning": "Planning…",
-        "stack_commands": "將執行的指令：",
-        "apply": "套用（{{count}} 個檔案）",
-        "applying": "Applying…",
-        "stack_done": "已安裝 {{count}} 個項目，寫入 {{files}} 個檔案。隨時可在 目錄 › 已安裝 中復原。",
-        "unit": {
-          "new": "new",
-          "update": "update",
-          "installed": "已安裝",
-          "unsupported": "不支援",
-          "conflict": "conflict",
-          "error": "error"
-        }
       }
     }
   },
@@ -14575,14 +14487,7 @@
     "revokedToast": "手機已移除。"
   },
   "shell": {
-    "notifications": "通知",
-    "extension_on": "擴充功能已連接",
-    "extension_off": "擴充功能未連接",
-    "mcp_on": "MCP 就緒",
-    "mcp_off": "MCP 已關閉",
-    "active_downloads_one": "1 個進行中",
-    "active_downloads_many": "{{count}} 個進行中",
-    "ready": "就緒"
+    "notifications": "通知"
   },
   "computers": {
     "title": "控制另一台電腦",
@@ -15110,6 +15015,8 @@
       "windows_guarded": "Windows 不接受這次點按或按鍵。前面可能有受保護的視窗，例如系統管理員確認提示。",
       "changed": "同步期間內容有變動，下次同步時會再複製。",
       "bad_name": "那台電腦無法使用這個名稱。",
+      "network_path": "那台電腦上的網路位址只能在那台電腦上開啟。",
+      "hidden_repository": "此檔案會把資料夾變成隱藏的 Git 儲存庫，因此沒有複製。",
       "one_way": "這個專案只做單向同步，所以 Git 歷史紀錄維持原狀。",
       "git_missing": "沒有安裝 Git，所以只複製檔案。",
       "git_unreadable": "無法讀取 Git 儲存庫。",

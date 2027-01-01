@@ -466,19 +466,39 @@ pub fn execute(ctx: &Ctx, plan_id: &str) -> Result<Receipt, String> {
     let mut batch: Vec<ElevatedOp> = Vec::new();
     let mut batch_owner: Vec<(usize, usize, Option<Undo>)> = Vec::new();
 
-    for (i, it) in plan.items.iter().enumerate() {
-        super::progress("execute", "run", i as u64, total, it.label.clone());
+    let is_app = |it: &PlanItem| plan.kind == "uninstall" && it.group == "app";
+    let app_needs_admin = plan.items.iter().any(|it| is_app(it) && it.admin);
+    let mut app_stayed = false;
+    let mut after_app: Vec<usize> = Vec::new();
+    let mut order: Vec<usize> = (0..plan.items.len()).collect();
+    order.sort_by_key(|&i| !is_app(&plan.items[i]));
+    for (step, i) in order.into_iter().enumerate() {
+        let it = &plan.items[i];
+        super::progress("execute", "run", step as u64, total, it.label.clone());
+        if app_stayed && !is_app(it) {
+            results[i] = Some(kept_with_app(it));
+            continue;
+        }
         if it.admin {
             match elevated_ops(ctx, &receipt_id, it) {
                 Ok((ops, undo)) => {
                     batch_owner.push((i, ops.len(), undo));
                     batch.extend(ops);
                 }
-                Err(e) => results[i] = Some(result(it, ItemStatus::Skipped, e, 0, None)),
+                Err(e) => {
+                    app_stayed |= is_app(it);
+                    results[i] = Some(result(it, ItemStatus::Skipped, e, 0, None));
+                }
             }
             continue;
         }
-        results[i] = Some(run_item(ctx, &receipt_id, i, it));
+        if app_needs_admin && !is_app(it) {
+            after_app.push(i);
+            continue;
+        }
+        let done = run_item(ctx, &receipt_id, i, it);
+        app_stayed |= is_app(it) && done.status != ItemStatus::Done;
+        results[i] = Some(done);
     }
 
     if !batch.is_empty() {
@@ -524,8 +544,18 @@ pub fn execute(ctx: &Ctx, plan_id: &str) -> Result<Receipt, String> {
                 Err(e) => result(it, ItemStatus::Failed, e.clone(), 0, None),
             };
             cursor += n;
+            app_stayed |= is_app(it) && r.status != ItemStatus::Done;
             results[i] = Some(r);
         }
+    }
+
+    for i in after_app {
+        let it = &plan.items[i];
+        results[i] = Some(if app_stayed {
+            kept_with_app(it)
+        } else {
+            run_item(ctx, &receipt_id, i, it)
+        });
     }
 
     let items: Vec<ItemResult> = results.into_iter().flatten().collect();
@@ -542,6 +572,11 @@ pub fn execute(ctx: &Ctx, plan_id: &str) -> Result<Receipt, String> {
         format!("{} bytes freed", receipt.bytes_freed),
     );
     Ok(receipt)
+}
+
+fn kept_with_app(it: &PlanItem) -> ItemResult {
+    let why = "the app is still installed, so this was left in place";
+    result(it, ItemStatus::Skipped, why.into(), 0, None)
 }
 
 fn result(
@@ -899,6 +934,31 @@ mod tests {
         assert!(execute(&ctx, &plan.id).is_err(), "a plan runs once");
         let restored = super::super::receipt::restore(&ctx, &receipt.id).unwrap();
         assert!(a.exists(), "{restored:?}");
+    }
+
+    #[test]
+    fn a_failed_uninstaller_leaves_the_files_of_the_app_alone() {
+        for (outcome, app_leaves) in [(Destination::Unlink, true), (Destination::Trash, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let ctx = Ctx::at(&dir.path().join("state"));
+            let root = dir.path().join("app");
+            std::fs::create_dir_all(&root).unwrap();
+            let exe = root.join("app.exe");
+            let data = root.join("data.db");
+            std::fs::write(&exe, "exe").unwrap();
+            std::fs::write(&data, "data").unwrap();
+            let mut app = file_item(&exe, &root, outcome);
+            app.group = "app".into();
+            let items = vec![file_item(&data, &root, Destination::Unlink), app];
+            let plan = offer(&ctx, "uninstall", items, Source::Ui).unwrap();
+            if !app_leaves {
+                std::thread::sleep(Duration::from_millis(20));
+                std::fs::write(&exe, vec![1u8; 9000]).unwrap();
+            }
+            let receipt = execute(&ctx, &plan.id).unwrap();
+            assert_eq!(data.exists(), !app_leaves, "{:?}", receipt.items);
+            assert_eq!(receipt.items.len(), 2);
+        }
     }
 
     #[test]

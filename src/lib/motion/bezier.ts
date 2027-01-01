@@ -90,7 +90,7 @@ export function bezierEase(bezier: Bezier): (t: number) => number {
   };
 }
 
-export function sameBezier(a: Bezier, b: Bezier, eps = 1e-3): boolean {
+function sameBezier(a: Bezier, b: Bezier, eps = 1e-3): boolean {
   return a.every((v, i) => Math.abs(v - b[i]) < eps);
 }
 

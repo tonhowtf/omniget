@@ -13,7 +13,7 @@ import { verifyUpdaterFile } from "../updater-signature.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const base = "https://getomniget.com/dl";
-const updates = {
+export const updates = {
   "darwin-aarch64": "aarch64.app.tar.gz",
   "darwin-x86_64": "x64.app.tar.gz",
   "linux-x86_64": "amd64.AppImage",

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CatalogFont, FontDetails, InstallOutcome, InstallProgress, InstalledFamily } from "./types";
 
-export const INSTALL_EVENT = "fonts-install-progress";
+const INSTALL_EVENT = "fonts-install-progress";
 
 export function installed(refresh = false): Promise<InstalledFamily[]> {
   return invoke<InstalledFamily[]>("fonts_installed", { refresh });

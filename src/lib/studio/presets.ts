@@ -26,7 +26,7 @@ const BASE: CaptionStyle = {
   uppercase: false,
 };
 
-export const PRESETS: Record<PresetId, CaptionStyle> = {
+const PRESETS: Record<PresetId, CaptionStyle> = {
   clean: { ...BASE },
   bold_pop: {
     ...BASE,
@@ -72,7 +72,7 @@ export const ASS_SIZE_TO_CSS = 1 / 1.117;
 
 export const CAPTION_SHADOW = "rgb(0 0 0 / 0.5)";
 
-export type Alignment = 1 | 2 | 4 | 5 | 7 | 8;
+type Alignment = 1 | 2 | 4 | 5 | 7 | 8;
 
 export type Geometry = {
   fontSize: number;

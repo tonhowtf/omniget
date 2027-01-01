@@ -12,7 +12,7 @@ export const EDGE_LIMIT = 20;
 export const MAX_CLICKS = 24;
 export const SWATCHES = ["#ffffff", "#000000", "#f2f2f2", "#1e6fe8", "#34c759", "#ff3b30", "#ffcc00"];
 
-export type RowStatus = "idle" | "queued" | "running" | "done" | "failed" | "stopped";
+type RowStatus = "idle" | "queued" | "running" | "done" | "failed" | "stopped";
 
 export type Row = {
   id: string;
@@ -41,7 +41,7 @@ export function clampFrame(ms: number, durationMs: number): number {
   return Math.round(Math.min(ms, last));
 }
 
-export function firstFrame(durationMs: number): number {
+function firstFrame(durationMs: number): number {
   return clampFrame(Math.min(durationMs * 0.1, 5000), durationMs);
 }
 

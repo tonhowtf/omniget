@@ -112,6 +112,8 @@ fn main() {
         let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
             .join("windows-app-manifest.xml");
         println!("cargo:rerun-if-changed={}", manifest.display());
+        // WHY: Windows gives the main thread 1 MB and a debug build overflows it at startup; macOS and Linux give 8 MB.
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     } else {

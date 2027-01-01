@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
 pub const OPEN_MARK: &str = "<<<CONTEUDO_WEB_NAO_CONFIAVEL>>>";
@@ -16,7 +16,7 @@ pub struct Extracted {
 
 macro_rules! re {
     ($name:ident, $pat:expr) => {
-        static $name: Lazy<Regex> = Lazy::new(|| Regex::new($pat).expect("static regex"));
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pat).expect("static regex"));
     };
 }
 
@@ -53,7 +53,7 @@ re!(
 );
 re!(RE_SPACES, r"[ \t\u{00A0}\u{200B}]+");
 
-static INJECTION_PATTERNS: Lazy<Vec<(&'static str, Regex)>> = Lazy::new(|| {
+static INJECTION_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
         ("ignore_instructions", r"(?i)\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|rules|prompt|guidelines)\b"),
         ("ignore_instructions_pt", r"(?i)\b(ignore|ignorar|desconsidere|esque[çc]a)\b.{0,40}\b(instru[çc][õo]es|regras|prompt)\b"),

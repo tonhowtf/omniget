@@ -102,6 +102,19 @@ async fn feed_page(b: &omniget_core::core::global_dl::browser::Browser) -> Resul
     Err("UPSTREAM_CHANGED: the Clip Feed home page did not load in the OmniGet browser (open tiktok.com there; it may be showing a check)".into())
 }
 
+async fn search_api(path: &str) -> Result<Value, String> {
+    let b = web::ready(P).await?;
+    let env = feed_page(&b).await?;
+    call_api("GET", &search_path(&env, path)?).await
+}
+
+fn search_path(env: &Value, path: &str) -> Result<String, String> {
+    let device = device_query(env)
+        .ok_or("UPSTREAM_CHANGED: the Clip Feed page did not expose its device data")?;
+    let device = device.replace("from_page=user", "from_page=search");
+    Ok(format!("{path}&{device}"))
+}
+
 async fn call_api(method: &str, path: &str) -> Result<Value, String> {
     let b = web::ready(P).await?;
     feed_page(&b).await?;
@@ -522,10 +535,10 @@ pub async fn call(tool: &str, a: &Value) -> Result<Value, String> {
         "tt_search" => {
             let q = urlencoding::encode(&req_str(a, "query")?).into_owned();
             if opt_str(a, "kind").as_deref() == Some("users") {
-                let v = call_api(
-                    "GET",
-                    &format!("/api/search/user/full/?keyword={q}&cursor={}", cursor(a)),
-                )
+                let v = search_api(&format!(
+                    "/api/search/user/full/?keyword={q}&cursor={}",
+                    cursor(a)
+                ))
                 .await?;
                 let users: Vec<Profile> = v["user_list"]
                     .as_array()
@@ -533,10 +546,10 @@ pub async fn call(tool: &str, a: &Value) -> Result<Value, String> {
                     .unwrap_or_default();
                 return Ok(page(users, more(&v, "cursor")));
             }
-            let v = call_api(
-                "GET",
-                &format!("/api/search/general/full/?keyword={q}&offset={}", cursor(a)),
-            )
+            let v = search_api(&format!(
+                "/api/search/general/full/?keyword={q}&offset={}",
+                cursor(a)
+            ))
             .await?;
             let posts: Vec<Post> = v["data"]
                 .as_array()
@@ -702,6 +715,15 @@ mod tests {
         assert_eq!(posts[0].stats.likes, Some(14000));
         assert_eq!(posts[0].stats.saves, Some(1188));
         assert_eq!(more(&v, "cursor").as_deref(), Some("1788534031735"));
+    }
+
+    #[test]
+    fn a_search_carries_the_device_data() {
+        let env = json!({ "wid": "77", "ua": "Mozilla/5.0", "platform": "Win32", "language": "en", "region": "BR" });
+        let path = search_path(&env, "/api/search/general/full/?keyword=a%26b&offset=0").unwrap();
+        assert!(path.starts_with("/api/search/general/full/?keyword=a%26b&offset=0&"));
+        assert!(path.contains("&device_id=77&"));
+        assert!(search_path(&json!({}), "/api/search/?keyword=a").is_err());
     }
 
     #[test]

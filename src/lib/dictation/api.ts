@@ -2,9 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Device, Entry, LevelEvent, ModelProgress, Settings, ShortcutCheck, ShortcutStatus, StateEvent, Status } from "./types";
 
-export const STATE_EVENT = "dictation-state";
-export const LEVEL_EVENT = "dictation-level";
-export const MODEL_EVENT = "dictation-model-progress";
+const STATE_EVENT = "dictation-state";
+const LEVEL_EVENT = "dictation-level";
+const MODEL_EVENT = "dictation-model-progress";
 
 export const status = () => invoke<Status>("dictation_status");
 export const saveSettings = (settings: Settings) => invoke<Status>("dictation_save_settings", { settings });

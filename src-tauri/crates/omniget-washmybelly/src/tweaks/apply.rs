@@ -391,7 +391,7 @@ pub fn capture(
             )
         }
         TweakOp::OptionalFeature { name, enabled } => {
-            let prev = state::feature_enabled(sys, name)
+            let prev = state::feature_enabled(name)
                 .ok_or_else(|| format!("could not read feature {name}"))?;
             let steps = match prev {
                 Some(e) if e == *enabled => vec![],

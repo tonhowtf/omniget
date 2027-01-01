@@ -34,6 +34,8 @@ const log = (...args) => {
 };
 
 const env = cargoEnv();
+// WHY: git exports GIT_DIR and friends to hooks, and tests that create repositories would write to this one.
+for (const key of Object.keys(env)) if (/^GIT_(?!SSH|ASKPASS|TERMINAL_PROMPT)/.test(key)) delete env[key];
 if (serial) {
   env.CARGO_BUILD_JOBS ??= "2";
   env.NEXTEST_TEST_THREADS ??= "2";
@@ -230,6 +232,7 @@ function extraChecks() {
   const jobs = [nodeCheck("test:updater", [
     "--test",
     join("scripts", "updater-signature.test.mjs"),
+    join("scripts", "release", "legacy-manifest.test.mjs"),
     join("scripts", "lib", "crate-counts.test.mjs"),
     join("scripts", "lib", "content-policy.test.mjs"),
     join("scripts", "package-mcpb.test.mjs"),
@@ -238,6 +241,7 @@ function extraChecks() {
     join("scripts", "release", "sign-updater.test.mjs"),
     join("scripts", "release", "windows-hooks.test.mjs"),
     join("scripts", "release", "appimage-update.test.mjs"),
+    join("scripts", "dev", "session.test.mjs"),
   ])];
   if (wants("ipc")) {
     jobs.push(nodeCheck("check:ipc", [join("scripts", "check-ipc.mjs")]));

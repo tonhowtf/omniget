@@ -173,6 +173,7 @@ pub struct Contents {
     pub settings: Settings,
     pub computers: Vec<Computer>,
     pub history: Vec<Visit>,
+    pub used_code: u64,
 }
 
 pub struct Book {

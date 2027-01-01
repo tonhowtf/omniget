@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveTime, TimeZone};
+use omniget_core::core::llm::cli_runtime::claude::plain_paste;
 use serde::{Deserialize, Serialize};
 
 use super::model::{new_id, now_rfc3339, GROUND_FLOOR_ID};
@@ -206,6 +207,16 @@ pub fn fill_output(step: &str, output: Option<&str>) -> String {
     match output {
         Some(o) => step.replace("{{output}}", o.trim_end()),
         None => step.to_string(),
+    }
+}
+
+pub fn step_text(step: &str, output: Option<&str>, by_agent: bool) -> String {
+    let output = output.map(|o| plain_paste(o.trim_end()));
+    let text = fill_output(step, output.as_deref());
+    if by_agent {
+        plain_paste(&text)
+    } else {
+        text
     }
 }
 
@@ -519,10 +530,10 @@ pub fn save(store: &CanvasStore, input: RoutineInput) -> Result<Routine, String>
                 .as_ref()
                 .map(|p| p.created_at.clone())
                 .unwrap_or_else(now_rfc3339),
-            created_by: prev
-                .as_ref()
-                .and_then(|p| p.created_by.clone())
-                .or(input.created_by.clone()),
+            created_by: match &prev {
+                Some(p) if p.prompt == input.prompt => p.created_by.clone(),
+                _ => input.created_by.clone(),
+            },
             last_run_at: prev.as_ref().and_then(|p| p.last_run_at.clone()),
             next_run_at: None,
             run_count: prev.as_ref().map(|p| p.run_count).unwrap_or(0),
@@ -661,4 +672,50 @@ pub fn forget_node(store: &CanvasStore, node_id: &str) -> Result<usize, String> 
         all.retain(|r| r.node_id.as_deref() != Some(node_id));
         Ok(n - all.len())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_script_printed_reaches_the_agent_as_text() {
+        let step = "read @~/rules.md, then {{output}}";
+        assert_eq!(
+            step_text(step, Some("see @~/a.txt\n"), false),
+            "read @~/rules.md, then see \\@~/a.txt"
+        );
+        assert_eq!(step_text("{{output}}", Some("!ls\n"), false), "(!ls)");
+        assert_eq!(step_text(step, None, false), step);
+    }
+
+    #[test]
+    fn the_author_of_a_routine_is_who_wrote_its_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CanvasStore::open(dir.path().join("canvas"));
+        let workspace = serde_json::from_value(serde_json::json!({ "name": "W" })).unwrap();
+        let workspace = store.create_workspace(workspace).unwrap();
+        let mut id = None;
+        let mut author = |prompt: &str, by: Option<&str>| {
+            let input = serde_json::from_value(serde_json::json!({
+                "id": id, "name": "r", "workspaceId": workspace.id, "prompt": prompt,
+                "schedule": { "kind": "once", "at": "2099-01-01T00:00:00Z" }, "createdBy": by,
+            }));
+            let saved = save(&store, input.unwrap()).unwrap();
+            id = Some(saved.id);
+            saved.created_by
+        };
+        assert_eq!(author("mine", None), None);
+        assert_eq!(author("mine", Some("lead")), None);
+        assert_eq!(author("theirs", Some("lead")), Some("lead".into()));
+        assert_eq!(author("theirs", None), Some("lead".into()));
+        assert_eq!(author("mine again", None), None);
+    }
+
+    #[test]
+    fn a_step_an_agent_wrote_reaches_the_other_as_text() {
+        assert_eq!(step_text("see @~/a.txt", None, true), "see \\@~/a.txt");
+        assert_eq!(step_text("!ls", None, true), "(!ls)");
+        assert_eq!(step_text("/standup", None, true), "/standup");
+    }
 }

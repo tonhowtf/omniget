@@ -128,6 +128,7 @@ export function translateBackendError(
   const lower = stripped.toLowerCase();
   const cause = connectionCause(lower);
   if (cause) return t(cause);
+  if (lower.includes("ffprobe not found. ffmpeg is made of two programs")) return t("errors.ffprobe_missing");
   if (lower.includes("could not copy") && lower.includes("cookie")) return t("errors.cookie_database");
   if (lower.includes("size mismatch")) return t("errors.size_mismatch");
   if (lower.includes("disk full") || lower.includes("write error")) return t("errors.disk_full");

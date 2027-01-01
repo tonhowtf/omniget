@@ -2,7 +2,7 @@ import type { Span } from "./types";
 
 export type Segment = Span & { id: string };
 
-export const MIN_SEGMENT = 0.05;
+const MIN_SEGMENT = 0.05;
 
 export function clamp(t: number, duration: number): number {
   if (!Number.isFinite(t)) return 0;
@@ -17,7 +17,7 @@ export function totalLength(segs: Span[]): number {
   return segs.reduce((sum, s) => sum + length(s), 0);
 }
 
-export function isValid(seg: Span): boolean {
+function isValid(seg: Span): boolean {
   return Number.isFinite(seg.start) && Number.isFinite(seg.end) && seg.end - seg.start >= MIN_SEGMENT;
 }
 

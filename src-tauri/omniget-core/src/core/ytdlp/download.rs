@@ -643,7 +643,7 @@ pub async fn download_video(
         "--retry-sleep".to_string(),
         "exp=1:30".to_string(),
         "--trim-filenames".to_string(),
-        max_name.to_string(),
+        trimmed_path_length(output_dir, max_name).to_string(),
         "--no-playlist".to_string(),
         "--newline".to_string(),
         "--progress-delta".to_string(),
@@ -680,6 +680,8 @@ pub async fn download_video(
 
     if split_chapters_enabled() {
         base_args.push("--split-chapters".to_string());
+        base_args.push("-o".to_string());
+        base_args.push(chapter_output_template(output_dir, max_name));
     }
 
     if !thumbnails_only {
@@ -1383,9 +1385,23 @@ pub async fn download_video(
 
             let retry_shorter =
                 is_ffmpeg_input_open_failure(&stderr_lower) && !shortened_after_open_failure;
-            if retry_shorter {
+            if container_refuses_artwork(&stderr_lower)
+                && base_args.iter().any(|a| a == "--embed-thumbnail")
+            {
+                base_args.retain(|a| a != "--embed-thumbnail");
+                tracing::warn!("[yt-dlp] this container takes no artwork, retrying without it");
+                if let Some(id) = log_hook::current_download_id() {
+                    log_hook::emit_log(
+                        id,
+                        "[omniget] this file type takes no cover image; the cover stays beside the video",
+                    );
+                }
+            } else if retry_shorter {
                 shortened_after_open_failure = true;
-                extra_args.extend(["--trim-filenames".to_string(), "80".to_string()]);
+                extra_args.extend([
+                    "--trim-filenames".to_string(),
+                    trimmed_path_length(output_dir, 80).to_string(),
+                ]);
                 yt_args.formats_dashy = false;
                 tracing::warn!(
                     "[yt-dlp] ffmpeg could not open its input, retrying with a shorter name and without DASH fragments"
@@ -1568,6 +1584,10 @@ pub(super) fn spawn_stdout_reader(
             }
             if let Some(pct) = parse_progress_line(&line) {
                 download_started = true;
+                let fragment = parse_fragment_progress(&line);
+                if is_fragment_header(pct, fragment) {
+                    continue;
+                }
                 if !first_progress_logged && pct > 0.0 {
                     first_progress_logged = true;
                     tracing::debug!(
@@ -1581,7 +1601,6 @@ pub(super) fn spawn_stdout_reader(
                     record_eta(id, e);
                 }
                 let stream = parse_stream_info(&line);
-                let fragment = parse_fragment_progress(&line);
                 let stream_id = stream.as_ref().map(|s| s.format_id.clone());
                 let stream_changed = stream_id.is_some() && stream_id != last_stream_id;
                 if stream_changed {
@@ -2147,6 +2166,10 @@ fn missing_only_ffprobe(stderr: &str) -> bool {
     })
 }
 
+fn container_refuses_artwork(stderr_lower: &str) -> bool {
+    stderr_lower.contains("supported filetypes for thumbnail embedding")
+}
+
 fn missing_postprocessor(stderr: &str) -> bool {
     stderr.lines().any(|line| {
         let line = line.to_ascii_lowercase();
@@ -2258,6 +2281,13 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_container_without_artwork_is_told_apart_from_other_failures() {
+        let refused = |text: &str| super::container_refuses_artwork(&text.to_lowercase());
+        assert!(refused("ERROR: Postprocessing: Supported filetypes for thumbnail embedding are: mp3, mkv/mka, ogg/opus/flac, m4a/mp4/m4v/mov"));
+        assert!(!refused("ERROR: Postprocessing: Conversion failed!"));
+    }
+
     #[tokio::test]
     #[ignore = "needs ffmpeg with libvpx"]
     async fn a_file_in_a_codec_editors_reject_is_converted_to_h264_and_aac() {
@@ -2265,7 +2295,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("clip.webm");
-        let made = std::process::Command::new("ffmpeg")
+        let made = crate::core::process::std_command("ffmpeg")
             .args([
                 "-y",
                 "-v",
@@ -2445,6 +2475,17 @@ mod tests {
         assert!(browser);
         assert_eq!(args, ["-N", "1", "--add-headers", "Cookie:a=b"]);
         assert!(!retry.restore_account(&mut args, &mut browser));
+    }
+
+    #[test]
+    fn chapter_files_go_next_to_the_video() {
+        let dir = std::path::Path::new("videos");
+        let template = chapter_output_template(dir, 100);
+        let rest = template.strip_prefix("chapter:").unwrap();
+        let path = std::path::Path::new(rest);
+        assert_eq!(path.parent(), Some(dir));
+        assert!(rest.contains("%(section_number)03d %(section_title).44s"));
+        assert!(rest.contains("%(title).50s"));
     }
 
     #[test]

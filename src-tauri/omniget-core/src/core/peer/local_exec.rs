@@ -807,6 +807,13 @@ pub async fn execute_local_cancellable(
 mod tests {
     use super::*;
 
+    // WHY: cmd has no sleep, and timeout refuses to run without a console.
+    const WAIT_30S: &str = if cfg!(windows) {
+        "ping -n 31 127.0.0.1 >nul"
+    } else {
+        "sleep 30"
+    };
+
     #[test]
     fn quotes_reach_cmd_as_they_were_written() {
         assert_eq!(
@@ -852,7 +859,7 @@ mod tests {
         assert!(res["stdout"].as_str().unwrap().contains("hello-peer"));
         assert_eq!(res["untrusted"], true);
 
-        let timed = run_shell("sleep 3", None, Some(1), None).await;
+        let timed = run_shell(WAIT_30S, None, Some(1), None).await;
         assert!(matches!(timed, Err(PeerError::Timeout(_))));
     }
 
@@ -917,7 +924,7 @@ mod tests {
         });
         let start = Instant::now();
         let aborted =
-            run_shell_with_cancel("sleep 30", None, None, Some(30), None, Some(token)).await;
+            run_shell_with_cancel(WAIT_30S, None, None, Some(30), None, Some(token)).await;
         assert!(matches!(aborted, Err(PeerError::KillSwitchActive(_))));
         assert!(
             start.elapsed() < Duration::from_secs(2),

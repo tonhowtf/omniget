@@ -14,6 +14,12 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const SHORT_LINK_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)";
 
+const EMPTY_SHELL_PAUSES: [std::time::Duration; 3] = [
+    std::time::Duration::from_millis(700),
+    std::time::Duration::from_millis(1500),
+    std::time::Duration::from_millis(3000),
+];
+
 pub struct TikTokDownloader {
     client: reqwest::Client,
     captured_cookies: Arc<tokio::sync::Mutex<Option<String>>>,
@@ -133,10 +139,18 @@ impl TikTokDownloader {
         true
     }
 
-    async fn fetch_detail(&self, post_id: &str) -> anyhow::Result<serde_json::Value> {
-        let url = format!("https://www.tiktok.com/@i/video/{}", post_id);
+    fn page_data(html: &str) -> Option<&str> {
+        html.split("<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">")
+            .nth(1)
+            .and_then(|s| s.split("</script>").next())
+    }
 
-        let response = self.client.get(&url).send().await?;
+    fn is_empty_shell(html: &str) -> bool {
+        !Self::is_captcha_page(html) && Self::page_data(html).is_none()
+    }
+
+    async fn fetch_page(&self, url: &str) -> anyhow::Result<String> {
+        let response = self.client.get(url).send().await?;
 
         let status = response.status();
 
@@ -153,7 +167,20 @@ impl TikTokDownloader {
             *self.captured_cookies.lock().await = Some(cookie_str);
         }
 
-        let html = response.text().await?;
+        Ok(response.text().await?)
+    }
+
+    async fn fetch_detail(&self, post_id: &str) -> anyhow::Result<serde_json::Value> {
+        let url = format!("https://www.tiktok.com/@i/video/{}", post_id);
+        let mut html = self.fetch_page(&url).await?;
+        // WHY: the site sometimes answers with a page that carries no post data; asking again returns the full one.
+        for pause in EMPTY_SHELL_PAUSES {
+            if !Self::is_empty_shell(&html) {
+                break;
+            }
+            tokio::time::sleep(pause).await;
+            html = self.fetch_page(&url).await?;
+        }
 
         if Self::is_captcha_page(&html) {
             return Err(anyhow!(
@@ -161,10 +188,7 @@ impl TikTokDownloader {
             ));
         }
 
-        let json_str = html
-            .split("<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">")
-            .nth(1)
-            .and_then(|s| s.split("</script>").next())
+        let json_str = Self::page_data(&html)
             .ok_or_else(|| anyhow!("TikTok is blocking requests. Try again in a few minutes."))?;
 
         let data: serde_json::Value = serde_json::from_str(json_str)
@@ -854,6 +878,19 @@ mod fallback_tests {
         info.available_qualities[0].url = page.into();
         assert_eq!(target(&info, Some("audio"), None).as_deref(), Some(page));
         assert_eq!(target(&info, Some("auto"), None).as_deref(), Some(page));
+    }
+
+    #[test]
+    fn only_a_page_without_post_data_is_asked_for_again() {
+        let full = "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">{\"a\":1}</script>";
+        assert_eq!(TikTokDownloader::page_data(full), Some("{\"a\":1}"));
+        assert!(!TikTokDownloader::is_empty_shell(full));
+        assert!(TikTokDownloader::is_empty_shell(
+            "<html><script id=\"tiktok-environment\">{}</script></html>"
+        ));
+        assert!(!TikTokDownloader::is_empty_shell(
+            "<div class=\"captcha_verify_container\"></div>"
+        ));
     }
 
     #[test]

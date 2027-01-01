@@ -24,6 +24,19 @@ In scope: the desktop app, the command-line tools and the MCP server in this rep
 
 Out of scope: vulnerabilities in those third-party tools themselves (report them upstream; tell us too if OmniGet makes them worse), sites OmniGet downloads from, and anything that needs an attacker who already controls your user account on the machine.
 
+## Remote access and Full control
+
+Remote access is off until you turn it on, and it works on the local network only. You choose who gets in and what each computer may do.
+
+Control of the mouse and keyboard is as good as sitting at the computer. OmniGet refuses to widen someone's access while they are clicking, but a person with control can open programs, and a program can do what you can do. Give control only to computers you trust, and use view only for the rest.
+
+**Full control** is a separate Windows service, off by default. It lets the computers you pick reach the lock screen, administrator prompts and Ctrl+Alt+Del.
+
+- **What it installs.** The program `omniget-fullcontrol.exe` in its own folder under Program Files, the service `OmniGetFullControl`, which starts with Windows, and a firewall rule limited to the local network. OmniGet downloads the program from the same GitHub release and checks its signature first. Windows then asks for an administrator.
+- **Who gets in.** Only the computers named in that request, recognized by their keys. A new one needs the administrator prompt again.
+- **AI agents.** Turning it on, changing it and using it are not available to agents. The MCP server refuses every one of those commands.
+- **How to remove it.** Turn off Full control in OmniGet. That removes the service, the firewall rule and the files. A file still in use goes away at the next restart.
+
 ## If an update fails verification
 
 Stop the update and keep the current installation. [Check the download](https://getomniget.com/docs/install#check-the-hash) against the checksum for the exact filename and architecture. A checksum can identify a mismatched download. The built-in updater also requires a valid signature.

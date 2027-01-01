@@ -1,23 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildZip, crc32 } from "../src/zip-builder.js";
 import {
   normalizeHost,
   hasRecognizedLoginCookie,
   isSiteSignInEnabled,
   setSiteSignInEnabled,
 } from "../src/site-signin-prefs.js";
-
-test("crc32 and buildZip produce valid PKZIP archive header and entries", () => {
-  assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926 >>> 0);
-  const payload = new TextEncoder().encode("hello omniget");
-  const zip = buildZip([{ name: "note.txt", data: payload }]);
-  assert.equal(zip[0], 0x50);
-  assert.equal(zip[1], 0x4b);
-  assert.equal(zip[2], 0x03);
-  assert.equal(zip[3], 0x04);
-  assert.ok(zip.length > payload.length + 60);
-});
 
 test("hasRecognizedLoginCookie detects signed-in sessions for known sites", () => {
   assert.equal(normalizeHost("https://www.bilibili.com/video/BV1xx"), "bilibili.com");

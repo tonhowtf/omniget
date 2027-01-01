@@ -1,5 +1,6 @@
 //! date, entities, vector and links. Adapted from Hindsight's concise
 
+use crate::core::llm::cli_runtime::claude::{NO_MENTIONS_ENV, NO_MENTIONS_RULE};
 use crate::core::process::HideWindow;
 use std::sync::Arc;
 
@@ -107,18 +108,17 @@ fn find_claude() -> Option<std::path::PathBuf> {
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-pub(crate) async fn claude_cli(system: &str, user: &str) -> Option<Result<String, String>> {
-    use tokio::io::AsyncWriteExt;
-    let bin = find_claude()?;
-    let cwd = std::env::temp_dir();
-    let mut child = tokio::process::Command::new(bin)
-        .hide_window()
+fn claude_command(bin: &std::path::Path, system: &str) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.hide_window()
         .args([
             "-p",
             "--model",
             "haiku",
             "--tools",
             "",
+            "--disallowedTools",
+            NO_MENTIONS_RULE,
             "--no-session-persistence",
             "--setting-sources",
             "project",
@@ -127,13 +127,19 @@ pub(crate) async fn claude_cli(system: &str, user: &str) -> Option<Result<String
             "--system-prompt",
             system,
         ])
-        .current_dir(cwd)
+        .env(NO_MENTIONS_ENV.0, NO_MENTIONS_ENV.1)
+        .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
+        .kill_on_drop(true);
+    cmd
+}
+
+pub(crate) async fn claude_cli(system: &str, user: &str) -> Option<Result<String, String>> {
+    use tokio::io::AsyncWriteExt;
+    let bin = find_claude()?;
+    let mut child = claude_command(&bin, system).spawn().ok()?;
     let out = async {
         if let Some(mut stdin) = child.stdin.take() {
             stdin
@@ -854,4 +860,21 @@ pub fn backfill_vectors(db: &AssistDb, max: usize) -> Result<usize, String> {
         done += batch.len();
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn material_that_names_a_file_does_not_open_it() {
+        let cmd = claude_command(std::path::Path::new("claude"), "extract");
+        let cmd = cmd.as_std();
+        let args: Vec<_> = cmd.get_args().filter_map(|a| a.to_str()).collect();
+        let denied = args.iter().position(|a| *a == "--disallowedTools");
+        assert_eq!(denied.map(|i| args[i + 1]), Some("Read(//**)"));
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "CLAUDE_CODE_DISABLE_ATTACHMENTS" && v == Some("1".as_ref())));
+    }
 }

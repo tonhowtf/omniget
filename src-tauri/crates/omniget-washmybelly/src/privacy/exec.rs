@@ -362,7 +362,7 @@ pub fn steps(r: &Reader, it: &Item, action: Action) -> Result<(Vec<Step>, Vec<Pr
                     continue;
                 }
                 let want_enabled = reverting;
-                let tasks = state::read_tasks(r.sys)?;
+                let tasks = crate::windows_query::scheduled_tasks()?;
                 for (tp, tn, enabled) in state::matching_tasks(&tasks, path, name) {
                     if *enabled == want_enabled {
                         continue;

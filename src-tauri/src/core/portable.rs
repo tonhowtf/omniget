@@ -18,23 +18,27 @@ pub fn portable_webview_dir_from_env() -> Option<PathBuf> {
     portable_webview_dir(Some(Path::new(&data_dir)))
 }
 
-pub fn dev_webview_dir_from_env() -> Option<PathBuf> {
-    if !cfg!(debug_assertions) || std::env::var("OMNIGET_DEV_PROFILE").ok().as_deref() != Some("1")
-    {
+pub fn runs_on_second_profile() -> bool {
+    std::env::var("OMNIGET_DATA_DIR").is_ok_and(|dir| !dir.trim().is_empty())
+        && std::env::var("OMNIGET_PORTABLE").ok().as_deref() != Some("1")
+}
+
+pub fn second_profile_webview_dir() -> Option<PathBuf> {
+    if !runs_on_second_profile() {
         return None;
     }
     crate::core::paths::app_data_dir().map(|d| d.join("webview"))
 }
 
-pub fn with_dev_webview_dir<'a, R, M>(
+pub fn with_profile_webview_dir<'a, R, M>(
     builder: tauri::WebviewWindowBuilder<'a, R, M>,
 ) -> tauri::WebviewWindowBuilder<'a, R, M>
 where
     R: tauri::Runtime,
     M: tauri::Manager<R>,
 {
-    #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-    if let Some(dir) = dev_webview_dir_from_env() {
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(dir) = second_profile_webview_dir() {
         if std::fs::create_dir_all(&dir).is_ok() {
             return builder.data_directory(dir);
         }
@@ -45,6 +49,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_profile_never_shares_the_webview_of_the_installed_app() {
+        let env = crate::secrets::test_env::EnvGuard::acquire();
+        let dir = std::env::temp_dir().join("omniget-second-profile");
+        env.set("OMNIGET_PORTABLE", None);
+        env.set("OMNIGET_DATA_DIR", dir.to_str());
+        assert!(runs_on_second_profile());
+        assert_eq!(second_profile_webview_dir(), Some(dir.join("webview")));
+
+        env.set("OMNIGET_PORTABLE", Some("1"));
+        assert!(!runs_on_second_profile());
+        assert_eq!(second_profile_webview_dir(), None);
+
+        env.set("OMNIGET_PORTABLE", None);
+        env.set("OMNIGET_DATA_DIR", None);
+        assert_eq!(second_profile_webview_dir(), None);
+    }
 
     #[test]
     fn nao_portatil_nao_sobrescreve_o_padrao_do_tauri() {

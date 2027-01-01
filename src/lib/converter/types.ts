@@ -13,7 +13,7 @@ export type FormatInfo = {
   extensions: string[];
 };
 
-export type RouteStep = {
+type RouteStep = {
   from: string;
   to: string;
   engine: Engine;
@@ -65,7 +65,7 @@ export type ConvertOutcome = {
   skipped: boolean;
 };
 
-export type ProgressState = "queued" | "running" | "done" | "failed" | "skipped";
+type ProgressState = "queued" | "running" | "done" | "failed" | "skipped";
 
 export type ProgressEvent = {
   batch_id: string;
