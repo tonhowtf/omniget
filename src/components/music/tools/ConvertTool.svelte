@@ -5,7 +5,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
-  import { searchTracks } from "$lib/music/library";
+  import { searchTracks, selectTracksByIds } from "$lib/music/library";
   import { library, loadLibrary } from "$lib/music/library-store.svelte";
   import type { ConvertJob, ConvertOptions, Preset } from "$lib/music/types";
   import MusicIcon from "../MusicIcon.svelte";
@@ -27,7 +27,7 @@
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   let lib = $derived(library());
-  let targets = $derived(ids.length ? lib.tracks.filter((x) => ids.includes(x.id)) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
+  let targets = $derived(ids.length ? selectTracksByIds(lib.tracks, ids) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
 
   onMount(async () => {
     jobs = await invoke<ConvertJob[]>("music_convert_jobs").catch(() => []);

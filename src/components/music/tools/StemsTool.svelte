@@ -5,7 +5,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
-  import { searchTracks } from "$lib/music/library";
+  import { searchTracks, selectTracksByIds } from "$lib/music/library";
   import { library, trackById, upsertTracks } from "$lib/music/library-store.svelte";
   import { karaoke, loadStemSets } from "$lib/music/karaoke.svelte";
   import { playTracks } from "$lib/music/player-store.svelte";
@@ -41,7 +41,7 @@
   let un: UnlistenFn[] = [];
 
   let lib = $derived(library());
-  let targets = $derived(ids.length ? lib.tracks.filter((x) => ids.includes(x.id)) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
+  let targets = $derived(ids.length ? selectTracksByIds(lib.tracks, ids) : filter.trim() ? searchTracks(lib.tracks, filter) : []);
   let model = $derived(status?.models.find((m) => m.default) ?? status?.models[0] ?? null);
   let ready = $derived(!!model?.downloaded && !!status?.runtime_installed);
   let unsupported = $derived(!!status && !status.runtime_installed && !status.runtime_can_download);

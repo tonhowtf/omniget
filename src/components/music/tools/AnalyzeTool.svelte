@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { showToast } from "$lib/stores/toast-store.svelte";
+  import { selectTracksByIds } from "$lib/music/library";
   import { library, upsertTracks } from "$lib/music/library-store.svelte";
   import type { Track } from "$lib/music/types";
   import MusicIcon from "../MusicIcon.svelte";
@@ -9,7 +10,7 @@
   let { ids = [] }: { ids?: number[] } = $props();
 
   let lib = $derived(library());
-  let scope = $derived(ids.length ? lib.tracks.filter((x) => ids.includes(x.id)) : lib.tracks);
+  let scope = $derived(ids.length ? selectTracksByIds(lib.tracks, ids) : lib.tracks);
   let pending = $derived(scope.filter((x) => !x.analyzed));
   let analyzed = $derived(scope.filter((x) => x.analyzed));
   let prog = $derived(lib.analysis);
