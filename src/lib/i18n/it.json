@@ -9217,6 +9217,7 @@
     "subtitle": "Sfoglia le tue chat e scarica i loro media.",
     "disabled_title": "Telegram è disattivato",
     "boot": "Controllo della sessione Telegram…",
+    "api_setup": "Crea un’applicazione Telegram. Salva api_id come numero e api_hash come testo nel file JSON privato indicato. Su macOS e Linux usa i permessi 0600.",
     "boot_error": "Impossibile raggiungere Telegram per controllare la sessione",
     "tabs": {
       "login": "Sign in",

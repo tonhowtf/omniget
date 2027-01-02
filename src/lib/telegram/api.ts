@@ -236,6 +236,7 @@ export interface ResolvedLink {
 }
 
 export const tg = {
+  apiStatus: () => call<{ path: string; ready: boolean }>("telegram_api_status"),
   checkSession: () => call<string>("telegram_check_session"),
   qrStart: () => call<QrStart>("telegram_qr_start"),
   qrPoll: () => call<string>("telegram_qr_poll"),

@@ -1246,7 +1246,7 @@ async fn dispatch_inner(
         }
 
         "telegram_accounts_list" => {
-            let pdd = host::data_dir();
+            let pdd = host::session_dir().map_err(|e| e.to_string())?;
             let list = client::accounts::list_profiles(&pdd);
             serde_json::to_value(list).map_err(|e| e.to_string())
         }
@@ -1265,7 +1265,7 @@ async fn dispatch_inner(
                 .get("userId")
                 .or(args.get("user_id"))
                 .and_then(|v| v.as_i64());
-            let pdd = host::data_dir();
+            let pdd = host::session_dir().map_err(|e| e.to_string())?;
             let p =
                 client::accounts::save_current_as_profile(&pdd, &label, phone.as_deref(), user_id)
                     .map_err(|e| e.to_string())?;
@@ -1275,7 +1275,7 @@ async fn dispatch_inner(
         "telegram_accounts_restore" => {
             let id: String = serde_json::from_value(args.get("id").cloned().ok_or("missing 'id'")?)
                 .map_err(|e| e.to_string())?;
-            let pdd = host::data_dir();
+            let pdd = host::session_dir().map_err(|e| e.to_string())?;
             client::accounts::restore_profile(&pdd, &id).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true, "needs_restart": true }))
         }
@@ -1283,7 +1283,7 @@ async fn dispatch_inner(
         "telegram_accounts_remove" => {
             let id: String = serde_json::from_value(args.get("id").cloned().ok_or("missing 'id'")?)
                 .map_err(|e| e.to_string())?;
-            let pdd = host::data_dir();
+            let pdd = host::session_dir().map_err(|e| e.to_string())?;
             client::accounts::remove_profile(&pdd, &id).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true }))
         }
@@ -1294,7 +1294,7 @@ async fn dispatch_inner(
             let label: String =
                 serde_json::from_value(args.get("label").cloned().ok_or("missing 'label'")?)
                     .map_err(|e| e.to_string())?;
-            let pdd = host::data_dir();
+            let pdd = host::session_dir().map_err(|e| e.to_string())?;
             let p =
                 client::accounts::rename_profile(&pdd, &id, &label).map_err(|e| e.to_string())?;
             serde_json::to_value(p).map_err(|e| e.to_string())

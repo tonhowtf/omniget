@@ -9217,6 +9217,7 @@
     "subtitle": "ເບິ່ງແຊັດຂອງທ່ານ ແລະ ດາວໂຫຼດສື່ຂອງພວກມັນ.",
     "disabled_title": "Telegram ຖືກປິດຢູ່",
     "boot": "ກຳລັງກວດເຊສຊັນ Telegram ຂອງທ່ານ…",
+    "api_setup": "ສ້າງແອັບ Telegram ແລ້ວບັນທຶກ api_id ເປັນຕົວເລກ ແລະ api_hash ເປັນຂໍ້ຄວາມໃນໄຟລ໌ JSON ສ່ວນຕົວຂ້າງລຸ່ມ. ໃນ macOS ແລະ Linux ໃຫ້ຕັ້ງສິດໄຟລ໌ເປັນ 0600.",
     "boot_error": "ເຂົ້າເຖິງ Telegram ເພື່ອກວດເຊສຊັນຂອງທ່ານບໍ່ໄດ້",
     "tabs": {
       "login": "Sign in",

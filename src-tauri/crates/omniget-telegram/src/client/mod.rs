@@ -199,8 +199,10 @@ fn apply_settings(saved: &serde_json::Value) {
 
 pub fn migrate_legacy_data() {
     static DONE: Once = Once::new();
+    let Ok(dest) = host::session_dir() else {
+        return;
+    };
     DONE.call_once(|| {
-        let dest = host::data_dir();
         let isolated = std::env::var_os("OMNIGET_DATA_DIR").is_some();
         let session_dest = dest.join("telegram.session");
         if !session_dest.exists() {
