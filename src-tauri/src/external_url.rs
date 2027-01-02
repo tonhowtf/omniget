@@ -105,7 +105,38 @@ pub fn normalize_external_url(value: &str) -> Option<String> {
     if rest.starts_with("http://") || rest.starts_with("https://") {
         return Some(rest.to_string());
     }
+    // URL parsers read the inner scheme as a host and drop its colon.
+    for scheme in ["https", "http"] {
+        if let Some(target) = rest
+            .strip_prefix(scheme)
+            .and_then(|tail| tail.strip_prefix("//"))
+        {
+            return Some(format!("{scheme}://{target}"));
+        }
+    }
+    if let Some(decoded) = decode_encoded_target(rest) {
+        return Some(decoded);
+    }
     Some(format!("https://{}", rest))
+}
+
+// Apps with link templates percent-encode the whole target URL. Decode it once
+// so escapes that belong to the target survive.
+fn decode_encoded_target(rest: &str) -> Option<String> {
+    const PREFIXES: [&str; 4] = ["http%3a", "https%3a", "magnet%3a", "p2p%3a"];
+    let encoded = PREFIXES.iter().any(|prefix| {
+        rest.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    });
+    if !encoded {
+        return None;
+    }
+    let decoded = urlencoding::decode(rest).ok()?;
+    if decoded.chars().any(char::is_control) {
+        return None;
+    }
+    let (scheme, target) = decoded.split_once(':')?;
+    Some(format!("{}:{target}", scheme.to_ascii_lowercase()))
 }
 
 pub async fn queue_url_with_defaults(
@@ -887,6 +918,79 @@ mod tests {
         assert_eq!(
             normalize_external_url("omniget:magnet:?xt=urn:btih:abc"),
             Some("magnet:?xt=urn:btih:abc".to_string())
+        );
+    }
+
+    #[test]
+    fn normalize_restores_the_colon_dropped_by_url_parsers() {
+        for (raw, expected) in [
+            (
+                "omniget://https://example.com/v?a=1",
+                "https://example.com/v?a=1",
+            ),
+            ("omniget://http://example.com/v", "http://example.com/v"),
+        ] {
+            let rewritten = url::Url::parse(raw).unwrap().to_string();
+            assert_ne!(rewritten, raw);
+            assert_eq!(
+                normalize_external_url(&rewritten),
+                Some(expected.to_string())
+            );
+        }
+        assert_eq!(
+            normalize_external_url("omniget://https.example.com//v"),
+            Some("https://https.example.com//v".to_string())
+        );
+    }
+
+    #[test]
+    fn normalize_decodes_a_fully_encoded_target() {
+        for raw in [
+            "omniget://https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Dabc%26t%3D10",
+            "omniget://https%3a%2f%2fexample.com%2fwatch%3fv%3dabc%26t%3d10",
+            "omniget:https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Dabc%26t%3D10",
+        ] {
+            assert_eq!(
+                normalize_external_url(raw),
+                Some("https://example.com/watch?v=abc&t=10".to_string())
+            );
+            assert!(is_external_url(raw));
+        }
+        assert_eq!(
+            normalize_external_url("omniget://magnet%3A%3Fxt%3Durn%3Abtih%3Aabc"),
+            Some("magnet:?xt=urn:btih:abc".to_string())
+        );
+        let upper = "omniget://MAGNET%3A%3Fxt%3Durn%3Abtih%3AABC";
+        assert_eq!(
+            normalize_external_url(upper),
+            Some("magnet:?xt=urn:btih:ABC".to_string())
+        );
+        assert!(is_external_url(upper));
+    }
+
+    #[test]
+    fn normalize_decodes_an_encoded_target_only_once() {
+        assert_eq!(
+            normalize_external_url("omniget://https%3A%2F%2Fexample.com%2Fa%2520b"),
+            Some("https://example.com/a%20b".to_string())
+        );
+        assert_eq!(
+            normalize_external_url("omniget://https://example.com/a%2Fb"),
+            Some("https://example.com/a%2Fb".to_string())
+        );
+        assert_eq!(
+            normalize_external_url("omniget://example.com/a%2Fb"),
+            Some("https://example.com/a%2Fb".to_string())
+        );
+    }
+
+    #[test]
+    fn an_encoded_target_cannot_smuggle_other_schemes_or_control_characters() {
+        assert!(!is_external_url("omniget://file%3A%2F%2F%2Fetc%2Fpasswd"));
+        assert!(!is_external_url("omniget://javascript%3Aalert(1)"));
+        assert_eq!(
+            decode_encoded_target("https%3A%2F%2Fexample.com%2F%0D%0Ax"),
+            None
         );
     }
 
