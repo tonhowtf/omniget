@@ -5,7 +5,7 @@ const PREVIEW_COMMANDS: &[&str] = &["preview_report", "debug_report"];
 const COMPUTER_COMMANDS: &[&str] = &["debug_report", "reveal_file", "settings_get_v3"];
 
 pub fn allowed(label: &str, command: &str) -> bool {
-    if label != "main" && command == "telegram_call" {
+    if label != "main" && command.starts_with("telegram_") {
         return false;
     }
     match label {
@@ -49,7 +49,14 @@ mod tests {
 
     #[test]
     fn only_main_can_invoke_telegram() {
-        assert!(allowed("main", "telegram_call"));
+        const COMMANDS: [&str; 3] = [
+            "telegram_call",
+            "telegram_net_status",
+            "telegram_net_add_route",
+        ];
+        for command in COMMANDS {
+            assert!(allowed("main", command), "{command}");
+        }
         for label in [
             "pet",
             "quick-panel",
@@ -60,7 +67,9 @@ mod tests {
             "auth-123",
             "preview-x",
         ] {
-            assert!(!allowed(label, "telegram_call"), "{label}");
+            for command in COMMANDS {
+                assert!(!allowed(label, command), "{label} {command}");
+            }
         }
     }
 
