@@ -132,7 +132,11 @@ fn decode_encoded_target(rest: &str) -> Option<String> {
         return None;
     }
     let decoded = urlencoding::decode(rest).ok()?;
-    (!decoded.chars().any(char::is_control)).then(|| decoded.into_owned())
+    if decoded.chars().any(char::is_control) {
+        return None;
+    }
+    let (scheme, target) = decoded.split_once(':')?;
+    Some(format!("{}:{target}", scheme.to_ascii_lowercase()))
 }
 
 pub async fn queue_url_with_defaults(
@@ -956,6 +960,12 @@ mod tests {
             normalize_external_url("omniget://magnet%3A%3Fxt%3Durn%3Abtih%3Aabc"),
             Some("magnet:?xt=urn:btih:abc".to_string())
         );
+        let upper = "omniget://MAGNET%3A%3Fxt%3Durn%3Abtih%3AABC";
+        assert_eq!(
+            normalize_external_url(upper),
+            Some("magnet:?xt=urn:btih:ABC".to_string())
+        );
+        assert!(is_external_url(upper));
     }
 
     #[test]

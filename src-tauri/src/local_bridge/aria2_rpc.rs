@@ -547,6 +547,7 @@ async fn dispatch_method(
                 .ok_or_else(|| (-32602, "Empty URI list".to_string()))?;
 
             let url = crate::core::url_resolver::normalize_input_url(raw_url);
+            let url = crate::external_url::normalize_external_url(&url).unwrap_or(url);
             if !crate::external_url::is_external_url(&url) {
                 return Err((1, "Invalid URI".to_string()));
             }
